@@ -276,7 +276,7 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.model.as_ref().map(|m| m.0.clone()))
+            .and_then(|s| s.view.model.as_ref().map(|m| m.0.clone()))
     }
 
     /// Whether the draft's preview crashed the app and stays off until the draft changes.
@@ -482,7 +482,7 @@ impl AssemblyWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.body_from_history = brings_parts;
+                    s.inbox.body_from_history = brings_parts;
                 });
         }
         let instances = |view: &ProjectView, assembly: &Assembly| -> Vec<_> {

@@ -63,14 +63,14 @@ pub struct Shown {
 impl Shown {
     /// The handle being dragged, else the handle that shows.
     pub fn of(state: &ModelingViewportState) -> Option<Self> {
-        if let Some(drag) = &state.value_drag {
+        if let Some(drag) = &state.tools.value_drag {
             return Some(Self {
                 handle: drag.handle,
                 value: drag.value,
-                finger: drag.touch.then_some(state.cursor_position),
+                finger: drag.touch.then_some(state.view.cursor_position),
             });
         }
-        let handle = state.value_handle?;
+        let handle = state.tools.value_handle?;
         Some(Self {
             handle,
             value: handle.value,
@@ -160,9 +160,9 @@ impl PartWorkspace {
         let (tip, direction) =
             shown
                 .handle
-                .tip_on_screen(shown.value, &state.camera, local(bounds))?;
+                .tip_on_screen(shown.value, &state.view.camera, local(bounds))?;
         let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
-        let low = half + glam::Vec2::new(0.0, state.top_inset);
+        let low = half + glam::Vec2::new(0.0, state.inbox.top_inset);
         let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);
         if let Some(finger) = shown.finger {
             return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
@@ -297,7 +297,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.value_drag.is_some());
+            .is_some_and(|s| s.tools.value_drag.is_some());
         if dragging || self.overlay_open(&cx.read()) {
             return iced::Task::none();
         }
@@ -522,11 +522,11 @@ impl PartWorkspace {
             .or(self.focused_number)
             .or_else(|| self.typing_target(cx));
         if let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() {
-            if state.handle_number != number {
+            if state.inbox.handle_number != number {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.handle_number = number;
+                        s.inbox.handle_number = number;
                     });
             }
         }

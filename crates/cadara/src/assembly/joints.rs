@@ -13,6 +13,7 @@ use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -177,7 +178,7 @@ impl AssemblyWorkspace {
     /// The origins of the two selected parts, a grounded one second so the other moves onto it.
     fn selected_origins(cx: &ViewCx<'_>) -> Option<(Snap, Snap)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let [a, b] = state.selected_parts[..] else {
+        let [a, b] = state.view.selected_parts[..] else {
             return None;
         };
         let assembly = Self::assembly(cx);
@@ -226,11 +227,11 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Snaps;
-                s.selected.clear();
-                s.selected_parts.clear();
-                s.picked_snaps = picks;
-                s.snaps_skip = skip;
+                s.inbox.pick_mode = PickMode::Snaps;
+                s.view.selected = Shared::default();
+                s.view.selected_parts.clear();
+                s.view.picked_snaps = picks;
+                s.inbox.snaps_skip = skip;
             });
     }
 
@@ -253,12 +254,12 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Normal;
-                s.picked_snaps.clear();
-                s.snaps_skip = None;
-                s.hovered_snap = None;
-                s.hovered_snap_pick = None;
-                s.snap_candidates.clear();
+                s.inbox.pick_mode = PickMode::Normal;
+                s.view.picked_snaps.clear();
+                s.inbox.snaps_skip = None;
+                s.view.hovered_snap = None;
+                s.view.hovered_snap_pick = None;
+                s.view.snap_candidates.clear();
             });
     }
 
@@ -274,26 +275,27 @@ impl AssemblyWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
-        if state.pick_mode != PickMode::Snaps {
+        if state.inbox.pick_mode != PickMode::Snaps {
             self.field = None;
             self.shown_picks.clear();
             return;
         }
         let skip = Self::snaps_skip(&cx.read(), &joint, field);
-        if state.snaps_skip != skip {
+        if state.inbox.snaps_skip != skip {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.snaps_skip = skip);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.snaps_skip = skip);
         }
-        if state.picked_snaps == self.shown_picks {
+        if state.view.picked_snaps == self.shown_picks {
             return;
         }
         let clicked = state
+            .view
             .picked_snaps
             .iter()
             .find(|p| !self.shown_picks.contains(p))
             .cloned();
-        let model = state.model.as_ref().map(|m| m.0.clone());
+        let model = state.view.model.as_ref().map(|m| m.0.clone());
         let snap = clicked
             .as_ref()
             .and_then(|pick| pick.snap(model.as_deref()?));
@@ -321,7 +323,7 @@ impl AssemblyWorkspace {
                     && model
                         .as_deref()
                         .and_then(|m| SnapPick::of(stored, m))
-                        .is_some_and(|own| !state.picked_snaps.contains(&own))
+                        .is_some_and(|own| !state.view.picked_snaps.contains(&own))
             });
             let Some(stored) = picked_again else {
                 self.activate_field(&cx.read(), field);
@@ -616,8 +618,8 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.outlined_parts != outlined {
-                    s.outlined_parts = outlined;
+                if s.inbox.outlined_parts != outlined {
+                    s.inbox.outlined_parts = outlined;
                 }
             });
     }

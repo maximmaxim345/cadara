@@ -125,7 +125,7 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.view_animation.is_some() || s.sketch_view_pending);
+            .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
         if camera && moving {
             running.push("the camera animation".into());
         }
@@ -483,6 +483,7 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .inbox
             .free_frame?;
         let free = iced::Rectangle {
             x: free.x.mul_add(bounds.width, bounds.x),
@@ -611,7 +612,7 @@ impl App {
         };
         let rect = state.view_cube_rect(tab.viewport.bounds());
         let Some(point) =
-            view_cube::region_point(&state.camera, rect, view_cube::CubeRegion(region))
+            view_cube::region_point(&state.view.camera, rect, view_cube::CubeRegion(region))
         else {
             log::error!("debug cube: {name} faces away from the camera");
             return;
@@ -682,7 +683,7 @@ impl App {
         else {
             return;
         };
-        let Some(pivot) = state.pivot else {
+        let Some(pivot) = state.view.pivot else {
             return;
         };
         let place = match pivot.kind {
@@ -695,7 +696,7 @@ impl App {
             pivot.point.x,
             pivot.point.y,
             pivot.point.z,
-            state.pivot_dot.is_some()
+            state.view.pivot_dot.is_some()
         );
     }
 
@@ -707,7 +708,7 @@ impl App {
         else {
             return;
         };
-        let c = &state.camera;
+        let c = &state.view.camera;
         log::error!(
             "debug dump camera: pos=({:.3}, {:.3}, {:.3}) target=({:.3}, {:.3}, {:.3}) yaw={} pitch={} roll={} projection={:?} lens_shift=({}, {})",
             c.pos.x,

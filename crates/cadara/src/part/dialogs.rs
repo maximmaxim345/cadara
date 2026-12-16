@@ -42,7 +42,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
-                s.step_warnings
+                s.outbox
+                    .step_warnings
                     .iter()
                     .filter_map(|w| w.accept.as_ref().filter(|_| w.step == step_id))
                     .nth(n)
@@ -82,7 +83,7 @@ impl PartWorkspace {
     pub(crate) fn hover_named(cx: &ViewCx<'_>, name: Option<TopoName>) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.named = name);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.named = name);
     }
 
     /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.
@@ -96,7 +97,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| (s.step_errors.clone(), s.step_warnings.clone()));
+            .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
         let mut lines = Vec::new();
         let stale = self.awaits_end_face(cx, step);
         let (lost, errors): (Vec<_>, Vec<_>) = errors
@@ -189,7 +190,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.step_notes.clone())
+            .map_or_default(|s| s.outbox.step_notes.clone())
             .into_iter()
             .filter(|n| n.step == step.id && !stale)
             .map(|n| icara::StatusLine::info(n.message))
@@ -229,7 +230,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.regions_hidden.clone());
+            .map_or_default(|s| s.outbox.regions_hidden.clone());
         if hidden.contains(&step.id) {
             return vec![icara::StatusLine::warning(
                 "This sketch has too many crossing curves to show its regions.",

@@ -13,6 +13,7 @@ use modeling_module::session_data::SessionChange;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 
 /// Why the view is offering planes.
@@ -70,18 +71,18 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Plane;
-                s.sketch_selection.clear();
-                s.selected.clear();
-                s.selected_datums.clear();
+                s.inbox.pick_mode = PickMode::Plane;
+                s.tools.sketch_selection.clear();
+                s.view.selected = Shared::default();
+                s.view.selected_datums.clear();
                 // The plane the sketch keeps shows until another one is picked.
-                s.held_plane = match &current {
+                s.inbox.held_plane = match &current {
                     Some(SketchPlane::World(plane)) => Some(PlaneCandidate::World(*plane)),
                     Some(SketchPlane::Datum(id)) => Some(PlaneCandidate::Datum(*id)),
                     _ => None,
                 };
                 if let Some(SketchPlane::Face { reference, .. }) = &current {
-                    s.selected.insert(crate::part::selection::to_pick(
+                    s.view.selected.insert(crate::part::selection::to_pick(
                         reference,
                         modeling_module::topo::name::SubshapeKind::Face,
                     ));
@@ -104,7 +105,7 @@ impl PartWorkspace {
                     })
                     .pop();
                 if s.outbox.withdraw(|r| matches!(r, ViewRequest::PlaneMissed)) && origin_planes {
-                    s.held_plane = None;
+                    s.inbox.held_plane = None;
                 }
                 picked
             })
@@ -116,7 +117,8 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.held_plane = (s.held_plane.as_ref() != Some(&candidate)).then_some(candidate);
+                    s.inbox.held_plane =
+                        (s.inbox.held_plane.as_ref() != Some(&candidate)).then_some(candidate);
                 });
             return;
         }
@@ -184,16 +186,16 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                match (offer, s.pick_mode) {
-                    (true, PickMode::Normal) => s.pick_mode = PickMode::Plane,
+                match (offer, s.inbox.pick_mode) {
+                    (true, PickMode::Normal) => s.inbox.pick_mode = PickMode::Plane,
                     (true, _) => return,
                     // A sketch plane picker or a Plane field keeps the mode and the plane it holds.
                     (false, PickMode::Plane)
                         if self.plane_pick.is_none() && self.active_field.is_none() =>
                     {
-                        s.pick_mode = PickMode::Normal;
-                        s.held_plane = None;
-                        s.plane_hover = None;
+                        s.inbox.pick_mode = PickMode::Normal;
+                        s.inbox.held_plane = None;
+                        s.view.plane_hover = None;
                     }
                     (false, _) => {}
                 }
@@ -242,11 +244,11 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.pick_mode = PickMode::Normal;
-                    s.plane_hover = None;
-                    s.held_plane = None;
-                    s.selected.clear();
-                    s.hovered = None;
+                    s.inbox.pick_mode = PickMode::Normal;
+                    s.view.plane_hover = None;
+                    s.inbox.held_plane = None;
+                    s.view.selected = Shared::default();
+                    s.view.hovered = None;
                 });
         }
     }
@@ -342,13 +344,13 @@ impl PartWorkspace {
             || self.analysis.section_picking()
             || self.active_field.is_some_and(PickField::mode_is_plane)
         {
-            Self::plane_candidate_label(cx, state.plane_hover.as_ref()?)
+            Self::plane_candidate_label(cx, state.view.plane_hover.as_ref()?)
         } else if self.active_field == Some(PickField::Axis) {
-            Self::axis_label(cx, &state.axis_hover.as_ref()?.reference())
+            Self::axis_label(cx, &state.view.axis_hover.as_ref()?.reference())
         } else {
             return None;
         };
-        let at = state.cursor_position;
+        let at = state.view.cursor_position;
         let height = icara::theme::TEXT_SMALL.mul_add(1.3, 6.0);
         let width = icara::text_width(&label, icara::theme::TEXT_SMALL) + 14.0;
         let bar = crate::view_frame::suggestion_bar_cover(

@@ -22,15 +22,18 @@ fn at(x: f64, y: f64) -> Cursor {
 /// An empty sketch on XY, looked onto with panels covering the left quarter of the view.
 fn sketching() -> ModelingViewportState {
     let mut state = ModelingViewportState::default();
-    state.camera.set_aspect(bounds().width, bounds().height);
-    state.free_frame = Some(iced::Rectangle::new(
+    state
+        .view
+        .camera
+        .set_aspect(bounds().width, bounds().height);
+    state.inbox.free_frame = Some(iced::Rectangle::new(
         iced::Point::new(0.25, 0.0),
         iced::Size::new(0.75, 1.0),
     ));
-    state.view_size = bounds().size();
+    state.inbox.view_size = bounds().size();
     let frame = ResolvedFrame::world(Plane::XY);
     state.align_to_sketch(&frame);
-    state.last_sketch_frame = Some(frame);
+    state.view.last_sketch_frame = Some(frame);
     state
 }
 
@@ -65,6 +68,7 @@ fn rectangle(start: Point2D, width: f64, height: f64) -> Sketch {
 
 fn screen(state: &ModelingViewportState, x: f64, y: f64) -> iced::Point {
     state
+        .view
         .camera
         .world_to_screen([x, y, 0.0], bounds())
         .expect("the sketch plane lies in the view")
@@ -109,18 +113,18 @@ fn a_typed_shape_leaving_the_free_area_zooms_out_around_its_fixed_point() {
 #[test]
 fn a_typed_shape_inside_the_free_area_keeps_the_view() {
     let mut state = sketching();
-    let camera = state.camera.clone();
+    let camera = state.view.camera.clone();
 
     follow_rectangle(&mut state, Point2D::new(0.0, 0.0), 40.0, 30.0);
 
-    assert_eq!(state.camera, camera);
+    assert_eq!(state.view.camera, camera);
 }
 
 #[test]
 fn a_fixed_point_near_the_free_area_edge_gives_way_to_its_center() {
     let mut state = sketching();
     let fill = state.free_screen_rect(bounds());
-    let px_per_mm = f64::from(bounds().height / state.camera.view_height());
+    let px_per_mm = f64::from(bounds().height / state.view.camera.view_height());
     let start_x = f64::from(fill.x + fill.width - 10.0 - screen(&state, 0.0, 0.0).x) / px_per_mm;
 
     follow_rectangle(&mut state, Point2D::new(start_x, 0.0), 400.0, 30.0);

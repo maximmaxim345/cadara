@@ -298,14 +298,14 @@ impl WorkspaceHarness {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .map_or(iced::Point::ORIGIN, |s| s.cursor_position);
+                .map_or(iced::Point::ORIGIN, |s| s.view.cursor_position);
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(at));
             self.event(&frame, cursor);
             let moving = self
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.view_animation.is_some() || s.sketch_view_pending);
+                .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
             if !moving {
                 return;
             }

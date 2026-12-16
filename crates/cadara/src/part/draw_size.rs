@@ -58,7 +58,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.tool_state.sizes.clone())
+            .map_or_default(|s| s.tools.tool_state.sizes.clone())
     }
 
     pub(crate) fn update_draw_size(
@@ -152,9 +152,9 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if let Some(at) =
-                    sketch_mode::type_size(tool, &mut s.tool_state, index, value, &sketch)
+                    sketch_mode::type_size(tool, &mut s.tools.tool_state, index, value, &sketch)
                 {
-                    s.sketch_cursor = Some(at);
+                    s.tools.sketch_cursor = Some(at);
                 }
             });
     }
@@ -194,7 +194,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.tool_state.typed)
+            .map_or_default(|s| s.tools.tool_state.typed)
     }
 
     /// Enter while a size is held: places the shape, or types into a size still at 0. `None` while none is held.
@@ -220,7 +220,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(out) = sketch_mode::place_at_cursor(tool, &mut s.tool_state, &sketch) {
+                if let Some(out) =
+                    sketch_mode::place_at_cursor(tool, &mut s.tools.tool_state, &sketch)
+                {
                     if out.finished {
                         s.outbox.replace(ViewRequest::ToolDone);
                     }
@@ -248,8 +250,9 @@ impl PartWorkspace {
     /// Where the view shows the sketch point `at`.
     pub(crate) fn sketch_to_screen(cx: &ViewCx<'_>, at: Point2D) -> Option<iced::Point> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let world = state.last_sketch_frame.as_ref()?.lift(at);
+        let world = state.view.last_sketch_frame.as_ref()?.lift(at);
         state
+            .view
             .camera
             .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())
     }
@@ -345,19 +348,23 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let Some(frame) = &state.last_sketch_frame else {
+        let Some(frame) = &state.view.last_sketch_frame else {
             return vec![];
         };
         let bounds = cx.viewport.bounds();
-        let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
-        let covered =
-            dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
+        let covered = dimension_layout::covered_on_plane(
+            &state.view.camera,
+            frame,
+            &state.inbox.panel_covers,
+            bounds,
+        );
         dimension_layout::ruler_spots(
             rulers,
             world_per_px,
-            dimension_layout::pill_height_px(state.touch_density),
+            dimension_layout::pill_height_px(state.inbox.touch_density),
             &covered,
-            state.tool_state.size_side,
+            state.tools.tool_state.size_side,
         )
     }
 
@@ -375,7 +382,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| f64::from(s.camera.world_per_pixel(bounds.height.max(1.0))))?;
+            .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
         let layers = if dimension_layout::joined(&sizes, world_per_px) {
             self.joined_size_layer(cx, &sizes, world_per_px)
                 .into_iter()
@@ -445,9 +452,9 @@ impl PartWorkspace {
         world_per_px: f64,
     ) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let frame = state.last_sketch_frame.as_ref()?;
+        let frame = state.view.last_sketch_frame.as_ref()?;
         let first = sizes.first()?.origin;
-        let corner = state.tool_state.cursor.map_or(first, |c| c.pos);
+        let corner = state.tools.tool_state.cursor.map_or(first, |c| c.pos);
         let numbers: Vec<String> = sizes
             .iter()
             .map(|s| Self::value_text(cx, Unit::Millimeter, s.value))
@@ -459,15 +466,19 @@ impl PartWorkspace {
         let width = (dimension_layout::pill_width(&label)
             + typing.map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
         let bounds = cx.viewport.bounds();
-        let covered =
-            dimension_layout::covered_on_plane(&state.camera, frame, &state.panel_covers, bounds);
+        let covered = dimension_layout::covered_on_plane(
+            &state.view.camera,
+            frame,
+            &state.inbox.panel_covers,
+            bounds,
+        );
         let spot = dimension_layout::joined_spot(
             first,
             corner,
             world_per_px,
             (
                 f64::from(width),
-                dimension_layout::pill_height_px(state.touch_density),
+                dimension_layout::pill_height_px(state.inbox.touch_density),
             ),
             &covered,
         );
@@ -539,7 +550,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| {
-                let world_per_px = s.camera.world_per_pixel(bounds.height.max(1.0));
+                let world_per_px = s.view.camera.world_per_pixel(bounds.height.max(1.0));
                 dimension_layout::joined(&live, f64::from(world_per_px))
             });
         let sizes: Vec<String> = live

@@ -361,7 +361,7 @@ fn sketch_over_holes(table: &mut Table, loaded: &Loaded, data: DataId) {
     scene.redraw();
     scene.with_state(ModelingViewportState::look_at_sketch);
     scene.redraw();
-    let camera = scene.state().camera.clone();
+    let camera = scene.state().view.camera.clone();
     let points: Vec<Point> = (0..10)
         .flat_map(|i| (0..10).map(move |j| (i, j)))
         .filter_map(|(i, j)| {
@@ -375,7 +375,7 @@ fn sketch_over_holes(table: &mut Table, loaded: &Loaded, data: DataId) {
         .iter()
         .filter(|p| {
             scene.moved(**p);
-            !scene.state().tool_state.model.0.is_empty()
+            !scene.state().tools.tool_state.model.0.is_empty()
         })
         .count();
     eprintln!(
@@ -683,7 +683,7 @@ impl Scene {
     /// Screen points over the model's box on screen, `columns` by `rows`.
     fn grid(&self, columns: u16, rows: u16) -> Vec<Point> {
         let state = self.state();
-        let Some((min, max)) = state.scene_bounds else {
+        let Some((min, max)) = state.view.scene_bounds else {
             return Vec::new();
         };
         let corners: Vec<glam::Vec3> = (0..8)
@@ -695,7 +695,7 @@ impl Scene {
                 )
             })
             .collect();
-        let Some(screen) = state.camera.screen_box(&corners, VIEW) else {
+        let Some(screen) = state.view.camera.screen_box(&corners, VIEW) else {
             return Vec::new();
         };
         let mut points = Vec::new();
@@ -725,7 +725,7 @@ fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         .iter()
         .filter(|p| {
             scene.moved(**p);
-            scene.state().hovered.is_some()
+            scene.state().view.hovered.is_some()
         })
         .count();
     eprintln!(
@@ -743,7 +743,7 @@ fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         })
         .collect();
     table.add(format!("view {name}: click"), clicks);
-    scene.with_state(|s| s.selected.clear());
+    scene.with_state(|s| s.view.selected.clear());
     scene.redraw();
     let mut boxes = Vec::new();
     let mut releases = Vec::new();
@@ -761,7 +761,7 @@ fn picking(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         releases.push(scene.button(mouse::Button::Left, false, end));
         scene.modifiers(keyboard::Modifiers::empty());
     }
-    let selected = scene.state().selected.len();
+    let selected = scene.state().view.selected.len();
     eprintln!("view {name}: box selection took {selected} picks");
     table.add(format!("view {name}: box select frame"), boxes);
     table.add(format!("view {name}: box select release"), releases);
@@ -1173,7 +1173,7 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
     for _ in 0..3 {
         scene.redraw();
     }
-    scene.with_state(|s| s.view_animation = None);
+    scene.with_state(|s| s.view.view_animation = None);
     let pos = {
         let point = sketch
             .points
@@ -1184,6 +1184,7 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
             .pos;
         scene
             .state()
+            .view
             .camera
             .world_to_screen([point.x, point.y, 0.0], VIEW)
             .expect("the dragged point is in view")
@@ -1196,7 +1197,7 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
         let at = Point::new(pos.x + 4.0 + f32::from(step), pos.y + f32::from(step) * 0.5);
         frames.push(scene.moved(at) + scene.redraw());
     }
-    let dragging = scene.state().point_drag.is_some();
+    let dragging = scene.state().tools.point_drag.is_some();
     let end = Point::new(
         pos.x + 4.0 + f32::from(steps),
         pos.y + f32::from(steps) * 0.5,

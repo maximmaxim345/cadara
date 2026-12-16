@@ -284,18 +284,19 @@ impl AssemblyWorkspace {
     /// The hovered snap's triad, the joint's snaps and axis, and the hovered joint row's snaps.
     pub(crate) fn snap_overlay<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let model = state.model.as_ref()?.0.clone();
+        let model = state.view.model.as_ref()?.0.clone();
         let projector = Projector {
-            camera: &state.camera,
+            camera: &state.view.camera,
             bounds: cx.viewport.bounds(),
         };
         let mut lines = Lines::default();
         let slide_arrow = |shows: &dyn Fn(&JointHandles) -> bool| {
-            let handles = state.joint_handles.filter(|h| shows(h))?;
-            handles.slide_arrow(&state.camera, projector.bounds, state.handle_scale())
+            let handles = state.inbox.joint_handles.filter(|h| shows(h))?;
+            handles.slide_arrow(&state.view.camera, projector.bounds, state.handle_scale())
         };
         if self.field.is_some() {
             if let Some(frame) = state
+                .view
                 .hovered_snap_pick
                 .as_ref()
                 .and_then(|pick| pick.frame(&model))
@@ -332,7 +333,7 @@ impl AssemblyWorkspace {
                 self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
             }
         }
-        if let (Some(drag), Some(built)) = (&state.part_drag, self.built(cx)) {
+        if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
             if let Freedom::Joint {
                 joint: id,
                 axis,
@@ -387,7 +388,7 @@ impl AssemblyWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|state| {
-                let drag = state.part_drag.as_ref()?;
+                let drag = state.tools.part_drag.as_ref()?;
                 matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id)
                     .then_some((drag.angle_deg, drag.offset))
             })
@@ -420,8 +421,8 @@ impl AssemblyWorkspace {
     pub(crate) fn snap_label<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         self.field?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let (point, _) = state.hovered_snap?;
-        let at = state.camera.world_to_screen(
+        let (point, _) = state.view.hovered_snap?;
+        let at = state.view.camera.world_to_screen(
             [point.at.x.into(), point.at.y.into(), point.at.z.into()],
             cx.viewport.bounds(),
         )?;
@@ -474,6 +475,7 @@ impl AssemblyWorkspace {
             })?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let at = state
+            .view
             .camera
             .world_to_screen([center.x, center.y, center.z], cx.viewport.bounds())?;
         let side = LOCK_PX * state.handle_scale();

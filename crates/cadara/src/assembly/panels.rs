@@ -15,6 +15,7 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::session::DraftItem;
 use icara::menu_item;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use uuid::Uuid;
 
@@ -47,16 +48,17 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.selected_parts.len() > 1)
+            .is_some_and(|s| s.view.selected_parts.len() > 1)
     }
 
     /// The one instance selected as a whole part in the view or in its row.
     pub(crate) fn selected_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let instances = Self::assembly(cx).instances();
-        let part = match state.selected_parts[..] {
+        let part = match state.view.selected_parts[..] {
             [part] => Some(part),
             [] => state
+                .view
                 .selected
                 .iter()
                 .find(|p| p.name.tag == modeling_module::topo::name::NameTag::Inserted)
@@ -69,7 +71,7 @@ impl AssemblyWorkspace {
     /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let view_selects = !state.selected_parts.is_empty() || !state.selected.is_empty();
+        let view_selects = !state.view.selected_parts.is_empty() || !state.view.selected.is_empty();
         self.selected_joint.filter(|id| {
             !view_selects && Self::draft(cx).is_none() && Self::assembly(cx).joint(*id).is_some()
         })
@@ -80,9 +82,9 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.pick_mode == PickMode::Normal {
-                    s.selected.clear();
-                    s.selected_parts = instance.into_iter().collect();
+                if s.inbox.pick_mode == PickMode::Normal {
+                    s.view.selected = Shared::default();
+                    s.view.selected_parts = instance.into_iter().collect();
                 }
             });
     }
@@ -194,7 +196,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.selected_parts.clone());
+            .map_or_default(|s| s.view.selected_parts.clone());
         let mut rows = column![];
         let instances = Self::instances(cx);
         if instances.is_empty() && Self::assembly(cx).parts().is_empty() {

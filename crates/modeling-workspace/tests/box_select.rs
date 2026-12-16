@@ -141,7 +141,11 @@ impl View {
 
     fn state(&self) -> ModelingViewportState {
         ModelingViewportState {
-            camera: self.camera.clone(),
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: self.camera.clone(),
+                ..Default::default()
+            }
+            .into(),
             ..ModelingViewportState::default()
         }
     }
@@ -247,7 +251,14 @@ fn command_drag(from: iced::Point, to: iced::Point) -> Vec<(iced::Event, iced::P
 }
 
 fn counts(state: &ModelingViewportState) -> (usize, usize) {
-    let of = |kind| state.selected.iter().filter(|p| p.kind == kind).count();
+    let of = |kind| {
+        state
+            .view
+            .selected
+            .iter()
+            .filter(|p| p.kind == kind)
+            .count()
+    };
     (of(SubshapeKind::Face), of(SubshapeKind::Edge))
 }
 
@@ -273,7 +284,7 @@ fn a_box_dragged_left_also_takes_what_it_crosses() {
         view.state(),
         &command_drag(iced::Point::new(max.x, top.y), to),
     );
-    assert!(crossing.selected.iter().any(|p| matches!(
+    assert!(crossing.view.selected.iter().any(|p| matches!(
         p.name.tag,
         NameTag::ExtrudeCap {
             side: CapSide::End,
@@ -284,7 +295,11 @@ fn a_box_dragged_left_also_takes_what_it_crosses() {
         view.state(),
         &command_drag(iced::Point::new(min.x, top.y), to),
     );
-    assert!(window.selected.is_empty(), "{:?}", window.selected);
+    assert!(
+        window.view.selected.is_empty(),
+        "{:?}",
+        window.view.selected
+    );
 }
 
 #[test]
@@ -333,9 +348,12 @@ fn a_press_dragged_before_the_hold_fills_pans() {
             (mouse(Mouse::ButtonReleased(Button::Left)), to),
         ],
     );
-    assert!(dragged.box_drag.is_none());
-    assert_eq!(dragged.selected, picked.selected);
-    assert_ne!(dragged.camera.target, picked.camera.target, "the drag pans");
+    assert!(dragged.tools.box_drag.is_none());
+    assert_eq!(dragged.view.selected, picked.view.selected);
+    assert_ne!(
+        dragged.view.camera.target, picked.view.camera.target,
+        "the drag pans"
+    );
 }
 
 #[test]
@@ -343,15 +361,19 @@ fn a_held_press_on_a_face_a_points_field_takes_picks_it() {
     let view = View::new();
     let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
     let state = ModelingViewportState {
-        pick_mode: PickMode::Points,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Points,
+            ..(*view.state().inbox).clone()
+        }
+        .into(),
         ..view.state()
     };
     let held = view.run(state, &held_drag(top, top));
-    assert!(held.box_drag.is_none());
+    assert!(held.tools.box_drag.is_none());
     assert!(
-        matches!(held.picked_points.as_slice(), [PointPick::Face { .. }]),
+        matches!(held.view.picked_points.as_slice(), [PointPick::Face { .. }]),
         "{:?}",
-        held.picked_points
+        held.view.picked_points
     );
 }
 
@@ -361,20 +383,38 @@ fn a_command_drag_on_a_face_boxes_in_a_field_taking_several_picks() {
     let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
     let (_, max) = view.around(20.0);
     let state = ModelingViewportState {
-        pick_mode: PickMode::Edges,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Edges,
+            ..(*view.state().inbox).clone()
+        }
+        .into(),
         ..view.state()
     };
     let boxed = view.run(state.clone(), &command_drag(top, max));
-    assert_eq!(boxed.camera.target, state.camera.target, "the drag boxes");
-    assert!(!boxed.selected.is_empty());
+    assert_eq!(
+        boxed.view.camera.target, state.view.camera.target,
+        "the drag boxes"
+    );
+    assert!(!boxed.view.selected.is_empty());
     let single = ModelingViewportState {
-        pick_mode: PickMode::Faces,
-        single_pick: true,
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::Faces,
+            single_pick: true,
+            ..(*view.state().inbox).clone()
+        }
+        .into(),
         ..view.state()
     };
     let panned = view.run(single.clone(), &command_drag(top, max));
-    assert!(panned.selected.is_empty(), "{:?}", panned.selected);
-    assert_ne!(panned.camera.target, single.camera.target, "the drag pans");
+    assert!(
+        panned.view.selected.is_empty(),
+        "{:?}",
+        panned.view.selected
+    );
+    assert_ne!(
+        panned.view.camera.target, single.view.camera.target,
+        "the drag pans"
+    );
 }
 
 const DATUM: u128 = 300;
@@ -424,7 +464,7 @@ fn a_held_press_on_a_datum_draws_a_box() {
     let view = View::of(slab_under_a_datum(), BOUNDS);
     let from = datum_only(&view);
     let state = view.run(view.state(), &held_drag(from, across(&view, from)));
-    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.tools.pick_list);
 }
 
 #[test]
@@ -475,5 +515,5 @@ fn a_finger_held_on_a_datum_at_phone_size_draws_a_box() {
             ),
         ],
     );
-    assert_ne!(counts(&state), (0, 0), "{:?}", state.pick_list);
+    assert_ne!(counts(&state), (0, 0), "{:?}", state.tools.pick_list);
 }

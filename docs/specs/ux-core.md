@@ -288,7 +288,7 @@ only navigate once a pen was seen".
   while a plain press on it picks. A field taking one pick
   (`PickField::takes_one`, `single_pick`) draws no box.
 - The Select button's menu has `Box select` (`AnalysisMessage::BoxSelect`,
-  `msg boxselect`, `ModelingViewportState::box_next`). Like Select it
+  `msg boxselect`, `Inbox::box_next`). Like Select it
   disarms the armed tool. Once chosen, the next drag draws a box from
   wherever it starts, also on a curve, a handle or a part, and Select
   returns after it. Arming a sketch tool or opening Measure, Section, the

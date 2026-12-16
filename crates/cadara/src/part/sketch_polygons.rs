@@ -55,7 +55,7 @@ impl PartWorkspace {
         let sides = cx.shared.polygon_sides.unwrap_or(DEFAULT_SIDES);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.polygon_sides = sides);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.polygon_sides = sides);
     }
 
     /// Makes the side count of a polygon the tool drew the next polygon's, for the user.
@@ -89,7 +89,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.edit_hit);
+            .and_then(|s| s.tools.edit_hit);
         let Some((_, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
         };
@@ -158,7 +158,9 @@ impl PartWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear();
+            });
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(
             cx,
@@ -252,7 +254,7 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.highlighted.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted.clear());
     }
 
     /// Whether the open polygon dialog's polygon or typed text differ from what it opened with.
@@ -387,9 +389,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted = picks;
-                s.sketch_selection.clear();
-                s.sketch_boxed = false;
+                s.inbox.highlighted = picks;
+                s.tools.sketch_selection.clear();
+                s.tools.sketch_boxed = false;
             });
     }
 

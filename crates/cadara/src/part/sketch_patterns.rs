@@ -337,7 +337,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default()
             .into_iter()
@@ -398,7 +398,9 @@ impl PartWorkspace {
         self.selected_constraint = None;
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear();
+            });
         self.start_pattern_dialog(cx, id, pattern, layouts, None);
     }
 
@@ -577,10 +579,10 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted.clear();
-                s.sketch_region_curves = None;
-                s.sketch_curves_only = false;
-                s.sketch_region_hover.clear();
+                s.inbox.highlighted.clear();
+                s.inbox.sketch_region_curves = None;
+                s.inbox.sketch_curves_only = false;
+                s.tools.sketch_region_hover.clear();
             });
     }
 
@@ -614,8 +616,8 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.sketch_selection.clear();
-                    s.sketch_boxed = false;
+                    s.tools.sketch_selection.clear();
+                    s.tools.sketch_boxed = false;
                 });
             return;
         };
@@ -666,8 +668,8 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 (
-                    std::mem::take(&mut s.sketch_selection),
-                    std::mem::take(&mut s.sketch_boxed),
+                    std::mem::take(&mut s.tools.sketch_selection),
+                    std::mem::take(&mut s.tools.sketch_boxed),
                 )
             })
             .unwrap_or_default();
@@ -759,7 +761,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                std::mem::take(&mut s.sketch_selection)
+                std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
         for pick in selected {
@@ -810,12 +812,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.highlighted = picks;
+                s.inbox.highlighted = picks;
                 if region_curves.is_none() {
-                    s.sketch_region_hover.clear();
+                    s.tools.sketch_region_hover.clear();
                 }
-                s.sketch_region_curves = region_curves;
-                s.sketch_curves_only = curves_only;
+                s.inbox.sketch_region_curves = region_curves;
+                s.inbox.sketch_curves_only = curves_only;
             });
     }
 

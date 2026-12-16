@@ -11,14 +11,17 @@ pub(super) fn joint_handle_triangles(
     bounds: iced::Rectangle,
     state: &ModelingViewportState,
 ) -> Vec<ColorVertex> {
-    let Some(handles) = state.joint_handles else {
+    let Some(handles) = state.inbox.joint_handles else {
         return Vec::new();
     };
     let drag = state
+        .tools
         .part_drag
         .as_ref()
         .filter(|d| d.instance == handles.instance && d.handle.is_some());
-    let active = drag.and_then(|d| d.handle).or(state.joint_handle_hover);
+    let active = drag
+        .and_then(|d| d.handle)
+        .or(state.tools.joint_handle_hover);
     let turned = match (drag, handles.motion) {
         (Some(drag), PartMotion::Joint { angle_deg, .. }) => {
             #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]

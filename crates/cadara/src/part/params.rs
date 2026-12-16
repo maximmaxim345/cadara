@@ -29,6 +29,7 @@ use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
@@ -506,7 +507,7 @@ impl PartWorkspace {
         let view_datum = state
             .as_ref()
             .filter(|_| face_plane.is_none() && kind == StepKind::Sketch)
-            .and_then(|state| state.selected_datums.first().copied())
+            .and_then(|state| state.view.selected_datums.first().copied())
             .map(SketchPlane::Datum);
         let preselection = self.preselection(&cx.read());
         self.body_selected = None;
@@ -525,9 +526,9 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if face_plane.is_some() {
-                    s.selected.clear();
+                    s.view.selected = Shared::default();
                 }
-                s.selected_datums.clear();
+                s.view.selected_datums.clear();
             });
         if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
             (held.or(view_datum), kind)
@@ -666,7 +667,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.value_drag.is_some());
+            .is_some_and(|s| s.tools.value_drag.is_some());
         if Self::session(&cx.read()).handle_drag != dragging {
             Self::commit_session(cx, SessionChange::SetHandleDrag(dragging));
         }
@@ -777,7 +778,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| {
-                s.selected
+                s.view
+                    .selected
                     .iter()
                     .filter(|p| p.kind == modeling_module::topo::name::SubshapeKind::Face)
                     .filter(|p| p.name.tag != NameTag::Inserted)
@@ -1073,6 +1075,6 @@ impl PartWorkspace {
         });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.preview = preview);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.preview = preview);
     }
 }

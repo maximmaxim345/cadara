@@ -173,11 +173,11 @@ impl PartWorkspace {
         let model = Self::shown_model(cx).map(|m| Arc::downgrade(&m));
         let key = (
             pick_snapshot(&state),
-            state.sketch_selection.clone(),
+            state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
             self.tree_selected,
-            state.held_plane.clone(),
-            state.show_free,
+            state.inbox.held_plane.clone(),
+            state.tools.show_free,
             self.dimension_unreadable(cx),
         );
         let mut cache = self.suggestion_cache.borrow_mut();
@@ -204,16 +204,16 @@ impl PartWorkspace {
             bar.picks = picks;
             bar.suggestions.clear();
         }
-        if bar.done.is_none() && state.show_free && state.sketch_selection.is_empty() {
+        if bar.done.is_none() && state.tools.show_free && state.tools.sketch_selection.is_empty() {
             bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
         }
-        bar.busy = state.dragging
-            || state.tool_drag
-            || state.value_drag.is_some()
-            || state.manipulator_drag.is_some()
-            || state.point_drag.is_some()
-            || state.curve_drag.is_some()
-            || state.dimension_drag.is_some();
+        bar.busy = state.view.dragging
+            || state.tools.tool_drag
+            || state.tools.value_drag.is_some()
+            || state.tools.manipulator_drag.is_some()
+            || state.tools.point_drag.is_some()
+            || state.tools.curve_drag.is_some()
+            || state.tools.dimension_drag.is_some();
         Some(bar)
     }
 
@@ -250,7 +250,7 @@ impl PartWorkspace {
             SketchTool::Select => None,
             SketchTool::Constrain(kind) => {
                 let sketch = Self::model_picks(cx).onto(&sketch);
-                let picks = &state.constraint_picks;
+                let picks = &state.tools.constraint_picks;
                 let prompt = constrain::prompt(kind, &sketch, picks);
                 let prompt = prompt.split_once(": ").map_or(prompt.as_str(), |(_, p)| p);
                 let picked = picks.iter().map(|pick| PickChip {
@@ -279,7 +279,7 @@ impl PartWorkspace {
                 tool_name(tool).into(),
                 modeling_workspace::viewport::sketch_mode::next_click(
                     tool,
-                    state.tool_state.pending.len(),
+                    state.tools.tool_state.pending.len(),
                 )
                 .map(tap),
                 done,
@@ -297,7 +297,7 @@ impl PartWorkspace {
         });
         let sketch = Self::draft(cx)
             .filter(|d| Some(d.item.id) == Self::session(cx).active_sketch)
-            .filter(|_| state.sketch_selection.is_empty());
+            .filter(|_| state.tools.sketch_selection.is_empty());
         let (label, detail) = match sketch {
             Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
@@ -389,31 +389,39 @@ impl PartWorkspace {
                 (s.id == id && s.suppressed)
                     || (!s.suppressed && s.operation.referenced_steps().contains(&id))
             });
-            let (label, candidates) =
-                sketch_candidates(&sketch, &state.sketch_selection, used, state.show_free);
+            let (label, candidates) = sketch_candidates(
+                &sketch,
+                &state.tools.sketch_selection,
+                used,
+                state.tools.show_free,
+            );
             return Some((label, candidates));
         }
-        let sketch_picks = !state.picked_curves.is_empty() || !state.picked_points.is_empty();
-        let picked = !state.selected.is_empty() || !state.picked_regions.is_empty() || sketch_picks;
-        if !state.selected_datums.is_empty() {
+        let sketch_picks =
+            !state.view.picked_curves.is_empty() || !state.view.picked_points.is_empty();
+        let picked = !state.view.selected.is_empty()
+            || !state.view.picked_regions.is_empty()
+            || sketch_picks;
+        if !state.view.selected_datums.is_empty() {
             return Some(Self::datum_candidates(cx, state, picked));
         }
         if !picked {
             return Some(self.unpicked_candidates(cx, state));
         }
         let label = describe(state, false)?;
-        if !state.picked_regions.is_empty() {
+        if !state.view.picked_regions.is_empty() {
             return Some((label, region_candidates(cx, state)));
         }
-        if state.selected.is_empty() {
+        if state.view.selected.is_empty() {
             return Some((label, curve_candidates(state)));
         }
         let faces: Vec<&SelectedPick> = state
+            .view
             .selected
             .iter()
             .filter(|p| p.kind == SubshapeKind::Face)
             .collect();
-        let edges = state.selected.len() - faces.len();
+        let edges = state.view.selected.len() - faces.len();
         let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
         let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
             (1, 0) if faces[0].planar => vec![
@@ -467,17 +475,22 @@ impl PartWorkspace {
         others: bool,
     ) -> (String, Vec<Candidate>) {
         let label = || describe(state, false).unwrap_or_default();
-        let ([datum], false) = (state.selected_datums.as_slice(), others) else {
+        let ([datum], false) = (state.view.selected_datums.as_slice(), others) else {
             // Measure and Mirror take no sketch regions, curves or points.
-            let model_only = state.picked_regions.is_empty()
-                && state.picked_curves.is_empty()
-                && state.picked_points.is_empty();
-            let pair = model_only && state.selected.len() + state.selected_datums.len() == 2;
+            let model_only = state.view.picked_regions.is_empty()
+                && state.view.picked_curves.is_empty()
+                && state.view.picked_points.is_empty();
+            let pair =
+                model_only && state.view.selected.len() + state.view.selected_datums.len() == 2;
             // Faces of features and one plane mirror those features about it.
             let mirror = model_only
-                && state.selected_datums.len() == 1
-                && !state.selected.is_empty()
-                && state.selected.iter().all(|p| p.kind == SubshapeKind::Face);
+                && state.view.selected_datums.len() == 1
+                && !state.view.selected.is_empty()
+                && state
+                    .view
+                    .selected
+                    .iter()
+                    .all(|p| p.kind == SubshapeKind::Face);
             let candidates = [
                 mirror.then_some(Candidate::Preset(
                     StepKind::Pattern,
@@ -534,6 +547,7 @@ impl PartWorkspace {
     ) -> Option<(String, Vec<Candidate>)> {
         let step = Self::step(cx, id)?;
         let repair = state
+            .outbox
             .step_errors
             .iter()
             .find(|e| e.step == id)
@@ -623,7 +637,7 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         state: &ModelingViewportState,
     ) -> Option<Plane> {
-        match &state.held_plane {
+        match &state.inbox.held_plane {
             Some(PlaneCandidate::World(plane))
                 if self.origin_planes && self.plane_pick.is_none() && Self::draft(cx).is_none() =>
             {
@@ -637,8 +651,8 @@ impl PartWorkspace {
     fn circular_edge(cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
         let (Some(model), Some(pick), 1) = (
             Self::shown_model(cx),
-            state.selected.first(),
-            state.selected.len(),
+            state.view.selected.first(),
+            state.view.selected.len(),
         ) else {
             return false;
         };
@@ -790,7 +804,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.sketch_selection.push(extra);
+                        s.tools.sketch_selection.push(extra);
                     });
                 self.press_constraint(cx, kind);
             }
@@ -820,7 +834,7 @@ impl PartWorkspace {
                         .viewport
                         .state
                         .plugin_state::<ModelingViewportState>()?;
-                    let error = state.step_errors.iter().find(|e| e.step == id)?;
+                    let error = state.outbox.step_errors.iter().find(|e| e.step == id)?;
                     self.failed_input(&read, &error.error, &step)?.1
                 });
                 if let Some(repair) = repair {
@@ -857,8 +871,9 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.
 fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Candidate> {
-    let sketch = state.picked_regions.last().map(|(sketch, _)| *sketch);
+    let sketch = state.view.picked_regions.last().map(|(sketch, _)| *sketch);
     let one_sketch = state
+        .view
         .picked_regions
         .iter()
         .all(|(id, _)| Some(*id) == sketch);
@@ -884,10 +899,11 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
 /// Hole and Edit sketch for picked sketch curves and points.
 fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
     let mut sketches = state
+        .view
         .picked_curves
         .iter()
         .map(|(sketch, _)| Some(*sketch))
-        .chain(state.picked_points.iter().map(|p| match p {
+        .chain(state.view.picked_points.iter().map(|p| match p {
             PointPick::Sketch { sketch, .. } => Some(*sketch),
             PointPick::Face { .. } => None,
         }));

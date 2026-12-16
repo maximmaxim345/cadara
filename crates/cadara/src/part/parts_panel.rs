@@ -75,6 +75,7 @@ impl PartWorkspace {
             return;
         };
         let hidden: Vec<BodyId> = state
+            .view
             .picked_bodies
             .iter()
             .filter(|body| Self::part_hidden(cx, &PartId::Body((*body).clone())))
@@ -86,7 +87,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_bodies.retain(|body| !hidden.contains(body));
+                s.view.picked_bodies.retain(|body| !hidden.contains(body));
             });
     }
 
@@ -126,7 +127,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.parts.clone())
+            .map_or_default(|s| s.outbox.parts.clone())
     }
 
     /// Whether `part` is the only one shown of several parts.
@@ -282,17 +283,19 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        if state.pick_mode == PickMode::Measure {
-            return state.picked_bodies.clone();
+        if state.inbox.pick_mode == PickMode::Measure {
+            return state.view.picked_bodies.clone();
         }
         let Some(model) = state
+            .view
             .model
             .as_ref()
-            .filter(|_| state.pick_mode == PickMode::Normal)
+            .filter(|_| state.inbox.pick_mode == PickMode::Normal)
         else {
             return Vec::new();
         };
         state
+            .view
             .selected
             .iter()
             .filter_map(|pick| {

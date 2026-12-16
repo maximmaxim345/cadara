@@ -78,8 +78,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_mode = PickMode::Calibrate;
-                s.calibration = Some(Calibration::new(frame));
+                s.inbox.pick_mode = PickMode::Calibrate;
+                s.tools.calibration = Some(Calibration::new(frame));
             });
     }
 
@@ -88,9 +88,9 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.calibration = None;
-                if s.pick_mode == PickMode::Calibrate {
-                    s.pick_mode = PickMode::Off;
+                s.tools.calibration = None;
+                if s.inbox.pick_mode == PickMode::Calibrate {
+                    s.inbox.pick_mode = PickMode::Off;
                 }
             });
     }
@@ -104,7 +104,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.pick_mode == PickMode::Calibrate);
+            .is_some_and(|s| s.inbox.pick_mode == PickMode::Calibrate);
         if self.calibration.is_some() && !(drafting_image && view_calibrates) {
             self.end_calibration(cx);
         }
@@ -119,7 +119,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.calibration.as_ref()?.measured());
+            .and_then(|s| s.tools.calibration.as_ref()?.measured());
         if let Some(measured) = measured {
             let text = Self::value_text(cx, Unit::Millimeter, measured);
             if let Some(calibration) = &mut self.calibration {
@@ -143,7 +143,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
-                let calibration = s.calibration.as_ref()?;
+                let calibration = s.tools.calibration.as_ref()?;
                 Some((*calibration.points.first()?, calibration.measured()?))
             })
             .filter(|(_, measured)| *measured > 1e-9)
@@ -273,7 +273,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
+                s.inbox.picked_image = (!stored).then(|| (image, std::sync::Arc::from(bytes)));
             });
         let operation = ModelingOperation::ReferenceImage(ReferenceImage {
             image,
@@ -309,7 +309,7 @@ impl PartWorkspace {
             return None;
         };
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let (id, bytes) = state.picked_image.as_ref()?;
+        let (id, bytes) = state.inbox.picked_image.as_ref()?;
         (*id == image.image).then(|| bytes.to_vec())
     }
 
@@ -322,11 +322,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.picked_image
+                if s.inbox
+                    .picked_image
                     .as_ref()
                     .is_some_and(|(id, _)| Some(*id) != drafted)
                 {
-                    s.picked_image = None;
+                    s.inbox.picked_image = None;
                 }
             });
     }
@@ -358,7 +359,7 @@ impl PartWorkspace {
     /// The walked plane of image `step`, `None` while it has none.
     fn image_frame(cx: &ViewCx<'_>, step: uuid::Uuid) -> Option<ResolvedFrame> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let model = state.model.as_ref()?;
+        let model = state.view.model.as_ref()?;
         let (_, placed) = model.0.images.iter().find(|(id, _)| *id == step)?;
         Some(placed.frame.clone())
     }
@@ -368,7 +369,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.scene_bounds)
+            .and_then(|s| s.view.scene_bounds)
             .map(|(min, max)| f64::from((max - min).max_element()))
             .filter(|width| *width > 1e-6)
             .unwrap_or(EMPTY_SCENE_WIDTH)

@@ -9,6 +9,7 @@ use crate::part::{Cx, PartWorkspace, ViewCx};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SessionChange;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::value_handle::SelectionTool;
 use std::collections::BTreeSet;
@@ -18,7 +19,7 @@ use workspace::Read;
 /// A drag on the selection's handle, with the selection it started from.
 #[derive(Debug)]
 pub struct SelectionDrag {
-    selected: BTreeSet<SelectedPick>,
+    selected: Shared<BTreeSet<SelectedPick>>,
     regions: Vec<(Uuid, RegionRef)>,
     /// The drag rests at zero, so its release drops the draft.
     at_zero: bool,
@@ -57,7 +58,7 @@ impl PartWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.handle_offer = offer);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.handle_offer = offer);
     }
 
     /// Opens the draft of `tool` on the first value away from zero and sets its first number to `value`.
@@ -73,7 +74,7 @@ impl PartWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .map(|s| (s.selected.clone(), s.picked_regions.clone()))
+                .map(|s| (s.view.selected.clone(), s.view.picked_regions.clone()))
             else {
                 return;
             };
@@ -129,8 +130,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.selected = drag.selected;
-                s.picked_regions = drag.regions;
+                s.view.selected = drag.selected;
+                s.view.picked_regions = drag.regions;
             });
     }
 
@@ -231,14 +232,18 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.knob_draft.is_some_and(|(step, _)| Some(step) == drafted))
+            .is_some_and(|s| {
+                s.tools
+                    .knob_draft
+                    .is_some_and(|(step, _)| Some(step) == drafted)
+            })
     }
 
     /// The Fillet or Chamfer switch: the kind stays from then on.
     pub(crate) fn pick_edge_kind(&mut self, cx: &mut Cx<'_>, kind: StepKind) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.knob_draft = None);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.knob_draft = None);
         self.convert_edge_step(cx, kind == StepKind::Chamfer, None);
         self.load_numbers();
     }

@@ -31,7 +31,7 @@ enum BoxLayer {
 pub fn overlay<'a, M: 'a>(viewport: &viewport::Viewport) -> Option<iced::Element<'a, M>> {
     let now = iced::time::Instant::now();
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
-    let layer = match (&state.box_drag, state.box_hold) {
+    let layer = match (&state.tools.box_drag, state.tools.box_hold) {
         (Some(drag), _) => BoxLayer::Box {
             from: drag.from,
             to: drag.to,
@@ -63,7 +63,9 @@ pub fn cancel_box(viewport: &viewport::Viewport) -> bool {
 pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| std::mem::take(&mut s.box_next))
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            std::mem::take(&mut s.inbox.box_next)
+        })
         .unwrap_or_default()
 }
 
@@ -72,14 +74,14 @@ pub fn waiting(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .plugin_state::<ModelingViewportState>()
-        .is_some_and(|s| s.box_next)
+        .is_some_and(|s| s.inbox.box_next)
 }
 
 /// The box state of `state` for the debug driver's `dump`.
 #[cfg(debug_driver)]
 pub fn dump(state: &ModelingViewportState) -> String {
     let now = iced::time::Instant::now();
-    let drag = state.box_drag.as_ref().map(|drag| {
+    let drag = state.tools.box_drag.as_ref().map(|drag| {
         let picks = &drag.picks;
         format!(
             "{:?} crossing={} picks={} parts={} sketch={} regions={} curves={} points={}",
@@ -95,8 +97,9 @@ pub fn dump(state: &ModelingViewportState) -> String {
     });
     format!(
         "debug dump box: next={} hold={:?} drag={drag:?}",
-        state.box_next,
+        state.inbox.box_next,
         state
+            .tools
             .box_hold
             .map(|hold| (hold.from, hold.empty, hold.armed(now))),
     )

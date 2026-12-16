@@ -101,14 +101,14 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.part_motions != motions {
-                    s.part_motions = motions;
+                if s.inbox.part_motions != motions {
+                    s.inbox.part_motions = motions;
                 }
                 if handles.is_none() {
-                    s.joint_handle_hover = None;
+                    s.tools.joint_handle_hover = None;
                 }
-                if s.joint_handles != handles {
-                    s.joint_handles = handles;
+                if s.inbox.joint_handles != handles {
+                    s.inbox.joint_handles = handles;
                 }
             });
     }
@@ -177,7 +177,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.part_drag.as_ref().map(|d| (d.instance, d.motion))
+                s.tools.part_drag.as_ref().map(|d| (d.instance, d.motion))
             })
             .flatten()
             .is_some_and(|(instance, started)| {
@@ -270,7 +270,7 @@ impl AssemblyWorkspace {
                         _ => None,
                     })
                     .pop();
-                (s.part_drag.clone(), dropped)
+                (s.tools.part_drag.clone(), dropped)
             })
             .unwrap_or_default();
         let shown = Self::session(&cx.read()).drag.clone();
@@ -341,7 +341,7 @@ impl AssemblyWorkspace {
     /// The dragged part's stored values beside the cursor.
     pub(crate) fn part_drag_label<'a, M: 'a>(cx: &ViewCx<'_>) -> Option<iced::Element<'a, M>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let drag = state.part_drag.as_ref()?;
+        let drag = state.tools.part_drag.as_ref()?;
         // The offset arrow's drag reads its value in the arrow's value box.
         if Self::draft(cx).is_some() {
             return None;
@@ -379,7 +379,7 @@ impl AssemblyWorkspace {
             }
         };
         let bounds = cx.viewport.bounds();
-        let at = state.cursor_position;
+        let at = state.view.cursor_position;
         Some(
             iced::widget::container(icara::tip(label))
                 .padding(iced::Padding {

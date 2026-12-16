@@ -92,7 +92,7 @@ pub fn sketch_world(viewport: &viewport::Viewport, point: Point2D) -> Result<[f6
     let frame = viewport
         .state
         .plugin_state::<ModelingViewportState>()
-        .and_then(|s| s.last_sketch_frame.clone())
+        .and_then(|s| s.view.last_sketch_frame.clone())
         .ok_or("no sketch is being edited")?;
     let world = frame.origin + frame.x_axis * point.x + frame.y_axis * point.y;
     Ok([world.x, world.y, world.z])
@@ -105,6 +105,7 @@ pub fn on_screen(viewport: &viewport::Viewport, world: [f64; 3]) -> Result<iced:
         .plugin_state::<ModelingViewportState>()
         .ok_or("the view has not drawn yet")?;
     state
+        .view
         .camera
         .world_to_screen(world, viewport.bounds())
         .ok_or_else(|| "the point lies outside the camera's depth range".into())
@@ -115,13 +116,13 @@ pub fn aim(viewport: &viewport::Viewport, at: iced::Point, exact: Option<Point2D
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.driver_sketch_point =
+            s.tools.driver_sketch_point =
                 exact
-                    .zip(s.last_active_sketch)
+                    .zip(s.view.last_active_sketch)
                     .map(|(point, sketch)| DriverSketchPoint {
                         at,
                         point,
-                        camera: s.camera.clone(),
+                        camera: s.view.camera.clone(),
                         sketch,
                     });
         });

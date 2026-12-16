@@ -354,6 +354,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
+            .view
             .scene_bounds?;
         let side = (max - min)
             .to_array()

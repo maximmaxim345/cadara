@@ -96,7 +96,7 @@ fn scene_aspect(viewport: &viewport::Viewport) -> f32 {
         .state
         .plugin_state::<ModelingViewportState>()
         .and_then(|state| {
-            let (min, max) = state.scene_bounds?;
+            let (min, max) = state.view.scene_bounds?;
             let corners = (0..8).map(|i| {
                 glam::Vec3::select(
                     glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
@@ -113,7 +113,7 @@ fn scene_aspect(viewport: &viewport::Viewport) -> f32 {
                     });
                 high - low
             };
-            let aspect = extent(state.camera.right()) / extent(state.camera.up());
+            let aspect = extent(state.view.camera.right()) / extent(state.view.camera.up());
             (aspect.is_finite() && aspect > 0.0).then_some(aspect)
         })
         .unwrap_or(SCENE_ASPECT)
@@ -148,11 +148,11 @@ pub fn sync_free_frame(
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.free_frame = frame;
-            s.view_size = bounds.size();
-            s.top_inset = layout.top + layout.safe_area.top;
-            s.right_inset = layout.safe_area.right;
-            s.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
+            s.inbox.free_frame = frame;
+            s.inbox.view_size = bounds.size();
+            s.inbox.top_inset = layout.top + layout.safe_area.top;
+            s.inbox.right_inset = layout.safe_area.right;
+            s.inbox.small_view_cube = layout.cube < VIEW_CUBE_SIZE;
         });
 }
 
@@ -163,11 +163,11 @@ pub fn animating(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.view_animation.is_some()
-                || s.sketch_follow.is_some()
-                || s.recognizer.waiting()
-                || s.point_drag.as_ref().is_some_and(|d| d.settling)
-                || (s.pivot_dot.is_some() && !s.pivot.is_some_and(|p| p.held))
+            s.view.view_animation.is_some()
+                || s.view.sketch_follow.is_some()
+                || s.view.recognizer.waiting()
+                || s.tools.point_drag.as_ref().is_some_and(|d| d.settling)
+                || (s.view.pivot_dot.is_some() && !s.view.pivot.is_some_and(|p| p.held))
         })
         .unwrap_or_default()
 }
@@ -312,7 +312,9 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
     // Panels not measured yet count as large as they can get.
     let (header, column) = viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| (s.header_height, s.column_height))
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+            (s.inbox.header_height, s.inbox.column_height)
+        })
         .unwrap_or_default();
     let header = if header > 0.0 {
         header.min(layout.top)
@@ -464,7 +466,7 @@ fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout,
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// Shows the saved `view`, and in a smaller window than it was saved in fits the scene clear
@@ -495,7 +497,7 @@ pub fn request_fit(
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// Asks the viewport to bring the moved part back beside the dialog once `draft` builds, if it
@@ -516,7 +518,7 @@ pub fn request_moved_fit(
     };
     viewport
         .state
-        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+        .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.fit_if_covered = Some(fit));
 }
 
 /// The dialog on screen, framing the scene beside it once its height is known and when it closes.
@@ -626,7 +628,7 @@ pub fn drag_label<'a, M: 'a>(
     units: Units,
 ) -> Option<iced::Element<'a, M>> {
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
-    let drag = state.manipulator_drag.as_ref()?;
+    let drag = state.tools.manipulator_drag.as_ref()?;
     let unit = match drag.handle {
         Handle::Ring(_) => Unit::Degree,
         Handle::Arrow(_) | Handle::Center => Unit::Millimeter,
@@ -640,7 +642,7 @@ pub fn drag_label<'a, M: 'a>(
         _ => format!("{sign}{value} {}", units.length.suffix()),
     };
     let bounds = viewport.bounds();
-    let at = state.cursor_position;
+    let at = state.view.cursor_position;
     Some(
         iced::widget::container(icara::tip(label))
             .padding(iced::Padding {

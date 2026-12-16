@@ -7,6 +7,7 @@ use super::plane_pick::PlaneCandidate;
 use super::state::SelectedPick;
 use super::value_handle::ValueDragged;
 use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
+use modeling_module::persistent_data::{StepError, StepNote, StepWarning};
 use modeling_module::topo::name::{CurveFragmentKey, TopoName};
 use uuid::Uuid;
 
@@ -57,42 +58,61 @@ pub enum ViewRequest {
     AnimationStopped,
 }
 
-/// The requests the view made since the application last took them, in the order it made them.
+/// The requests the view made since the application last took them, in the order it made them,
+/// and what the last build reported to the application.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Outbox(Vec<ViewRequest>);
+pub struct Outbox {
+    requests: Vec<ViewRequest>,
+    /// Walk errors of the last build, mirrored for the application.
+    pub step_errors: Vec<StepError>,
+    /// The constraints that over define the edited sketch, mirrored for the application.
+    pub sketch_conflicts: Vec<Uuid>,
+    /// Walk warnings of the last build, mirrored for the application.
+    pub step_warnings: Vec<StepWarning>,
+    /// Walk notes of the last build, mirrored for the application.
+    pub step_notes: Vec<StepNote>,
+    /// One face of each step in the last build, for picking steps from the timeline.
+    pub step_faces: super::shared::Shared<Vec<SelectedPick>>,
+    /// Parts of the last build with the part number of bodies, for the Parts panel.
+    pub parts: Vec<(modeling_module::body::PartId, u32)>,
+    /// Sketches whose curves cross too often to show their regions.
+    pub regions_hidden: Vec<Uuid>,
+    /// A Scroll input the user chose here, for the application to apply to every tab.
+    pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
+}
 
 impl Outbox {
     /// Adds `request` after the waiting ones.
     pub fn push(&mut self, request: ViewRequest) {
-        self.0.push(request);
+        self.requests.push(request);
     }
 
     /// Puts `request` in place of the waiting requests of its kind, so at most one of them waits.
     pub fn replace(&mut self, request: ViewRequest) {
         let kind = std::mem::discriminant(&request);
-        self.0
+        self.requests
             .retain(|waiting| std::mem::discriminant(waiting) != kind);
-        self.0.push(request);
+        self.requests.push(request);
     }
 
     /// Drops the waiting requests `kind` matches, returning whether any waited.
     pub fn withdraw(&mut self, kind: impl Fn(&ViewRequest) -> bool) -> bool {
-        let before = self.0.len();
-        self.0.retain(|waiting| !kind(waiting));
-        self.0.len() != before
+        let before = self.requests.len();
+        self.requests.retain(|waiting| !kind(waiting));
+        self.requests.len() != before
     }
 
     /// Removes the waiting requests `pick` reads a value from and returns those values in order.
     pub fn take<T>(&mut self, mut pick: impl FnMut(&ViewRequest) -> Option<T>) -> Vec<T> {
         let mut taken = Vec::new();
-        self.0
+        self.requests
             .retain(|request| pick(request).map(|value| taken.push(value)).is_none());
         taken
     }
 
     /// The waiting requests, oldest first.
     pub fn iter(&self) -> std::slice::Iter<'_, ViewRequest> {
-        self.0.iter()
+        self.requests.iter()
     }
 }
 

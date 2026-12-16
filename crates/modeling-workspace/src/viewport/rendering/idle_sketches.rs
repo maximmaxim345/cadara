@@ -57,10 +57,11 @@ pub(super) fn idle_through_strokes(
         .enumerate()
         .filter(|(_, (step, _))| state.sees_through(*step))
         .map(|(i, id)| {
-            let stroke = if state.picked_curves.contains(id) {
+            let stroke = if state.view.picked_curves.contains(id) {
                 Stroke::Selected
-            } else if state.hovered_curve.as_ref() == Some(id)
+            } else if state.view.hovered_curve.as_ref() == Some(id)
                 || state
+                    .tools
                     .box_drag
                     .as_ref()
                     .is_some_and(|b| b.picks.curves.contains(id))
@@ -99,11 +100,12 @@ pub(super) fn idle_through_strokes(
 
 /// How a point of a shown sketch draws outside sketch mode, `None` when it draws nothing.
 fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) -> Option<Stroke> {
-    let picked = state.picked_points.iter().any(|p| {
+    let picked = state.view.picked_points.iter().any(|p| {
         matches!(p, crate::viewport::state::PointPick::Sketch { sketch, point }
             if *sketch == sketch_id && *point == point_id)
     });
     let boxed = state
+        .tools
         .box_drag
         .as_ref()
         .is_some_and(|b| b.picks.points.contains(&(sketch_id, point_id)));
@@ -111,7 +113,7 @@ fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) 
         Some(Stroke::Selected)
     } else if boxed {
         Some(Stroke::Hovered)
-    } else if state.pick_mode == PickMode::Points {
+    } else if state.inbox.pick_mode == PickMode::Points {
         // A field picking sketch points shows every point it can take.
         Some(Stroke::Sketch)
     } else {
@@ -154,14 +156,16 @@ pub(super) fn idle_region_fills(
     let mut ranges = Vec::new();
     for (step, mesh) in &sketch.idle_regions {
         let picked = state
+            .view
             .picked_regions
             .iter()
             .any(|(s, r)| s == step && r.boundary == mesh.boundary);
         let hovered = state
+            .view
             .hovered_region
             .as_ref()
             .is_some_and(|(s, boundary)| s == step && *boundary == mesh.boundary);
-        let selected = state.selected_sketch == Some(*step);
+        let selected = state.view.selected_sketch == Some(*step);
         let fill = match (picked, hovered, selected) {
             (true, _, _) => Fill::Picked,
             (false, true, true) => Fill::HoveredShown,
@@ -200,10 +204,11 @@ pub(super) fn idle_pick_strokes(
 ) -> Option<StrokeBuffer> {
     let mut strokes: Vec<(Stroke, Vec<Segment>)> = Vec::new();
     for (i, id) in sketch.idle_curve_ids.iter().enumerate() {
-        let stroke = if state.picked_curves.contains(id) {
+        let stroke = if state.view.picked_curves.contains(id) {
             Stroke::Selected
-        } else if state.hovered_curve.as_ref() == Some(id)
+        } else if state.view.hovered_curve.as_ref() == Some(id)
             || state
+                .tools
                 .box_drag
                 .as_ref()
                 .is_some_and(|b| b.picks.curves.contains(id))
@@ -230,7 +235,7 @@ pub(super) fn idle_pick_strokes(
             }],
         ));
     }
-    for pick in &state.picked_points {
+    for pick in &state.view.picked_points {
         if let crate::viewport::state::PointPick::Face { at, .. } = pick {
             #[allow(clippy::cast_possible_truncation)]
             let at = glam::Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32);

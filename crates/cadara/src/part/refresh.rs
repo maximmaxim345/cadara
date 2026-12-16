@@ -135,7 +135,7 @@ impl PartWorkspace {
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.pick_list_offered = true;
+                s.inbox.pick_list_offered = true;
                 (
                     s.outbox.take(|request| match request {
                         ViewRequest::SketchChange(sketch, change) => {
@@ -209,8 +209,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.sketch_slice = slice;
-                s.snap_off = snap_off;
+                s.inbox.sketch_slice = slice;
+                s.inbox.snap_off = snap_off;
             });
         let covered =
             self.selected_step.is_some() || Self::session(&cx.read()).active_sketch.is_some();
@@ -265,11 +265,13 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.single_pick != single)
+            .is_some_and(|s| s.inbox.single_pick != single)
         {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.single_pick = single);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.single_pick = single;
+                });
         }
     }
 

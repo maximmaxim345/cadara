@@ -227,7 +227,7 @@ impl AssemblyWorkspace {
                 .interference_dump(|id| Self::instance_name(cx, id)),
         );
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
-        let model = state.as_ref().and_then(|s| s.model.clone());
+        let model = state.as_ref().and_then(|s| s.view.model.clone());
         let world = |snap: &Snap| {
             model
                 .as_ref()
@@ -332,39 +332,44 @@ impl AssemblyWorkspace {
             ));
         }
         if let Some(state) = &state {
-            if let Some(pick) = &state.hovered_snap_pick {
+            if let Some(pick) = &state.view.hovered_snap_pick {
                 let frame = model
                     .as_ref()
                     .and_then(|m| pick.frame(&m.0))
                     .map_or_else(|| "none".into(), |f| frame_text(&f));
                 let at = pick.point.at;
                 let distance = state
+                    .view
                     .camera
                     .world_to_screen(
                         [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
                         cx.viewport.bounds(),
                     )
-                    .map_or(f32::INFINITY, |p| p.distance(state.cursor_position));
+                    .map_or(f32::INFINITY, |p| p.distance(state.view.cursor_position));
                 lines.push(format!(
                     "debug dump hovered snap: {:?} pick={:?} lit={:?} dist={distance:.0} {frame}",
                     pick.point.kind,
                     pick.pick.kind,
-                    state.hovered.as_ref().map(|name| name.kind),
+                    state.view.hovered.as_ref().map(|name| name.kind),
                 ));
             }
             lines.push(crate::box_select::dump(state));
             lines.push(format!(
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
-                state.manipulator,
-                state.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
-                state.selected_parts,
-                state.scene_bounds,
-                state.free_frame,
+                state.inbox.manipulator,
+                state
+                    .tools
+                    .manipulator_drag
+                    .as_ref()
+                    .map(|d| (d.handle, d.value)),
+                state.view.selected_parts,
+                state.view.scene_bounds,
+                state.inbox.free_frame,
             ));
             lines.push(format!(
                 "debug dump part drag: draggable={} drag={:?}",
-                state.part_motions.len(),
-                state.part_drag.as_ref().map(|d| (
+                state.inbox.part_motions.len(),
+                state.tools.part_drag.as_ref().map(|d| (
                     d.instance,
                     d.angle_deg,
                     d.offset,
@@ -379,8 +384,8 @@ impl AssemblyWorkspace {
             ));
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
-                state.joint_handles.map(|h| h.instance),
-                state.joint_handle_hover,
+                state.inbox.joint_handles.map(|h| h.instance),
+                state.tools.joint_handle_hover,
                 self.held_selection(cx),
             ));
         }

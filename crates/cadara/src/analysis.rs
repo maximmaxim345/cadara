@@ -79,7 +79,7 @@ impl Analysis {
             viewport.state.with_plugin_state_mut(change);
         };
         if self.opens(message) {
-            state(|s| s.box_next = false);
+            state(|s| s.inbox.box_next = false);
         }
         self.view_menu = match message {
             AnalysisMessage::ToggleViewMenu => !self.view_menu,
@@ -101,7 +101,7 @@ impl Analysis {
                 viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.scroll_input_chosen = Some(input);
+                        s.outbox.scroll_input_chosen = Some(input);
                     });
             }
             AnalysisMessage::Section(message) => {
@@ -114,7 +114,7 @@ impl Analysis {
             }
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
-            AnalysisMessage::BoxSelect => state(|s| s.box_next = true),
+            AnalysisMessage::BoxSelect => state(|s| s.inbox.box_next = true),
             AnalysisMessage::ToggleProjection => state(ModelingViewportState::toggle_projection),
             AnalysisMessage::SetView(view) => {
                 viewport
@@ -229,7 +229,10 @@ impl Analysis {
         let (orthographic, scroll_input) = viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                (s.camera.is_orthographic(), s.recognizer.scroll_input())
+                (
+                    s.view.camera.is_orthographic(),
+                    s.view.recognizer.scroll_input(),
+                )
             })
             .unwrap_or_default();
         let touch_forced = crate::layout::touch_forced();

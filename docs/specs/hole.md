@@ -50,7 +50,7 @@ frames (sketch.md).
    0, so the center keeps its side of each edge (`held_center`). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
-   line from each to the center (`ModelingViewportState::held_edges`,
+   line from each to the center (`Inbox::held_edges`,
    `guide_lines`).
 4. Type: Simple, Counterbore or Countersink, as segment buttons.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",
@@ -86,7 +86,7 @@ frames (sketch.md).
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
-   `ModelingViewportState::handle_number`), but not while Centers picks:
+   `Inbox::handle_number`), but not while Centers picks:
    an arrow across the hole for the diameters,
    along its axis for the depths, and across the face from the edge for
    "From edge" distances. The value box names the number short where the

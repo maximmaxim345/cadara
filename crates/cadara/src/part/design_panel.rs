@@ -481,7 +481,7 @@ impl PartWorkspace {
         });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.selected_sketch = sketch);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.selected_sketch = sketch);
     }
 
     /// The parameters of the assembly this part sits inline in, as its numbers read them.
@@ -692,7 +692,11 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| {
                 let picked = picked_steps(&s);
-                (s.step_errors.clone(), s.step_warnings.clone(), picked)
+                (
+                    s.outbox.step_errors.clone(),
+                    s.outbox.step_warnings.clone(),
+                    picked,
+                )
             });
         let mut steps = Self::steps(cx);
         if let Some(draft) = &draft {
@@ -883,7 +887,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .is_some_and(|s| s.held_plane == Some(PlaneCandidate::Datum(step.id)))
+                    .is_some_and(|s| s.inbox.held_plane == Some(PlaneCandidate::Datum(step.id)))
             } else {
                 !drafting
                     && (self.tree_selected == Some(step.id)
@@ -908,21 +912,23 @@ impl PartWorkspace {
 
 /// The steps that made the faces, edges, regions, curves and datums selected in the view.
 fn picked_steps(state: &ModelingViewportState) -> Vec<Uuid> {
-    if state.pick_mode != PickMode::Normal {
+    if state.inbox.pick_mode != PickMode::Normal {
         return Vec::new();
     }
     let own = state
+        .view
         .selected
         .iter()
         .filter(|p| p.name.tag != NameTag::Inserted)
         .map(|p| p.name.step);
     let sketches = state
+        .view
         .picked_regions
         .iter()
         .map(|(sketch, _)| *sketch)
-        .chain(state.picked_curves.iter().map(|(sketch, _)| *sketch));
+        .chain(state.view.picked_curves.iter().map(|(sketch, _)| *sketch));
     own.chain(sketches)
-        .chain(state.selected_datums.iter().copied())
+        .chain(state.view.selected_datums.iter().copied())
         .collect()
 }
 

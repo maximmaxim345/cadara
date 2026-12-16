@@ -115,8 +115,8 @@ fn update(
 /// A view of 1000 x 600 px whose whole area is free.
 fn view() -> ModelingViewportState {
     let mut state = ModelingViewportState::default();
-    state.camera.set_aspect(BOUNDS.width, BOUNDS.height);
-    state.free_frame = Some(iced::Rectangle::new(
+    state.view.camera.set_aspect(BOUNDS.width, BOUNDS.height);
+    state.inbox.free_frame = Some(iced::Rectangle::new(
         iced::Point::ORIGIN,
         iced::Size::new(1.0, 1.0),
     ));
@@ -142,7 +142,7 @@ const PLATE: (Vec3, Vec3) = (Vec3::ZERO, Vec3::new(10.0, 10.0, 2.0));
 fn a_restored_view_stays_when_the_model_lands_after_an_empty_stand_in() {
     let mut state = view();
     let mut saved = state.clone();
-    saved.camera.set_view(StandardView::Top);
+    saved.view.camera.set_view(StandardView::Top);
     let saved = saved.saved_view();
     state.restore_view(&saved, Vec::new());
 
@@ -158,7 +158,7 @@ fn a_restored_view_stays_when_the_model_lands_after_an_empty_stand_in() {
 #[test]
 fn a_view_without_a_saved_one_frames_the_model_landing_after_an_empty_stand_in() {
     let mut framed = view();
-    framed.scene_bounds = Some(PLATE);
+    framed.view.scene_bounds = Some(PLATE);
     framed.fit_all();
 
     let state = land_late(view());

@@ -19,6 +19,7 @@ use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
 use super::section::Clip;
+use super::shared::Shared;
 use super::sketch_mode::{tessellate_entity, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
@@ -91,14 +92,15 @@ impl BoxMode {
         in_sketch_mode: bool,
         tool: SketchTool,
     ) -> Option<Self> {
-        if state.pick_list.is_some() {
+        if state.tools.pick_list.is_some() {
             return None;
         }
         if in_sketch_mode {
-            return (tool == SketchTool::Select && !state.single_pick).then_some(Self::Sketch);
+            return (tool == SketchTool::Select && !state.inbox.single_pick)
+                .then_some(Self::Sketch);
         }
-        match state.pick_mode {
-            _ if state.single_pick => None,
+        match state.inbox.pick_mode {
+            _ if state.inbox.single_pick => None,
             PickMode::Normal => Some(Self::Select),
             mode @ (PickMode::Edges
             | PickMode::Faces
@@ -174,7 +176,7 @@ impl BoxDrag {
         active: Option<(&Sketch, &ResolvedFrame)>,
         bounds: iced::Rectangle,
     ) -> Self {
-        let view = Projector::new(&state.camera, bounds);
+        let view = Projector::new(&state.view.camera, bounds);
         let clip = state.clip(mesh);
         let mut items = Vec::new();
         let grid = (mode.faces() || mode.edges()).then(|| Grid::new(&view, mesh, clip));
@@ -292,60 +294,62 @@ impl BoxDrag {
         let add = add || matches!(self.mode, BoxMode::Field(_));
         if self.mode == BoxMode::Sketch {
             if !add {
-                state.sketch_selection.clear();
+                state.tools.sketch_selection.clear();
             }
             for pick in picks.sketch {
-                if !state.sketch_selection.contains(&pick) {
-                    state.sketch_selection.push(pick);
+                if !state.tools.sketch_selection.contains(&pick) {
+                    state.tools.sketch_selection.push(pick);
                 }
             }
-            state.sketch_boxed = true;
+            state.tools.sketch_boxed = true;
             return;
         }
         if !add {
-            state.selected.clear();
-            state.selected_datums.clear();
-            state.selected_parts.clear();
-            state.selected_sketch = None;
-            state.picked_regions.clear();
-            state.picked_curves.clear();
+            state.view.selected = Shared::default();
+            state.view.selected_datums.clear();
+            state.view.selected_parts.clear();
+            state.view.selected_sketch = None;
+            state.view.picked_regions.clear();
+            state.view.picked_curves.clear();
         }
         if !picks.picks.is_empty() {
-            state.selected_parts.clear();
+            state.view.selected_parts.clear();
         }
         for pick in picks.picks {
             if !state
+                .view
                 .selected
                 .iter()
                 .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
             {
-                state.last_pick = Some(pick.name.clone());
-                state.selected.insert(pick);
+                state.view.last_pick = Some(pick.name.clone());
+                state.view.selected.insert(pick);
             }
         }
         for part in picks.parts {
-            if !state.selected_parts.contains(&part) {
-                state.selected_parts.push(part);
+            if !state.view.selected_parts.contains(&part) {
+                state.view.selected_parts.push(part);
             }
         }
         for (sketch, region) in picks.regions {
             if !state
+                .view
                 .picked_regions
                 .iter()
                 .any(|(s, r)| *s == sketch && r.key == region.key)
             {
-                state.picked_regions.push((sketch, region));
+                state.view.picked_regions.push((sketch, region));
             }
         }
         for curve in picks.curves {
-            if !state.picked_curves.contains(&curve) {
-                state.picked_curves.push(curve);
+            if !state.view.picked_curves.contains(&curve) {
+                state.view.picked_curves.push(curve);
             }
         }
         for (sketch, point) in picks.points {
             let pick = PointPick::Sketch { sketch, point };
-            if !state.picked_points.contains(&pick) {
-                state.picked_points.push(pick);
+            if !state.view.picked_points.contains(&pick) {
+                state.view.picked_points.push(pick);
             }
         }
     }

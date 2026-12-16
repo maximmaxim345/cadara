@@ -80,10 +80,11 @@ pub(super) fn manipulator_triangles(
     use crate::viewport::manipulator::{handles, Handle, CENTER_PX};
     let colors = [X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR].map(|c| [c[0], c[1], c[2], 1.0]);
     let active = state
+        .tools
         .manipulator_drag
         .as_ref()
         .map(|d| d.handle)
-        .or(state.manipulator_hover);
+        .or(state.tools.manipulator_hover);
     let at = manipulator.origin();
     let scale = state.manipulator_scale(manipulator);
     let unit = scale * camera.world_per_pixel_at(at, bounds.height);

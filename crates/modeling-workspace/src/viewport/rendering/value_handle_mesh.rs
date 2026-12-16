@@ -17,14 +17,15 @@ pub(super) fn value_handle_triangles(
 ) -> Vec<ColorVertex> {
     // A drag draws where the cursor put the value, ahead of the rebuilt model.
     let Some((handle, value)) = state
+        .tools
         .value_drag
         .as_ref()
         .map(|drag| (drag.handle, drag.value))
-        .or_else(|| state.value_handle.map(|h| (h, h.value)))
+        .or_else(|| state.tools.value_handle.map(|h| (h, h.value)))
     else {
         return Vec::new();
     };
-    let highlighted = state.value_handle_hover || state.value_drag.is_some();
+    let highlighted = state.tools.value_handle_hover || state.tools.value_drag.is_some();
     handle_triangles(camera, bounds, state, &handle, value, highlighted)
 }
 
@@ -34,12 +35,12 @@ pub(super) fn pattern_handle_triangles(
     bounds: iced::Rectangle,
     state: &ModelingViewportState,
 ) -> Vec<ColorVertex> {
-    let dragged = state.value_drag.as_ref().map(|d| d.handle.target);
+    let dragged = state.tools.value_drag.as_ref().map(|d| d.handle.target);
     pattern_handles::drawn(state)
         .iter()
         .flat_map(|handle| {
             let highlighted =
-                dragged.map_or(state.pattern_handle_hover, Some) == Some(handle.target);
+                dragged.map_or(state.tools.pattern_handle_hover, Some) == Some(handle.target);
             handle_triangles(camera, bounds, state, handle, handle.value, highlighted)
         })
         .collect()
@@ -63,7 +64,7 @@ fn handle_triangles(
         VALUE_HANDLE_COLOR
     };
     let at = handle.at(value);
-    let scale = if state.touch_density { 1.5 } else { 1.0 };
+    let scale = if state.inbox.touch_density { 1.5 } else { 1.0 };
     let unit = camera.world_per_pixel_at(at, bounds.height) * scale;
     let width = if highlighted { 5.0 } else { 3.0 } * unit;
     let mut shapes = HandleTriangles::new(camera.front());

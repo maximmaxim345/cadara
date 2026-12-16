@@ -95,6 +95,7 @@ impl PartWorkspace {
         let boxes = self.pattern_boxes_at(cx);
         for handle in &modeling_workspace::viewport::pattern_handles::drawn(s) {
             let grab = s
+                .view
                 .camera
                 .world_to_screen(handle.at(handle.value).to_array().map(f64::from), bounds);
             let value_box = boxes
@@ -111,8 +112,8 @@ impl PartWorkspace {
                 "debug dump pattern handle: {:?}={} grab={grab:?} hover={} drag={:?} box={value_box:?}",
                 handle.target,
                 handle.value,
-                s.pattern_handle_hover == Some(handle.target),
-                s.value_drag
+                s.tools.pattern_handle_hover == Some(handle.target),
+                s.tools.value_drag
                     .as_ref()
                     .filter(|d| d.handle.target == handle.target)
                     .map(|d| (d.value, d.step)),
@@ -127,31 +128,32 @@ impl PartWorkspace {
         lines: &mut Vec<String>,
         s: &ModelingViewportState,
     ) {
-        let Some(handle) = s.value_handle else {
+        let Some(handle) = s.tools.value_handle else {
             return;
         };
         let bounds = cx.viewport.bounds();
         let grab = handle
-            .outline(handle.value, &s.camera, bounds)
+            .outline(handle.value, &s.view.camera, bounds)
             .and_then(|line| match handle.shape {
                 HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
                 HandleShape::Arc { .. } => line.last().copied(),
                 HandleShape::Knob { .. } | HandleShape::Steps { .. } => line.first().copied(),
             })
             .and_then(|p| {
-                s.camera
+                s.view
+                    .camera
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
         let local = crate::part::value_box::local(bounds);
-        let step = handle.step_at(handle.value, handle.floor(&s.camera, local, false));
+        let step = handle.step_at(handle.value, handle.floor(&s.view.camera, local, false));
         let (number, value) = handle.shown(handle.value);
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
             handle.target,
             number.label(),
             handle.at(0.0).to_array(),
-            s.value_handle_hover,
-            s.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
+            s.tools.value_handle_hover,
+            s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
         if let Some((at, editing)) = self.value_box_at(cx).or_else(|| {
             self.pattern_boxes_at(cx)
@@ -292,14 +294,14 @@ impl PartWorkspace {
         let Some(s) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return;
         };
-        for (step, image) in s.model.iter().flat_map(|m| &m.0.images) {
+        for (step, image) in s.view.model.iter().flat_map(|m| &m.0.images) {
             lines.push(format!(
                 "debug dump image: {step} corners={:?} opacity={}",
                 image.corners.map(|c| [c.x, c.y, c.z]),
                 image.opacity,
             ));
         }
-        if let Some(calibration) = &s.calibration {
+        if let Some(calibration) = &s.tools.calibration {
             lines.push(format!(
                 "debug dump calibration: points={:?} measured={:?} typed={:?}",
                 calibration.points,
@@ -332,13 +334,13 @@ impl PartWorkspace {
             self.active_field,
             state.as_ref().map_or_default(|s| format!(
                 "pick_mode={:?} selected={} hovered={} sketch_selection={:?} picked_regions={} pending={} picked_curves={}",
-                s.pick_mode,
-                s.selected.len(),
-                s.hovered.is_some(),
-                s.sketch_selection,
-                s.picked_regions.len(),
-                s.tool_state.pending.len(),
-                s.picked_curves.len(),
+                s.inbox.pick_mode,
+                s.view.selected.len(),
+                s.view.hovered.is_some(),
+                s.tools.sketch_selection,
+                s.view.picked_regions.len(),
+                s.tools.tool_state.pending.len(),
+                s.view.picked_curves.len(),
             ))
         ));
         if let Some(draft) = Self::draft(cx) {
@@ -375,13 +377,14 @@ impl PartWorkspace {
                     .iter()
                     .position(|s| s.id == step.id)
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
-                if let Some(error) = s.step_errors.iter().find(|e| e.step == step.id) {
+                if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} error: {error}",
                         step.name
                     ));
                 }
                 if let Some(warning) = s
+                    .outbox
                     .step_warnings
                     .iter()
                     .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
@@ -391,7 +394,7 @@ impl PartWorkspace {
                         step.name, warning.message
                     ));
                 }
-                for note in s.step_notes.iter().filter(|n| n.step == step.id) {
+                for note in s.outbox.step_notes.iter().filter(|n| n.step == step.id) {
                     lines.push(format!(
                         "debug dump step: {row} {} info: {}",
                         step.name, note.message
@@ -422,13 +425,19 @@ impl PartWorkspace {
             lines.push(format!(
                 "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
                 Self::armed_constraint(cx),
-                s.constraint_picks,
-                s.sketch_selection,
-                s.sketch_hover,
-                s.sketch_cursor,
+                s.tools.constraint_picks,
+                s.tools.sketch_selection,
+                s.tools.sketch_hover,
+                s.tools.sketch_cursor,
                 Self::active_sketch(cx).map_or(0, |(_, sketch)| s.model_refs().unstored(&sketch).0.len()),
             ));
-            let inferred: Vec<&str> = s.tool_state.hints.iter().map(constraint_label).collect();
+            let inferred: Vec<&str> = s
+                .tools
+                .tool_state
+                .hints
+                .iter()
+                .map(constraint_label)
+                .collect();
             lines.push(format!("debug dump inferred: {inferred:?}"));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let named = |constraint: &SketchConstraint| {
@@ -460,7 +469,7 @@ impl PartWorkspace {
                     } else {
                         "user".to_string()
                     };
-                    let conflict = if s.sketch_conflicts.contains(id) {
+                    let conflict = if s.outbox.sketch_conflicts.contains(id) {
                         " conflict"
                     } else {
                         ""
@@ -470,9 +479,10 @@ impl PartWorkspace {
                         named(constraint)
                     ));
                 }
-                lines.push(free_line(&sketch, s.show_free));
-                if let Some(drag) = s.point_drag.as_ref().filter(|_| s.dragging) {
+                lines.push(free_line(&sketch, s.tools.show_free));
+                if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.view.dragging) {
                     let at = s
+                        .tools
                         .drag_preview
                         .iter()
                         .find(|(id, _)| *id == drag.point)
@@ -497,7 +507,7 @@ impl PartWorkspace {
                         drag.holding.as_ref().map(named),
                     ));
                 }
-                if let Some(drag) = s.curve_drag.as_ref().filter(|_| s.dragging) {
+                if let Some(drag) = s.tools.curve_drag.as_ref().filter(|_| s.view.dragging) {
                     let broken: Vec<String> = drag
                         .broken
                         .iter()
@@ -514,18 +524,19 @@ impl PartWorkspace {
             }
         }
         if let Some(s) = state {
-            lines.push(format!("debug dump hovered: {:?}", s.hovered));
+            lines.push(format!("debug dump hovered: {:?}", s.view.hovered));
             lines.push(crate::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.shown_axis,
-                s.axis_hover
+                s.inbox.shown_axis,
+                s.view
+                    .axis_hover
                     .as_ref()
                     .map(|candidate| Self::axis_label(cx, &candidate.reference())),
                 Self::draft(cx)
                     .and_then(|d| crate::part::selection::axis_of(&d.item.operation).cloned()),
             ));
-            for pick in &s.selected {
+            for pick in s.view.selected.iter() {
                 lines.push(format!(
                     "debug dump selected: {:?} {:?}",
                     pick.kind, pick.name
@@ -535,34 +546,38 @@ impl PartWorkspace {
                 |candidate: &PlaneCandidate| Self::plane_candidate_label(cx, candidate);
             lines.push(format!(
                 "debug dump datums: selected={:?} hover={:?}",
-                s.selected_datums
+                s.view
+                    .selected_datums
                     .iter()
                     .map(|id| plane_name(&PlaneCandidate::Datum(*id)))
                     .collect::<Vec<_>>(),
-                s.plane_hover.as_ref().map(plane_name),
+                s.view.plane_hover.as_ref().map(plane_name),
             ));
-            if let Some((snap, near)) = s.hovered_snap {
+            if let Some((snap, near)) = s.view.hovered_snap {
                 lines.push(format!(
                     "debug dump snap under cursor: {snap:?} filled={near}"
                 ));
             }
-            for snap in &s.picked_snaps {
+            for snap in &s.view.picked_snaps {
                 lines.push(format!("debug dump picked snap: {:?}", snap.point));
             }
             lines.push(format!(
                 "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} roll={} projection={:?}",
                 s.view_cube_rect(cx.viewport.bounds()),
-                s.view_cube_hover,
-                s.camera.yaw,
-                s.camera.pitch,
-                s.camera.roll,
-                s.camera.projection,
+                s.view.view_cube_hover,
+                s.view.camera.yaw,
+                s.view.camera.pitch,
+                s.view.camera.roll,
+                s.view.camera.projection,
             ));
             lines.push(format!(
                 "debug dump manipulator: {:?} hover={:?} drag={:?}",
-                s.manipulator,
-                s.manipulator_hover,
-                s.manipulator_drag.as_ref().map(|d| (d.handle, d.value)),
+                s.inbox.manipulator,
+                s.tools.manipulator_hover,
+                s.tools
+                    .manipulator_drag
+                    .as_ref()
+                    .map(|d| (d.handle, d.value)),
             ));
             self.dump_value_handle(cx, lines, &s);
             self.dump_pattern_handles(cx, lines, &s);
@@ -582,7 +597,7 @@ impl PartWorkspace {
             lines.push(format!(
                 "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
             ));
-            if let Some(list) = &s.pick_list {
+            if let Some(list) = &s.tools.pick_list {
                 let entries = Self::candidate_labels(cx, &list.candidates);
                 lines.push(format!(
                     "debug dump pick list: at={:?} hovered={:?} {entries:?}",
@@ -626,7 +641,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.pick_list_at = Some(s.cursor_position);
+                        s.inbox.pick_list_at = Some(s.view.cursor_position);
                     });
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
@@ -874,7 +889,7 @@ impl PartWorkspace {
                     .viewport
                     .state
                     .plugin_state::<ModelingViewportState>()
-                    .map_or_default(|s| s.parts.clone());
+                    .map_or_default(|s| s.outbox.parts.clone());
                 let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
                 match head {
                     "part" => Message::Panel(PanelMessage::SelectPart(part)),
@@ -1092,6 +1107,7 @@ impl PartWorkspace {
                 let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
                 Message::Sketch(SketchMessage::DeleteLostProjections(
                     state
+                        .outbox
                         .step_errors
                         .iter()
                         .filter(|e| e.step == sketch && e.suppressed.is_none())

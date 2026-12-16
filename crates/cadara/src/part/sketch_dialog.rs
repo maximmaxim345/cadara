@@ -133,7 +133,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts.clone())
+            .map_or_default(|s| s.outbox.sketch_conflicts.clone())
     }
 
     /// What the sketch sits on, short for its chip: `XY` for an origin plane.
@@ -314,7 +314,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.show_free)
+            .is_some_and(|s| s.tools.show_free)
     }
 
     /// Shows the free points and curves of the edited sketch, panning them into view, or stops showing them.
@@ -330,7 +330,7 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.show_free = !shown);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.show_free = !shown);
         if !focus.is_empty() {
             Self::request_sketch_focus(cx, focus);
         }
@@ -344,11 +344,16 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
-        let Some(frame) = state.last_sketch_frame.clone() else {
+        let Some(frame) = state.view.last_sketch_frame.clone() else {
             return Vec::new();
         };
-        let reach =
-            f64::from(state.camera.world_per_pixel(state.view_size.height) * FREEDOM_MARK_REACH);
+        let reach = f64::from(
+            state
+                .view
+                .camera
+                .world_per_pixel(state.inbox.view_size.height)
+                * FREEDOM_MARK_REACH,
+        );
         let definition = sketch_definition(&sketch);
         let free_points = sketch
             .points

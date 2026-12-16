@@ -149,7 +149,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.tool_state.chain_end().is_some());
+            .is_some_and(|s| s.tools.tool_state.chain_end().is_some());
         if Self::end_line_chain(&cx.read()) {
             if drew_line {
                 self.hand_back_tool(cx, true);
@@ -183,7 +183,7 @@ impl PartWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.pick_list.is_some())
+                .is_some_and(|s| s.tools.pick_list.is_some())
     }
 
     /// D: converts the ruler, else arms the Dimension constraint, ignored while a dimension is typed.
@@ -311,14 +311,14 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| {
-                (sketching && !s.sketch_selection.is_empty())
+                (sketching && !s.tools.sketch_selection.is_empty())
                     || (model_picks
-                        && (!s.selected.is_empty()
-                            || !s.selected_datums.is_empty()
-                            || s.selected_sketch.is_some()
-                            || (self.origin_planes && s.held_plane.is_some())
-                            || !s.picked_regions.is_empty()
-                            || !s.picked_curves.is_empty()))
+                        && (!s.view.selected.is_empty()
+                            || !s.view.selected_datums.is_empty()
+                            || s.view.selected_sketch.is_some()
+                            || (self.origin_planes && s.inbox.held_plane.is_some())
+                            || !s.view.picked_regions.is_empty()
+                            || !s.view.picked_curves.is_empty()))
             });
         let row_selected = model_picks && self.tree_selected.is_some();
         if has_selection
@@ -334,7 +334,7 @@ impl PartWorkspace {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                    s.sketch_selection.clear();
+                    s.tools.sketch_selection.clear();
                 });
             self.selected_constraint = None;
             return;

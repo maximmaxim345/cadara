@@ -268,8 +268,16 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     let grab = along(&camera, Vec3::ZERO, Vec3::Y, 50.0);
     let release = along(&camera, Vec3::ZERO, Vec3::Y, 90.0);
     let mut state = ModelingViewportState {
-        camera: camera.clone(),
-        manipulator: Some(on_axes(at(0.0), None)),
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera.clone(),
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            manipulator: Some(on_axes(at(0.0), None)),
+            ..Default::default()
+        }
+        .into(),
         ..ModelingViewportState::default()
     };
     let node = UpdateStateNode { data_uuid: data };
@@ -304,8 +312,8 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
             &modeling_workspace::viewport::sketch_overlay::SketchDrawData::default(),
         );
     }
-    assert_eq!(state.camera.pos, camera.pos);
-    assert!(state.selected.is_empty());
+    assert_eq!(state.view.camera.pos, camera.pos);
+    assert!(state.view.selected.is_empty());
     let moved = state
         .outbox
         .iter()
@@ -317,5 +325,5 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
         })
         .expect("the drag moved the insert");
     assert!(moved.placement.translation[1] > 0.0);
-    assert!(state.manipulator_drag.is_none());
+    assert!(state.tools.manipulator_drag.is_none());
 }

@@ -168,7 +168,7 @@ impl Analysis {
         let chosen = viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.selected_parts.clone());
+            .map_or_default(|s| s.view.selected_parts.clone());
         self.interference = Some(InterferenceTool {
             chosen,
             ..InterferenceTool::default()
@@ -186,7 +186,7 @@ impl Analysis {
         }
         viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.interference = None);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.interference = None);
         true
     }
 
@@ -274,7 +274,7 @@ impl Analysis {
         let Some(model) = viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map(|s| s.model.clone())
+            .map(|s| s.view.model.clone())
         else {
             return;
         };
@@ -321,7 +321,7 @@ impl Analysis {
         let mesh = (!solids.is_empty()).then(|| Arc::new(GhostMesh::of(&solids)));
         viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.interference = mesh);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.interference = mesh);
     }
 
     /// The Interference panel, naming parts with `part_name`.

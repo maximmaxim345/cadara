@@ -546,7 +546,7 @@ impl RenderPipeline {
         }
 
         let mesh_data = &primitive.mesh.mesh;
-        let mut camera: Camera = primitive.state.camera.clone();
+        let mut camera: Camera = primitive.state.view.camera.clone();
         camera.set_aspect(bounds.width, bounds.height);
         let camera_uniform = CameraUniform::from(&camera);
 
@@ -600,15 +600,16 @@ impl RenderPipeline {
             cube_camera.front(),
             cube_camera.right(),
             cube_camera.up(),
-            primitive.state.view_cube_hover,
+            primitive.state.view.view_cube_hover,
         );
         self.view_cube = color_buffer(device, &cube, "view cube");
         self.manipulator = primitive
             .state
+            .inbox
             .manipulator
             .filter(|_| {
                 primitive.sketch.sketch.is_none()
-                    && primitive.state.pick_mode != PickMode::Calibrate
+                    && primitive.state.inbox.pick_mode != PickMode::Calibrate
             })
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &primitive.state);
@@ -619,7 +620,7 @@ impl RenderPipeline {
             &joint_handle_triangles(&camera, bounds, &primitive.state),
             "joint handles",
         );
-        let offset_handle = primitive.state.value_handle.is_some_and(|h| {
+        let offset_handle = primitive.state.tools.value_handle.is_some_and(|h| {
             matches!(
                 h.target,
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
@@ -673,7 +674,7 @@ impl RenderPipeline {
             (&mut self.removed_ghost, preview.map(|p| &p.removed)),
             (
                 &mut self.interference_ghost,
-                primitive.state.interference.as_deref(),
+                primitive.state.inbox.interference.as_deref(),
             ),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
@@ -751,8 +752,8 @@ impl RenderPipeline {
             device,
             queue,
             &primitive.images,
-            primitive.state.picked_image.as_ref(),
-            &primitive.state.retained_images,
+            primitive.state.inbox.picked_image.as_ref(),
+            &primitive.state.inbox.retained_images,
         );
         (self.datum_fill, self.datum_outline) =
             datum_buffers(device, &primitive.sketch.datum_planes);
@@ -762,7 +763,7 @@ impl RenderPipeline {
         // sketching, the model only shows what the Project tool would project.
         let state = &primitive.state;
         if self.overlay.is_some() {
-            let hovered = |name: &TopoName| state.hovered.as_ref() == Some(name);
+            let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
             self.hover_face_spans = primitive
                 .mesh
                 .faces
@@ -793,12 +794,13 @@ impl RenderPipeline {
             name.tag == NameTag::Inserted && parts.contains(&name.step)
         };
         let hovered_part = state
+            .view
             .hovered
             .as_ref()
             .and_then(|name| state.part_click_target(name));
         let is_selected =
             |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
-        let boxed = state.box_drag.as_ref().map(|b| &b.picks);
+        let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hover_is(name, fingerprint) && hovered_part.is_none())
                 || boxed.is_some_and(|b| {
@@ -825,7 +827,7 @@ impl RenderPipeline {
             .collect();
         // Preview volumes show a tool step's material, so its faces stay untinted.
         let ghosted = self.added_ghost.is_some() || self.removed_ghost.is_some();
-        let preview = state.preview.filter(|_| !ghosted);
+        let preview = state.inbox.preview.filter(|_| !ghosted);
         self.preview_face_spans = preview.map_or((Vec::new(), false), |(step, sub)| {
             (
                 primitive
@@ -842,19 +844,19 @@ impl RenderPipeline {
         self.highlights_through = primitive.before_draft.is_some();
         let edge_curves = highlighted.edges.iter().filter_map(|edge| {
             // A whole part shows as its outline so its shading stays readable.
-            let stroke = if state.named.as_ref() == Some(&edge.name) {
+            let stroke = if state.inbox.named.as_ref() == Some(&edge.name) {
                 Stroke::Hovered
             } else if is_selected(&edge.name, &edge.fingerprint)
-                || in_part(&edge.name, &state.selected_parts)
+                || in_part(&edge.name, &state.view.selected_parts)
                 || edge
                     .adjacency
                     .iter()
-                    .any(|face| state.picked_body_faces.contains(face))
-                || state.held_edges.contains(&edge.name)
+                    .any(|face| state.inbox.picked_body_faces.contains(face))
+                || state.inbox.held_edges.contains(&edge.name)
             {
                 Stroke::Selected
             } else if edge.name.tag == NameTag::Inserted
-                && state.outlined_parts.contains(&edge.name.step)
+                && state.inbox.outlined_parts.contains(&edge.name.step)
             {
                 Stroke::Outline
             } else if is_hovered(&edge.name, &edge.fingerprint)
@@ -862,7 +864,7 @@ impl RenderPipeline {
                 || edge
                     .adjacency
                     .iter()
-                    .any(|face| state.hovered_body_faces.contains(face))
+                    .any(|face| state.view.hovered_body_faces.contains(face))
                 || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
             {
                 Stroke::Hovered

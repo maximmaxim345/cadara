@@ -186,7 +186,7 @@ impl PartWorkspace {
             return None;
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        ruler::measure(&sketch, &state.sketch_selection)
+        ruler::measure(&sketch, &state.tools.sketch_selection)
     }
 
     fn ruler_text(cx: &ViewCx<'_>, ruler: &Ruler) -> String {
@@ -206,7 +206,7 @@ impl PartWorkspace {
         });
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.ruler_pill = pill);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.ruler_pill = pill);
     }
 
     /// Opens the value field over the selection's ruler, prefilled and selected.
@@ -313,7 +313,9 @@ impl PartWorkspace {
         Self::edit_sketch(cx, step_id, model.stored_in(changes));
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.sketch_selection.clear();
+            });
         self.notify("Driven dimension: the sketch already defines this".into());
         true
     }
@@ -324,7 +326,9 @@ impl PartWorkspace {
     ) {
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.dimension_preview = preview);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.dimension_preview = preview;
+            });
     }
 
     /// Applies the typed value to the new or existing dimension. Invalid text keeps the field open.
@@ -358,7 +362,9 @@ impl PartWorkspace {
         if placed.is_none() {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sketch_selection.clear());
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.sketch_selection.clear();
+                });
         }
         if let Added::Constraint(id) = self.add_constraints_placed(
             cx,
@@ -521,28 +527,29 @@ impl PartWorkspace {
             return vec![];
         };
         let bounds = cx.viewport.bounds();
-        let world_per_px = state.camera.world_per_pixel(bounds.height.max(1.0));
+        let world_per_px = state.view.camera.world_per_pixel(bounds.height.max(1.0));
         let covered = state
+            .view
             .last_sketch_frame
             .as_ref()
             .map_or_else(Vec::new, |frame| {
                 dimension_layout::covered_on_plane(
-                    &state.camera,
+                    &state.view.camera,
                     frame,
-                    &state.panel_covers,
+                    &state.inbox.panel_covers,
                     bounds,
                 )
             });
         dimension_layout::layout(
             sketch,
-            &state.drag_preview,
-            &state.drag_radii,
+            &state.tools.drag_preview,
+            &state.tools.drag_radii,
             f64::from(world_per_px),
-            &state.dimension_widths,
-            dimension_layout::pill_height_px(state.touch_density),
-            state.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+            &state.inbox.dimension_widths,
+            dimension_layout::pill_height_px(state.inbox.touch_density),
+            state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
             &covered,
-            &state.dimension_spots,
+            &state.tools.dimension_spots,
         )
     }
 
@@ -564,7 +571,8 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or(1.0, |s| {
                 f64::from(
-                    s.camera
+                    s.view
+                        .camera
                         .world_per_pixel(cx.viewport.bounds().height.max(1.0)),
                 )
             });
@@ -574,10 +582,10 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.dimension_drag = Some(DimensionDrag {
+                s.tools.dimension_drag = Some(DimensionDrag {
                     id,
                     from,
-                    press: s.cursor_position,
+                    press: s.view.cursor_position,
                     at: None,
                 });
             });
@@ -588,7 +596,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(drag) = s.dimension_drag.take() {
+                if let Some(drag) = s.tools.dimension_drag.take() {
                     s.outbox.replace(ViewRequest::DimensionClicked(drag.id));
                 }
             });
@@ -608,8 +616,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|s| {
-                let ray = screen_ray(&s.camera, at, bounds);
-                cursor_on_plane(&ray, s.last_sketch_frame.as_ref()?)
+                let ray = screen_ray(&s.view.camera, at, bounds);
+                cursor_on_plane(&ray, s.view.last_sketch_frame.as_ref()?)
             });
         if let Some(point) = point {
             Self::edit_sketch(cx, step_id, dimension_layout::place(&sketch, id, point));
@@ -623,20 +631,21 @@ impl PartWorkspace {
         placed: Option<Point2D>,
     ) -> Option<iced::Point> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let frame = state.last_sketch_frame.clone()?;
+        let frame = state.view.last_sketch_frame.clone()?;
         let bounds = cx.viewport.bounds();
-        let world_per_px = f64::from(state.camera.world_per_pixel(bounds.height.max(1.0)));
+        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
         let placed = placed.or_else(|| {
             let covered = dimension_layout::covered_on_plane(
-                &state.camera,
+                &state.view.camera,
                 &frame,
-                &state.panel_covers,
+                &state.inbox.panel_covers,
                 bounds,
             );
             dimension_layout::ruler_spot(
                 ruler,
                 world_per_px,
                 state
+                    .inbox
                     .ruler_pill
                     .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
                 &covered,
@@ -645,6 +654,7 @@ impl PartWorkspace {
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);
         let world = frame.lift(label);
         state
+            .view
             .camera
             .world_to_screen([world.x(), world.y(), world.z()], bounds)
     }

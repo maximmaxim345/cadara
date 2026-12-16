@@ -26,10 +26,10 @@ impl PlanePickBuffers {
         mesh: &RichMesh,
     ) -> Self {
         let quads = plane_quads(state, mesh);
-        if state.pick_mode == PickMode::Axis {
+        if state.inbox.pick_mode == PickMode::Axis {
             let hover: Vec<[glam::Vec3; 4]> = quads
                 .iter()
-                .filter(|(c, _)| match (c, &state.axis_hover) {
+                .filter(|(c, _)| match (c, &state.view.axis_hover) {
                     (PlaneCandidate::Datum(id), Some(AxisCandidate::Datum(hovered))) => {
                         id == hovered
                     }
@@ -42,8 +42,8 @@ impl PlanePickBuffers {
                 ..Self::default()
             };
         }
-        if matches!(state.pick_mode, PickMode::Normal | PickMode::Measure) {
-            let hovered = |c: &PlaneCandidate| state.plane_hover.as_ref() == Some(c);
+        if matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure) {
+            let hovered = |c: &PlaneCandidate| state.view.plane_hover.as_ref() == Some(c);
             let quads_where = |keep: &dyn Fn(&PlaneCandidate) -> bool| -> Vec<[glam::Vec3; 4]> {
                 quads
                     .iter()
@@ -52,7 +52,7 @@ impl PlanePickBuffers {
                     .collect()
             };
             let picked = quads_where(&|c| {
-                matches!(c, PlaneCandidate::Datum(id) if state.selected_datums.contains(id))
+                matches!(c, PlaneCandidate::Datum(id) if state.view.selected_datums.contains(id))
                     && !hovered(c)
             });
             let hover = quads_where(&|c| matches!(c, PlaneCandidate::Datum(_)) && hovered(c));
@@ -62,11 +62,11 @@ impl PlanePickBuffers {
                 ..Self::default()
             };
         }
-        if state.pick_mode != PickMode::Plane {
+        if state.inbox.pick_mode != PickMode::Plane {
             return Self::default();
         }
-        let hovered = |c: &PlaneCandidate| state.plane_hover.as_ref() == Some(c);
-        let held = |c: &PlaneCandidate| state.held_plane.as_ref() == Some(c);
+        let hovered = |c: &PlaneCandidate| state.view.plane_hover.as_ref() == Some(c);
+        let held = |c: &PlaneCandidate| state.inbox.held_plane.as_ref() == Some(c);
         let origin: Vec<[glam::Vec3; 4]> = quads
             .iter()
             .filter(|(c, _)| matches!(c, PlaneCandidate::World(_)) && !hovered(c) && !held(c))

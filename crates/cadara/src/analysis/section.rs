@@ -12,6 +12,7 @@ use modeling_module::section_view::{next_section_name, SectionChange, SectionPla
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::section::MAX_CLIP_PLANES;
+use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use module::DataSection;
 use project::{DataId, ProjectView};
@@ -269,7 +270,7 @@ impl Analysis {
         let datum = viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .and_then(|s| s.selected_datums.first().copied())
+            .and_then(|s| s.view.selected_datums.first().copied())
             .filter(|_| edit.is_none());
         set_plane_picking(viewport, panel.picking);
         self.close_interference(viewport);
@@ -336,7 +337,7 @@ impl Analysis {
     fn set_section_plane(&mut self, viewport: &viewport::Viewport, plane: SectionPlane) {
         let eye = viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.camera.pos);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.camera.pos);
         if let (Some(panel), Some(eye)) = (&mut self.section, eye) {
             panel.plane = Some(plane);
             panel.eye = eye;
@@ -443,7 +444,7 @@ impl Analysis {
             .collect();
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.sections = shown);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.sections = shown);
     }
 
     /// The open Section Analysis panel, naming its plane with `plane_label`
@@ -627,16 +628,16 @@ fn set_plane_picking(viewport: &viewport::Viewport, picking: bool) {
     viewport
         .state
         .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-            s.pick_mode = if picking {
+            s.inbox.pick_mode = if picking {
                 PickMode::Plane
             } else {
                 PickMode::Normal
             };
-            s.plane_hover = None;
+            s.view.plane_hover = None;
             s.outbox
                 .withdraw(|r| matches!(r, ViewRequest::PlanePicked(_)));
-            s.hovered = None;
-            s.selected.clear();
-            s.selected_datums.clear();
+            s.view.hovered = None;
+            s.view.selected = Shared::default();
+            s.view.selected_datums.clear();
         });
 }

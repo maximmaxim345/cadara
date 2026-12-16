@@ -92,7 +92,7 @@ fn knob_on_edge_at(mesh: &RichMesh, middle: Vec3) -> Vec3 {
         })
         .expect("the model has the edge");
     let mut state = ModelingViewportState::default();
-    state.selected.insert(SelectedPick {
+    state.view.selected.insert(SelectedPick {
         name: edge.name.clone(),
         kind: SubshapeKind::Edge,
         fingerprint: edge.fingerprint,

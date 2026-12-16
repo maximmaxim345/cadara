@@ -241,16 +241,17 @@ pub(super) fn grab_part(
     bounds: iced::Rectangle,
     touch: bool,
 ) -> bool {
-    if state.part_motions.is_empty() || state.pick_mode != PickMode::Normal {
+    if state.inbox.part_motions.is_empty() || state.inbox.pick_mode != PickMode::Normal {
         return false;
     }
-    let cursor = state.cursor_position;
-    let ray = screen_ray(&state.camera, cursor, bounds);
+    let cursor = state.view.cursor_position;
+    let ray = screen_ray(&state.view.camera, cursor, bounds);
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
     let instance = hit.name.step;
     let motion = state
+        .inbox
         .part_motions
         .iter()
         .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)
@@ -259,18 +260,18 @@ pub(super) fn grab_part(
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
-    state.part_drag = Some(PartDrag::new(
+    state.tools.part_drag = Some(PartDrag::new(
         instance,
         motion,
         grab,
-        &state.camera,
+        &state.view.camera,
         bounds,
         cursor,
         touch,
     ));
     // The press belongs to the part, so its release neither picks nor pans.
-    state.press_position = None;
-    state.dragging = false;
+    state.view.press_position = None;
+    state.view.dragging = false;
     true
 }
 
@@ -280,10 +281,15 @@ pub(super) fn drag_part(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> bool {
-    let Some(mut drag) = state.part_drag.take() else {
+    let Some(mut drag) = state.tools.part_drag.take() else {
         return false;
     };
-    drag.update(&state.camera, bounds, position, state.modifiers.shift());
-    state.part_drag = Some(drag);
+    drag.update(
+        &state.view.camera,
+        bounds,
+        position,
+        state.view.modifiers.shift(),
+    );
+    state.tools.part_drag = Some(drag);
     true
 }

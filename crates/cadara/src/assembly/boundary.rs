@@ -470,7 +470,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| !s.selected_parts.is_empty());
+            .is_some_and(|s| !s.view.selected_parts.is_empty());
         if drafting.is_none() && (parts || Self::selected_instance(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
             return;
@@ -513,11 +513,11 @@ impl AssemblyWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if shown.is_none() {
-                    s.manipulator_drag = None;
-                    s.manipulator_hover = None;
+                    s.tools.manipulator_drag = None;
+                    s.tools.manipulator_hover = None;
                 }
-                if s.manipulator != shown {
-                    s.manipulator = shown;
+                if s.inbox.manipulator != shown {
+                    s.inbox.manipulator = shown;
                 }
             });
     }
@@ -659,7 +659,7 @@ impl AssemblyWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.manipulator_drag.is_some());
+            .is_some_and(|s| s.tools.manipulator_drag.is_some());
         if dragging {
             return;
         }
@@ -1012,7 +1012,7 @@ impl AssemblyWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.part_drag.is_some() || s.manipulator_drag.is_some());
+                .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
         self.analysis
             .sync_interference(cx.viewport, dragging, drafting);
         let key = (
@@ -1062,7 +1062,9 @@ impl AssemblyWorkspace {
         let keep_view = |keep: bool| {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.body_from_history &= keep);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.body_from_history &= keep;
+                });
         };
         if Self::draft(&read).is_some() {
             self.history_fit = None;
@@ -1105,7 +1107,9 @@ impl AssemblyWorkspace {
         };
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.fit_if_covered = Some(fit));
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.fit_if_covered = Some(fit);
+            });
     }
 
     /// Lets the framing of a new Insert draft also bring its part into the view, zooming out
@@ -1124,7 +1128,12 @@ impl AssemblyWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(fit) = s.fit_if_covered.as_mut().filter(|f| f.draft == Some(id)) {
+                if let Some(fit) = s
+                    .inbox
+                    .fit_if_covered
+                    .as_mut()
+                    .filter(|f| f.draft == Some(id))
+                {
                     fit.zoom_out = true;
                 }
             });

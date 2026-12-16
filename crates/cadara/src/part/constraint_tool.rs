@@ -181,7 +181,7 @@ impl PartWorkspace {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.sketch_conflicts.clone());
+            .map_or_default(|s| s.outbox.sketch_conflicts.clone());
         if let Some(notice) = &self.sketch_notice {
             conflicts.extend(&notice.conflicts);
         }
@@ -221,7 +221,12 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| (s.sketch_selection.clone(), s.constraint_picks.clone()))
+            .map_or_default(|s| {
+                (
+                    s.tools.sketch_selection.clone(),
+                    s.tools.constraint_picks.clone(),
+                )
+            })
     }
 
     /// The model vertices and edges the constraint picks can take, stored by the constraint that uses them.
@@ -229,7 +234,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.model_picks.clone())
+            .map_or_default(|s| s.tools.model_picks.clone())
     }
 
     pub(crate) fn set_sketch_picks(
@@ -240,8 +245,8 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.sketch_selection = selection;
-                s.constraint_picks = picks;
+                s.tools.sketch_selection = selection;
+                s.tools.constraint_picks = picks;
             });
     }
 
@@ -267,7 +272,7 @@ impl PartWorkspace {
                 cx.viewport
                     .state
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.dimension_from_selection = true;
+                        s.inbox.dimension_from_selection = true;
                     });
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Constrain(kind)));
             }
@@ -486,7 +491,9 @@ impl PartWorkspace {
         }
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.constraint_picks.clear());
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.tools.constraint_picks.clear();
+            });
         true
     }
 
@@ -515,7 +522,7 @@ impl PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.dimension_from_selection = false;
+                s.inbox.dimension_from_selection = false;
             });
         true
     }
@@ -599,6 +606,10 @@ impl PartWorkspace {
     }
 
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "places every glyph of the tip in one place"
+    )]
     pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -608,10 +619,15 @@ impl PartWorkspace {
             right: 0.0,
             bottom: 0.0,
         };
-        let drag = state.point_drag.as_ref().filter(|_| state.dragging);
+        let drag = state
+            .tools
+            .point_drag
+            .as_ref()
+            .filter(|_| state.view.dragging);
         let hints: Vec<(Icon, bool)> = drag.map_or_else(
             || {
                 state
+                    .tools
                     .tool_state
                     .hints
                     .iter()
@@ -629,7 +645,7 @@ impl PartWorkspace {
         if !hints.is_empty() {
             #[allow(clippy::cast_precision_loss)]
             let size = iced::Size::new(20.0f32.mul_add(hints.len() as f32, 8.0), 22.0);
-            let at = Self::below_pills(cx, state.cursor_position, size);
+            let at = Self::below_pills(cx, state.view.cursor_position, size);
             tips.push(
                 iced::widget::container(icara::icon_tip(hints))
                     .padding(at_screen(at))
@@ -639,6 +655,7 @@ impl PartWorkspace {
         let sketch = Self::active_sketch(cx).map(|(_, sketch)| sketch);
         let preview_at = |point: Uuid| {
             state
+                .tools
                 .drag_preview
                 .iter()
                 .find(|(id, _)| *id == point)
@@ -646,7 +663,11 @@ impl PartWorkspace {
                 .or_else(|| sketch.as_ref()?.point_position(point))
         };
         // A curve drag shows it at the pulled end farthest from the cursor's pull.
-        let curve_drag = state.curve_drag.as_ref().filter(|_| state.dragging);
+        let curve_drag = state
+            .tools
+            .curve_drag
+            .as_ref()
+            .filter(|_| state.view.dragging);
         let held_back = drag
             .and_then(|drag| {
                 let holding = drag.holding.as_ref()?;
@@ -667,8 +688,9 @@ impl PartWorkspace {
         let holding = held_back.and_then(|(holding, point, dropping)| {
             let icon = glyph_icon(holding, true)?;
             let pos = preview_at(point)?;
-            let world = state.last_sketch_frame.as_ref()?.lift(pos);
+            let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
             let at = state
+                .view
                 .camera
                 .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())?;
             Some((icon, dropping, at))
