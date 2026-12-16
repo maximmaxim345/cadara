@@ -3,7 +3,8 @@
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
 use super::gpu::{create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION};
-use super::surface::{Frame, Surface};
+use super::surface::Surface;
+use super::Frame;
 use super::{Vertex, KEPT_MESHES};
 use crate::viewport::camera::CameraUniform;
 

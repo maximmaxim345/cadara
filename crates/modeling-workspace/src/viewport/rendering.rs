@@ -13,7 +13,7 @@ use gpu::create_depth_texture;
 use overlay_layer::OverlayLayer;
 pub use overlay_layer::AXIS_COLORS;
 use rasterizer::Rasterizer;
-use surface::{Frame, Surface};
+use surface::Surface;
 
 #[derive(Debug)]
 pub struct RenderPrimitive {
@@ -98,6 +98,26 @@ impl ErasedPrimitive for RenderPrimitive {
             .expect("storage entry is RenderPipeline");
 
         pipeline.render(encoder, target, *clip_bounds);
+    }
+}
+
+/// Where a frame draws: the view's bounds in logical pixels and the target's size in physical pixels.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    bounds: iced::Rectangle,
+    target_size: iced::Size<u32>,
+    scale_factor: f32,
+}
+
+impl Frame {
+    /// Width over height of the view.
+    fn aspect(&self) -> f32 {
+        self.bounds.width / self.bounds.height
+    }
+
+    /// The view in physical pixels of the target.
+    fn viewport(&self) -> iced::Rectangle<u32> {
+        (self.bounds * self.scale_factor).snap().unwrap_or_default()
     }
 }
 

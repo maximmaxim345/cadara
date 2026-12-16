@@ -5,7 +5,7 @@
 use iced::wgpu::{self, util::DeviceExt};
 
 use super::gpu::{create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION};
-use super::surface::Frame;
+use super::Frame;
 use super::{vertex_bytes, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},

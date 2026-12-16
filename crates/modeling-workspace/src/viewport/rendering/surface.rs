@@ -1,24 +1,6 @@
 use iced::wgpu;
 
-/// Where a frame draws: the view's bounds in logical pixels and the target's size in physical pixels.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Frame {
-    pub(super) bounds: iced::Rectangle,
-    pub(super) target_size: iced::Size<u32>,
-    pub(super) scale_factor: f32,
-}
-
-impl Frame {
-    /// Width over height of the view.
-    pub(super) fn aspect(&self) -> f32 {
-        self.bounds.width / self.bounds.height
-    }
-
-    /// The view in physical pixels of the target.
-    pub(super) fn viewport(&self) -> iced::Rectangle<u32> {
-        (self.bounds * self.scale_factor).snap().unwrap_or_default()
-    }
-}
+use super::Frame;
 
 /// The stage that draws the surface of a [`scene::Scene`], which the overlay layer then draws
 /// over. It draws the color of the surface into the target and writes the depth of the visible
