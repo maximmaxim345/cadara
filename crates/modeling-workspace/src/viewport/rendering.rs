@@ -17,6 +17,7 @@ use scene::clip::Clip;
 
 mod axes;
 mod colors;
+mod face_fills;
 mod front_depth;
 mod ghosts;
 mod gpu;
@@ -25,6 +26,7 @@ mod idle_sketches;
 mod joint_handle_mesh;
 mod manipulator_mesh;
 mod mesh_buffers;
+mod model_edges;
 mod planes;
 mod reference_images;
 mod sketch_overlay;
@@ -36,6 +38,7 @@ mod view_cube;
 use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
+use face_fills::FaceFill;
 use front_depth::FrontDepth;
 use ghosts::GhostBuffers;
 use gpu::{
@@ -50,6 +53,7 @@ use idle_sketches::{
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
 use mesh_buffers::MeshBuffers;
+use model_edges::ModelEdges;
 use planes::{datum_buffers, PlanePickBuffers};
 use reference_images::ImageRenderer;
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
@@ -256,11 +260,18 @@ struct RenderPipeline {
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
     front_depth: FrontDepth,
-    /// Index spans of faces to tint, recomputed every update.
-    hover_face_spans: Vec<std::ops::Range<u32>>,
-    selected_face_spans: Vec<std::ops::Range<u32>>,
-    /// Faces of the previewed step, with the subtractive flag.
-    preview_face_spans: (Vec<std::ops::Range<u32>>, bool),
+    /// The edges of `mesh`'s model.
+    edges: Option<ModelEdges>,
+    /// The edges of `kept_meshes`, oldest first.
+    kept_edges: Vec<ModelEdges>,
+    /// Faces to tint.
+    hover_fill: FaceFill,
+    selected_fill: FaceFill,
+    /// Faces of the previewed step, and whether the step subtracts.
+    preview_fill: FaceFill,
+    preview_subtracts: bool,
+    /// Every face, dimmed while sketching.
+    dim_fill: FaceFill,
     edge_highlights: Option<StrokeBuffer>,
     /// The highlights lie on the model before the previewed draft, so they also show faded where the preview hides them.
     highlights_through: bool,
@@ -502,9 +513,13 @@ impl RenderPipeline {
             depth_texture,
             depth_texture_view,
             front_depth,
-            hover_face_spans: Vec::new(),
-            selected_face_spans: Vec::new(),
-            preview_face_spans: (Vec::new(), false),
+            edges: None,
+            kept_edges: Vec::new(),
+            hover_fill: FaceFill::default(),
+            selected_fill: FaceFill::default(),
+            preview_fill: FaceFill::default(),
+            preview_subtracts: false,
+            dim_fill: FaceFill::default(),
             idle_lines: None,
             idle_through: None,
             idle_region_fills: None,
@@ -664,7 +679,7 @@ impl RenderPipeline {
                 .position(|mesh| mesh.id == geometry.id())
                 .map(|index| self.kept_meshes.remove(index));
             let shown = kept.unwrap_or_else(|| {
-                MeshBuffers::build(device, geometry, &primitive.mesh, |key| {
+                MeshBuffers::build(device, geometry, |key| {
                     self.mesh
                         .iter()
                         .chain(&self.kept_meshes)
@@ -675,6 +690,27 @@ impl RenderPipeline {
                 self.kept_meshes.push(previous);
                 if self.kept_meshes.len() > KEPT_MESHES {
                     self.kept_meshes.remove(0);
+                }
+            }
+        }
+        if self.edges.as_ref().map(|edges| edges.id) != Some(primitive.mesh.mesh.id) {
+            let kept = self
+                .kept_edges
+                .iter()
+                .position(|edges| edges.id == primitive.mesh.mesh.id)
+                .map(|index| self.kept_edges.remove(index));
+            let shown = kept.unwrap_or_else(|| {
+                ModelEdges::build(device, &primitive.mesh, |key| {
+                    self.edges
+                        .iter()
+                        .chain(&self.kept_edges)
+                        .find_map(|edges| edges.piece(key))
+                })
+            });
+            if let Some(previous) = self.edges.replace(shown) {
+                self.kept_edges.push(previous);
+                if self.kept_edges.len() > KEPT_MESHES {
+                    self.kept_edges.remove(0);
                 }
             }
         }
@@ -709,23 +745,23 @@ impl RenderPipeline {
             Projection::Orthographic { .. } => camera.front().extend(0.0),
         };
         let culled = self
-            .mesh
+            .edges
             .as_ref()
             .filter(|_| self.cutting)
-            .map(|mesh| (mesh.id, clip, eye));
+            .map(|edges| (edges.id, clip, eye));
         if culled != self.cut_edges_for {
             self.cut_edges_for = culled;
             self.cut_edges = self
-                .mesh
+                .edges
                 .as_ref()
                 .filter(|_| self.cutting)
-                .and_then(|mesh| {
+                .and_then(|edges| {
                     let toward = |at: glam::Vec3| match camera.projection {
                         Projection::Perspective { .. } => at - camera.pos,
                         Projection::Orthographic { .. } => camera.front(),
                     };
-                    let shown = mesh
-                        .edge_segments(&primitive.mesh)
+                    let shown = edges
+                        .segments(&primitive.mesh)
                         .filter(|(segment, normals)| {
                             let view = toward(segment.a.midpoint(segment.b));
                             normals.is_empty() || normals.iter().any(|n| n.dot(view) < 0.0)
@@ -774,15 +810,19 @@ impl RenderPipeline {
         let state = &primitive.state;
         if self.overlay.is_some() {
             let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
-            self.hover_face_spans = primitive
-                .mesh
+            let mesh = &primitive.mesh;
+            let hover: Vec<_> = mesh
                 .faces
                 .iter()
                 .filter(|f| hovered(&f.name))
                 .map(|f| f.start as u32..(f.start + f.count) as u32)
                 .collect();
-            self.selected_face_spans.clear();
-            self.preview_face_spans.0.clear();
+            self.hover_fill.fit(device, mesh, &hover);
+            self.selected_fill.fit(device, mesh, &[]);
+            self.preview_fill.fit(device, mesh, &[]);
+            let every = 0..mesh.mesh.indices.len() as u32;
+            self.dim_fill
+                .fit(device, mesh, std::slice::from_ref(&every));
             self.edge_highlights = StrokeBuffer::build(
                 device,
                 primitive
@@ -819,15 +859,15 @@ impl RenderPipeline {
                         .any(|p| &p.name == name && &p.fingerprint == fingerprint)
                 })
         };
-        self.selected_face_spans = primitive
-            .mesh
+        let mesh = &primitive.mesh;
+        let selected: Vec<_> = mesh
             .faces
             .iter()
             .filter(|f| is_selected(&f.name, &f.fingerprint))
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
-        self.hover_face_spans = primitive
-            .mesh
+        self.selected_fill.fit(device, mesh, &selected);
+        let hover: Vec<_> = mesh
             .faces
             .iter()
             .filter(|f| {
@@ -835,14 +875,14 @@ impl RenderPipeline {
             })
             .map(|f| f.start as u32..(f.start + f.count) as u32)
             .collect();
+        self.hover_fill.fit(device, mesh, &hover);
+        self.dim_fill.fit(device, mesh, &[]);
         // Preview volumes show a tool step's material, so its faces stay untinted.
         let ghosted = self.added_ghost.is_some() || self.removed_ghost.is_some();
         let preview = state.inbox.preview.filter(|_| !ghosted);
-        self.preview_face_spans = preview.map_or((Vec::new(), false), |(step, sub)| {
+        let (previewed, subtracts) = preview.map_or((Vec::new(), false), |(step, sub)| {
             (
-                primitive
-                    .mesh
-                    .faces
+                mesh.faces
                     .iter()
                     .filter(|f| f.name.step == step && !is_selected(&f.name, &f.fingerprint))
                     .map(|f| f.start as u32..(f.start + f.count) as u32)
@@ -850,6 +890,8 @@ impl RenderPipeline {
                 sub,
             )
         });
+        self.preview_fill.fit(device, mesh, &previewed);
+        self.preview_subtracts = subtracts;
         let highlighted = primitive.before_draft.as_ref().unwrap_or(&primitive.mesh);
         self.highlights_through = primitive.before_draft.is_some();
         let edge_curves = highlighted.edges.iter().filter_map(|edge| {
@@ -957,19 +999,18 @@ impl RenderPipeline {
 
             // Face highlights: extra draw calls over the tinted spans.
             render_pass.set_pipeline(&self.highlight_pipeline);
-            let (preview_spans, subtractive) = &self.preview_face_spans;
-            let preview_binding = if *subtractive {
+            let preview_binding = if self.preview_subtracts {
                 &self.colors.preview_sub.bind_group
             } else {
                 &self.colors.preview_add.bind_group
             };
             render_pass.set_bind_group(1, preview_binding, &[]);
-            mesh.draw_spans(&mut render_pass, preview_spans);
+            self.preview_fill.draw(&mut render_pass);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
-            mesh.draw_spans(&mut render_pass, &self.selected_face_spans);
+            self.selected_fill.draw(&mut render_pass);
             if self.overlay.is_none() {
                 render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                mesh.draw_spans(&mut render_pass, &self.hover_face_spans);
+                self.hover_fill.draw(&mut render_pass);
             }
             draw_grid(&mut render_pass);
 
@@ -977,10 +1018,7 @@ impl RenderPipeline {
             let edges: Vec<&StrokeBuffer> = if self.cutting {
                 self.cut_edges.iter().collect()
             } else {
-                mesh.pieces
-                    .iter()
-                    .filter_map(|(piece, _)| piece.edges.as_ref())
-                    .collect()
+                self.edges.iter().flat_map(ModelEdges::strokes).collect()
             };
             for edges in edges {
                 self.strokes.draw(
@@ -1226,15 +1264,15 @@ impl RenderPipeline {
         overlay: &OverlayBuffers,
         mesh_drawable: bool,
     ) {
-        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
+        if mesh_drawable {
             // Depth-tested so only the visible surface darkens, hidden faces never stack.
             render_pass.set_pipeline(&self.highlight_pipeline);
             render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
-            mesh.draw(render_pass);
+            self.dim_fill.draw(render_pass);
             // What the Project tool would project shows over the dimmed model.
             render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            mesh.draw_spans(render_pass, &self.hover_face_spans);
+            self.hover_fill.draw(render_pass);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,
