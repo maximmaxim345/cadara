@@ -691,13 +691,20 @@ impl ShellHarness {
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
         Self {
             root,
-            app: crate::App::new(),
+            app: Self::launch(),
         }
     }
 
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
-        self.app = crate::App::new();
+        self.app = Self::launch();
+    }
+
+    /// The shell as a new process starts it, before a finger touched its window.
+    fn launch() -> crate::App {
+        let mut app = crate::App::new();
+        app.forget_touch();
+        app
     }
 
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
