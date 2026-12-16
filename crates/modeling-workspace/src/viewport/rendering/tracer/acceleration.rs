@@ -19,14 +19,47 @@ use native::{Failure, Worker};
 #[cfg(target_arch = "wasm32")]
 use web::{Failure, Worker};
 
+/// Only a native build still in flight can outlive the traced view.
+#[derive(Debug, Default)]
+pub(in crate::viewport::rendering) struct Pending {
+    #[cfg(not(target_arch = "wasm32"))]
+    job: Option<(Uuid, std::sync::Weak<Worker>)>,
+}
+
+impl Pending {
+    pub(super) fn resume(self) -> Builder {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((id, worker)) = self.job {
+            if let Some(worker) = worker.upgrade() {
+                return Builder {
+                    worker: Some(worker),
+                    pending: Some(id),
+                    fallback: None,
+                };
+            }
+        }
+        Builder::default()
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Builder {
+    #[cfg(not(target_arch = "wasm32"))]
+    worker: Option<Arc<Worker>>,
+    #[cfg(target_arch = "wasm32")]
     worker: Option<Worker>,
     pending: Option<Uuid>,
     fallback: Option<MeshCache>,
 }
 
 impl Builder {
+    pub(super) fn suspend(&self) -> Pending {
+        Pending {
+            #[cfg(not(target_arch = "wasm32"))]
+            job: self.pending.zip(self.worker.as_ref().map(Arc::downgrade)),
+        }
+    }
+
     pub(super) fn build(&mut self, geometry: &Arc<Geometry>) -> Option<Forest> {
         if self.fallback.is_none() {
             let error = match self.poll(geometry) {

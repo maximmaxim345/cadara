@@ -39,7 +39,9 @@ A click on a shadow behaves like a click on empty space. The regular
 modeling view stays usable while new geometry is prepared. A model change
 must never leave the old model's lighting on a new mesh.
 
-Ray tracing needs a GPU with compute support. On the web it needs WebGPU.
+Ray tracing needs a compatible compute device using Metal, Vulkan or
+Direct3D 12 on desktop, or WebGPU in the browser. OpenGL and WebGL keep
+the modeling view.
 When the device lacks support, the View menu disables Ray traced. If a
 view exceeds the device's limits, Modeling stays visible and the menu
 explains that the view is too large to trace. Reducing the view size or

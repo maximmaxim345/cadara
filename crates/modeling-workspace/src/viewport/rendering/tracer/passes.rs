@@ -36,6 +36,17 @@ impl Image {
         Self { view }
     }
 
+    pub fn stats(device: &wgpu::Device, size: iced::Size<u32>) -> Self {
+        Self::new(
+            device,
+            size,
+            "surface history",
+            TextureFormat::Rg32Uint,
+            TextureUsages::STORAGE_BINDING,
+            1,
+        )
+    }
+
     pub const fn binding(&self) -> BindingResource<'_> {
         BindingResource::TextureView(&self.view)
     }
@@ -99,7 +110,7 @@ impl Images {
             lighting: image("path samples", color, storage | attachment),
             history: std::array::from_fn(|_| History {
                 mean: image("mean radiance", color, storage),
-                stats: image("surface history", TextureFormat::Rg32Uint, storage),
+                stats: Image::stats(device, size),
             }),
             scratch: image("filter intermediate", color, storage),
         }

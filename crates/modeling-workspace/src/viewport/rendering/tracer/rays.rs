@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use iced::wgpu::{self, util::DeviceExt};
 
-use super::acceleration::Builder;
+use super::acceleration::{Builder, Pending};
 use super::geometry::{materials, Packed};
 use super::passes::{compute, dispatch, shader, Images};
 use super::{RenderStatus, Uniform};
@@ -60,11 +60,11 @@ fn upload(device: &wgpu::Device, label: &str, data: &[u8]) -> wgpu::Buffer {
 }
 
 impl Portable {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &wgpu::Device, builder: Builder) -> Self {
         let module = shader(device, "portable ray tracing", path_shader!("bvh.wgsl"));
         Self {
             pipeline: compute(device, &module, "trace"),
-            builder: Builder::default(),
+            builder,
             sources: None,
             placements: None,
         }
@@ -72,7 +72,7 @@ impl Portable {
 }
 
 impl Rays {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, pending: Pending) -> Self {
         #[cfg(target_os = "macos")]
         let hardware = {
             let force_compute = cfg!(any(debug_assertions, feature = "debug-driver"))
@@ -90,11 +90,17 @@ impl Rays {
         Self {
             #[cfg(target_os = "macos")]
             hardware,
-            portable: portable.then(|| Portable::new(device)),
+            portable: portable.then(|| Portable::new(device, pending.resume())),
             packed: Packed::default(),
             rejected: None,
             buffers: None,
         }
+    }
+
+    pub fn pending(&self) -> Pending {
+        self.portable
+            .as_ref()
+            .map_or_else(Pending::default, |p| p.builder.suspend())
     }
 
     pub const fn uses_metal(&self) -> bool {
@@ -114,7 +120,7 @@ impl Rays {
         log::warn!("Metal ray queries failed. Switching to compute.");
         self.hardware = None;
         self.buffers = None;
-        self.portable = Some(Portable::new(device));
+        self.portable = Some(Portable::new(device, Builder::default()));
     }
 
     /// Returns true if the radiance history must be invalidated.

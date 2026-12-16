@@ -15,6 +15,7 @@ use super::surface::Surface;
 use super::Frame;
 use crate::viewport::appearance::{refine, Appearance, RenderStatus};
 
+pub(super) use acceleration::Pending;
 use passes::{Images, Passes};
 use rays::Rays;
 use scene::{Projection, View};
@@ -26,10 +27,32 @@ use web_time::Instant;
 
 pub(super) fn supported(device: &wgpu::Device) -> bool {
     let limits = device.limits();
-    limits.max_storage_buffers_per_shader_stage >= 5
-        && limits.max_storage_textures_per_shader_stage >= 2
-        && limits.max_compute_invocations_per_workgroup >= 64
-        && limits.max_color_attachment_bytes_per_sample >= 24
+    if limits.max_storage_buffers_per_shader_stage < 5
+        || limits.max_storage_textures_per_shader_stage < 2
+        || limits.max_compute_invocations_per_workgroup < 64
+        || limits.max_color_attachment_bytes_per_sample < 24
+    {
+        return false;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use iced::futures::FutureExt;
+        // iced passes the device without the adapter. Desktop GL can meet the
+        // compute limits but cannot store Rg32Uint or load depth in GLSL. Some
+        // Vulkan drivers lack half packing. Check both once per window.
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let _stats = passes::Image::stats(device, iced::Size::new(1, 1));
+        let _frame = passes::shader(
+            device,
+            "ray tracing support",
+            include_str!("tracer/frame.wgsl"),
+        );
+        // wgpu-core resolves native validation scopes synchronously.
+        if !matches!(device.pop_error_scope().now_or_never(), Some(None)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// One dispatch per frame, then keep the last color and depth until the scene changes.
@@ -196,6 +219,7 @@ impl Tracer {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         rasterizer: &Rasterizer,
+        pending: Pending,
     ) -> Self {
         let samples = |name| {
             if cfg!(any(debug_assertions, feature = "debug-driver")) {
@@ -210,7 +234,7 @@ impl Tracer {
         let reference = samples("CADARA_REFERENCE");
         Self {
             passes: Passes::new(device, format, rasterizer),
-            rays: Rays::new(device),
+            rays: Rays::new(device, pending),
             images: None,
             display: None,
             previous: None,
@@ -223,6 +247,10 @@ impl Tracer {
                 .or_else(|| samples("CADARA_SAMPLES"))
                 .unwrap_or(SAMPLES),
         }
+    }
+
+    pub(super) fn pending(&self) -> Pending {
+        self.rays.pending()
     }
 
     pub(super) const fn ready(&self) -> bool {

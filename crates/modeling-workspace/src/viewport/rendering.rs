@@ -133,6 +133,9 @@ struct RenderPipeline {
     /// Draws the surface of the scene and its depth, which is all the overlays read of it.
     rasterizer: Rasterizer,
     tracer: Option<Box<Tracer>>,
+    pending: tracer::Pending,
+    can_trace: bool,
+    traced_this_frame: bool,
     format: wgpu::TextureFormat,
     overlays: OverlayLayer,
     depth_texture: wgpu::Texture,
@@ -153,9 +156,23 @@ impl shader::Pipeline for RenderPipeline {
     fn new(_device: &wgpu::Device, _queue: &wgpu::Queue, _format: wgpu::TextureFormat) -> Self {
         unreachable!("RenderPipeline is stored manually from ErasedPrimitive::prepare")
     }
+
+    fn trim(&mut self) {
+        // iced also trims on the Projects page, which has no viewport to
+        // ask us to release the scene, worker and full-size history images.
+        if !std::mem::take(&mut self.traced_this_frame) {
+            self.release_tracer();
+        }
+    }
 }
 
 impl RenderPipeline {
+    fn release_tracer(&mut self) {
+        if let Some(tracer) = self.tracer.take() {
+            self.pending = tracer.pending();
+        }
+    }
+
     fn new(
         device: &wgpu::Device,
         _queue: &wgpu::Queue,
@@ -166,6 +183,9 @@ impl RenderPipeline {
         Self {
             rasterizer: Rasterizer::new(device, format),
             tracer: None,
+            pending: tracer::Pending::default(),
+            can_trace: tracer::supported(device),
+            traced_this_frame: false,
             format,
             overlays: OverlayLayer::new(device, format),
             depth_texture,
@@ -198,15 +218,21 @@ impl RenderPipeline {
             .update(device, queue, &primitive.scene, &frame);
         let appearance = &primitive.appearance;
         let scene = &primitive.scene;
-        if !tracer::supported(device) {
+        if !self.can_trace {
             appearance.set_status(RenderStatus::Unsupported);
         } else if appearance.ray_traced && !scene.geometry.world_indices().is_empty() {
+            self.traced_this_frame = true;
             let tracer = self.tracer.get_or_insert_with(|| {
-                Box::new(Tracer::new(device, self.format, &self.rasterizer))
+                Box::new(Tracer::new(
+                    device,
+                    self.format,
+                    &self.rasterizer,
+                    std::mem::take(&mut self.pending),
+                ))
             });
             tracer.update(device, queue, scene, &frame, &self.rasterizer, appearance);
         } else {
-            self.tracer = None;
+            self.release_tracer();
             appearance.set_status(RenderStatus::Modeling);
         }
         let input = OverlayInput::of(&primitive.scene, &primitive.overlays);

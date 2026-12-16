@@ -39,19 +39,30 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Option<Self> {
-        let instance = wgpu::Instance::default();
+        Self::for_backends(wgpu::Backends::PRIMARY)
+    }
+
+    fn for_backends(backends: wgpu::Backends) -> Option<Self> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
         let Ok(adapter) =
             block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         else {
             eprintln!("No headless graphics adapter is available.");
             return None;
         };
+        let flags = adapter.get_downlevel_capabilities().flags;
+        if backends != wgpu::Backends::GL
+            && !flags.contains(wgpu::DownlevelFlags::SHADER_F16_IN_F32)
+        {
+            eprintln!("The compute adapter lacks half packing in float shaders.");
+            return None;
+        }
         // iced falls back to downlevel limits, with only four storage buffers per stage.
         if !wgpu::Limits::default().check_limits(&adapter.limits())
-            || !adapter
-                .get_downlevel_capabilities()
-                .flags
-                .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+            || !flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
         {
             eprintln!("The adapter lacks the compute limits required for tracing.");
             return None;
@@ -240,6 +251,13 @@ fn a_settled_surface_keeps_its_depth_for_hover_and_restarts_on_scene_changes() {
         refining,
     };
     assert_eq!(initial, tracing(1, true));
+    // iced trims every pipeline after drawing. A frame on the Projects page has
+    // no viewport, so its trim releases even a previously active tracer.
+    gpu.storage.trim();
+    assert_eq!(gpu.prepare(&part), tracing(2, true));
+    gpu.storage.trim();
+    gpu.storage.trim();
+    assert_eq!(gpu.prepare(&part), tracing(1, true));
     let [red, _, blue] = patch_rgb(&gpu.pixels(&part), 142);
     assert!(blue > red, "the satin finish has a cool tint");
     let mut samples = 1;
@@ -286,6 +304,16 @@ fn a_settled_surface_keeps_its_depth_for_hover_and_restarts_on_scene_changes() {
     assert_eq!(post.get_pixel(40, 116)[3], 255);
     part.appearance.ray_traced = false;
     assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
+}
+
+#[test]
+fn desktop_gl_with_compute_limits_still_draws_the_modeling_view() {
+    let Some(mut gpu) = Gpu::for_backends(wgpu::Backends::GL) else {
+        return;
+    };
+    let part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    assert_eq!(gpu.prepare(&part), RenderStatus::Unsupported);
+    assert_eq!(gpu.pixels(&part).get_pixel(120, 80)[3], 255);
 }
 
 #[test]

@@ -1078,6 +1078,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   source mesh and a tree over its instances on a native thread or in a
   Web Worker. It keeps the sources of the latest build by id. At most
   one build runs. A stale reply starts a build of the latest scene.
+  A native job keeps its worker alive until it replies. The window holds
+  a weak reference to that job while the tracer is closed, so switching
+  back during a build reuses it. Closing the web tracer stops its worker.
   On worker failure the same builder runs locally. Metal builds native
   acceleration structures on the GPU and retains the resources in use
   until their commands finish. The tracer keeps two frames of unfiltered
@@ -1087,7 +1090,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   full-resolution average. A variance estimate lets quiet pixels skip
   samples. The spatial filter reads the average without changing it.
   Changes to geometry, materials, clipping, the studio or viewport discard
-  history. Returning to Modeling releases the tracer.
+  history. Returning to Modeling releases the tracer. The pipeline also
+  releases it in `trim` after a frame without a viewport, for example on
+  the Projects page.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
   the `f32` positions, normals and face spans of a placed source mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
