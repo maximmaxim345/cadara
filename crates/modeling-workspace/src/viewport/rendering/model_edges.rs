@@ -51,6 +51,11 @@ impl ModelEdges {
             .map(Arc::clone)
     }
 
+    /// Whether the model has triangles to draw.
+    pub(super) const fn drawable(&self) -> bool {
+        !self.pieces.is_empty()
+    }
+
     /// The strokes of every piece.
     pub(super) fn strokes(&self) -> impl Iterator<Item = &StrokeBuffer> {
         self.pieces

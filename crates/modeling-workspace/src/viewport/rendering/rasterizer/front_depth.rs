@@ -1,7 +1,7 @@
 use iced::wgpu::{self, DepthStencilState};
 
 use super::mesh_buffers::MeshBuffers;
-use super::Vertex;
+use crate::viewport::rendering::Vertex;
 
 /// The depth and normal of the nearest kept front face of every pixel, which
 /// tell the caps seen through a cut from the inner sides the model hides, and

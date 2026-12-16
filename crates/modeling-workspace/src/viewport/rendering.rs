@@ -1,4 +1,4 @@
-use iced::wgpu::{self, util::DeviceExt, DepthStencilState, RenderPassDepthStencilAttachment};
+use iced::wgpu::{self, util::DeviceExt, RenderPassDepthStencilAttachment};
 use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
@@ -18,22 +18,20 @@ use scene::clip::Clip;
 mod axes;
 mod colors;
 mod face_fills;
-#[path = "rendering/rasterizer/front_depth.rs"]
-mod front_depth;
 mod ghosts;
 mod gpu;
 mod grid;
 mod idle_sketches;
 mod joint_handle_mesh;
 mod manipulator_mesh;
-#[path = "rendering/rasterizer/mesh_buffers.rs"]
-mod mesh_buffers;
 mod model_edges;
 mod planes;
+mod rasterizer;
 mod reference_images;
 mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
+mod surface;
 mod value_handle_mesh;
 mod view_cube;
 
@@ -41,7 +39,6 @@ use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
 use face_fills::FaceFill;
-use front_depth::FrontDepth;
 use ghosts::GhostBuffers;
 use gpu::{
     color_buffer, create_camera_bind_group, create_camera_layout, create_color_layout,
@@ -54,12 +51,13 @@ use idle_sketches::{
 };
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
-use mesh_buffers::MeshBuffers;
 use model_edges::ModelEdges;
 use planes::{datum_buffers, PlanePickBuffers};
+use rasterizer::Rasterizer;
 use reference_images::ImageRenderer;
 use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
 use snap_markers::{calibration_marks, snap_markers};
+use surface::{Frame, Surface};
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
@@ -104,13 +102,6 @@ const _: () = assert!(size_of::<Vertex>() == size_of::<glam::Vec3>());
 fn vertex_bytes(positions: &[glam::Vec3]) -> &[u8] {
     bytemuck::cast_slice(positions)
 }
-
-/// The second vertex buffer of the face pipeline, the body of each vertex of a model's mesh.
-const BODY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: size_of::<u32>() as wgpu::BufferAddress,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![1 => Uint32],
-};
 
 /// Vertex of the colored grid, manipulator and view cube. It fades out toward radius
 /// `fade[2]` around `fade[0..2]` on the XY plane, a zero radius never fades.
@@ -193,7 +184,8 @@ const KEPT_MESHES: usize = 4;
 
 #[derive(Debug)]
 struct RenderPipeline {
-    pipeline: wgpu::RenderPipeline,
+    /// Draws the surface of the scene, which everything else draws over.
+    surface: Rasterizer,
     highlight_pipeline: wgpu::RenderPipeline,
     edge_pipeline: wgpu::RenderPipeline,
     translucent_pipeline: wgpu::RenderPipeline,
@@ -230,9 +222,6 @@ struct RenderPipeline {
     /// Joint handles on the selected assembly part, drawn over the model.
     joint_handles: Option<(wgpu::Buffer, u32)>,
     colors: Colors,
-    mesh: Option<MeshBuffers>,
-    /// Buffers of the meshes drawn before `mesh`, oldest first, for undo and tab switches.
-    kept_meshes: Vec<MeshBuffers>,
     /// Material the previewed draft adds and removes.
     added_ghost: Option<GhostBuffers>,
     removed_ghost: Option<GhostBuffers>,
@@ -261,10 +250,9 @@ struct RenderPipeline {
     overlay: Option<OverlayBuffers>,
     depth_texture: wgpu::Texture,
     depth_texture_view: wgpu::TextureView,
-    front_depth: FrontDepth,
-    /// The edges of `mesh`'s model.
+    /// The edges of the shown mesh's model.
     edges: Option<ModelEdges>,
-    /// The edges of `kept_meshes`, oldest first.
+    /// The edges of the meshes shown before, oldest first, for undo and tab switches.
     kept_edges: Vec<ModelEdges>,
     /// Faces to tint.
     hover_fill: FaceFill,
@@ -312,13 +300,6 @@ impl RenderPipeline {
         format: wgpu::TextureFormat,
         target_size: iced::Size<u32>,
     ) -> Self {
-        let face_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("faces"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
-                include_str!("shader.wgsl"),
-                include_str!("rendering/rasterizer/faces.wgsl")
-            ))),
-        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("overlays"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
@@ -357,48 +338,10 @@ impl RenderPipeline {
             bind_group_layouts: &[&camera_bind_group_layout],
             push_constant_ranges: &[],
         });
-        let front_depth = FrontDepth::new(device, &face_shader, &camera_bind_group_layout);
-        let face_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[&camera_bind_group_layout, &front_depth.layout],
-            push_constant_ranges: &[],
-        });
         let flat_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[&camera_bind_group_layout, &color_bind_group_layout],
             push_constant_ranges: &[],
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&face_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &face_shader,
-                entry_point: Some("vs_face"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Vertex::desc(), BODY_LAYOUT],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &face_shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
         });
 
         // Flat-color overlay pipelines share the depth buffer but bias toward
@@ -489,7 +432,7 @@ impl RenderPipeline {
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
 
         Self {
-            pipeline,
+            surface: Rasterizer::new(device, format),
             highlight_pipeline,
             edge_pipeline,
             translucent_pipeline,
@@ -514,15 +457,12 @@ impl RenderPipeline {
             value_handle: None,
             joint_handles: None,
             colors,
-            mesh: None,
-            kept_meshes: Vec::new(),
             added_ghost: None,
             removed_ghost: None,
             interference_ghost: None,
             overlay: None,
             depth_texture,
             depth_texture_view,
-            front_depth,
             edges: None,
             kept_edges: Vec::new(),
             hover_fill: FaceFill::default(),
@@ -574,6 +514,12 @@ impl RenderPipeline {
             self.depth_texture = texture;
             self.depth_texture_view = view;
         }
+        let frame = Frame {
+            bounds,
+            target_size,
+            scale_factor,
+        };
+        self.surface.update(device, queue, &primitive.scene, &frame);
 
         let mesh_data = &primitive.mesh.mesh;
         let mut camera: Camera = primitive.state.view.camera.clone();
@@ -681,28 +627,6 @@ impl RenderPipeline {
             None
         };
 
-        let geometry = &scene.geometry;
-        if self.mesh.as_ref().map(|mesh| mesh.id) != Some(geometry.id()) {
-            let kept = self
-                .kept_meshes
-                .iter()
-                .position(|mesh| mesh.id == geometry.id())
-                .map(|index| self.kept_meshes.remove(index));
-            let shown = kept.unwrap_or_else(|| {
-                MeshBuffers::build(device, geometry, |key| {
-                    self.mesh
-                        .iter()
-                        .chain(&self.kept_meshes)
-                        .find_map(|mesh| mesh.piece(key))
-                })
-            });
-            if let Some(previous) = self.mesh.replace(shown) {
-                self.kept_meshes.push(previous);
-                if self.kept_meshes.len() > KEPT_MESHES {
-                    self.kept_meshes.remove(0);
-                }
-            }
-        }
         if self.edges.as_ref().map(|edges| edges.id) != Some(primitive.mesh.mesh.id) {
             let kept = self
                 .kept_edges
@@ -741,15 +665,6 @@ impl RenderPipeline {
         // A cut shows the inner sides of the model as caps, which hide every
         // edge whose faces all turn away from the camera.
         self.cutting = !clip.planes().is_empty();
-        self.front_depth.fit(
-            device,
-            if self.cutting {
-                target_size
-            } else {
-                iced::Size::new(1, 1)
-            },
-            clip.planes().len() > 1,
-        );
         let eye = match camera.projection {
             Projection::Perspective { .. } => camera.pos.extend(1.0),
             Projection::Orthographic { .. } => camera.front().extend(0.0),
@@ -948,17 +863,10 @@ impl RenderPipeline {
         target: &wgpu::TextureView,
         viewport: iced::Rectangle<u32>,
     ) {
+        self.surface
+            .encode(encoder, &self.depth_texture_view, viewport);
         // An empty model produces zero-size buffers whose slices panic.
-        let mesh_drawable = self.mesh.as_ref().is_some_and(MeshBuffers::drawable);
-        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable && self.cutting) {
-            self.front_depth.draw(
-                encoder,
-                &self.depth_texture_view,
-                viewport,
-                &self.sectioned_camera_bind_group,
-                mesh,
-            );
-        }
+        let mesh_drawable = self.edges.as_ref().is_some_and(ModelEdges::drawable);
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -982,8 +890,6 @@ impl RenderPipeline {
             occlusion_query_set: None,
         });
 
-        render_pass.set_pipeline(&self.pipeline);
-
         #[allow(clippy::cast_precision_loss)]
         render_pass.set_viewport(
             viewport.x as f32,
@@ -993,8 +899,8 @@ impl RenderPipeline {
             0.0,
             1.0,
         );
+        self.surface.draw(&mut render_pass);
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
-        render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
         // The grid draws before the edges, so an edge lying on an axis covers it.
         let draw_grid = |render_pass: &mut wgpu::RenderPass<'_>| {
             if let Some((buffer, count)) = &self.grid {
@@ -1004,9 +910,7 @@ impl RenderPipeline {
                 render_pass.draw(0..*count, 0..1);
             }
         };
-        if let Some(mesh) = self.mesh.as_ref().filter(|_| mesh_drawable) {
-            mesh.draw(&mut render_pass);
-
+        if mesh_drawable {
             // Face highlights: extra draw calls over the tinted spans.
             render_pass.set_pipeline(&self.highlight_pipeline);
             let preview_binding = if self.preview_subtracts {
