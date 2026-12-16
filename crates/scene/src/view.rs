@@ -1,0 +1,62 @@
+//! Where the eye is and how it projects the scene.
+//!
+//! The matrices follow glam: the view matrix is `look_to_rh(eye, front, up)`, so the camera
+//! looks down its own -Z with +X right and +Y up, and the projection maps depth to 0 at the
+//! near plane and 1 at the far plane, then moves the image by the lens shift in clip x and y.
+//! `docs/specs/named-views.md` section 5 says what each value means for a render.
+
+use glam::{Mat4, UVec2, Vec2, Vec3};
+
+use crate::depth::OnImage;
+
+/// How the view projects the scene.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Projection {
+    /// `fov` is the vertical field of view.
+    Perspective { fov: f32 },
+    /// World height of the visible area.
+    Orthographic { height: f32 },
+}
+
+/// The eye of a [`crate::Scene`], without the aspect, which is the renderer's target's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub eye: Vec3,
+    /// Unit direction the eye looks in.
+    pub front: Vec3,
+    /// Unit direction up on screen, at right angles to `front`.
+    pub up: Vec3,
+    pub projection: Projection,
+    pub near: f32,
+    pub far: f32,
+    /// Offset of the image in clip x and y, so the view center sits in the part of the view
+    /// the panels leave free.
+    pub lens_shift: Vec2,
+}
+
+impl View {
+    /// From the world to the eye.
+    #[must_use]
+    pub fn view_matrix(&self) -> Mat4 {
+        todo!()
+    }
+
+    /// From the eye to clip space on a target of `aspect`, width over height.
+    #[must_use]
+    pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
+        let _ = aspect;
+        todo!()
+    }
+
+    #[must_use]
+    pub fn view_projection_matrix(&self, aspect: f32) -> Mat4 {
+        self.projection_matrix(aspect) * self.view_matrix()
+    }
+
+    /// Where `point` lands on a target of `size` physical pixels, `None` outside the depth range.
+    #[must_use]
+    pub fn on_image(&self, point: Vec3, size: UVec2) -> Option<OnImage> {
+        let _ = (point, size);
+        todo!()
+    }
+}

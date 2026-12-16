@@ -1,0 +1,19 @@
+[package]
+name = "scene"
+description = "What a renderer draws of a model view: meshes, occurrences, materials, clipping and the view, without a UI crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+model-mesh.workspace = true
+modeling-module.workspace = true
+glam.workspace = true
+nalgebra.workspace = true
+uuid.workspace = true

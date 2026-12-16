@@ -4043,6 +4043,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.1",
+ "model-mesh",
+ "modeling-module",
+ "nalgebra",
+ "uuid",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
