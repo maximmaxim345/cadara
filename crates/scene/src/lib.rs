@@ -11,9 +11,11 @@
 //! edges, the sketch and the veil that dims the model while sketching, handles, ghosts (the
 //! preview volumes of a draft and the overlaps Interference found), the tints a preview puts
 //! on faces, reference images, datum planes and axes, snap markers and the grid. The overlay
-//! layer has its own inputs and draws against the depth of the visible surface ([`depth`]).
-//! The rasterizer in `modeling-workspace` draws a scene, and a second renderer draws the same
-//! one.
+//! layer has its own inputs and takes of a scene only [`Scene::view`], which it is seen
+//! through, and [`Scene::clip`], which cuts edges, tints and ghosts as it cuts the surface. It
+//! draws against the depth of the visible surface ([`depth`]). The rasterizer in
+//! `modeling-workspace` draws a scene, and a second renderer draws the same one in its place,
+//! under the same overlay layer.
 //!
 //! # Units and conventions
 //!
@@ -85,7 +87,8 @@
 //! body in its slot's look, clipped by every plane of [`Scene::clip`] with the inside of a cut
 //! drawn as a cap, seen through [`Scene::view`] at the aspect of its own target. To carry the
 //! overlay layer: a [`depth::DepthImage`] of the visible surface by the convention of
-//! [`depth`], which the overlay layer draws against.
+//! [`depth`], which the overlay layer draws against. The overlay layer reads nothing else of a
+//! renderer.
 //!
 //! A renderer reads [`Scene::clip`] and nothing else of [`clip`]: [`clip::section_clip`] and
 //! [`ClipPlane::slice`] are how the view resolves a section or a sketch to a plane.

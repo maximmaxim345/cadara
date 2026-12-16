@@ -168,7 +168,8 @@ are worth knowing before reading on:
   surface a renderer draws: source meshes, occurrences, a material slot per
   body, clip planes and the view. Overlays are everything that draws over
   it (the list is in `crates/scene/src/lib.rs`), against the depth of the
-  visible surface.
+  visible surface, seen through the scene's view and cut by its clip
+  planes.
 - **Erased primitive.** `ErasedPrimitive` (`crates/viewport/src/lib.rs`),
   the object safe wrapper the scene graph hands to iced's shader widget.
 
@@ -767,20 +768,32 @@ nodes (`sketch_overlay.rs`) and reference images.
   `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
   the contract: units, what identifies an occurrence, what the revision
   promises and the depth convention of the overlays (`scene::depth`).
-- **Rendering.** `rendering.rs` and `rendering/*.rs`: wgpu pipelines for
-  faces, edges, sketch overlays, the view cube, manipulators, section caps
-  and reference images. The faces, caps and the camera and section uniforms
-  come from the frame's `Scene` (`MeshBuffers::build` uploads each
-  occurrence's run of the world mesh, `section_uniform` reads the `View`).
-  Everything drawn over them still reads the view state and the `RichMesh`
-  directly, the overlay layer of plan step 44. The rasterizer does not read
+- **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
+  stages sharing one render pass and its depth texture. The surface stage
+  (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
+  the depth of the visible surface by the convention of `scene::depth`.
+  Today it is the rasterizer (`rendering/rasterizer.rs`): `MeshBuffers`
+  (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
+  of the world mesh once, `FrontDepth` finds where a cut opens a solid in
+  passes of its own, and `rasterizer/faces.wgsl` shades the faces and caps.
+  The overlay layer (`OverlayLayer`, `overlay_layer.rs` and
+  `overlay_layer/`) then draws everything over the surface from an
+  `OverlayInput` (`viewport/overlays.rs`): the scene's `View` and `Clip`
+  and its own `OverlayContent` (the view state, the `RichMesh`, the sketch
+  and the reference images), never a buffer of the surface stage. What a
+  `View` leaves out (the orbit target that sets pixel sizes, the camera's
+  right vector, the view cube's angles) it reads from the view state's
+  camera the view is made from. It keeps its own copy of the `RichMesh`:
+  the edges (`ModelEdges`, which finds the normals beside an edge only when
+  a cut first draws it) and the triangles of the shown mesh (`ModelFaces`),
+  which the face tints and the veil of sketch mode draw as index ranges.
+  `Highlights::of` decides which faces and edges light up.
+  The view cube draws last, in a pass of its own. `shader.wgsl` holds what
+  both stages' shaders share. The rasterizer does not read
   `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped` at a
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
   `model-mesh` (section 3.13). The renderer makes its own `Vertex`es from
-  a mesh's positions (`MeshData`, `rendering::vertices`).
-  `MeshBuffers` (`rendering/mesh_buffers.rs`) uploads each piece of a mesh
-  once and finds the normals beside its edges only when a section cut
-  first draws them. On wasm
+  a mesh's positions (`MeshData`, `rendering::vertex_bytes`). On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
   (`rendering.rs`).
@@ -839,8 +852,8 @@ that wakes the app after each pair and holds the `Check` only through a
 thread after its pair. The web greys the tool. Each check adds its results
 to `Analysis`'s `Kept`. As
 pairs land it meshes their shared solids into a `GhostMesh` and sets
-`Inbox::interference`, which the renderer draws as a ghost seen through
-the parts (`rendering.rs`).
+`Inbox::interference`, which the overlay layer draws as a ghost seen
+through the parts (`overlay_layer/ghosts.rs`).
 
 ### 3.9 The shell (`crates/cadara/src/*.rs`)
 
@@ -1031,9 +1044,13 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   output of every node, dropped once a node leaves the graph.
 - **GPU buffers** (`RenderPipeline`,
   `crates/modeling-workspace/src/viewport/rendering.rs`), one per window in
-  iced's shader storage and shared by all tabs: the buffers of the mesh
-  drawn and of the `KEPT_MESHES` drawn before it, for undo and tab
-  switches.
+  iced's shader storage and shared by all tabs: the face buffers of the
+  surface stage and the edges of the overlay layer for the mesh drawn and
+  the `KEPT_MESHES` drawn before it, for undo and tab switches, and the
+  overlay layer's copy of the shown mesh's positions and indices for its
+  tints and veil, which takes the pieces of the mesh shown before that
+  neither changed nor moved and copies the rest (12 bytes per vertex and
+  per triangle, 13 MB on a coil of 718,468 triangles).
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
   the `f32` positions and face spans of a placed source mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
@@ -1201,7 +1218,8 @@ crate is checked from the start, and prints the path that brings a UI crate
 in. A new front end or view crate joins its list of UI crates. `scene` sits
 between them and the core: it is not a UI crate, and the same script fails
 when a crate `scene` is made from (`model-mesh`, `modeling-module` and
-what they use) depends on it. Tests live
+what they use) depends on it, or when the overlay layer of the modeling
+view and the surface stage under it name each other (section 7.5). Tests live
 in each crate's `tests/` directory, and `ci/check-inline-tests.sh` fails on
 a test in `src/`. Both run in `cargo make verify` and in CI.
 
@@ -1622,9 +1640,27 @@ mesh), each body in its slot of `Scene::materials`, clipped by
 restarts accumulated work when `Scene::revision` changes. To keep modeling
 working it writes a `scene::depth::DepthImage` of the visible surface by
 the convention of `scene::depth`, which the overlay layer draws against.
-The overlays are not renderer neutral yet: the rasterizer draws them from
-the `ModelingViewportState` and the `RichMesh` in the same primitive (plan
-step 44). On screen the render output is still an `ErasedPrimitive`
+In the modeling view it is a `Surface` (`viewport/rendering/surface.rs`): it takes
+the scene in `update`, runs work of its own passes in `encode` and draws
+into the pass the overlay layer draws in next, with the depth attachment
+cleared to 1. It replaces the rasterizer in the `surface` field of
+`RenderPipeline` (`viewport/rendering.rs`). The `Surface` docs are the
+contract of the pass: the color format iced draws in, `Depth32Float`, one
+sample, the view at the viewport's offset in the target (pixel (0, 0) of
+`scene::depth` is the view's corner), pixels without surface left as
+loaded, and how close its depth must come to the rasterizer's for tints and
+lines to show without speckles. There is no hook yet for work off the
+drawing thread or for refining over several frames. The overlay layer
+reads of the surface stage only that depth, of the scene only
+`Scene::view` and `Scene::clip` (`OverlayInput`, `viewport/overlays.rs`),
+and the view state's camera for what a `View` leaves out, so it draws over
+any surface stage unchanged. The overlay layer lives outside `rendering`,
+so Rust privacy keeps it from naming the rasterizer, `Surface` and their
+buffers. `RenderPipeline` (`rendering.rs`) is the one place both meet, and
+hands the overlay layer only an `OverlayInput`, the frame and the pass.
+`ci/check-layers.sh` also fails when the rasterizer names the overlay
+layer, or the code both share (`rendering/gpu.rs`, `viewport/shader.wgsl`)
+names either side, which privacy cannot catch. On screen the render output is still an `ErasedPrimitive`
 (`crates/viewport/src/lib.rs`) that iced's shader widget prepares and draws
 with wgpu (`ShaderPrimitive`).
 
@@ -1643,9 +1679,14 @@ with wgpu (`ShaderPrimitive`).
   polylines with their names and a body per vertex, `MeshData` of
   positions) and `mesh_cache.rs`: the mesh a renderer draws, with no
   renderer type in it. Today's renderer makes its `Vertex`es from the
-  positions (`rendering::vertices`).
-- `viewport/rendering.rs`, `viewport/rendering/*.rs` and
-  `viewport/shader.wgsl`: the renderer of today.
+  positions (`rendering::vertex_bytes`).
+- `viewport/rendering.rs` (the frame), `viewport/rendering/surface.rs`
+  (the stage a renderer implements and the contract of its pass),
+  `viewport/rendering/rasterizer.rs` and `viewport/rendering/rasterizer/`
+  (the renderer of today), `viewport/overlay_layer.rs`,
+  `viewport/overlay_layer/` and `viewport/overlays.rs` (the overlay layer),
+  `viewport/rendering/gpu.rs` and `viewport/shader.wgsl` (what both stages
+  share).
 
 **Tests.** `crates/scene/tests/` reads scenes without iced: a sectioned
 assembly with a repeated part and a hidden instance, a source mesh that
@@ -1656,7 +1697,10 @@ and overlays placed on stub and ray cast depth images (`clipping.rs`,
 `Replica` and checks the page reads the source meshes the worker made, bit
 for bit. `crates/viewport/tests/pipeline/` drives a `Viewport` with a test
 primitive and no window (`common.rs`, `program.rs`).
-`crates/modeling-workspace/tests/picking.rs` covers what a click hits.
+`crates/modeling-workspace/tests/picking.rs` covers what a click hits,
+`overlay_input.rs` builds the overlay layer's input from a view, planes
+and content alone, so a field added to it fails to compile there, and
+checks the highlights made from it.
 Pictures are checked with the debug driver's `shot`.
 
 **Rules.**
@@ -1664,13 +1708,16 @@ Pictures are checked with the debug driver's `shot`.
 - Picking stays on the CPU against the `RichMesh` (section 3.7), the
   scene's world mesh. The depth a renderer writes for the overlays is of
   those triangles: a source mesh moved by its transform in `f32` lands
-  within a few `f32` steps of them.
+  within a few `f32` steps of them, which can pass the two depth steps
+  face tints allow today (the `Surface` docs).
 - A placed part's source mesh id and positions depend only on its built
   model, so a renderer keys its per mesh work on `SourceMesh::id`. A Part's
   id, and the world mesh's, also change when a build slower than a frame
   starts.
 - `scene` reads no UI crate, and nothing it is made from reads it
   (`ci/check-layers.sh`).
+- The overlay layer and the surface stage do not name each other (Rust
+  privacy one way, `ci/check-layers.sh` both ways).
 - Drawing never builds or waits (`NoBuildsHere`, section 4).
 - The web draws through WebGL 2 or WebGPU with the patched `wgpu-hal`
   ("Patched wgpu-hal" in `CLAUDE.md`).
