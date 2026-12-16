@@ -37,7 +37,13 @@ fn open(file: &str) -> Arc<project::ProjectView> {
     Arc::new(project.create_view(&reg).unwrap())
 }
 
-type Read = (Vec<[u32; 3]>, Vec<u32>, Vec<u32>, Vec<std::ops::Range<u32>>);
+type Read = (
+    Vec<[u32; 3]>,
+    Vec<[u32; 3]>,
+    Vec<u32>,
+    Vec<u32>,
+    Vec<std::ops::Range<u32>>,
+);
 
 /// The triangles of each occurrence's source mesh.
 fn read(geometry: &Geometry) -> Vec<Read> {
@@ -48,6 +54,7 @@ fn read(geometry: &Geometry) -> Vec<Read> {
             let mesh = &geometry.meshes()[occurrence.mesh];
             (
                 bits(mesh.positions()),
+                bits(mesh.normals()),
                 mesh.indices().to_vec(),
                 mesh.bodies().to_vec(),
                 mesh.faces().to_vec(),
@@ -118,6 +125,8 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
                 } else {
                     let world = &geometry.world_positions()[occurrence.world.vertices.clone()];
                     assert_eq!(read.0, bits(world), "{}", document.name());
+                    let normals = &geometry.world_normals()[occurrence.world.vertices.clone()];
+                    assert_eq!(read.1, bits(normals), "{}", document.name());
                     run += 1;
                 }
             }

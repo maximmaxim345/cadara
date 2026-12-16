@@ -805,13 +805,19 @@ pub mod ffi {
 
         // MappedMesh functions
         #[namespace = "occara::shape"]
-        fn Shape_mesh_mapped(shape: &Shape, deflection: f64) -> Result<UniquePtr<MappedMesh>>;
+        fn Shape_mesh_mapped(
+            shape: &Shape,
+            deflection: f64,
+            with_normals: bool,
+        ) -> Result<UniquePtr<MappedMesh>>;
         #[namespace = "occara::shape"]
         fn Shape_triangulate(shape: &Shape, deflection: f64) -> Result<()>;
         #[namespace = "occara::shape"]
         fn Shape_triangulated(shape: &Shape, deflection: f64) -> bool;
         #[namespace = "occara::shape"]
         fn MappedMesh_vertices(mesh: &MappedMesh) -> &CxxVector<f64>;
+        #[namespace = "occara::shape"]
+        fn MappedMesh_normals(mesh: &MappedMesh) -> &CxxVector<f32>;
         #[namespace = "occara::shape"]
         fn MappedMesh_indices(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]

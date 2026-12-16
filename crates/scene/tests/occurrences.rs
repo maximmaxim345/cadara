@@ -51,6 +51,7 @@ fn a_hidden_instance_draws_nothing_but_keeps_its_bodies() {
 fn a_source_mesh_moved_by_each_occurrence_lands_on_the_world_mesh() {
     let geometry = Geometry::of(&shown(&assembly(&sources())));
     let world = geometry.world_positions();
+    assert_eq!(geometry.world_normals().len(), world.len());
 
     for occurrence in geometry.occurrences() {
         let mesh = &geometry.meshes()[occurrence.mesh];
@@ -59,6 +60,16 @@ fn a_source_mesh_moved_by_each_occurrence_lands_on_the_world_mesh() {
         for (local, placed) in mesh.positions().iter().zip(&world[run.vertices.clone()]) {
             let moved = occurrence.transform.transform_point3(local.as_dvec3());
             assert!(moved.as_vec3().distance(*placed) < 1e-4, "{moved} {placed}");
+        }
+        assert_eq!(mesh.normals().len(), run.vertices.len());
+        for (local, placed) in mesh
+            .normals()
+            .iter()
+            .zip(&geometry.world_normals()[run.vertices.clone()])
+        {
+            assert!(local.is_normalized());
+            let rotated = occurrence.transform.transform_vector3(local.as_dvec3());
+            assert!(rotated.as_vec3().distance(*placed) < 1e-6);
         }
         let first = run.vertices.start as u32;
         let placed: Vec<u32> = geometry.world_indices()[run.indices.clone()]
@@ -325,5 +336,6 @@ fn a_part_is_one_occurrence_of_its_own_mesh_at_the_origin() {
     assert!(part.path.is_empty());
     assert_eq!(part.transform, glam::DAffine3::IDENTITY);
     assert_eq!(geometry.meshes()[0].positions(), world.mesh.vertices);
+    assert_eq!(geometry.meshes()[0].normals(), world.normals);
     assert_eq!(geometry.body_count(), 1);
 }

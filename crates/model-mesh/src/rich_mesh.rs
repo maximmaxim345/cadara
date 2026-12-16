@@ -35,6 +35,8 @@ pub struct MeshData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RichMesh {
     pub mesh: MeshData,
+    /// Shading normals parallel to `mesh.vertices`, in the model's frame. Zero where undefined.
+    pub normals: Vec<glam::Vec3>,
     /// The body of each vertex of `mesh`, whose cap a cut hatches apart from other bodies.
     pub bodies: Vec<u32>,
     /// Triangle index spans per face.
@@ -319,7 +321,8 @@ pub fn mesh_of(built: &BuiltModel) -> RichMesh {
         .unwrap_or_else(|| rich_mesh(built))
 }
 
-/// A [`RichMesh`] as bytes: this as JSON, the vertices and indices of each buffer it counts, then the vertex bodies.
+/// A [`RichMesh`] as bytes: this as JSON, the vertices and indices of each buffer it counts,
+/// then the vertex bodies and normals of the model.
 #[derive(Serialize, Deserialize)]
 struct Sent {
     faces: Vec<PickableFace>,
@@ -381,6 +384,7 @@ impl Derive for RichMesh {
             bytes.extend_from_slice(bytemuck::cast_slice(&mesh.indices));
         }
         bytes.extend_from_slice(bytemuck::cast_slice(&self.bodies));
+        bytes.extend_from_slice(bytemuck::cast_slice(&self.normals));
         bytes
     }
 }
@@ -407,9 +411,11 @@ impl RichMesh {
         }
         let mut meshes = meshes.into_iter();
         let mesh = meshes.next()?;
-        let bodies = bytemuck::pod_collect_to_vec(
-            rest.get(..mesh.vertices.len().checked_mul(size_of::<u32>())?)?,
-        );
+        let (bodies, normals) =
+            rest.split_at_checked(mesh.vertices.len().checked_mul(size_of::<u32>())?)?;
+        if normals.len() != size_of_val(mesh.vertices.as_slice()) {
+            return None;
+        }
         let preview = match sent.preview {
             Some(preview) => Some(PreviewMesh {
                 added: GhostMesh {
@@ -427,7 +433,8 @@ impl RichMesh {
         };
         Some(Self {
             mesh,
-            bodies,
+            bodies: bytemuck::pod_collect_to_vec(bodies),
+            normals: bytemuck::pod_collect_to_vec(normals),
             faces: sent.faces,
             edges: sent.edges,
             unnamed_edges: sent.unnamed_edges,
@@ -465,6 +472,7 @@ pub(crate) fn placed_mesh(
             indices: Vec::new(),
             id: uuid::Uuid::new_v4(),
         },
+        normals: Vec::new(),
         bodies: Vec::new(),
         faces: Vec::new(),
         edges: Vec::new(),
@@ -558,6 +566,7 @@ pub struct SourceMesh {
     /// Tells the pieces of one source mesh from those of another.
     id: uuid::Uuid,
     nodes: Vec<Exact>,
+    normals: Vec<glam::Vec3>,
     /// The body of each node, its index among the model's solids or [`LOOSE_FACE`].
     bodies: Vec<u32>,
     indices: Vec<u32>,
@@ -591,6 +600,12 @@ impl SourceMesh {
         &self.nodes
     }
 
+    /// The shading normal of each of [`Self::nodes`], zero where undefined.
+    #[must_use]
+    pub fn normals(&self) -> &[glam::Vec3] {
+        &self.normals
+    }
+
     /// Three indices into [`Self::nodes`] per triangle.
     #[must_use]
     pub fn indices(&self) -> &[u32] {
@@ -612,7 +627,7 @@ impl SourceMesh {
     #[must_use]
     pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
-        let mapped = built.shape.mesh_mapped(VIEW_DEFLECTION).ok();
+        let mapped = built.shape.mesh_mapped_with_normals(VIEW_DEFLECTION).ok();
         let mapped = mapped.as_ref();
         let nodes = mapped.map_or(&[][..], MappedMesh::vertices).to_vec();
         let indices: Vec<u32> = mapped
@@ -704,6 +719,7 @@ impl SourceMesh {
         Self {
             id: uuid::Uuid::new_v4(),
             nodes,
+            normals: bytemuck::cast_slice(mapped.map_or(&[][..], MappedMesh::normals)).to_vec(),
             bodies,
             indices,
             faces,
@@ -714,7 +730,7 @@ impl SourceMesh {
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
-    fn alone(&self, built: &BuiltModel) -> RichMesh {
+    fn alone(self, built: &BuiltModel) -> RichMesh {
         let id = uuid::Uuid::new_v4();
         let mut mesh = RichMesh {
             mesh: MeshData {
@@ -722,6 +738,7 @@ impl SourceMesh {
                 indices: Vec::new(),
                 id,
             },
+            normals: Vec::new(),
             bodies: Vec::new(),
             faces: Vec::new(),
             edges: Vec::new(),
@@ -742,6 +759,7 @@ impl SourceMesh {
             pieces: Vec::new(),
         };
         self.add(&mut mesh, None, 0, key(&id), None);
+        mesh.normals = self.normals;
         mesh
     }
 
@@ -799,6 +817,11 @@ impl SourceMesh {
         let (edges, unnamed_edges) = (into.edges.len(), into.unnamed_edges.len());
         let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");
         into.mesh.vertices.extend(self.nodes.iter().map(moved));
+        if let Some((_, placement)) = at {
+            let rotation = glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
+            into.normals
+                .extend(self.normals.iter().map(|&n| rotation * n));
+        }
         into.bodies
             .extend(self.bodies.iter().map(|&body| match body {
                 LOOSE_FACE => LOOSE_FACE,

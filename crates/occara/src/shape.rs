@@ -246,7 +246,17 @@ impl Shape {
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
     pub fn mesh_mapped(&self, deflection: f64) -> Result<MappedMesh, MeshError> {
         Ok(MappedMesh(
-            ffi::Shape_mesh_mapped(&self.0, deflection).map_err(KernelError::from)?,
+            ffi::Shape_mesh_mapped(&self.0, deflection, false).map_err(KernelError::from)?,
+        ))
+    }
+
+    /// [`Self::mesh_mapped`] with a surface normal at each vertex for shading.
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn mesh_mapped_with_normals(&self, deflection: f64) -> Result<MappedMesh, MeshError> {
+        Ok(MappedMesh(
+            ffi::Shape_mesh_mapped(&self.0, deflection, true).map_err(KernelError::from)?,
         ))
     }
 
@@ -815,6 +825,13 @@ impl MappedMesh {
     #[must_use]
     pub fn vertices(&self) -> &[[f64; 3]] {
         ffi::MappedMesh_vertices(&self.0).as_slice().as_chunks().0
+    }
+
+    /// Outward unit normals per vertex, zero where undefined. Empty unless requested with
+    /// [`Shape::mesh_mapped_with_normals`].
+    #[must_use]
+    pub fn normals(&self) -> &[[f32; 3]] {
+        ffi::MappedMesh_normals(&self.0).as_slice().as_chunks().0
     }
 
     #[must_use]

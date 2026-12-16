@@ -142,6 +142,7 @@ fn a_sent_mesh_holds_its_triangles_as_little_endian_words_after_its_description(
         expected.extend(words(&triangles.indices));
     }
     expected.extend(words(&mesh.bodies));
+    expected.extend(floats(bytemuck::cast_slice(&mesh.normals)));
     assert_eq!(bytes[8 + length..], expected[..]);
     assert_eq!(
         bytemuck::cast_slice::<_, f32>(&mesh.mesh.vertices).len(),

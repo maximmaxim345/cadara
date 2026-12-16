@@ -790,9 +790,11 @@ nodes (`sketch_overlay.rs`) and reference images.
   `Highlights::of` decides which faces and edges light up.
   The view cube draws last, in a pass of its own. `shader.wgsl` holds what
   both stages' shaders share. The rasterizer does not read
-  `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped` at a
+  `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped_with_normals` at a
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
-  `model-mesh` (section 3.13). The renderer makes its own `Vertex`es from
+  `model-mesh` (section 3.13). Shading normals come from each face at its
+  triangulation nodes. They rotate with a placement and follow the body
+  indices in the worker's mesh bytes. The renderer makes its own `Vertex`es from
   a mesh's positions (`MeshData`, `rendering::vertex_bytes`). On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`

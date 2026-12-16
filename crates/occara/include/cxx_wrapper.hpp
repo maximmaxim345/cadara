@@ -1311,8 +1311,8 @@ inline std::unique_ptr<geom::Point> Mesh_vertices_at(const Mesh& m, size_t index
 }
 
 // MappedMesh wrappers
-inline std::unique_ptr<MappedMesh> Shape_mesh_mapped(const Shape& s, double deflection) {
-    return std::make_unique<MappedMesh>(s.mesh_mapped(deflection));
+inline std::unique_ptr<MappedMesh> Shape_mesh_mapped(const Shape& s, double deflection, bool with_normals) {
+    return std::make_unique<MappedMesh>(s.mesh_mapped(deflection, with_normals));
 }
 
 inline void Shape_triangulate(const Shape& s, double deflection) {
@@ -1325,6 +1325,10 @@ inline bool Shape_triangulated(const Shape& s, double deflection) {
 
 inline const std::vector<double>& MappedMesh_vertices(const MappedMesh& m) {
     return m.vertices;
+}
+
+inline const std::vector<float>& MappedMesh_normals(const MappedMesh& m) {
+    return m.normals;
 }
 
 inline const std::vector<size_t>& MappedMesh_indices(const MappedMesh& m) {
