@@ -38,7 +38,7 @@ override srgb: bool = true;
 
 fn backdrop(uv: vec2f) -> vec3f {
     let center = (uv - vec2f(0.45, 0.58)) * vec2f(1.05, 0.81);
-    let wall = mix(vec3f(0.32, 0.35, 0.40), vec3f(0.78, 0.78, 0.77), smoothstep(0.05, 0.68, uv.y));
+    let wall = mix(vec3f(0.205, 0.195, 0.185), vec3f(0.80, 0.79, 0.77), smoothstep(0.27, 0.75, uv.y));
     return wall * (0.78 + 0.28 * exp(-4.2 * dot(center, center)));
 }
 
