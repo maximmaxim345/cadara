@@ -3,6 +3,8 @@
 //! [`WorkspaceHarness`] holds what the shell lends the workspace of a tab and runs
 //! it through the shell's own dispatch: the debug driver's `msg` names and
 //! `dump` lines, and pointer events through the view like `click sketch X Y`.
+//! Its `ui_*` lines lay the workspace's layers and dialog out headless and
+//! replay presses and keys into them like the window.
 
 use crate::layout::{Page, SizeClass};
 use crate::part::PartSession;
@@ -43,6 +45,14 @@ pub struct WorkspaceHarness {
     layout: workspace::Layout,
     /// The key of the dialog last measured.
     measured: Option<u64>,
+    ui: Ui,
+}
+
+/// The widget tree of the workspace's layers and dialog between events.
+struct Ui {
+    cache: Option<iced_runtime::user_interface::Cache>,
+    renderer: Option<iced::Renderer>,
+    cursor: iced::Point,
 }
 
 impl WorkspaceHarness {
@@ -157,6 +167,20 @@ impl WorkspaceHarness {
             thumbnails: HashMap::new(),
             layout,
             measured: None,
+            ui: Ui {
+                cache: Some(iced_runtime::user_interface::Cache::default()),
+                renderer: Some(
+                    iced::futures::executor::block_on(
+                        <iced::Renderer as iced::advanced::renderer::Headless>::new(
+                            iced::Font::DEFAULT,
+                            iced::Pixels(16.0),
+                            Some("tiny-skia"),
+                        ),
+                    )
+                    .expect("tiny-skia renders headless"),
+                ),
+                cursor: iced::Point::ORIGIN,
+            },
         };
         harness.show_tab();
         harness
@@ -235,6 +259,261 @@ impl WorkspaceHarness {
         self.pointer(Event::ButtonPressed(Button::Left), point);
         self.pointer(Event::ButtonReleased(Button::Left), point);
         self.settle();
+    }
+
+    /// Runs `msg NAME` like [`Self::msg`], then the focus and selection it asks of the widgets.
+    ///
+    /// # Panics
+    /// Panics when the workspace has no message of that name.
+    pub fn ui_msg(&mut self, name: &str) {
+        let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        let task = self
+            .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
+            .unwrap_or_else(|| panic!("the workspace has no message `{name}`"));
+        self.refresh();
+        self.run(task);
+        self.settle();
+    }
+
+    /// Clicks the window point `at` through the workspace's layers and dialog, reaching the view
+    /// where none of them takes the press, like `uimove` then `uipress` and `uirelease`.
+    pub fn ui_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+            Event::ButtonReleased(Button::Left),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+        self.settle();
+    }
+
+    /// Taps the window point `at` with a finger, like `uitouch 1 down` then `uitouch 1 up`. The
+    /// workspace's layers and dialog get the finger, the view does not, and the finger is noted
+    /// as the last pointer like the shell's page notes it.
+    pub fn ui_tap(&mut self, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        self.ui.cursor = at;
+        for event in [
+            Event::FingerPressed {
+                id: Finger(1),
+                position: at,
+            },
+            Event::FingerLifted {
+                id: Finger(1),
+                position: at,
+            },
+        ] {
+            self.ui_event(&iced::Event::Touch(event));
+        }
+        self.settle();
+    }
+
+    /// Moves the pointer to the window point `at`, like `uimove X Y`.
+    pub fn ui_move(&mut self, at: iced::Point) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        }));
+        self.settle();
+    }
+
+    /// Drags from the window point `from` to `to` through the workspace's layers and dialog in
+    /// steps, like `uimove`, `uipress`, `uimove` lines and `uirelease` split over frames.
+    pub fn ui_drag(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::mouse::{Button, Event};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: from }));
+        self.ui_event(&iced::Event::Mouse(Event::ButtonPressed(Button::Left)));
+        self.settle();
+        for step in 1..=8 {
+            #[allow(clippy::cast_precision_loss)]
+            let t = step as f32 / 8.0;
+            let position = iced::Point::new(
+                (to.x - from.x).mul_add(t, from.x),
+                (to.y - from.y).mul_add(t, from.y),
+            );
+            self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position }));
+            self.settle();
+        }
+        self.ui_event(&iced::Event::Mouse(Event::ButtonReleased(Button::Left)));
+        self.settle();
+    }
+
+    /// Presses the key `name` like the debug driver's `key NAME`: into the focused widget, else
+    /// to the workspace's shortcuts and the shell's Esc and Undo.
+    pub fn ui_key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            self.ui_event(&event);
+        }
+        self.settle();
+    }
+
+    /// Types `text` key by key.
+    pub fn ui_type(&mut self, text: &str) {
+        for key in text.chars() {
+            self.ui_key(&key.to_string());
+        }
+    }
+
+    /// The bounds of the text field `id` on the page, while it shows.
+    pub fn ui_field(&mut self, id: &str) -> Option<iced::Rectangle> {
+        self.find_fields(Some(iced::widget::Id::from(id.to_owned())))
+            .into_iter()
+            .next()
+    }
+
+    /// The bounds of every text field on the page, in the order the page holds them.
+    pub fn ui_fields(&mut self) -> Vec<iced::Rectangle> {
+        self.find_fields(None)
+    }
+
+    fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
+        struct Find {
+            id: Option<iced::widget::Id>,
+            found: Vec<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text_input(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                if self.id.is_none() || id == self.id.as_ref() {
+                    self.found.push(bounds);
+                }
+            }
+        }
+        let mut find = Find {
+            id,
+            found: Vec::new(),
+        };
+        self.operate(&mut find);
+        find.found
+    }
+
+    /// The page the workspace shows on the viewport: its annotations, its dialog where the
+    /// layout floats it, then its overlays.
+    fn page(&self) -> iced::Element<'_, crate::workspaces::WorkspaceMessage> {
+        let panels = self.workspace.panels(self.show());
+        let mut layers = panels.annotations;
+        if let Some(dialog) = panels.dialog {
+            let (at, width) = match self.layout.dialog {
+                workspace::DialogPlace::Float { at, width } => (at, width),
+                _ => (iced::Point::ORIGIN, DIALOG.width),
+            };
+            layers.push(
+                iced::widget::container(dialog.content.floating(width))
+                    .padding(iced::Padding::ZERO.top(at.y).left(at.x))
+                    .into(),
+            );
+        }
+        layers.extend(panels.overlays);
+        iced::widget::stack(layers)
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
+            .into()
+    }
+
+    /// Replays `event` into the page, passes it on where no widget took it like the shell, and
+    /// sends the workspace what the widgets sent.
+    fn ui_event(&mut self, event: &iced::Event) {
+        use iced::keyboard::key::Named;
+        use iced::keyboard::{Event, Key};
+        if let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = event {
+            self.ui.cursor = *position;
+        }
+        let cursor = self.ui.cursor;
+        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
+        let cache = self.ui.cache.take().expect("the cache is back");
+        let mut messages = Vec::new();
+        let (cache, status) = {
+            let mut ui =
+                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+            let (_, status) = ui.update(
+                std::slice::from_ref(event),
+                iced::mouse::Cursor::Available(cursor),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (ui.into_cache(), status)
+        };
+        self.ui.cache = Some(cache);
+        self.ui.renderer = Some(renderer);
+        let ignored = status.first() == Some(&iced::event::Status::Ignored);
+        match event {
+            iced::Event::Mouse(_) if ignored => self.event(event, cursor),
+            iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
+                let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
+                let primary = crate::keys::primary_held(*modifiers);
+                if let Some(message) = shortcut {
+                    messages.push(message);
+                } else if *key == Key::Named(Named::Escape) {
+                    self.with_workspace(WorkspaceState::escape);
+                    self.refresh();
+                } else if primary && *key == Key::Character("z".into()) {
+                    self.with_workspace(|workspace, lend| workspace.undo(lend, modifiers.shift()));
+                    self.refresh();
+                }
+            }
+            _ => {}
+        }
+        for message in messages {
+            self.update(message);
+        }
+    }
+
+    /// Sends the workspace `message`, then runs what its task asks at once.
+    fn update(&mut self, message: crate::workspaces::WorkspaceMessage) {
+        let task = self.with_workspace(|workspace, lend| workspace.update(lend, message));
+        self.refresh();
+        self.run(task);
+    }
+
+    /// Runs the messages and widget operations of `task` that are ready without waiting.
+    fn run(&mut self, task: iced::Task<crate::workspaces::WorkspaceMessage>) {
+        use iced::futures::{FutureExt, StreamExt};
+        let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+            return;
+        };
+        while let Some(Some(action)) = stream.next().now_or_never() {
+            match action {
+                iced_runtime::Action::Output(message) => self.update(message),
+                iced_runtime::Action::Widget(mut operation) => loop {
+                    self.operate(operation.as_mut());
+                    match operation.finish() {
+                        iced::advanced::widget::operation::Outcome::Chain(next) => {
+                            operation = next;
+                        }
+                        _ => break,
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// Applies `operation` to the widgets of the page.
+    fn operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
+        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
+        let cache = self.ui.cache.take().expect("the cache is back");
+        let cache = {
+            let mut ui =
+                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+            ui.operate(&renderer, operation);
+            ui.into_cache()
+        };
+        self.ui.cache = Some(cache);
+        self.ui.renderer = Some(renderer);
     }
 
     /// The lines the debug driver's `dump` logs for the workspace.
