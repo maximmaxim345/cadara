@@ -1093,10 +1093,15 @@ publishing, copy before writing", not a lock:
   the kernel's checks find its result invalid, and fails the step when one
   of them gets no triangles (`walk/edge_feature.rs`).
 - A face center (`snap::face_center`, which the snap anchors of
-  `model-mesh`, joint snap frames and face axes read) fills a deep copy of
-  the face's outer wire, since building a face runs `SameParameter` on its
-  edges and rewrites their flags and tolerances, which a later walk resumed
-  from the cache copies.
+  `model-mesh`, joint snap frames and face axes read) copies the face's
+  topology without its geometry, so the copy shares the surface and the
+  stored pcurves, and integrates a face that holds only the copy's outer
+  loop (`Face::outer_centroid`). Building a face from the model's own loop
+  runs `SameParameter` on its edges and rewrites their flags and tolerances,
+  which a later walk resumed from the cache copies, and even adding that
+  loop to a face freezes a wire a pipe left free. A deep copy of the loop
+  alone drops the pcurves, which moves the center of a face whose edges are
+  inexact.
 - Interference compares deep copies of the two placed shapes on its own
   thread, since an OCCT boolean may write into its arguments, and
   triangulating the shared solid writes into the faces and edges it shares

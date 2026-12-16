@@ -216,6 +216,8 @@ struct Face {
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
   bool cylinder_span(double *out) const;
   bool outer_wire(Wire &wire) const;
+  // The centroid of the area inside the outer loop, read without writing into the face.
+  bool outer_centroid(geom::Point &centroid) const;
   bool normal_at(const geom::Point &point, geom::Direction &normal) const;
   // The ends of `edge` in the order the face's boundary runs through it, as
   // start then end coordinates in `out`.

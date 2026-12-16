@@ -1095,6 +1095,14 @@ inline std::unique_ptr<Wire> Face_outer_wire(const Face& f) {
     return std::make_unique<Wire>(wire);
 }
 
+inline std::unique_ptr<geom::Point> Face_outer_centroid(const Face& f) {
+    geom::Point centroid;
+    if (!f.outer_centroid(centroid)) {
+        return nullptr;
+    }
+    return std::make_unique<geom::Point>(centroid);
+}
+
 inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom::Point& point) {
     geom::Direction normal;
     if (!f.normal_at(point, normal)) {

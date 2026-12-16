@@ -492,3 +492,100 @@ fn baselines_read_alike_through_the_migration_pass() {
 fn coil_project_builds_as_recorded() {
     check("coil");
 }
+
+/// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
+fn face_center_of(file: &str, document: &str, at: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let view = open(file);
+    let data = view
+        .documents()
+        .find(|d| d.name() == document)
+        .and_then(|d| d.data().first().copied())
+        .expect("the document is in the baseline");
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .expect("the data is a part");
+    let built = part.persistent.build_until_with(Rollback::End, &*view);
+    let coordinates = |p: &occara::geom::Point| [p.x(), p.y(), p.z()];
+    let face = built
+        .shape
+        .faces()
+        .filter(|f| f.surface().as_plane().is_some())
+        .find(|f| {
+            f.centroid()
+                .is_some_and(|c| (0..3).all(|i| (coordinates(&c)[i] - at[i]).abs() < 1e-6))
+        })
+        .expect("the face is in the part");
+    let center = modeling_module::snap::face_center(&face).expect("the face has a center");
+    let own = face.centroid().expect("the face has a centroid");
+    ([center.x, center.y, center.z], coordinates(&own))
+}
+
+fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
+    assert!(
+        (0..3).all(|i| (actual[i] - expected[i]).abs() < 1e-9),
+        "{actual:?} != {expected:?}"
+    );
+}
+
+#[test]
+fn a_face_without_holes_is_centered_at_its_own_centroid_with_an_inexact_edge() {
+    // A fillet left an edge of this face whose 3D curve lies 1.4e-3 from its pcurve.
+    let at = [
+        10.076_790_212_823_104,
+        24.541_035_390_574_887,
+        0.851_580_078_732_104,
+    ];
+    let (center, own) = face_center_of("tester-b.cadara", "Wheel", at);
+    assert_near(center, own);
+    assert_near(center, at);
+}
+
+#[test]
+fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
+    let at = [-0.246_156_746_361_558, -0.145_930_791_851_165, 0.0];
+    let (center, _) = face_center_of("coil.cadara", "Untitled 1", at);
+    assert_near(
+        center,
+        [-0.120_680_640_799_790, -0.071_897_159_818_537, 0.0],
+    );
+}
+
+#[test]
+fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+    let mut changed = Vec::new();
+    for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
+        let file = entry.expect("the baselines are listed").path();
+        if file
+            .extension()
+            .is_none_or(|extension| extension != "cadara")
+        {
+            continue;
+        }
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("the baseline has a name");
+        let view = open(name);
+        for document in view.documents() {
+            for data in document.data() {
+                let Some(part) = view.open_data_by_id::<ModelingModule>(*data) else {
+                    continue;
+                };
+                let shape = part
+                    .persistent
+                    .build_until_with(Rollback::End, &*view)
+                    .shape;
+                let saved = shape.write_binary().expect("the part writes");
+                for face in shape.faces() {
+                    if face.surface().as_plane().is_some() {
+                        let _ = modeling_module::snap::face_center(&face);
+                    }
+                }
+                if shape.write_binary().expect("the part writes") != saved {
+                    changed.push(format!("{name} {}", document.name()));
+                }
+            }
+        }
+    }
+    assert!(changed.is_empty(), "{changed:?}");
+}
