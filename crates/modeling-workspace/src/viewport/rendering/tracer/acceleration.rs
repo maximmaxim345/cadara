@@ -27,18 +27,18 @@ pub(in crate::viewport::rendering) struct Pending {
 }
 
 impl Pending {
-    pub(super) fn resume(self) -> Builder {
+    pub(super) fn resume(self) -> Option<Builder> {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some((id, worker)) = self.job {
-            if let Some(worker) = worker.upgrade() {
-                return Builder {
-                    worker: Some(worker),
-                    pending: Some(id),
-                    fallback: None,
-                };
-            }
+        {
+            let (id, worker) = self.job?;
+            Some(Builder {
+                worker: Some(worker.upgrade()?),
+                pending: Some(id),
+                fallback: None,
+            })
         }
-        Builder::default()
+        #[cfg(target_arch = "wasm32")]
+        None
     }
 }
 

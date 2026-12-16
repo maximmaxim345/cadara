@@ -73,11 +73,13 @@ impl Portable {
 
 impl Rays {
     pub fn new(device: &wgpu::Device, pending: Pending) -> Self {
+        let building = pending.resume();
         #[cfg(target_os = "macos")]
         let hardware = {
             let force_compute = cfg!(any(debug_assertions, feature = "debug-driver"))
                 && std::env::var_os("CADARA_FORCE_COMPUTE").is_some();
-            if force_compute {
+            // Stay on compute while a fallback job from this window is running.
+            if force_compute || building.is_some() {
                 None
             } else {
                 super::metal::Metal::new(device, path_shader!("metal.wgsl"))
@@ -90,7 +92,7 @@ impl Rays {
         Self {
             #[cfg(target_os = "macos")]
             hardware,
-            portable: portable.then(|| Portable::new(device, pending.resume())),
+            portable: portable.then(|| Portable::new(device, building.unwrap_or_default())),
             packed: Packed::default(),
             rejected: None,
             buffers: None,
