@@ -115,6 +115,6 @@ pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
 pub use value_box::{
-    value_box, value_box_editor, value_box_editor_width, value_box_width, VALUE_BOX_HEIGHT,
-    VALUE_BOX_WIDTH,
+    value_box, value_box_editor, value_box_editor_width, value_box_width, ValueBox,
+    VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH,
 };
