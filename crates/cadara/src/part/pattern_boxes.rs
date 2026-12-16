@@ -18,18 +18,16 @@ pub const PATTERN_BOX_FIELD: &str = "pattern-box";
 /// How far a pattern box keeps from the knobs of the pattern's handles.
 const KNOB_CLEAR_PX: f32 = 4.0;
 
-/// A box that shows: its value, what it reads, its width and its center in the view.
-struct PatternBox {
+/// A box that shows: its value, the box and its center in the view.
+struct PatternBox<'a> {
     value: PatternValue,
-    text: String,
-    unit: &'static str,
-    width: f32,
+    value_box: icara::ValueBox<'a, Message>,
     center: glam::Vec2,
 }
 
 impl PartWorkspace {
     /// The boxes beside the handles of the open pattern dialog that show. A box takes the side of its handle clear of the knobs and the boxes before it, and hides while its handle's tip lies outside the view or under a panel or no side is clear.
-    fn pattern_box_spots(&self, cx: &ViewCx<'_>) -> Vec<PatternBox> {
+    fn pattern_box_spots<'a>(&'a self, cx: &ViewCx<'_>) -> Vec<PatternBox<'a>> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
@@ -40,13 +38,11 @@ impl PartWorkspace {
             .filter(|shown| matches!(shown.handle.target, HandleTarget::SketchOffset(_)))
             .and_then(|shown| {
                 let value = PatternValue::Distance;
-                let (text, unit, width) = self.pattern_box_reading(cx, value);
-                let center = Self::value_box_center(cx, &state, &shown, width)?;
+                let value_box = self.pattern_box(cx, value);
+                let center = Self::value_box_center(cx, &state, &shown, value_box.width())?;
                 Some(PatternBox {
                     value,
-                    text,
-                    unit,
-                    width,
+                    value_box,
                     center,
                 })
             });
@@ -87,8 +83,9 @@ impl PartWorkspace {
                     .filter(|d| d.handle.target == handle.target && d.touch)
                     .map(|_| state.view.cursor_position),
             };
-            let (text, unit, width) = self.pattern_box_reading(cx, value);
-            let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
+            let value_box = self.pattern_box(cx, value);
+            let width = value_box.width();
+            let half = crate::value_box::half(width);
             let Some(center) = Self::value_box_center_among(cx, &state, &shown, width, &covers)
                 .filter(|center| is_clear(*center, half, &covers))
             else {
@@ -97,9 +94,7 @@ impl PartWorkspace {
             covers.push((center - half, center + half));
             spots.push(PatternBox {
                 value,
-                text,
-                unit,
-                width,
+                value_box,
                 center,
             });
         }
@@ -116,30 +111,39 @@ impl PartWorkspace {
         }
     }
 
-    /// What the box of `value` reads, its value or the text typed into it, its unit and its width.
-    fn pattern_box_reading(
-        &self,
+    /// The box of `value`, reading its value or the text typed into it.
+    fn pattern_box<'a>(
+        &'a self,
         cx: &ViewCx<'_>,
         value: PatternValue,
-    ) -> (String, &'static str, f32) {
+    ) -> icara::ValueBox<'a, Message> {
         let unit = Self::pattern_box_unit(cx, value);
         if self.pattern_box_typing() == Some(value) {
-            let text = Self::pattern_field_text(cx, value).unwrap_or_default();
-            let width = icara::value_box_editor_width(value.label(), &text, unit);
-            return (text, unit, width);
+            return icara::ValueBox::typing(
+                value.label(),
+                PATTERN_BOX_FIELD,
+                Self::pattern_field_text(cx, value).unwrap_or_default(),
+                unit,
+                move |text| {
+                    Message::Number(NumberMessage::NumberText(Field::SketchPattern(value), text))
+                },
+                Message::SketchPattern(PatternMessage::CommitBox),
+                Message::Number(NumberMessage::CancelTyping),
+            );
         }
         let shown = Self::pattern_draft(cx)
             .and_then(|edit| value.get(&edit.pattern.kind))
             .unwrap_or_default();
-        let text = Self::value_text(cx, value.number().unit(), shown);
-        // A degree sign joins its number, other units stand apart.
-        let (text, unit) = if unit == "\u{b0}" {
-            (format!("{text}{unit}"), "")
-        } else {
-            (text, unit)
-        };
-        let width = icara::value_box_width(value.label(), &text, unit);
-        (text, unit, width)
+        let ready = (self.pattern_edit.is_none() && self.focused_pattern.is_none())
+            .then(|| self.pattern_typing_target(cx))
+            .flatten();
+        icara::ValueBox::reading(
+            value.label(),
+            Self::value_text(cx, value.number().unit(), shown),
+            unit,
+            Message::SketchPattern(PatternMessage::EditBox(value)),
+        )
+        .ready(ready == Some(value))
     }
 
     /// Whether typing into `value` of the pattern dialog goes to its box.
@@ -173,60 +177,15 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let typing = self.pattern_box_typing();
-        let ready = (self.pattern_edit.is_none() && self.focused_pattern.is_none())
-            .then(|| self.pattern_typing_target(cx))
-            .flatten();
         let boxes: Vec<iced::Element<'a, Message>> = self
             .pattern_box_spots(cx)
             .into_iter()
             .map(
                 |PatternBox {
-                     value,
-                     text,
-                     unit,
-                     width,
-                     center,
+                     value_box, center, ..
                  }| {
-                    let content = if typing == Some(value) {
-                        let field = icara::system_keyboard(
-                            icara::inline_text(
-                                PATTERN_BOX_FIELD,
-                                &text,
-                                move |text| {
-                                    Message::Number(NumberMessage::NumberText(
-                                        Field::SketchPattern(value),
-                                        text,
-                                    ))
-                                },
-                                Message::SketchPattern(PatternMessage::CommitBox),
-                            ),
-                            &text,
-                        );
-                        icara::commit_outside(
-                            icara::value_box_editor(
-                                value.label(),
-                                iced::widget::row![
-                                    field,
-                                    iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
-                                ]
-                                .spacing(4)
-                                .align_y(iced::Alignment::Center),
-                                width,
-                            ),
-                            Message::SketchPattern(PatternMessage::CommitBox),
-                            Message::Number(NumberMessage::CancelTyping),
-                        )
-                    } else {
-                        icara::value_box(
-                            value.label(),
-                            text,
-                            unit,
-                            ready == Some(value),
-                            Message::SketchPattern(PatternMessage::EditBox(value)),
-                        )
-                    };
-                    placed(cx, center, width, content)
+                    let width = value_box.width();
+                    placed(cx, center, width, value_box)
                 },
             )
             .collect();

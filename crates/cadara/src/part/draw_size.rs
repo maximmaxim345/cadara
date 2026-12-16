@@ -263,35 +263,26 @@ impl PartWorkspace {
         size: &LiveSize,
         text: &'a str,
     ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
-        let field = icara::inline_text(
-            DRAW_SIZE_FIELD,
-            text,
-            |text| Message::DrawSize(DrawSizeMessage::Text(text)),
-            Message::DrawSize(DrawSizeMessage::Submit),
-        );
         let unit = size.measure.map_or("", |_| Self::units(cx).length.suffix());
         let name = if size.measure == Some(Measure::Diameter) {
             "\u{2300}"
         } else {
             size.name
         };
-        let width = icara::value_box_editor_width(name, text, unit);
-        let editor = icara::value_box_editor(
+        let editor = icara::ValueBox::typing(
             name,
-            iced::widget::row![
-                field,
-                iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
-            ]
-            .spacing(4)
-            .align_y(iced::Alignment::Center),
-            width,
-        );
+            DRAW_SIZE_FIELD,
+            text,
+            unit,
+            |text| Message::DrawSize(DrawSizeMessage::Text(text)),
+            Message::DrawSize(DrawSizeMessage::Submit),
+            Message::DrawSize(DrawSizeMessage::Cancel),
+        )
+        .on_outside(Message::DrawSize(DrawSizeMessage::Keep))
+        .keyboard_on_box();
+        let width = editor.width();
         (
-            icara::commit_outside(
-                icara::system_keyboard(editor, text),
-                Message::DrawSize(DrawSizeMessage::Keep),
-                Message::DrawSize(DrawSizeMessage::Cancel),
-            ),
+            editor.into(),
             iced::Vector::new(-width / 2.0, -icara::VALUE_BOX_HEIGHT / 2.0),
             width,
         )

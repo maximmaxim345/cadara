@@ -12,10 +12,6 @@ use workspace::Read;
 
 /// The text field of the box while it is typed into.
 const OFFSET_BOX_FIELD: &str = "joint-offset-box";
-/// Gap between the arrow's tip and the box.
-const TIP_GAP_PX: f32 = 16.0;
-/// How far the box sits along the arrow past its tip.
-const ALONG_PX: f32 = 14.0;
 
 impl AssemblyWorkspace {
     /// The box's center in the view and the offset it shows, while the offset arrow shows.
@@ -45,14 +41,10 @@ impl AssemblyWorkspace {
             .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
             .map(|d| d.offset);
         let value = dragged.unwrap_or(offset);
-        let side = glam::Vec2::new(-direction.y, direction.x);
-        let half = glam::Vec2::new(self.offset_box_width(value), icara::VALUE_BOX_HEIGHT) / 2.0;
-        let beside = side * (TIP_GAP_PX + side.abs().dot(half));
-        let spots = [1.0, -1.0].map(|s| tip + direction * ALONG_PX + beside * s);
-        let low = glam::Vec2::new(bounds.x, bounds.y + state.inbox.top_inset) + half;
-        let high =
-            (glam::Vec2::new(bounds.x + bounds.width, bounds.y + bounds.height) - half).max(low);
-        let spots = spots.map(|at| at.clamp(low, high));
+        let width = self.offset_value_box(value).width();
+        let half = crate::value_box::half(width);
+        let (low, high) = crate::value_box::center_range(bounds, state.inbox.top_inset, width);
+        let spots = crate::value_box::beside_tip(tip, direction, width, (low, high));
         let covers = crate::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
         let moved = self
             .moved_corners(cx, joint, occara::shape::Shape::enclosing_box)
@@ -69,72 +61,41 @@ impl AssemblyWorkspace {
         Some((center, value))
     }
 
-    /// Width of the box reading `value`, or the text typed into it.
-    fn offset_box_width(&self, value: f64) -> f32 {
+    /// The box reading `value`, or the text typed into it.
+    fn offset_value_box(&self, value: f64) -> icara::ValueBox<'_, Message> {
         let unit = UNITS.suffix(Unit::Millimeter);
         if self.offset_box.is_some() {
-            let text = self.numbers.get(&Number::Offset).map_or("", String::as_str);
-            icara::value_box_editor_width(Number::Offset.label(), text, unit)
-        } else {
-            let value = crate::ui::numbers::value_text(UNITS, Unit::Millimeter, value);
-            icara::value_box_width(Number::Offset.label(), &value, unit)
+            return icara::ValueBox::typing(
+                Number::Offset.label(),
+                OFFSET_BOX_FIELD,
+                self.numbers
+                    .get(&Number::Offset)
+                    .cloned()
+                    .unwrap_or_default(),
+                unit,
+                |text| Message::Draft(DraftMessage::Number(Number::Offset, text)),
+                Message::Draft(DraftMessage::CommitOffsetBox),
+                Message::Draft(DraftMessage::CancelOffsetBox),
+            );
         }
+        icara::ValueBox::reading(
+            Number::Offset.label(),
+            crate::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
+            unit,
+            Message::Draft(DraftMessage::EditOffsetBox),
+        )
     }
 
     /// The box beside the tip of the offset arrow, while the arrow shows.
-    pub(crate) fn offset_box<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+    pub(crate) fn offset_box_layer<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
         let (center, value) = self.offset_box_at(cx)?;
-        let width = self.offset_box_width(value);
-        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
-        let unit = UNITS.suffix(Unit::Millimeter);
-        let content = if self.offset_box.is_some() {
-            let text = self
-                .numbers
-                .get(&Number::Offset)
-                .cloned()
-                .unwrap_or_default();
-            let field = icara::system_keyboard(
-                icara::inline_text(
-                    OFFSET_BOX_FIELD,
-                    &text,
-                    |text| Message::Draft(DraftMessage::Number(Number::Offset, text)),
-                    Message::Draft(DraftMessage::CommitOffsetBox),
-                ),
-                &text,
-            );
-            icara::commit_outside(
-                icara::value_box_editor(
-                    Number::Offset.label(),
-                    iced::widget::row![
-                        field,
-                        iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Alignment::Center),
-                    width,
-                ),
-                Message::Draft(DraftMessage::CommitOffsetBox),
-                Message::Draft(DraftMessage::CancelOffsetBox),
-            )
-        } else {
-            icara::value_box(
-                Number::Offset.label(),
-                crate::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
-                unit,
-                self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset),
-                Message::Draft(DraftMessage::EditOffsetBox),
-            )
-        };
-        Some(
-            iced::widget::container(icara::shield(content))
-                .padding(iced::Padding {
-                    top: center.y - half.y,
-                    left: center.x - half.x,
-                    right: 0.0,
-                    bottom: 0.0,
-                })
-                .into(),
-        )
+        let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset);
+        let value_box = self.offset_value_box(value).ready(ready);
+        let width = value_box.width();
+        Some(crate::value_box::placed(center, width, value_box))
     }
 
     /// Turns the box into a text field holding the offset, `text` replacing it when given.
