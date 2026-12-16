@@ -6,9 +6,10 @@ use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
 
-use super::gpu::{create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION};
-use super::Frame;
-use super::{vertex_bytes, Vertex, KEPT_MESHES};
+use super::rendering::gpu::{
+    create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION,
+};
+use super::rendering::{vertex_bytes, Frame, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
@@ -185,7 +186,7 @@ impl OverlayLayer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("overlays"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
-                include_str!("../shader.wgsl"),
+                include_str!("shader.wgsl"),
                 include_str!("overlay_layer/overlay.wgsl")
             ))),
         });

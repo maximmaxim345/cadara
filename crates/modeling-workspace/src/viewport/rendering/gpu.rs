@@ -7,10 +7,10 @@ use scene::{Projection, View};
 /// x is 1 while a plane cuts, y is 1 when it is the sketch plane. Then the
 /// camera position with w 1, or for an orthographic camera the direction toward it with w 0.
 /// Then the clip planes in clip space, and last the viewport in physical pixels.
-pub(super) type SectionUniform = [[f32; 4]; 2 * MAX_CLIP_PLANES + 3];
+pub(in crate::viewport) type SectionUniform = [[f32; 4]; 2 * MAX_CLIP_PLANES + 3];
 
 /// Section uniform that keeps every point.
-pub(super) const NO_SECTION: SectionUniform = {
+pub(in crate::viewport) const NO_SECTION: SectionUniform = {
     let mut uniform = [[0.0, 0.0, 0.0, 1.0]; 2 * MAX_CLIP_PLANES + 3];
     uniform[MAX_CLIP_PLANES] = [0.0; 4];
     uniform
@@ -20,7 +20,7 @@ pub(super) const NO_SECTION: SectionUniform = {
     clippy::cast_precision_loss,
     reason = "viewports are far below 2^24 pixels"
 )]
-pub(super) fn section_uniform(
+pub(in crate::viewport) fn section_uniform(
     clip: &Clip,
     view: &View,
     aspect: f32,
@@ -63,7 +63,7 @@ pub(super) fn section_uniform(
 }
 
 /// Layout of the camera plus the section plane that clips model faces and edges.
-pub(super) fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(in crate::viewport) fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -83,7 +83,7 @@ pub(super) fn create_camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
     })
 }
 
-pub(super) fn create_camera_bind_group(
+pub(in crate::viewport) fn create_camera_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,

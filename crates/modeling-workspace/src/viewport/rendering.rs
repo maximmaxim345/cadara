@@ -2,16 +2,14 @@ use iced::wgpu::{self, RenderPassDepthStencilAttachment};
 use iced::widget::shader;
 use viewport::ErasedPrimitive;
 
+use super::overlay_layer::OverlayLayer;
 use super::overlays::{OverlayContent, OverlayInput};
 
-mod gpu;
-mod overlay_layer;
+pub(super) mod gpu;
 mod rasterizer;
 mod surface;
 
 use gpu::create_depth_texture;
-use overlay_layer::OverlayLayer;
-pub use overlay_layer::AXIS_COLORS;
 use rasterizer::Rasterizer;
 use surface::Surface;
 
@@ -47,7 +45,7 @@ impl Vertex {
 const _: () = assert!(size_of::<Vertex>() == size_of::<glam::Vec3>());
 
 /// The bytes of a mesh's `positions` as the vertices the face, edge and ghost pipelines draw.
-fn vertex_bytes(positions: &[glam::Vec3]) -> &[u8] {
+pub(super) fn vertex_bytes(positions: &[glam::Vec3]) -> &[u8] {
     bytemuck::cast_slice(positions)
 }
 
@@ -103,26 +101,26 @@ impl ErasedPrimitive for RenderPrimitive {
 
 /// Where a frame draws: the view's bounds in logical pixels and the target's size in physical pixels.
 #[derive(Debug, Clone, Copy)]
-struct Frame {
-    bounds: iced::Rectangle,
-    target_size: iced::Size<u32>,
-    scale_factor: f32,
+pub(super) struct Frame {
+    pub(super) bounds: iced::Rectangle,
+    pub(super) target_size: iced::Size<u32>,
+    pub(super) scale_factor: f32,
 }
 
 impl Frame {
     /// Width over height of the view.
-    fn aspect(&self) -> f32 {
+    pub(super) fn aspect(&self) -> f32 {
         self.bounds.width / self.bounds.height
     }
 
     /// The view in physical pixels of the target.
-    fn viewport(&self) -> iced::Rectangle<u32> {
+    pub(super) fn viewport(&self) -> iced::Rectangle<u32> {
         (self.bounds * self.scale_factor).snap().unwrap_or_default()
     }
 }
 
 /// How many meshes besides the one drawn keep their buffers.
-const KEPT_MESHES: usize = 4;
+pub(super) const KEPT_MESHES: usize = 4;
 
 /// Draws a frame: the surface stage first, then the overlay layer over it in the same pass.
 #[derive(Debug)]

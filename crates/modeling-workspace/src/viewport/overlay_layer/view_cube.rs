@@ -156,7 +156,7 @@ fn bar(
 impl OverlayLayer {
     /// Draws the view cube into its square, in a pass of its own so the
     /// cleared depth sorts the cube against itself only.
-    pub(in crate::viewport::rendering) fn draw_view_cube(
+    pub(in crate::viewport) fn draw_view_cube(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
