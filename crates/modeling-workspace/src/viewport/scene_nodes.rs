@@ -944,13 +944,15 @@ fn empty_at(
         sketch_empty_at(state, active_sketch, at, bounds)
     } else {
         use super::plane_pick::PlaneCandidate;
-        // A datum picks in plain selection and Measure but still counts as room for a box.
+        // A datum picks in plain selection, Measure and an end face field but still counts as room for a box.
         let datum = |candidate: &pick_list::PickCandidate| {
-            matches!(state.inbox.pick_mode, PickMode::Normal | PickMode::Measure)
-                && matches!(
-                    candidate,
-                    pick_list::PickCandidate::Plane(PlaneCandidate::Datum(_))
-                )
+            matches!(
+                state.inbox.pick_mode,
+                PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
+            ) && matches!(
+                candidate,
+                pick_list::PickCandidate::Plane(PlaneCandidate::Datum(_))
+            )
         };
         pick_list::candidates(state, sketches, mesh, at, bounds)
             .iter()

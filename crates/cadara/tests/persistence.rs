@@ -274,3 +274,97 @@ fn user_sections_and_visibility_survive_reopening() {
     assert_eq!(user.step_visibility.get(&Uuid::from_u128(7)), Some(&true));
     assert!(user.hidden_parts.contains(&part));
 }
+
+/// A project with a datum 0.6 above XY and the square extruded up to it.
+fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
+    use modeling_module::operation::datum::DatumPlane;
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let mut doc = view.create_document::<ModelingModule>(&mut cb, "/doc".try_into().unwrap());
+    let mut data = doc.primary_data::<ModelingModule>();
+    let datum = Uuid::from_u128(50);
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: datum,
+        before: None,
+        name: "datum".into(),
+        operation: ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.6,
+            ..Default::default()
+        }),
+        part_number: None,
+    }));
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(100),
+        before: None,
+        name: "sketch".into(),
+        operation: ModelingOperation::Sketch(square_sketch()),
+        part_number: None,
+    }));
+    data.apply_persistent(ModelingTransaction::Create(Create {
+        id: Uuid::from_u128(200),
+        before: None,
+        name: "extrude".into(),
+        operation: ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(100),
+            extent: ExtrudeExtent::UpToDatum(datum),
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        }),
+        part_number: None,
+    }));
+    project.apply_changes(cb, &reg).unwrap();
+    (project, reg)
+}
+
+#[test]
+fn an_extrude_up_to_a_datum_round_trips_through_saving() {
+    let (project, reg) = square_to_a_datum();
+    let bytes = serialize_project(&project, &reg).unwrap();
+    let loaded = deserialize_project(&bytes, &reg).unwrap();
+    let view = loaded.create_view(&reg).unwrap();
+    let data = view.open_data_by_type::<ModelingModule>().next().unwrap();
+    let original = project.create_view(&reg).unwrap();
+    let original = original
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap();
+    assert_eq!(data.persistent.steps(), original.persistent.steps());
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - 0.6).abs() < 1e-9);
+    assert_eq!(serialize_project(&loaded, &reg).unwrap(), bytes);
+}
+
+/// Builds before `UpToDatum` refuse a project using it as not valid, not as from a newer
+/// CADara, since the modeling module's version stays 1 for additions so far. A variant this
+/// build doesn't know stands in for it.
+#[test]
+fn an_older_build_refuses_an_extrude_up_to_a_datum_as_not_valid() {
+    let (project, reg) = square_to_a_datum();
+    let body = project::format::decode(&serialize_project(&project, &reg).unwrap()).unwrap();
+    let body = String::from_utf8(body).unwrap();
+    assert_eq!(body.matches("\"UpToDatum\"").count(), 1, "{body}");
+    let later = body.replace("\"UpToDatum\"", "\"UpToLaterDatum\"");
+    let error = deserialize_project(&project::format::encode(later.as_bytes()), &reg)
+        .unwrap_err()
+        .to_string();
+    let (message, position) = error
+        .split_once(" at line 1 column ")
+        .expect("serde names where it stopped");
+    assert_eq!(
+        message,
+        "The file is not a valid CADara project: unknown variant `UpToLaterDatum`, expected one \
+         of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`"
+    );
+    let column = position
+        .strip_suffix('.')
+        .expect("the message ends with a period");
+    assert!(column.parse::<u32>().is_ok(), "{error}");
+}

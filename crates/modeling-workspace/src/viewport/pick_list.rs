@@ -73,6 +73,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
             PickMode::Normal
                 | PickMode::Edges
                 | PickMode::Faces
+                | PickMode::FacesOrDatums
                 | PickMode::Regions
                 | PickMode::Curves
                 | PickMode::Profiles
@@ -122,7 +123,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
 ///
 /// Edges near it, the face in front and in plain selection and Measure its
 /// body, regions and curves of shown sketches, then planes (only shown datums
-/// in plain selection and Measure).
+/// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 pub fn candidates(
     state: &ModelingViewportState,
@@ -154,7 +155,9 @@ pub fn candidates(
                 std::iter::once(PickCandidate::Pick(face)).chain(body)
             })
             .collect(),
-        PickMode::Faces => face.map(PickCandidate::Pick).into_iter().collect(),
+        PickMode::Faces | PickMode::FacesOrDatums => {
+            face.map(PickCandidate::Pick).into_iter().collect()
+        }
         PickMode::Edges => face
             .and_then(|face| {
                 Some(PickCandidate::FaceEdges(
@@ -193,7 +196,10 @@ pub fn candidates(
                 .map(|(_, sketch, entity)| PickCandidate::Curve(sketch, entity)),
         );
     }
-    if matches!(mode, PickMode::Normal | PickMode::Measure) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
+    ) {
         out.extend(
             super::plane_pick::datums_at(state, mesh, at, bounds)
                 .into_iter()

@@ -13,9 +13,9 @@ use uuid::Uuid;
 ///
 /// A hole with a `drill` reads `extent` from the plane along its drilling direction:
 /// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
-/// `UpToFace` to where each axis meets the face's plane. Without a `drill` it reads `extent`
-/// like an extrude's from the plane, with a flat end, and opens its counterbore or
-/// countersink toward the side it reaches.
+/// `UpToFace` or `UpToDatum` to where each axis meets the face's or datum's plane. Without a
+/// `drill` it reads `extent` like an extrude's from the plane, with a flat end, and opens its
+/// counterbore or countersink toward the side it reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Hole {
     pub plane: SketchPlane,
@@ -114,6 +114,19 @@ impl Hole {
         }
     }
 
+    /// Whether the plane `end` lies ahead of the plane the hole sits on, along its normal.
+    fn ahead(
+        &self,
+        end: Option<(Point3<f64>, Vector3<f64>)>,
+        datums: &[(Uuid, ResolvedFrame)],
+    ) -> bool {
+        picked_frame(&self.plane, datums).zip(end).is_some_and(
+            |((origin, normal), (on, end_normal))| {
+                (on - origin).dot(&end_normal) * normal.dot(&end_normal) > 0.0
+            },
+        )
+    }
+
     /// The hole as it drills today, building like this one where the old reading of its
     /// extent and this one agree. `datums` holds the frames of the datum planes it may sit on.
     #[must_use]
@@ -126,12 +139,11 @@ impl Hole {
                 (ExtrudeExtent::Blind { depth: depth.abs() }, *depth > 0.0)
             }
             ExtrudeExtent::UpToFace(face) => {
-                let along = picked_frame(&self.plane, datums)
-                    .zip(face_plane(face))
-                    .is_some_and(|((origin, normal), (on, face_normal))| {
-                        (on - origin).dot(&face_normal) * normal.dot(&face_normal) > 0.0
-                    });
-                (ExtrudeExtent::UpToFace(face.clone()), along)
+                (self.extent.clone(), self.ahead(face_plane(face), datums))
+            }
+            ExtrudeExtent::UpToDatum(id) => {
+                let end = picked_frame(&SketchPlane::Datum(*id), datums);
+                (self.extent.clone(), self.ahead(end, datums))
             }
             ExtrudeExtent::ThroughAll
             | ExtrudeExtent::Symmetric { .. }

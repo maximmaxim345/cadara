@@ -642,40 +642,51 @@ Extrude flow B, tool first:
   the mode follows the new sign like in Fusion, so a Flip into the body
   cuts and a Flip out of it adds. Picking Add or Subtract keeps the
   depth's direction.
-- To face ends on the plane of a flat End face, and on the face itself
-  when it is curved. A flat End face's plane is unbounded, so the profile
-  reaches it wherever it lies, ahead of the sketch plane or behind it. A
-  plane that lies as far from every point of the profile, within 0.0000001
-  mm, counts as parallel and ends the extrude flat at that distance. A
-  tilted plane ends it on the plane itself, each point of the profile
-  running up to where it meets the plane, so the end slants. A tilted
-  plane that crosses the profile, part of the profile on each side, fails
-  with "The plane of the end face crosses the profile. Pick a face the
-  whole profile lies on one side of, or pick Distance.", a profile
-  touching it builds. A plane clear of the profile that it meets more than
-  1 km away along the profile normal fails with "The plane of the end face
-  meets the profile more than 1 km away. Pick a face nearer the profile,
-  or pick Distance.", a flat End face running along the profile normal
-  with "The profile never meets the end face. Pick a face the profile
-  meets, or pick Distance." and one on the sketch plane with "The end face
-  lies on the sketch plane. Pick a face away from it.", all with Pick
-  again on End face. A To face step saved before this ends flat at the
-  depth its End face's plane has along the profile normal through the
-  sketch origin, as it did, without the crossing and 1 km failures above,
-  until another End face is picked, or another extent and then To face
-  again. Clicking the End face it holds or accepting it unchanged keeps
-  the flat end, and the dialog shows no sign of it. Clearing the End face
-  picks All, so a face picked after that, the same one too, ends on its
-  plane. To next ends each part of the profile where it first meets the
-  body, on flat and curved faces alike, for sketch regions and picked
-  faces. To next and a curved To face run along the profile normal when
-  the profile meets the body or End face that way, and the other way only
-  when it meets nothing there, so a pillar sketched on a block's top runs
-  up to a plate above rather than down through the block. A profile that
-  misses part of a curved End face or of the body on that side fails with
-  "Part of the profile misses the end face. Pick a face the whole profile
-  meets, or pick Distance." or "Part of the profile misses the body. Move
-  the profile over the body, or pick Distance."
+- To face ends on the plane of a flat End face or of a datum plane picked
+  into the End face field, and on the face itself when it is curved. A
+  flat End face's plane and a datum's plane are unbounded, so the profile
+  reaches them wherever they lie, ahead of the sketch plane or behind it.
+  A plane that lies as far from every point of the profile, within
+  0.0000001 mm, counts as parallel and ends the extrude flat at that
+  distance. A tilted plane ends it on the plane itself, each point of the
+  profile running up to where it meets the plane, so the end slants. A
+  datum's plane follows the datum when it moves. A tilted plane that
+  crosses the profile, part of the profile on each side, fails with "The
+  plane of the end face crosses the profile. Pick a face the whole profile
+  lies on one side of, or pick Distance." for a face and "The end plane
+  crosses the profile. Pick a plane the whole profile lies on one side of,
+  or pick Distance." for a datum, a profile touching it builds. A plane
+  clear of the profile that it meets more than 1 km away along the profile
+  normal fails with "The plane of the end face meets the profile more than
+  1 km away. Pick a face nearer the profile, or pick Distance." and a
+  datum with "The end plane meets the profile more than 1 km away. Pick a
+  plane nearer the profile, or pick Distance.", a flat End face running
+  along the profile normal with "The profile never meets the end face.
+  Pick a face the profile meets, or pick Distance." and a datum with "The
+  profile never meets the end plane. Pick a plane the profile meets, or
+  pick Distance.", a face on the sketch plane with "The end face lies on
+  the sketch plane. Pick a face away from it." and a datum with "The end
+  plane lies on the sketch plane. Pick a plane away from it.", and a
+  deleted datum with "The end plane is no longer in the model. Pick
+  another face or plane.", all with Pick again on End face. A suppressed
+  datum fails it naming the datum, like every step reading a suppressed
+  one. Hiding the datum changes nothing. A To face step saved before this
+  ends flat at the depth its End face's plane has along the profile normal
+  through the sketch origin, as it did, without the crossing and 1 km
+  failures above, until another End face is picked, or another extent and
+  then To face again. Clicking the End face it holds or accepting it
+  unchanged keeps the flat end, and the dialog shows no sign of it.
+  Clearing the End face picks All, so a face picked after that, the same
+  one too, ends on its plane. To next ends each part of the profile where
+  it first meets the body, on flat and curved faces alike, for sketch
+  regions and picked faces. To next and a curved To face run along the
+  profile normal when the profile meets the body or End face that way, and
+  the other way only when it meets nothing there, so a pillar sketched on
+  a block's top runs up to a plate above rather than down through the
+  block. A profile that misses part of a curved End face or of the body on
+  that side fails with "Part of the profile misses the end face. Pick a
+  face the whole profile meets, or pick Distance." or "Part of the profile
+  misses the body. Move the profile over the body, or pick Distance."
 - A Subtract To next whose profile starts outside the body, beside it or
   in one of its cavities, cuts through the first stretch of material it
   meets and ends where the profile leaves the body again, on flat and

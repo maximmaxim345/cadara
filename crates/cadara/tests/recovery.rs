@@ -538,3 +538,65 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     std::fs::remove_dir_all(&dir).unwrap();
     std::fs::remove_dir_all(&untouched_dir).unwrap();
 }
+
+#[test]
+fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
+    use modeling_module::operation::extrude::{
+        Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection,
+    };
+    let mut reg = project::ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    write_project(&log_path(&dir), &project, &reg).unwrap();
+    let mut autosave = Autosave::new(dir.clone(), &project);
+    let draft = Draft {
+        item: Step {
+            id: Uuid::new_v4(),
+            name: "Extrude 1".into(),
+            operation: ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::new_v4(),
+                extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
+                picked_mode: Some(ExtrudeMode::Add),
+                regions: RegionSelection::All,
+                faces: Vec::new(),
+                faces_oriented: true,
+                ends_on_plane: true,
+            }),
+            part_number: None,
+            expressions: vec![],
+            suppressed: false,
+        },
+        origin: DraftOrigin::New(None),
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    let view = session(
+        &mut project,
+        &reg,
+        data,
+        SessionChange::OpenDraft(draft.clone()),
+    );
+    autosave.flush(&project, &view, &reg).unwrap();
+
+    let kept = recovery::read(&dir, &reg).unwrap();
+    let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    let view = reopened.create_view(&reg).unwrap();
+    let session_data = view
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .session_data;
+    assert_eq!(session_data.draft.as_ref(), Some(&draft));
+    assert_eq!(session_data.draft_notice, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

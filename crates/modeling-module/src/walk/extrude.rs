@@ -462,6 +462,18 @@ impl WalkState<'_> {
                     false,
                 )
             }
+            ExtrudeExtent::UpToDatum(id) => {
+                let datum = self
+                    .datum_frames
+                    .get(id)
+                    .ok_or(ExtentError::MissingEndDatum)?;
+                plane_reach(
+                    frame,
+                    (datum.origin, datum.normal),
+                    footprint,
+                    EndPlane::DATUM,
+                )
+            }
             _ => Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?)),
         }
     }
@@ -521,6 +533,13 @@ impl WalkState<'_> {
                 let (x, y, z) = plane.axis().get_components();
                 let end = (point3(&plane.location()), Vector3::new(x, y, z));
                 depth_to_plane(frame, end, EndPlane::FACE)
+            }
+            ExtrudeExtent::UpToDatum(id) => {
+                let datum = self
+                    .datum_frames
+                    .get(id)
+                    .ok_or(ExtentError::MissingEndDatum)?;
+                depth_to_plane(frame, (datum.origin, datum.normal), EndPlane::DATUM)
             }
             ExtrudeExtent::UpToNext => {
                 if body_is_empty(&self.body) {
@@ -1123,7 +1142,7 @@ const PLANE_REACH: f64 = 1e6;
 /// still count as parallel to it, in mm.
 const PARALLEL_SPREAD: f64 = 1e-7;
 
-/// The errors of an extent ending on the plane of a flat face.
+/// The errors of an extent ending on the plane of a flat face or of a datum.
 #[derive(Clone, Copy)]
 struct EndPlane {
     on_sketch_plane: ExtentError,
@@ -1138,6 +1157,12 @@ impl EndPlane {
         never_meets: ExtentError::NeverMeetsEndFace,
         crosses: ExtentError::EndFaceCrossesProfile,
         too_far: ExtentError::EndFaceTooFar,
+    };
+    const DATUM: Self = Self {
+        on_sketch_plane: ExtentError::EndPlaneOnSketchPlane,
+        never_meets: ExtentError::NeverMeetsEndPlane,
+        crosses: ExtentError::EndPlaneCrossesProfile,
+        too_far: ExtentError::EndPlaneTooFar,
     };
 }
 

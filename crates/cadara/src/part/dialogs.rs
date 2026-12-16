@@ -422,13 +422,10 @@ impl PartWorkspace {
                 if hole.face_plane().is_some() {
                     panel = panel.push(self.pick_field(cx, PickField::References, &step.operation));
                 }
-                let to_face =
-                    self.end_face_pending || matches!(hole.extent, ExtrudeExtent::UpToFace(_));
+                let to_face = self.end_face_pending || hole.extent.ends_on_face_or_datum();
                 panel = panel.push(hole_rows(hole, to_face));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
-                let numbered = if self.end_face_pending
-                    && !matches!(hole.extent, ExtrudeExtent::UpToFace(_))
-                {
+                let numbered = if self.end_face_pending && !hole.extent.ends_on_face_or_datum() {
                     ModelingOperation::Hole(Hole {
                         extent: ExtrudeExtent::ThroughAll,
                         ..hole.clone()
@@ -993,7 +990,7 @@ impl PartWorkspace {
             ModelingOperation::Extrude(e) => {
                 if e.faces.is_empty() && no_regions(&e.regions) {
                     Some(PickField::Profiles)
-                } else if self.end_face_pending && !matches!(e.extent, ExtrudeExtent::UpToFace(_)) {
+                } else if self.end_face_pending && !e.extent.ends_on_face_or_datum() {
                     Some(PickField::EndFace)
                 } else {
                     None
@@ -1008,7 +1005,7 @@ impl PartWorkspace {
             }
             ModelingOperation::Hole(h) if !h.is_placed() => Some(PickField::Centers),
             ModelingOperation::Hole(h)
-                if self.end_face_pending && !matches!(h.extent, ExtrudeExtent::UpToFace(_)) =>
+                if self.end_face_pending && !h.extent.ends_on_face_or_datum() =>
             {
                 Some(PickField::EndFace)
             }
@@ -1076,7 +1073,7 @@ const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
         ExtrudeExtent::Blind { .. } => Some(ExtentKind::Blind),
         ExtrudeExtent::Symmetric { .. } => Some(ExtentKind::Symmetric),
         ExtrudeExtent::ThroughAll => Some(ExtentKind::ThroughAll),
-        ExtrudeExtent::UpToFace(_) => Some(ExtentKind::UpToFace),
+        ExtrudeExtent::UpToFace(_) | ExtrudeExtent::UpToDatum(_) => Some(ExtentKind::UpToFace),
         ExtrudeExtent::UpToNext => Some(ExtentKind::UpToNext),
         ExtrudeExtent::TwoSides { .. } => None,
     }

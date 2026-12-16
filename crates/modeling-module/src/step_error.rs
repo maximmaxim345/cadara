@@ -164,6 +164,8 @@ pub enum ExtentError {
     Unmeasured,
     #[error("The end face is no longer in the model. Pick another face.")]
     MissingEndFace,
+    #[error("The end plane is no longer in the model. Pick another face or plane.")]
+    MissingEndDatum,
     #[error("The end face lies on the sketch plane. Pick a face away from it.")]
     EndFaceOnSketchPlane,
     #[error("There is no body to extrude up to. Make a body first, or pick Distance.")]
@@ -184,6 +186,16 @@ pub enum ExtentError {
     EndFaceCrossesProfile,
     #[error("The plane of the end face meets the profile more than 1 km away. Pick a face nearer the profile, or pick Distance.")]
     EndFaceTooFar,
+    #[error("The end plane lies on the sketch plane. Pick a plane away from it.")]
+    EndPlaneOnSketchPlane,
+    #[error(
+        "The profile never meets the end plane. Pick a plane the profile meets, or pick Distance."
+    )]
+    NeverMeetsEndPlane,
+    #[error("The end plane crosses the profile. Pick a plane the whole profile lies on one side of, or pick Distance.")]
+    EndPlaneCrossesProfile,
+    #[error("The end plane meets the profile more than 1 km away. Pick a plane nearer the profile, or pick Distance.")]
+    EndPlaneTooFar,
 }
 
 /// Why the regions of a sketch could not be built or projected into.
@@ -520,12 +532,20 @@ pub enum HoleError {
     DrillExtent,
     #[error("The end face is no longer in the model. Pick it again.")]
     MissingEndFace,
+    #[error("The end plane is no longer in the model. Pick another face or plane.")]
+    MissingEndDatum,
     #[error("The end face is not flat. Pick a flat face.")]
     CurvedEndFace,
     #[error("The end face is not ahead of the hole. Pick a face it drills toward, or press Flip.")]
     EndFaceBehind,
     #[error("The hole runs parallel to the end face and never reaches it. Pick a face it drills toward.")]
     EndFaceParallel,
+    #[error(
+        "The end plane is not ahead of the hole. Pick a plane it drills toward, or press Flip."
+    )]
+    EndPlaneBehind,
+    #[error("The hole runs parallel to the end plane and never reaches it. Pick a plane it drills toward.")]
+    EndPlaneParallel,
     #[error("The counterbore must be wider than the hole. Enter a larger counterbore diameter.")]
     BoreTooNarrow,
     #[error("The counterbore must be shallower than the hole. Enter a smaller counterbore depth.")]

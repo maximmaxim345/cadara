@@ -53,13 +53,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   with the hint of a number whose text they don't take ("Depth: Enter a
   length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`)
   and a Joint number a limit holds ("Angle: Held at the maximum, 110°."),
-  followed by what the step still needs before Accept ("Pick the face to
-  extrude up to.") or, while a Joint snap field picks, its prompt, so a
-  line that appears after a press or a key in the dialog moves none of its
-  rows. A floating step dialog keeps the place of a line that leaves until
-  it closes or shows another step, so Looks right or a pick never moves
-  its footer up under the pointer, and a Hole keeps its hint line while it
-  has no hint.
+  followed by what the step still needs before Accept ("Pick the face or
+  plane to extrude up to.") or, while a Joint snap field picks, its
+  prompt, so a line that appears after a press or a key in the dialog
+  moves none of its rows. A floating step dialog keeps the place of a line
+  that leaves until it closes or shows another step, so Looks right or a
+  pick never moves its footer up under the pointer, and a Hole keeps its
+  hint line while it has no hint.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
@@ -264,8 +264,15 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   with the angle in radians, `Midway { second }`), left out of the saved
   data when it is Offset, and `DatumChange::SetKind`. So a Datum saved
   before Type existed reads as Offset and saves byte for byte as it was.
+- A datum is also where an Extrude or Hole with To face may end
+  (`ExtrudeExtent::UpToDatum`, `sketch.md` section 7, `hole.md`), also an
+  Angle or Midway datum tilted against the profile, whose end then slants
+  along the plane. Deleting it fails those steps with "The end plane is no
+  longer in the model. Pick another face or plane." and Pick again on End
+  face, and the delete confirm names them like every step using the datum.
 - Left out for later: a plane through three points, through an edge and
-  a point, and tangent to a cylinder.
+  a point, and tangent to a cylinder. An origin plane as the end of To
+  face.
 
 ## Undo
 

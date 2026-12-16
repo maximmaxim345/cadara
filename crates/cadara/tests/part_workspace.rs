@@ -4,6 +4,7 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::datum::DatumKind;
+use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchPlane};
 use modeling_module::operation::ModelingOperation;
@@ -875,4 +876,141 @@ fn clearing_the_end_face_and_clicking_it_again_ends_a_saved_step_on_its_plane() 
     };
     assert_eq!(now.name, before.name);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The box under the datum and a 10 mm square sketched beside it on XY, seen from the top.
+fn square_beside_a_box_under_a_datum(part: &mut WorkspaceHarness) {
+    box_under_a_datum(part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(50.0, 0.0);
+    part.click_sketch(60.0, 10.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point inside the square beside the box.
+const IN_THE_SQUARE: [f64; 3] = [55.0, 5.0, 0.0];
+
+fn drafted_extent(part: &WorkspaceHarness) -> ExtrudeExtent {
+    match drafted_operation(part) {
+        ModelingOperation::Extrude(extrude) => extrude.extent,
+        other => panic!("expected an extrude, got {other:?}"),
+    }
+}
+
+/// An Extrude of the square with To face pressed, its End face field picking.
+fn extrude_the_square_to_face(part: &mut WorkspaceHarness) {
+    square_beside_a_box_under_a_datum(part);
+    part.click_world(IN_THE_SQUARE);
+    part.msg("add:extrude");
+    part.msg("extent:toface");
+}
+
+#[test]
+fn to_face_takes_a_datum_clicked_in_the_end_face_field() {
+    let mut part = WorkspaceHarness::part();
+    extrude_the_square_to_face(&mut part);
+    part.click_world(ON_THE_DATUM);
+    assert_eq!(
+        drafted_extent(&part),
+        ExtrudeExtent::UpToDatum(datum_id(&part))
+    );
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(
+        fields.contains(r#"EndFace=Some("Datum plane")"#),
+        "{fields}"
+    );
+    part.msg("accept");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // The 40 x 25 x 10 box and the 10 x 10 square reaching the datum 30 mm up.
+    assert!((built.shape.volume() - (10_000.0 + 3_000.0)).abs() < 1e-3);
+}
+
+#[test]
+fn to_face_takes_a_datum_from_the_pick_list_over_a_face() {
+    let mut part = WorkspaceHarness::part();
+    extrude_the_square_to_face(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    assert!(matches!(drafted_extent(&part), ExtrudeExtent::UpToFace(_)));
+    part.msg("field:endface");
+    part.msg("picklist");
+    let list = dump_line(&part, "debug dump pick list:");
+    let entries = &list[list.find('[').expect("the list has entries")..];
+    let datum = entries
+        .split("\", \"")
+        .position(|entry| entry.contains("Datum 1"))
+        .unwrap_or_else(|| panic!("{list}"));
+    part.msg(&format!("pickchoose:{datum}"));
+    assert_eq!(
+        drafted_extent(&part),
+        ExtrudeExtent::UpToDatum(datum_id(&part))
+    );
+}
+
+#[test]
+fn to_face_takes_a_datum_from_its_design_tree_row() {
+    let mut part = WorkspaceHarness::part();
+    extrude_the_square_to_face(&mut part);
+    // Sketch 1, Extrude 1, Datum 1, Sketch 2.
+    part.msg("row:2");
+    assert_eq!(
+        drafted_extent(&part),
+        ExtrudeExtent::UpToDatum(datum_id(&part))
+    );
+}
+
+#[test]
+fn undo_and_redo_step_over_picking_the_datum() {
+    let mut part = WorkspaceHarness::part();
+    extrude_the_square_to_face(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    let to_the_face = drafted_extent(&part);
+    part.msg("field:endface");
+    part.click_world(ON_THE_DATUM);
+    let to_the_datum = ExtrudeExtent::UpToDatum(datum_id(&part));
+    assert_eq!(drafted_extent(&part), to_the_datum);
+    part.msg("undo");
+    assert_eq!(drafted_extent(&part), to_the_face);
+    part.msg("redo");
+    assert_eq!(drafted_extent(&part), to_the_datum);
+}
+
+#[test]
+fn a_square_and_a_datum_selected_start_an_extrude_up_to_the_datum() {
+    let mut part = WorkspaceHarness::part();
+    square_beside_a_box_under_a_datum(&mut part);
+    part.click_world(IN_THE_SQUARE);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:extrude");
+    assert_eq!(
+        drafted_extent(&part),
+        ExtrudeExtent::UpToDatum(datum_id(&part))
+    );
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(
+        fields.contains(r#"Profiles=Some("1 profile") EndFace=Some("Datum plane")"#),
+        "{fields}"
+    );
+}
+
+#[test]
+fn a_datum_and_an_edge_selected_leave_the_extrude_extent_alone() {
+    let mut part = WorkspaceHarness::part();
+    square_beside_a_box_under_a_datum(&mut part);
+    part.click_world([20.0, 0.0, 10.0]);
+    part.click_world(ON_THE_DATUM);
+    let selected = dump_line(&part, "debug dump selected:");
+    assert!(selected.contains("Edge"), "{selected}");
+    part.msg("add:extrude");
+    assert!(
+        matches!(drafted_extent(&part), ExtrudeExtent::Blind { .. }),
+        "{:?}",
+        drafted_extent(&part)
+    );
 }
