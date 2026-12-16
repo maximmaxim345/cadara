@@ -1106,8 +1106,8 @@ impl ModelingViewportState {
 
     /// The planes cutting the view: the sliced sketch's plane, else the sections'.
     #[must_use]
-    pub fn clip(&self, mesh: &model_mesh::rich_mesh::RichMesh) -> super::section::Clip {
-        use super::section::{section_clip, Clip};
+    pub fn clip(&self, mesh: &model_mesh::rich_mesh::RichMesh) -> scene::clip::Clip {
+        use scene::clip::{section_clip, Clip};
         if let Some(frame) = self
             .view
             .last_sketch_frame

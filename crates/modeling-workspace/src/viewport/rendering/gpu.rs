@@ -2,7 +2,7 @@ use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
 use super::{ColorVertex, Vertex};
 use crate::viewport::camera::{Camera, Projection};
-use crate::viewport::section::{Clip, MAX_CLIP_PLANES};
+use scene::clip::{Clip, MAX_CLIP_PLANES};
 
 pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

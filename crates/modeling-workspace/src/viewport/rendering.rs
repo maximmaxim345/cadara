@@ -6,13 +6,14 @@ use super::{
     camera::{Camera, CameraUniform, Projection},
     navigation::view_cube::cube_camera,
     reference_images::ImageDrawData,
-    section::{cut_outline, Clip},
+    section::cut_outline,
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
 use model_mesh::rich_mesh::RichMesh;
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
+use scene::clip::Clip;
 
 mod axes;
 mod colors;
