@@ -4048,10 +4048,14 @@ dependencies = [
 name = "scene"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "glam 0.33.1",
  "model-mesh",
  "modeling-module",
+ "module",
  "nalgebra",
+ "occara",
+ "project",
  "uuid",
 ]
 

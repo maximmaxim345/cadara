@@ -17,3 +17,9 @@ modeling-module.workspace = true
 glam.workspace = true
 nalgebra.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+assembly-module.workspace = true
+module.workspace = true
+occara.workspace = true
+project.workspace = true
