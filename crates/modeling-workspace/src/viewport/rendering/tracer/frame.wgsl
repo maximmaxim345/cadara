@@ -21,6 +21,10 @@ fn luminance(rgb: vec3f) -> f32 {
     return dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
 }
 
+fn toward_eye(eye: vec4f, front: vec3f, p: vec3f) -> vec3f {
+    return select(-front, normalize(eye.xyz - p), eye.w > 0.0);
+}
+
 fn pixel_height(eye: vec4f, distance: f32) -> f32 {
     return max(1e-7, max(-eye.w, eye.w * distance));
 }

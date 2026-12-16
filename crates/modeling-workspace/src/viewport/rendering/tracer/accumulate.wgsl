@@ -34,8 +34,18 @@ fn read_history(pixel: vec2u, p: vec3f, n: vec3f, body: u32) -> History {
            abs(distance_of(old.y) - projected) > 2.0 * pixel_size + abs(projected) * 0.00003 {
             return empty;
         }
-        let view_change = dot(frame.previous_front.xyz, frame.front.xyz);
-        count = min(count, 5.0 * smoothstep(0.97, 1.0, view_change));
+        // A reflection moves across a face even when the same point stays in
+        // view. Limit its history by the change of angle relative to the GGX
+        // lobe width. A floor shadow is independent of the viewing direction.
+        var limit = 5.0;
+        if body != FLOOR {
+            let previous_dir = toward_eye(frame.previous_eye, frame.previous_front.xyz, p);
+            let current_dir = toward_eye(frame.eye, frame.front.xyz, p);
+            let roughness = materials[body + 1u].finish.x;
+            let width = max(0.018, roughness * roughness);
+            limit /= 1.0 + 25.0 * distance(previous_dir, current_dir) / width;
+        }
+        count = min(count, limit);
     }
     if frame.mode.z != 0u {
         let residual = vec3f(unpack2x16float(old.x), unpack2x16float(old.y).x);

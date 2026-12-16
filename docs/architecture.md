@@ -1085,8 +1085,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   acceleration structures on the GPU and retains the resources in use
   until their commands finish. The tracer keeps two frames of unfiltered
   light and surface history. During motion the camera reprojects matching
-  surfaces and the tracer adjusts the spacing between rays to the time
-  recent submissions took. The first stationary frame starts a fresh
+  surfaces. The tracer reuses less light as the view angle changes,
+  especially on polished surfaces. It adjusts the spacing between rays
+  to the time recent submissions took and follows up to four bounces.
+  At rest it follows up to eight. The first stationary frame starts a fresh
   full-resolution average. A variance estimate lets quiet pixels skip
   samples. The spatial filter reads the average without changing it.
   Changes to geometry, materials, clipping, the studio or viewport discard

@@ -19,8 +19,9 @@ fn denoise(local: vec2u, step: i32) {
     let floor = point.w == FLOOR;
     let noise = sqrt(variance / max(1.0, center.w));
     let early = 1.0 - smoothstep(1.0, 8.0, center.w);
-    // Only the broad penumbra can use the widest taps without losing detail.
-    var strength = select(max(early, smoothstep(0.002, 0.020, noise)), 1.0, floor);
+    // A pixel that has missed a bright reflection can have zero variance.
+    // Keep the near taps and use both pixels' noise to preserve highlights.
+    var strength = 1.0;
     if step >= 4 {
         let age = f32(frame.mode.w);
         let shadow = select(1.0 - smoothstep(4.0, 12.0, age), 1.0 - smoothstep(1.0, 5.0, age), step == 8);
@@ -55,7 +56,7 @@ fn denoise(local: vec2u, step: i32) {
             let delta = bitcast<vec3f>(q.xyz) - p;
             let normal_error = 1.0 - clamp(dot(unpack_normal(history_normal(neighbor.x)), n), 0.0, 1.0);
             let gap = abs(dot(delta, n)) / (footprint * (0.6 + 0.25 * f32(step)));
-            let sigma = 0.01 + 3.0 * (noise + sqrt(variance_of(neighbor.x) / max(color.a, 1.0)));
+            let sigma = 0.01 + noise + sqrt(variance_of(neighbor.x) / max(color.a, 1.0));
             let range = select((1.0 - early) / sigma, 1.0 / (0.08 + 0.22 * luminance(center.rgb)), step >= 4);
             let diff = abs(luminance(center.rgb - color.rgb)) * range;
             let weight = exp2(-0.62 * d - 72.0 * normal_error - gap * gap - diff);

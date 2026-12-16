@@ -427,3 +427,36 @@ fn placements_of_one_mesh_use_their_own_materials_and_refresh_after_an_edit() {
         Arc::make_mut(&mut scene.scene.materials).swap(0, 1);
     }
 }
+
+#[test]
+fn orbiting_a_polished_face_moves_the_reflection_with_the_camera() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.finish = Finish::Aluminium;
+    // Keep the same point on the top face centered as the studio window
+    // moves out of the reflection. The depth and normal still match.
+    let look = |part: &mut RenderPrimitive, pitch: f32| {
+        let camera = &mut part.overlays.state.view.camera;
+        camera.target = Vec3::new(5.0, 3.0, 2.0);
+        camera.yaw = -2.58;
+        camera.pitch = pitch;
+        camera.pos = camera.target - camera.front() * 20.0;
+        part.scene.view = camera.view();
+    };
+    let brightness = |gpu: &mut Gpu, part: &RenderPrimitive, frames| {
+        for _ in 0..frames {
+            gpu.prepare(part);
+        }
+        patch_rgb(&gpu.pixels(part), 148).iter().sum::<u32>() / (3 * 24 * 24)
+    };
+    look(&mut part, -1.10);
+    let lit = brightness(&mut gpu, &part, 16);
+    look(&mut part, -1.24);
+    let moving = brightness(&mut gpu, &part, 1);
+    let still = brightness(&mut gpu, &part, 16);
+    assert!(lit > still + 20, "the camera moved off the bright window");
+    assert!(
+        moving.abs_diff(still) < moving.abs_diff(lit),
+        "brightness went from {lit} to {moving} during the orbit and settled at {still}"
+    );
+}

@@ -167,7 +167,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
        ((frame.sequence.x + seed) & 7u) != 0u {
         let history = textureLoad(previous, pixel, 0);
         let variance = variance_of(textureLoad(stats, pixel, 0).x);
-        let tolerance = 0.012 * (0.25 + luminance(history.rgb));
+        let tolerance = 0.006 * (0.25 + luminance(history.rgb));
         if history.a >= 12.0 && variance < tolerance * tolerance * history.a {
             textureStore(lighting, id.xy, vec4f(0.0, 0.0, 0.0, -1.0));
             return;
@@ -180,7 +180,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         textureStore(lighting, id.xy, vec4f(vec3f(occlusion), 1.0));
         return;
     }
-    let wo = select(-frame.front.xyz, normalize(frame.eye.xyz - p), frame.eye.w > 0.0);
+    let wo = toward_eye(frame.eye, frame.front.xyz, p);
     let first = SurfacePoint(p, unpack_normal(packed.y), unpack_normal(packed.x), point.w + 1u);
     let rgb = path(first, wo, seed);
     textureStore(lighting, id.xy, vec4f(min(rgb, vec3f(65504.0)), 1.0));

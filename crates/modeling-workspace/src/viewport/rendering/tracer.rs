@@ -121,9 +121,10 @@ impl Shot {
         let length = if reference {
             12
         } else if still == 0 {
-            2
-        } else {
             4
+        } else {
+            // Light can reflect several times inside a polished joint.
+            8
         };
         let half = match self.view.projection {
             Projection::Perspective { fov } => (fov * 0.5).tan(),
