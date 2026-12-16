@@ -1,8 +1,8 @@
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
 use super::{ColorVertex, Vertex};
-use crate::viewport::camera::{Camera, Projection};
 use scene::clip::{Clip, MAX_CLIP_PLANES};
+use scene::{Projection, View};
 
 pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -39,7 +39,8 @@ pub(super) const NO_SECTION: SectionUniform = {
 )]
 pub(super) fn section_uniform(
     clip: &Clip,
-    camera: &Camera,
+    view: &View,
+    aspect: f32,
     viewport: iced::Rectangle<u32>,
 ) -> SectionUniform {
     let mut uniform = NO_SECTION;
@@ -54,14 +55,14 @@ pub(super) fn section_uniform(
     let cut = if clip.planes().is_empty() { 0.0 } else { 1.0 };
     let slice = if clip.slice { 1.0 } else { 0.0 };
     uniform[MAX_CLIP_PLANES] = [cut, slice, 0.0, 0.0];
-    uniform[MAX_CLIP_PLANES + 1] = match camera.projection {
-        Projection::Perspective { .. } => camera.pos.extend(1.0),
-        Projection::Orthographic { .. } => (-camera.front()).extend(0.0),
+    uniform[MAX_CLIP_PLANES + 1] = match view.projection {
+        Projection::Perspective { .. } => view.eye.extend(1.0),
+        Projection::Orthographic { .. } => (-view.front).extend(0.0),
     }
     .to_array();
     // Every cap fragment of a pixel then finds the same depth, whichever body it belongs to.
-    let to_clip = camera
-        .view_projection_matrix()
+    let to_clip = view
+        .view_projection_matrix(aspect)
         .as_dmat4()
         .inverse()
         .transpose();

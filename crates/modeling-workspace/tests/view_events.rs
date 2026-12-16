@@ -11,7 +11,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::reference_images::ImageDrawData;
-use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode};
+use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode, SceneGeometryNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
@@ -308,7 +308,8 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
         &shown.view.model.as_ref().expect("the plate built").0,
     ));
     let (sketch, images) = (SketchDrawData::default(), ImageDrawData::default());
-    let render = allocated(|| RenderNode {}.run(&shown, &mesh, &None, &sketch, &images));
+    let geometry = SceneGeometryNode {}.run(&mesh);
+    let render = allocated(|| RenderNode {}.run(&shown, &geometry, &mesh, &None, &sketch, &images));
     [hover, read, frame, render]
 }
 
