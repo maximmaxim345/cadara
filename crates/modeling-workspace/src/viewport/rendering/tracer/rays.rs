@@ -14,7 +14,7 @@ macro_rules! path_shader {
     ($intersect:literal) => {
         concat!(
             include_str!("frame.wgsl"),
-            include_str!("normals.wgsl"),
+            include_str!("../normals.wgsl"),
             include_str!("scene.wgsl"),
             include_str!($intersect),
             include_str!("studio.wgsl"),

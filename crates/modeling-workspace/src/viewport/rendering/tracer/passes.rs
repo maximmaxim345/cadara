@@ -185,22 +185,22 @@ pub(super) fn dispatch(
 pub(super) const VISIBLE: &str = concat!(
     include_str!("../../shader.wgsl"),
     include_str!("../rasterizer/faces.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("visible.wgsl"),
 );
 pub(super) const ACCUMULATE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("accumulate.wgsl"),
 );
 pub(super) const DENOISE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("denoise.wgsl"),
 );
 pub(super) const DISPLAY: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("display.wgsl"),
 );
 
