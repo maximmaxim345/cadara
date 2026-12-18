@@ -24,7 +24,7 @@ const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 fn line_wait(line: &str) -> Option<(std::time::Duration, bool)> {
     let mut words = line.split_whitespace();
     match words.next()? {
-        "shot" | "dump" | "meshdump" => Some((BUILD_WAIT, false)),
+        "shot" | "dump" | "meshdump" | "timing" => Some((BUILD_WAIT, false)),
         "where" => Some((BUILD_WAIT, true)),
         "wait" => Some((
             words
@@ -46,6 +46,11 @@ impl App {
         let Some(mut driver) = self.debug.take() else {
             return iced::Task::none();
         };
+        if driver.skip_ticks > 0 {
+            driver.skip_ticks -= 1;
+            self.debug = Some(driver);
+            return iced::Task::none();
+        }
         if driver.pending.is_empty() {
             driver.pending = driver.poll().into();
         }
@@ -70,6 +75,20 @@ impl App {
             };
             let line = driver.pending.pop_front().expect("front checked above");
             let command = line.split_whitespace().next().unwrap_or_default();
+            if command == "tick" {
+                let ticks: u32 = line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(1);
+                if ticks == 0 {
+                    continue;
+                }
+                if !driver.pending.is_empty() {
+                    driver.skip_ticks = ticks - 1;
+                }
+                break;
+            }
             match waited {
                 Some((_, Ok(took))) if command == "wait" => {
                     log::error!("debug wait: settled after {:.2} s", took.as_secs_f64());
@@ -390,6 +409,7 @@ impl App {
                     });
                 }
             }
+            Some("timing") => Self::debug_timing(parts.next(), parts.next()),
             Some("meshdump") => self.log_workspace_dump("meshdump"),
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
@@ -733,6 +753,61 @@ impl App {
             c.lens_shift.x,
             c.lens_shift.y,
         );
+    }
+
+    /// The document on screen for a timing report: its tab's name and kind.
+    pub(crate) fn debug_timed_document(&self) -> String {
+        self.tab().map_or_else(
+            || "none".into(),
+            |tab| {
+                let kind = self
+                    .project_view_of(&tab.path)
+                    .and_then(|view| view.module_of(tab.data))
+                    .and_then(Kind::of)
+                    .map_or("none", Kind::label);
+                format!("{} ({kind})", self.tab_name(tab))
+            },
+        )
+    }
+
+    /// Starts a frame timing measurement, or stops it and writes its report to `path`.
+    fn debug_timing(action: Option<&str>, path: Option<&str>) {
+        use viewport::frame_timing;
+        match (action, path) {
+            (Some("start"), None) => {
+                frame_timing::start();
+                log::error!("debug timing: started");
+            }
+            (Some("stop"), Some(path)) => {
+                let Some(measurement) = frame_timing::stop() else {
+                    log::error!("debug timing: no measurement runs");
+                    return;
+                };
+                let profile = if cfg!(debug_assertions) {
+                    "debug"
+                } else {
+                    "release"
+                };
+                let report =
+                    measurement.report(&[("build", format!("{} {profile}", crate::BUILD_ID))]);
+                let cpu = measurement
+                    .series()
+                    .into_iter()
+                    .find(|(name, _)| *name == "cpu")
+                    .and_then(|(_, times)| frame_timing::Summary::of(&times));
+                match std::fs::write(path, report) {
+                    Ok(()) => log::error!(
+                        "debug timing: {} frames, cpu median {:.3} ms p90 {:.3} ms max {:.3} ms, wrote {path}",
+                        measurement.frames.len(),
+                        cpu.map_or(0.0, |s| s.median.as_secs_f64() * 1000.0),
+                        cpu.map_or(0.0, |s| s.p90.as_secs_f64() * 1000.0),
+                        cpu.map_or(0.0, |s| s.max.as_secs_f64() * 1000.0),
+                    ),
+                    Err(e) => log::error!("debug timing: writing {path} failed: {e}"),
+                }
+            }
+            _ => log::error!("debug timing: write timing start or timing stop PATH"),
+        }
     }
 
     fn debug_dump_attachments(&self) {
