@@ -517,18 +517,14 @@ impl Project {
             _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of)?,
         };
         let (mut data, documents, folders) = if latest {
-            let state = (
-                replay.data.clone(),
-                replay.documents.clone(),
-                replay.folders.clone(),
-            );
+            let state = replay.state.to_view();
             *self
                 .replay
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
             state
         } else {
-            (replay.data, replay.documents, replay.folders)
+            replay.state.into_view()
         };
 
         for (id, session_data) in &self.session_data {
