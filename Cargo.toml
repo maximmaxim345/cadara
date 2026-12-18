@@ -21,6 +21,7 @@ members = [
   "crates/sketch-solver",
   "crates/wasm-libc",
   "crates/replay-check",
+  "crates/shots",
 ]
 resolver = "2"
 
@@ -91,6 +92,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 block2 = "0.6"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = "0.18"
 icara = { path = "crates/icara" }
 i_overlay = "9.1.0"
 kurbo = "0.13.1"
