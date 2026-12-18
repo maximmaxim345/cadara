@@ -251,20 +251,8 @@ fn field_id(number: Number) -> iced::widget::Id {
     iced::widget::Id::from(format!("assembly-number-{}", number.label()))
 }
 
-pub const fn axis_index(axis: JointAxis) -> usize {
-    match axis {
-        JointAxis::X => 0,
-        JointAxis::Y => 1,
-        JointAxis::Z => 2,
-    }
-}
-
-pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
-    AssemblyTransaction::EditJoint {
-        id: joint.id,
-        change,
-    }
-}
+pub use assembly_module::number::axis_index;
+pub use assembly_module::tool::joint::edit_joint;
 
 /// The edits moving `instance` to `placement`, each number with an expression it moves storing its new value in place of the expression.
 pub fn edit_placement(instance: &Instance, placement: Placement) -> Vec<AssemblyTransaction> {

@@ -22,23 +22,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub const fn kind_label(kind: JointKind) -> &'static str {
-    match kind {
-        JointKind::Rigid => "Rigid",
-        JointKind::Revolute => "Revolute",
-        JointKind::Slider => "Slider",
-        JointKind::Cylindrical => "Cylindrical",
-    }
-}
-
-/// The `N` of a joint named `<Kind> N`.
-pub fn joint_number(name: &str, kind: JointKind) -> Option<u32> {
-    name.strip_prefix(kind_label(kind))?
-        .strip_prefix(' ')?
-        .parse()
-        .ok()
-}
-
 impl AssemblyWorkspace {
     pub(crate) fn assembly<'v>(cx: &ViewCx<'v>) -> &'v Assembly {
         cx.view
@@ -119,14 +102,7 @@ impl AssemblyWorkspace {
 
     /// `<Kind> N`, numbered past every joint already named `<Kind> N`.
     pub(crate) fn next_joint_name(cx: &ViewCx<'_>, kind: JointKind) -> String {
-        let label = kind_label(kind);
-        let last = Self::assembly(cx)
-            .joints()
-            .iter()
-            .filter_map(|j| joint_number(&j.name, kind))
-            .max()
-            .unwrap_or(0);
-        format!("{label} {}", last + 1)
+        assembly_module::tool::joint::next_joint_name(Self::assembly(cx), kind)
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.

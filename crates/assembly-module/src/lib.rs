@@ -18,6 +18,7 @@ mod own_document;
 pub mod references;
 mod saved_draft;
 pub mod session;
+pub mod tool;
 pub mod user_data;
 
 pub use inline_part::{

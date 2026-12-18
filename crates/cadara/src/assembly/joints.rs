@@ -1,13 +1,13 @@
 //! Joints between instances: picking their snaps in the view, the face an
 //! edge snap sits on, and what the Joint dialog says about them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint, Number, LIMITS};
-use crate::assembly::document::joint_number;
+use crate::assembly::dialogs::{edit_joint, Number, LIMITS};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::tool::joint::joint_number;
 use model_mesh::snap::SnapKind;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
@@ -18,79 +18,7 @@ use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapP
 use occara::shape::Shape;
 use uuid::Uuid;
 
-/// A snap input of the Joint dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapField {
-    First,
-    Second,
-}
-
-impl SnapField {
-    /// The field of a joint's snap at `index`, 0 for the first.
-    pub const fn at(index: usize) -> Self {
-        if index == 0 {
-            Self::First
-        } else {
-            Self::Second
-        }
-    }
-
-    /// What the Joints row and the Joint dialog say when the build found this snap by its position.
-    pub fn found_by_position(self) -> String {
-        format!("{} was found by its position, check it.", self.label())
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::First => "Snap 1",
-            Self::Second => "Snap 2",
-        }
-    }
-
-    pub const fn prompt(self) -> &'static str {
-        match self {
-            Self::First => "Click a face, edge or circle on the first part.",
-            Self::Second => "Click a face, edge or circle on the part to join it to.",
-        }
-    }
-
-    pub fn snap(self, joint: &Joint) -> Option<&Snap> {
-        match self {
-            Self::First => joint.first.as_deref(),
-            Self::Second => joint.second.as_deref(),
-        }
-    }
-
-    fn change(self, snap: Option<Snap>) -> JointChange {
-        let snap = snap.map(Box::new);
-        match self {
-            Self::First => JointChange::SetFirst(snap),
-            Self::Second => JointChange::SetSecond(snap),
-        }
-    }
-
-    const fn other(self) -> Self {
-        match self {
-            Self::First => Self::Second,
-            Self::Second => Self::First,
-        }
-    }
-}
-
-/// The joint axis a snap gets unless the user chose one: along an edge for edge and vertex snaps.
-pub const fn default_axis(snap: &Snap) -> JointAxis {
-    match snap.at {
-        SnapGeometry::EdgeMidpoint(_) | SnapGeometry::Vertex { .. } => JointAxis::Y,
-        _ => JointAxis::Z,
-    }
-}
-
-/// The changes moving `joint` onto `axis`, its offset along the old axis carried over to the new one.
-const fn switch_axis(joint: &Joint, axis: JointAxis) -> [JointChange; 2] {
-    let mut offset = [0.0; 3];
-    offset[axis_index(axis)] = joint.offset[axis_index(joint.axis)];
-    [JointChange::SetAxis(axis), JointChange::SetOffset(offset)]
-}
+pub use assembly_module::tool::joint::{default_axis, switch_axis, SnapField};
 
 /// Where on its part a snap sits, as its chip names it.
 pub const fn at_label(at: &SnapGeometry) -> &'static str {
