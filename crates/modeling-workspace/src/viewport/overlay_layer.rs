@@ -180,15 +180,23 @@ pub(super) struct OverlayLayer {
     cut_edges_for: Option<(uuid::Uuid, Clip, glam::Vec4)>,
 }
 
+const SHADER: &str = concat!(
+    include_str!("shader.wgsl"),
+    include_str!("overlay_layer/overlay.wgsl")
+);
+
+/// The modules the overlay layer hands to wgpu, by label.
+pub(super) const SHADERS: [(&str, &str); 2] = [
+    ("overlays", SHADER),
+    ("reference image shader", reference_images::SHADER),
+];
+
 impl OverlayLayer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("overlays"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
-                include_str!("shader.wgsl"),
-                include_str!("overlay_layer/overlay.wgsl")
-            ))),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
         });
 
         let camera_bind_group_layout = create_camera_layout(device);

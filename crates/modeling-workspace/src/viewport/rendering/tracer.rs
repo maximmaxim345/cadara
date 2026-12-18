@@ -25,6 +25,21 @@ use std::sync::{
 };
 use web_time::Instant;
 
+const PROBE: &str = include_str!("tracer/frame.wgsl");
+
+/// The modules the tracer hands to wgpu, by label.
+pub(super) const SHADERS: [(&str, &str); 6] = [
+    ("ray tracing support", PROBE),
+    ("primary visibility", passes::VISIBLE),
+    ("accumulation", passes::ACCUMULATE),
+    ("variance-guided filter", passes::DENOISE),
+    ("studio and display", passes::DISPLAY),
+    ("portable ray tracing", rays::PORTABLE),
+];
+
+/// The module naga compiles for Metal ray queries.
+pub(super) const RAY_QUERY_SHADER: &str = rays::METAL;
+
 pub(super) fn supported(device: &wgpu::Device) -> bool {
     let limits = device.limits();
     if limits.max_storage_buffers_per_shader_stage < 5
@@ -42,11 +57,7 @@ pub(super) fn supported(device: &wgpu::Device) -> bool {
         // Vulkan drivers lack half packing. Check both once per window.
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let _stats = passes::Image::stats(device, iced::Size::new(1, 1));
-        let _frame = passes::shader(
-            device,
-            "ray tracing support",
-            include_str!("tracer/frame.wgsl"),
-        );
+        let _frame = passes::shader(device, "ray tracing support", PROBE);
         // wgpu-core resolves native validation scopes synchronously.
         if !matches!(device.pop_error_scope().now_or_never(), Some(None)) {
             return false;

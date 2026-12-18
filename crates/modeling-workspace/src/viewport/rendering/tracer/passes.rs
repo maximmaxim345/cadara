@@ -182,6 +182,28 @@ pub(super) fn dispatch(
     pass.dispatch_workgroups(size[0].div_ceil(8), size[1].div_ceil(8), 1);
 }
 
+pub(super) const VISIBLE: &str = concat!(
+    include_str!("../../shader.wgsl"),
+    include_str!("../rasterizer/faces.wgsl"),
+    include_str!("normals.wgsl"),
+    include_str!("visible.wgsl"),
+);
+pub(super) const ACCUMULATE: &str = concat!(
+    include_str!("frame.wgsl"),
+    include_str!("normals.wgsl"),
+    include_str!("accumulate.wgsl"),
+);
+pub(super) const DENOISE: &str = concat!(
+    include_str!("frame.wgsl"),
+    include_str!("normals.wgsl"),
+    include_str!("denoise.wgsl"),
+);
+pub(super) const DISPLAY: &str = concat!(
+    include_str!("frame.wgsl"),
+    include_str!("normals.wgsl"),
+    include_str!("display.wgsl"),
+);
+
 #[derive(Debug)]
 pub(super) struct Passes {
     visible: wgpu::RenderPipeline,
@@ -196,49 +218,16 @@ pub(super) struct Passes {
 
 impl Passes {
     pub fn new(device: &wgpu::Device, format: TextureFormat, rasterizer: &Rasterizer) -> Self {
-        let visible = shader(
-            device,
-            "primary visibility",
-            concat!(
-                include_str!("../../shader.wgsl"),
-                include_str!("../rasterizer/faces.wgsl"),
-                include_str!("normals.wgsl"),
-                include_str!("visible.wgsl"),
-            ),
-        );
-        let temporal = shader(
-            device,
-            "accumulation",
-            concat!(
-                include_str!("frame.wgsl"),
-                include_str!("normals.wgsl"),
-                include_str!("accumulate.wgsl"),
-            ),
-        );
-        let filter = shader(
-            device,
-            "variance-guided filter",
-            concat!(
-                include_str!("frame.wgsl"),
-                include_str!("normals.wgsl"),
-                include_str!("denoise.wgsl"),
-            ),
-        );
+        let visible = shader(device, "primary visibility", VISIBLE);
+        let temporal = shader(device, "accumulation", ACCUMULATE);
+        let filter = shader(device, "variance-guided filter", DENOISE);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ray tracing frame"),
             size: size_of::<super::Uniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let screen = shader(
-            device,
-            "studio and display",
-            concat!(
-                include_str!("frame.wgsl"),
-                include_str!("normals.wgsl"),
-                include_str!("display.wgsl"),
-            ),
-        );
+        let screen = shader(device, "studio and display", DISPLAY);
         let floor = screen_pipeline(
             device,
             &screen,

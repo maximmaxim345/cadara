@@ -23,6 +23,9 @@ macro_rules! path_shader {
     };
 }
 
+pub(super) const PORTABLE: &str = path_shader!("bvh.wgsl");
+pub(super) const METAL: &str = path_shader!("metal.wgsl");
+
 #[derive(Debug)]
 pub(super) struct Rays {
     #[cfg(target_os = "macos")]
@@ -61,7 +64,7 @@ fn upload(device: &wgpu::Device, label: &str, data: &[u8]) -> wgpu::Buffer {
 
 impl Portable {
     fn new(device: &wgpu::Device, builder: Builder) -> Self {
-        let module = shader(device, "portable ray tracing", path_shader!("bvh.wgsl"));
+        let module = shader(device, "portable ray tracing", PORTABLE);
         Self {
             pipeline: compute(device, &module, "trace"),
             builder,
@@ -82,7 +85,7 @@ impl Rays {
             if force_compute || building.is_some() {
                 None
             } else {
-                super::metal::Metal::new(device, path_shader!("metal.wgsl"))
+                super::metal::Metal::new(device, METAL)
             }
         };
         #[cfg(target_os = "macos")]

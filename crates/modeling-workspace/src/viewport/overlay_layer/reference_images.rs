@@ -51,6 +51,8 @@ pub(super) struct ImageRenderer {
     pub(super) outlines: Option<(wgpu::Buffer, u32)>,
 }
 
+pub(super) const SHADER: &str = include_str!("image.wgsl");
+
 impl ImageRenderer {
     pub(super) fn new(
         device: &wgpu::Device,
@@ -59,9 +61,7 @@ impl ImageRenderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("reference image shader"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "image.wgsl"
-            ))),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("reference image layout"),
