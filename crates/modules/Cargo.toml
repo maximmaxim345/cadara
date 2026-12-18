@@ -1,6 +1,6 @@
 [package]
 name = "modules"
-description = "The module registry of every project the app opens."
+description = "The module registry and document kinds of every project the app opens."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,3 +15,4 @@ publish = false
 project.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+model-cache.workspace = true

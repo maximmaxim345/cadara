@@ -134,7 +134,7 @@ impl WorkspaceHarness {
         let reg = modules::registry();
         let (project, document, data) = load(&reg);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
-        let cache = Arc::new(model_cache::ModelCache::new());
+        let cache = Arc::new(model_cache::ModelCache::new(modules::kinds()));
         let workspace =
             WorkspaceState::new(&view, &cache, data).expect("the document's kind has a workspace");
         let viewport = workspace.viewport(&view);

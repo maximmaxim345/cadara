@@ -182,7 +182,7 @@ fn framed((project, data): (Project, project::DataId)) -> viewport::Viewport {
             viewport::DynamicViewportPlugin::new(
                 ModelingViewportPlugin {
                     data_uuid: data,
-                    cache: SharedCache(Arc::new(ModelCache::new())),
+                    cache: SharedCache(Arc::new(ModelCache::new(modules::kinds()))),
                     embedding: workspace::Embedding::default(),
                 }
                 .into(),

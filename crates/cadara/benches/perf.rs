@@ -442,7 +442,7 @@ fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         let samples: Vec<Duration> = (0..5)
             .map(|round| {
                 let change = edit.at(round);
-                let cache = ModelCache::new();
+                let cache = ModelCache::new(modules::kinds());
                 let (view, commit) = time(|| {
                     let view = project.create_view(&reg).expect("the project replays");
                     let mut cb = ChangeBuilder::from(&view);
@@ -580,7 +580,7 @@ impl Scene {
     fn new(project: Project, data: DataId) -> Self {
         let reg = modules::registry();
         let view = Arc::new(project.create_view(&reg).expect("the project replays"));
-        let cache = Arc::new(ModelCache::new());
+        let cache = Arc::new(ModelCache::new(modules::kinds()));
         let mut viewport = viewport::Viewport::new(view);
         viewport
             .pipeline
@@ -1537,7 +1537,7 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
         eprintln!("{name}: no assembly");
         return;
     };
-    let Some(built) = ModelCache::new()
+    let Some(built) = ModelCache::new(modules::kinds())
         .shown(&loaded.view, data)
         .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
     else {
@@ -1585,7 +1585,7 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
             scene.redraw();
         }
     }
-    let split = ModelCache::new();
+    let split = ModelCache::new(modules::kinds());
     let _ = split.shown(&scene.viewport.project_view, data);
     let (mut commits, mut frames, mut builds, mut meshes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());

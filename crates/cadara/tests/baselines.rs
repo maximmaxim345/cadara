@@ -169,7 +169,7 @@ fn assembly_record(
         .open_data_by_id::<AssemblyModule>(data)
         .expect("the data is an assembly")
         .persistent;
-    let Some(built) = ModelCache::new()
+    let Some(built) = ModelCache::new(modules::kinds())
         .shown(view, data)
         .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
     else {

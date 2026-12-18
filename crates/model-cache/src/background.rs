@@ -4,7 +4,7 @@ use crate::building::Building;
 use crate::inputs::Chain;
 use crate::reads::Read;
 use crate::PartStep;
-use crate::{Build, Built, Found, ModelCache, Shown};
+use crate::{Build, Built, Found, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
@@ -63,17 +63,17 @@ impl Failed {
     }
 
     /// A failure of `key` on `view` that holds until the data, or for a shown build its session, changes.
-    pub(crate) fn on(view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
+    pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        Read::Data(key.0).repeat(&tracked);
+        Read::Data(key.0).repeat(&tracked, kinds);
         if key.1 == Build::Shown {
-            Read::Session(key.0).repeat(&tracked);
+            Read::Session(key.0).repeat(&tracked, kinds);
         }
         Self::new(view, recorder.freeze())
     }
 
-    pub(crate) fn holds(&self, key: (DataId, Build), view: &ProjectView) -> bool {
-        crate::holds_alone(&self.view, &self.validator, key, view)
+    pub(crate) fn holds(&self, kinds: &Kinds, key: (DataId, Build), view: &ProjectView) -> bool {
+        crate::holds_alone(kinds, &self.view, &self.validator, key, view)
     }
 }
 
@@ -148,10 +148,10 @@ impl ModelCache {
     /// Builds and shows in the background through `background`, while the
     /// model built last stands in.
     #[must_use]
-    pub fn in_background(background: Arc<dyn Background>) -> Self {
+    pub fn in_background(kinds: Kinds, background: Arc<dyn Background>) -> Self {
         Self {
             background: Some(background),
-            ..Self::default()
+            ..Self::new(kinds)
         }
     }
 
@@ -203,7 +203,7 @@ impl ModelCache {
     /// walks, also for another request it serves first.
     #[must_use]
     pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
-        let key = (data, crate::shown_build(view, data)?);
+        let key = (data, crate::shown_build(&self.kinds, view, data)?);
         let running = self.running();
         let run = running.get(&key)?;
         let since = run.since;
@@ -260,7 +260,8 @@ impl ModelCache {
                 self.halts().insert(step, Halt::Stopped);
                 self.request(&next.unwrap_or(view), key, Arc::clone(&background));
             } else {
-                self.failed().insert(key, Failed::on(&view, key));
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, &view, key));
             }
         }
         self.landed.notify_all();
@@ -324,7 +325,7 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Option<(Shown, Option<Arc<[crate::reads::Read]>>)> {
-        let key = (data, crate::shown_build(view, data)?);
+        let key = (data, crate::shown_build(&self.kinds, view, data)?);
         let other = match key.1 {
             Build::Shown => Build::Built,
             Build::Built | Build::BeforeDraft | Build::Overridden(_) => Build::Shown,
@@ -349,8 +350,8 @@ impl ModelCache {
         view: &TrackedProjectView,
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
-        Read::Data(data).repeat(view);
-        Read::Session(data).repeat(view);
+        Read::Data(data).repeat(view, &self.kinds);
+        Read::Session(data).repeat(view, &self.kinds);
         let key = before_draft_key(view.untracked(), data)?;
         // Starting after the shown build lets this one resume the walk that build keeps.
         let found = if self.running().contains_key(&(data, Build::Shown)) {
@@ -365,7 +366,7 @@ impl ModelCache {
             return None;
         };
         for read in found.reads.iter() {
-            read.repeat(view);
+            read.repeat(view, &self.kinds);
         }
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
@@ -428,13 +429,13 @@ impl ModelCache {
         }
         let (stand_in, wait) = match stand_in() {
             Some(stand_in) => (stand_in, WAIT),
-            None if self.first_away() => (empty(view, key.0), FIRST_WAIT),
+            None if self.first_away() => (empty(&self.kinds, view, key.0), FIRST_WAIT),
             None => return build_here(),
         };
         let failed = self
             .failed()
             .get(&key)
-            .is_some_and(|failed| failed.holds(key, view));
+            .is_some_and(|failed| failed.holds(&self.kinds, key, view));
         if !failed {
             match self.background.clone() {
                 Some(background) => {
@@ -535,12 +536,12 @@ impl ModelCache {
     /// the first time it is asked after each failure.
     #[must_use]
     pub fn take_failure(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
-        let Some(build) = crate::shown_build(view, data) else {
+        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
             return false;
         };
         self.failed()
             .get_mut(&(data, build))
-            .filter(|failed| failed.holds((data, build), view) && !failed.noticed)
+            .filter(|failed| failed.holds(&self.kinds, (data, build), view) && !failed.noticed)
             .is_some_and(|failed| {
                 failed.noticed = true;
                 true
@@ -616,9 +617,10 @@ impl ModelCache {
 }
 
 /// A model of `data` with nothing built yet, which stands in for its first build.
-fn empty(view: &ProjectView, data: DataId) -> Built {
-    crate::part::empty(view, data)
-        .or_else(|| crate::assembly::empty(view, data))
+fn empty(kinds: &Kinds, view: &ProjectView, data: DataId) -> Built {
+    kinds
+        .of_data(view, data)
+        .map(super::kind::Kind::empty)
         .ok_or(SourceError::Missing)
 }
 

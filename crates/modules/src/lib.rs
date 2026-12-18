@@ -3,7 +3,8 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
-//! The modules of every project the app opens, registered in one place.
+//! The modules of every project the app opens, and the kinds of document
+//! they make, registered in one place.
 
 /// The registry of every module a project may hold data of.
 #[must_use]
@@ -12,4 +13,12 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
     reg
+}
+
+/// How the data of each kind of document builds, for a model cache of a project of [`registry`].
+#[must_use]
+pub fn kinds() -> model_cache::Kinds {
+    model_cache::Kinds::new()
+        .with(model_cache::PartKind)
+        .with(model_cache::AssemblyKind)
 }

@@ -1,5 +1,6 @@
 //! The reads a build makes, kept to repeat them on a caller's tracked view.
 
+use crate::Kinds;
 use assembly_module::references::insertable;
 use assembly_module::AssemblyModule;
 use project::{AttachmentId, DataId, TrackedProjectView};
@@ -21,15 +22,17 @@ pub enum Read {
 
 impl Read {
     /// Makes this read on `view`, so its recorder holds it.
-    pub fn repeat(self, view: &TrackedProjectView) {
+    pub fn repeat(self, view: &TrackedProjectView, kinds: &Kinds) {
         match self {
             Self::Data(data) => {
-                let _ = crate::part::read(view, data, false)
-                    || crate::assembly::read(view, data, false);
+                if let Some(kind) = view.module_of(data).and_then(|module| kinds.of(module)) {
+                    kind.read(view, data, false);
+                }
             }
             Self::Session(data) => {
-                let _ =
-                    crate::part::read(view, data, true) || crate::assembly::read(view, data, true);
+                if let Some(kind) = view.module_of(data).and_then(|module| kinds.of(module)) {
+                    kind.read(view, data, true);
+                }
             }
             Self::Attachment(id) => {
                 let _ = view.attachment(id);

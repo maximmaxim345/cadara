@@ -55,7 +55,7 @@ fn the_bundled_example_builds_without_errors_or_warnings() {
     let reg = modules::registry();
     let project = deserialize_project(PROJECT_LOG, &reg).unwrap();
     let view = Arc::new(project.create_view(&reg).unwrap());
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let mut names = Vec::new();
     for document in view.documents() {
         names.push(document.name().into_owned());

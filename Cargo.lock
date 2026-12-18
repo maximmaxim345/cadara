@@ -2509,6 +2509,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "model-cache",
  "modeling-module",
  "project",
 ]

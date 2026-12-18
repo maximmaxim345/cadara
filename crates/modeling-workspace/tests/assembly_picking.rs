@@ -165,7 +165,9 @@ impl Fixture {
     }
 
     fn built(&self, data: DataId) -> Arc<BuiltModel> {
-        let shown = ModelCache::new().shown(&self.view(), data).unwrap();
+        let shown = ModelCache::new(modules::kinds())
+            .shown(&self.view(), data)
+            .unwrap();
         Arc::clone(shown.model())
     }
 

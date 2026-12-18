@@ -18,9 +18,12 @@ static WAITING: Mutex<Vec<iced::futures::channel::oneshot::Sender<()>>> = Mutex:
 /// The model cache of a project the app opens.
 pub fn model_cache() -> Arc<ModelCache> {
     #[cfg(not(target_arch = "wasm32"))]
-    return Arc::new(ModelCache::in_background(Arc::new(native::Threads)));
+    return Arc::new(ModelCache::in_background(
+        modules::kinds(),
+        Arc::new(native::Threads),
+    ));
     #[cfg(target_arch = "wasm32")]
-    crate::worker::model_cache().unwrap_or_else(|| Arc::new(ModelCache::new()))
+    crate::worker::model_cache().unwrap_or_else(|| Arc::new(ModelCache::new(modules::kinds())))
 }
 
 /// Runs the background outputs of a viewport.

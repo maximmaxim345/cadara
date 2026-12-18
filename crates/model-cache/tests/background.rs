@@ -55,7 +55,7 @@ impl Queue {
 
 fn queued() -> (Arc<Queue>, Arc<ModelCache>) {
     let queue = Arc::new(Queue::default());
-    let cache = Arc::new(ModelCache::in_background(queue.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), queue.clone()));
     (queue, cache)
 }
 
@@ -326,7 +326,7 @@ fn changed_assembly(stuck: &Arc<Stuck>) -> (Fixture, DataId, [DataId; 2], Arc<Mo
     let assembly = f.assembly();
     f.place(assembly, 1, parts[0], 0.0);
     f.place(assembly, 2, parts[1], 0.0);
-    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
     let _ = cache.shown_ready(&f.view(), assembly).unwrap();
     f.cube(parts[0], 3.0, 3);
     f.cube(parts[1], 5.0, 3);
@@ -341,7 +341,7 @@ fn an_assembly_takes_the_part_another_thread_builds_instead_of_building_it_too()
     f.place(assembly, 1, part, 0.0);
     let view = f.view();
     let stuck = Arc::new(Stuck::default());
-    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
     let build = |data| {
         let (cache, view) = (Arc::clone(&cache), Arc::clone(&view));
         std::thread::spawn(move || cache.built(&view, data).is_ok())
@@ -364,7 +364,7 @@ fn a_build_stopped_while_it_runs_keeps_nothing_it_built() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let stuck = Arc::new(Stuck::default());
-    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
     let _ = cache.shown_ready(&f.view(), part).unwrap();
     stuck.hold(true);
     f.cube(part, 3.0, 3);
@@ -458,7 +458,7 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
         }),
     );
     let stuck = Arc::new(Stuck::default());
-    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
     let (tracked, _) = project::TrackedProjectView::new(f.view());
     let landed = |cache: &ModelCache| {
         while cache.building(part) {
@@ -494,7 +494,7 @@ fn an_assembly_builds_its_parts_at_once() {
     f.place(assembly, 1, first, 0.0);
     f.place(assembly, 2, second, 0.0);
     let stuck = Arc::new(Stuck::default());
-    let cache = Arc::new(ModelCache::in_background(stuck.clone()));
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
 
     let built = cache.built(&f.view(), assembly).unwrap();
     assert_eq!(built.occurrences.len(), 2);

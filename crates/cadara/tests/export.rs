@@ -162,8 +162,12 @@ fn table() -> (Fixture, DataId) {
 /// Writes the table as `format` and reads it back.
 fn export(format: Format) -> Vec<u8> {
     let (f, assembly) = table();
-    let product =
-        assembly_product(&std::sync::Arc::new(ModelCache::new()), &f.view(), assembly).unwrap();
+    let product = assembly_product(
+        &std::sync::Arc::new(ModelCache::new(modules::kinds())),
+        &f.view(),
+        assembly,
+    )
+    .unwrap();
     let path =
         std::env::temp_dir().join(format!("cadara-export-{}-{format:?}", std::process::id()));
     let choices = Choices {

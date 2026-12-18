@@ -70,7 +70,7 @@ fn each_instance_builds_its_part_with_its_own_overrides() {
     let (mut f, _, table, depth) = table(&[1, 2, 3]);
     set_depth(&mut f, table, 2, &depth, "3 mm");
     set_depth(&mut f, table, 3, &depth, "depth * 5");
-    let heights: Vec<f64> = sources(&ModelCache::new(), &f, table)
+    let heights: Vec<f64> = sources(&ModelCache::new(modules::kinds()), &f, table)
         .iter()
         .map(|s| height(s))
         .collect();
@@ -89,7 +89,7 @@ fn instances_with_the_same_effective_overrides_share_one_build() {
     set_depth(&mut f, table, 1, &depth, "3 mm");
     set_depth(&mut f, table, 2, &depth, "3 mm");
     set_depth(&mut f, table, 3, &depth, "1 mm");
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let placed = sources(&cache, &f, table);
     let plain = cache.built(&f.view(), leg).unwrap();
     assert!(Arc::ptr_eq(&placed[0], &placed[1]));
@@ -107,14 +107,16 @@ fn an_override_follows_its_parameter_through_a_rename() {
             to: "height".into(),
         },
     );
-    assert!((height(&sources(&ModelCache::new(), &f, table)[0]) - 3.0).abs() < 1e-6);
+    assert!(
+        (height(&sources(&ModelCache::new(modules::kinds()), &f, table)[0]) - 3.0).abs() < 1e-6
+    );
 }
 
 #[test]
 fn the_assembly_build_names_the_step_only_an_override_fails() {
     let (mut f, _, table, depth) = table(&[1, 2]);
     set_depth(&mut f, table, 2, &depth, "0 mm");
-    let Some(built) = ModelCache::new()
+    let Some(built) = ModelCache::new(modules::kinds())
         .shown(&f.view(), table)
         .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
     else {

@@ -51,7 +51,7 @@ fn height(cache: &ModelCache, f: &Fixture, data: DataId) -> f64 {
 fn an_inline_part_builds_again_when_an_assembly_parameter_it_reads_changes() {
     let mut f = Fixture::new();
     let (table, leg) = table(&mut f);
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     assert!((height(&cache, &f, leg) - 10.0).abs() < 1e-6);
     f.change(
         table,
@@ -64,7 +64,7 @@ fn an_inline_part_builds_again_when_an_assembly_parameter_it_reads_changes() {
 fn an_assembly_parameter_an_inline_part_does_not_read_keeps_its_build() {
     let mut f = Fixture::new();
     let (table, leg) = table(&mut f);
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let before = cache.built(&f.view(), leg).unwrap();
     f.change(
         table,
@@ -81,5 +81,5 @@ fn an_inline_parts_own_parameter_hides_the_assembly_one() {
         leg,
         ModelingTransaction::SetParameter(Parameter::new("gap", "4 mm")),
     );
-    assert!((height(&ModelCache::new(), &f, leg) - 4.0).abs() < 1e-6);
+    assert!((height(&ModelCache::new(modules::kinds()), &f, leg) - 4.0).abs() < 1e-6);
 }

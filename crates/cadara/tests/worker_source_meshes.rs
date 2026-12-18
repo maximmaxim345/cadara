@@ -75,9 +75,9 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
     let view = open("example-desk-lamp.cadara");
     let reg = modules::registry();
     let wire = Arc::new(Wire::default());
-    let page = Arc::new(ModelCache::remote(wire.clone()));
-    let here = ModelCache::new();
-    let mut replica = Replica::new();
+    let page = Arc::new(ModelCache::remote(modules::kinds(), wire.clone()));
+    let here = ModelCache::new(modules::kinds());
+    let mut replica = Replica::new(modules::kinds());
     let (mut compared, mut run) = (0, 0);
     for document in view.documents() {
         for data in document.data() {
