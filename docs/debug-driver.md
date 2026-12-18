@@ -44,7 +44,10 @@ those lines drawn):
   the view, or outside the part of it the floating panels leave free (their
   insets, so a point beside a short panel counts too), still gets the line
   and logs a warning (`debug click: sketch (60, 10) at 1106.73 319.19 lies
-  outside the view`).
+  outside the view`). `world X Y Z` in place of `X Y` names a point of the
+  model in millimeters, aimed at through the camera on screen like `where`
+  (`click world 40 0 8` clicks the front top edge of a plate 80 x 50 x 8 mm
+  on the origin), with the same warning.
 - `where X Y Z` / `where sketch X Y`: log where a world point, or a point
   of the sketch being edited, lies in the window through the camera on
   screen, in window-logical coordinates, and whether it lies inside the
@@ -70,10 +73,14 @@ those lines drawn):
   arguments and replays into the whole widget tree (see Touch below).
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
 - `resize W H`: resize the window to W x H logical pixels.
-- `shot PATH`: write a screenshot as raw RGBA (`u32le width, u32le height,
-  pixels`), taken via `iced::window::screenshot`. It holds physical pixels,
-  so divide a point read from it by its width over the window width the
-  layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
+- `shot PATH`: write a screenshot, taken via `iced::window::screenshot`. A
+  PATH ending in `.png` gets a PNG whose text chunks record the scale
+  factor, the renderer of the tab on screen (`rasterizer`,
+  `ray tracer (Metal)` or `ray tracer (compute)`), whether a ray traced view
+  still refined and the build. Any other PATH gets raw RGBA (`u32le width,
+  u32le height, pixels`). A shot holds physical pixels, so divide a point
+  read from it by its width over the window width the layout dump logs (2
+  on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the build id the Projects page shows (`debug dump build:
   0.1.0 (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
   kind, pick and selection state (`active_field`, `pick_mode`, selection
@@ -156,9 +163,9 @@ Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
 
-Convert the raw screenshot to PNG with stdlib-only Python (read `w` and `h`
-from the 8-byte header, wrap rows with filter byte 0, zlib-compress into a
-minimal IHDR, IDAT, IEND PNG), then read the PNG to inspect the UI state.
+Name the shot `.png` to get a PNG, or convert a raw one with
+`cargo make shots png --scale 2 shot.raw` (see Picture comparison), then
+read the PNG to inspect the UI state.
 
 ## General
 
@@ -172,14 +179,15 @@ model of the commands before them, also in the same command file. After
 still running: model builds of Untitled 1, running the line anyway`), so a
 shot taken while a build hangs misses notices that last less than 5 s.
 `wait S` waits the same way with its own limit. `where` and mouse lines
-at `sketch` coordinates also wait like `shot`, and for the camera to stand
-still, so they aim through the camera the view ends on.
+at `sketch` or `world` coordinates also wait like `shot`, and for the
+camera to stand still, so they aim through the camera the view ends on.
 Lines at `sketch` coordinates also wait until the view knows the plane of
 the sketch being edited. All of them wait for the view to draw two frames
 after the lines before them, since what those start, such as a preview
 build, only shows from the view's next frame on (`debug: shot waited 5.00
 s, still running: the view drawing the lines before it`). On the Projects
-page, where no view draws, they skip that.
+page, where no view draws, they skip that and wait instead until the
+thumbnails of the shown project are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
@@ -438,6 +446,108 @@ The same orbit in the ray traced view (`msg renderer:ray`) drew 147 frames
 in the same 1.2 s with the `ray tracer (Metal)` renderer, as the view
 redraws for its refinement: cpu median 0.743 ms, `ray_submit` 0.392 ms and
 `ray_done` 8.662 ms at the median.
+
+## Picture comparison
+
+The `shots` crate (`crates/shots`) turns shots into PNG files, compares two sets
+of shots and runs a driver script that takes a set, through
+`cargo make shots` (a release build of the crate, run from the repository
+root):
+
+- `cargo make shots png [--scale S] FILE.raw...` writes `FILE.png` beside
+  each raw shot, recording the scale S.
+- `cargo make shots compare [--tolerance N] [--out DIR] TIP BASE [BASE2]`
+  compares every shot in the folder TIP with the shot of the same name
+  (without extension, a PNG before a raw shot) in BASE and, given BASE2, in
+  a second run of the base. Per shot it prints the size and scale, the
+  renderer, for each base the number of pixels whose largest channel
+  differs by more than N (0 without `--tolerance`) and the largest channel
+  difference, the two base runs against each other, and a verdict:
+  `matches a base run` when it is the same picture as either base run,
+  `within tolerance N of a base run` when no pixel differs from one by more
+  than N but some differ, `differs from both`, or `unchecked` when a set
+  lacks the shot or the shots cannot be compared. It refuses to compare
+  shots of different sizes, or whose PNG files record different scales or
+  renderers (ray traced shots of two backends among them), and notes a ray
+  traced shot taken while the view still refined. For a shot that differs
+  it notes the rectangle of the differing pixels and writes a difference
+  image `NAME.vs-a.png` (`vs-b` for the second base) into DIR (`TIP/diff`
+  without `--out`), after removing the difference images an earlier
+  comparison wrote there: the tip faded, pixels above the tolerance red,
+  pixels that differ within it amber. It exits with 0 when every shot
+  matches a base run, also within the tolerance, 1 when one differs from
+  all and 2 when one is unchecked.
+- `cargo make shots run --app BIN [--out DIR] [--projects FOLDER] SCRIPT`
+  starts the app BIN with the driver, the projects folder `DIR/driver/projects`
+  (a copy of FOLDER without its thumbnails, which each run draws anew, or
+  empty) and a hidden window, sends SCRIPT one command file after another
+  (blank lines end a command file, `#` starts a comment, `{out}` stands for
+  DIR), waits for each to be taken and for the shots and timing reports it
+  names to be written, and once it ran the last one lets the app quit like
+  `msg quit`, which saves its projects. The app's log goes to
+  `DIR/app.log`. It refuses a `DIR/driver` that an earlier run did not make.
+
+Two scripts in `crates/shots/scripts` shoot the states a change to what the
+view draws most likely affects. `drawing-models.txt` builds the models once
+with the driver: a plate with four holes and a dimensioned sketch, an
+Assembly placing it twice apart and one placing it twice overlapping.
+`drawing-states.txt` starts from a copy of that projects folder and shoots
+the plate with its top face selected and its front face hovered, its front
+top edge hovered, its sketch with the dimension and a constraint glyph, a
+sketch on its top face over the body, the Fillet preview of an edge, a
+Section across the selected face, a datum plane, a phone sized window, the
+ray traced view, a joint between two holes in its dialog, an interference
+check with the overlap drawn, and the Projects page with the thumbnails of
+the example project. For a pull request that changes drawing, build the
+models once, shoot the states twice with the base build and once with the
+tip, and compare:
+
+```bash
+cargo build -p cadara            # on the base, then copy target/debug/cadara to /tmp/cadara-base
+cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
+M=/tmp/shots/models/driver/projects
+S=crates/shots/scripts/drawing-states.txt
+cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base1 $S
+cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base2 $S
+cargo make shots run --app target/debug/cadara --projects $M --out /tmp/shots/tip $S
+cargo make shots compare /tmp/shots/tip /tmp/shots/base1 /tmp/shots/base2
+```
+
+The base build makes the models, since a later build opens what an earlier
+one saved. Two runs of one debug build from one models folder, compared
+(`cargo make shots compare /tmp/shots/run1 /tmp/shots/run2`):
+
+```
+tip: /tmp/shots/run1
+base a: /tmp/shots/run2
+tolerance: 0 (a pixel differs when a channel differs by more)
+
+shot                  size          renderer            vs a         verdict
+01-part-hover-select  2800x1800 @2  rasterizer          0 px, max 0  matches the base
+02-edge-hover         2800x1800 @2  rasterizer          0 px, max 0  matches the base
+03-sketch-dimension   2800x1800 @2  rasterizer          0 px, max 0  matches the base
+04-sketch-over-body   2800x1800 @2  rasterizer          0 px, max 0  matches the base
+05-fillet-preview     2800x1800 @2  rasterizer          0 px, max 0  matches the base
+06-section-selection  2800x1800 @2  rasterizer          0 px, max 0  matches the base
+07-datum-plane        2800x1800 @2  rasterizer          0 px, max 0  matches the base
+08-phone              780x1688 @2   rasterizer          0 px, max 0  matches the base
+09-ray-traced         2800x1800 @2  ray tracer (Metal)  0 px, max 0  matches the base
+10-assembly-joint     2800x1800 @2  rasterizer          0 px, max 0  matches the base
+11-interference       2800x1800 @2  rasterizer          0 px, max 0  matches the base
+12-projects-page      2800x1800 @2  ?                   0 px, max 0  matches the base
+
+12 shots: 12 match, 0 differ, 0 unchecked
+```
+
+Runs from one models folder match, in debug and in release builds with
+the driver. Runs that each build their models do not: every run gives its
+sketch entities new random ids, the sketch orders the curves of its
+profile by those ids (`crates/modeling-module/src/profile.rs`), so the
+faces of a body, and the triangles and strokes drawn from them, come in
+another order, and strokes that overlap blend in another order, one level
+apart at a few pixels. A saved project keeps its ids, so it draws the same
+in every run. The Projects page shows how long ago each example was
+edited, so a set shot on another day can differ there.
 
 ## Steps
 
