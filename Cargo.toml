@@ -46,6 +46,7 @@ scene = { path = "crates/scene" }
 modules = { path = "crates/modules" }
 sketch-solver = { path = "crates/sketch-solver" }
 wasm-libc = { path = "crates/wasm-libc" }
+shots = { path = "crates/shots" }
 
 iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "image-without-codecs"] }
 iced_runtime = "0.14"

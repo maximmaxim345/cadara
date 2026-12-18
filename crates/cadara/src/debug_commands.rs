@@ -446,9 +446,12 @@ impl App {
             Some("shot") => {
                 if let Some(path) = parts.next() {
                     let path = path.to_string();
+                    let info = self.debug_shot_info();
                     return iced::window::latest()
                         .and_then(iced::window::screenshot)
-                        .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                        .map(move |shot| {
+                            Message::DebugWriteShot(shot, path.clone(), info.clone())
+                        });
                 }
             }
             Some("resize") => {
@@ -823,6 +826,28 @@ impl App {
                 format!("{} ({kind})", self.tab_name(tab))
             },
         )
+    }
+
+    /// What a shot of the window shows: the build and the renderer of the tab on screen.
+    fn debug_shot_info(&self) -> shots::Info {
+        let status = (self.active_tab == crate::home::ActiveTab::Document)
+            .then(|| self.tab())
+            .flatten()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .map(|state| state.view.appearance.status());
+        let (renderer, refining) = match status {
+            Some(RenderStatus::Tracing {
+                backend, refining, ..
+            }) => (Some(format!("ray tracer ({backend})")), Some(refining)),
+            Some(_) => (Some("rasterizer".into()), None),
+            None => (None, None),
+        };
+        shots::Info {
+            scale: None,
+            renderer,
+            refining,
+            build: Some(crate::BUILD_ID.into()),
+        }
     }
 
     /// Starts a frame timing measurement, or stops it and writes its report to `path`.

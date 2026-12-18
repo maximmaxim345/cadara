@@ -493,6 +493,7 @@ dependencies = [
  "scene",
  "serde",
  "serde_json",
+ "shots",
  "sketch-solver",
  "thiserror 2.0.21",
  "tracing-subscriber",

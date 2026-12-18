@@ -227,7 +227,7 @@ enum Message {
     Undo,
     Redo,
     #[cfg(debug_driver)]
-    DebugWriteShot(iced::window::Screenshot, String),
+    DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
 
 impl App {
@@ -450,8 +450,8 @@ impl App {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
             #[cfg(debug_driver)]
-            Message::DebugWriteShot(shot, path) => {
-                debug_driver::write_raw_screenshot(&shot, &path);
+            Message::DebugWriteShot(shot, path, info) => {
+                debug_driver::write_screenshot(&shot, &path, info);
             }
         }
         iced::Task::none()
