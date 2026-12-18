@@ -85,19 +85,17 @@ impl PartWorkspace {
         field: Field,
         text: &str,
     ) -> Result<f64, String> {
+        if let Field::Step(number) = field {
+            return Self::tool(cx).evaluate(number, text, &Self::outer_parameters(cx));
+        }
         let value = Expression::new(text, Self::units(cx))
             .evaluate(self.field_unit(field), &Self::scope_parameters(cx))
             .map_err(|e| match e {
                 ExpressionError::Invalid => self.field_hint(field).to_string(),
                 e => e.to_string(),
             })?;
-        if let (Field::Step(number), Some(operation)) = (field, Self::resolved_draft(cx)) {
-            if let Some(hint) = number.refusal(&operation, value) {
-                return Err(hint.to_string());
-            }
-        }
         let accepted = match field {
-            Field::Step(number) => number.accepts(value),
+            Field::Step(_) => unreachable!("step numbers returned above"),
             Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
             Field::SketchOffset | Field::SectionOffset => true,
             Field::SketchPattern(pattern) => {
@@ -123,13 +121,7 @@ impl PartWorkspace {
     pub(crate) fn resolved_draft(
         cx: &ViewCx<'_>,
     ) -> Option<modeling_module::operation::ModelingOperation> {
-        Self::draft(cx).map(|draft| {
-            Self::persistent(cx)
-                .resolved(&draft.item, &Self::outer_parameters(cx))
-                .0
-                .operation
-                .clone()
-        })
+        Self::tool(cx).resolved(&Self::outer_parameters(cx))
     }
 
     pub(crate) fn parse_field(&self, cx: &ViewCx<'_>, field: Field, text: &str) -> Option<f64> {
@@ -180,15 +172,17 @@ impl PartWorkspace {
         expression: Option<Expression>,
     ) {
         if !Self::drafting(&cx.read(), step_id)
-            || Self::step_expression(&cx.read(), step_id, input) == expression
+            || Self::tool(&cx.read()).holds_expression(step_id, input, expression.as_ref())
         {
             return;
         }
-        if batch.is_none() || batch != self.draft_batch {
-            Self::commit_session(cx, SessionChange::CheckpointDraft);
-        }
-        self.draft_batch = batch;
-        Self::set_step_expression(cx, step_id, input, expression);
+        let writes = Self::tool(&cx.read()).type_expression(
+            &mut self.dialog.batch,
+            batch,
+            input,
+            expression,
+        );
+        Self::commit_writes(cx, writes);
     }
 
     /// Types an input of a step as `expression`, or as a plain value, unless it already is.
@@ -445,13 +439,13 @@ impl PartWorkspace {
                 break;
             };
             let batch = *batch.get_or_insert_with(|| {
-                self.draft_batch = None;
+                self.dialog.batch.end();
                 DraftBatch::Number(number)
             });
             self.step_number_input(cx, batch, number, text);
         }
         if batch.is_some() {
-            self.draft_batch = None;
+            self.dialog.batch.end();
         }
         if let Some(edit) = Self::pattern_draft(&cx.read()).cloned() {
             for (value, text) in edit.texts {

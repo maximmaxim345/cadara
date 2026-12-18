@@ -3,7 +3,6 @@
 #[cfg(debug_driver)]
 use crate::part::Message;
 use crate::part::{Cx, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::part::draft::DraftBatch;
@@ -27,6 +26,7 @@ use modeling_module::operation::{
 };
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -34,15 +34,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleTarget, ValueDragged};
 use uuid::Uuid;
 
-/// Extent kinds the extrude dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExtentKind {
-    Blind,
-    Symmetric,
-    ThroughAll,
-    UpToFace,
-    UpToNext,
-}
+pub use modeling_module::tool::extrude::ExtentKind;
 
 /// Extents the revolve dialog can switch to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,21 +196,16 @@ impl PartWorkspace {
             }
             DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {
-                    self.end_face_pending = true;
+                    self.dialog.end_face_pending = true;
                 }
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
             DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
-                self.edit_draft(cx, |op| match op {
-                    ModelingOperation::Extrude(e) => e.pick_mode(*mode),
-                    ModelingOperation::Revolve(r) => r.mode = *mode,
-                    ModelingOperation::Sweep(s) => s.mode = *mode,
-                    ModelingOperation::Loft(l) => l.mode = *mode,
-                    ModelingOperation::Coil(c) => c.mode = *mode,
-                    _ => {}
-                });
+                if let Some(operation) = Self::tool(&cx.read()).with_mode(*mode) {
+                    self.edit_draft(cx, |op| *op = operation);
+                }
             }
             DraftMessage::SetCoilSize(kind) => {
                 self.edit_draft(cx, |op| {
@@ -260,7 +247,7 @@ impl PartWorkspace {
                     axis.flip = !axis.flip;
                 }
             }),
-            DraftMessage::FlipExtrude => self.edit_extrude_depth(cx, Extrude::flip),
+            DraftMessage::FlipExtrude => self.flip_extrude(cx),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
             DraftMessage::SetSecondPlane(plane) => {
@@ -422,7 +409,7 @@ impl PartWorkspace {
         let extent = match (kind, hole.extent.clone()) {
             (HoleExtentKind::ToFace, extent) => {
                 if !extent.ends_on_face_or_datum() {
-                    self.end_face_pending = true;
+                    self.dialog.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
@@ -437,7 +424,7 @@ impl PartWorkspace {
             },
             (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,
         };
-        self.end_face_pending = false;
+        self.dialog.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
         self.edit_hole(cx, |hole| hole.extent = extent);
         if left_end_face {
@@ -639,14 +626,9 @@ impl PartWorkspace {
         number: Number,
         value: f64,
     ) {
-        let body_before = Self::draft(&cx.read())
-            .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
-        self.edit_draft_in(cx, Some(batch), |op| {
-            number.set(op, value);
-            if let ModelingOperation::Extrude(e) = op {
-                e.settle_mode(body_before);
-            }
-        });
+        if let Some(operation) = Self::tool(&cx.read()).with_number(number, value) {
+            self.edit_draft_in(cx, Some(batch), |op| *op = operation);
+        }
     }
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.
@@ -718,7 +700,7 @@ impl PartWorkspace {
                 },
             ) if Self::draft(&cx.read()).map(|d| d.item.id) == Some(step) => {
                 if dragged.first {
-                    self.draft_batch = None;
+                    self.dialog.batch.end();
                     self.load_numbers();
                     self.value_drag_history = Self::draft(&cx.read()).map(|d| d.history.len());
                 }
@@ -980,76 +962,40 @@ impl PartWorkspace {
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.
     fn set_extrude_extent(&mut self, cx: &mut Cx<'_>, kind: ExtentKind) {
-        let Some(ModelingOperation::Extrude(extrude)) =
-            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
-        else {
+        let Some(choice) = Self::tool(&cx.read()).extent(kind) else {
             return;
         };
-        let depth = Number::Depth
-            .get(&ModelingOperation::Extrude(extrude.clone()))
-            .or_else(|| {
-                if !extrude.faces.is_empty() {
-                    return Some(crate::part::draft::default_face_depth(&extrude.faces));
-                }
-                match Self::step(&cx.read(), extrude.sketch_id).map(|s| s.operation) {
-                    Some(ModelingOperation::Sketch(sketch)) => {
-                        Some(crate::part::draft::default_depth(&sketch))
-                    }
-                    _ => None,
-                }
-            })
-            .unwrap_or(1.0);
-        let extent = match kind {
-            ExtentKind::UpToFace => {
-                if !extrude.extent.ends_on_face_or_datum() {
-                    self.end_face_pending = true;
+        let extrude = match choice {
+            ExtentChoice::AwaitsEndFace(pending) => {
+                if pending {
+                    self.dialog.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
             }
-            ExtentKind::Blind => ExtrudeExtent::Blind { depth },
-            ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
-            ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
-            ExtentKind::UpToNext => ExtrudeExtent::UpToNext,
+            ExtentChoice::Set(extrude) => extrude,
         };
-        self.end_face_pending = false;
+        self.dialog.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::Extrude(e) = op {
-                e.set_extent(extent);
-            }
-        });
+        self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if left_end_face {
             self.pick_after_end_face(cx);
         }
         self.load_numbers();
     }
 
-    /// Edits the drafted extrude, negating the expression its depth reads when the edit turned the depth around.
-    fn edit_extrude_depth(&mut self, cx: &mut Cx<'_>, edit: impl FnOnce(&mut Extrude)) {
-        let Some(step) = Self::draft(&cx.read()).map(|d| d.item.clone()) else {
+    /// Runs the drafted extrude the other way, negating the expression its depth reads.
+    fn flip_extrude(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let (Some(step_id), Some((extrude, negated))) = (
+            Self::draft(&read).map(|d| d.item.id),
+            Self::tool(&read).flipped(),
+        ) else {
             return;
         };
-        let ModelingOperation::Extrude(before) = &step.operation else {
-            return;
-        };
-        let body_before = Self::draft(&cx.read())
-            .is_some_and(|draft| draft.body_before(&Self::steps(&cx.read())));
-        let mut after = before.clone();
-        edit(&mut after);
-        after.settle_mode(body_before);
-        let depth = |e: &Extrude| match e.extent {
-            ExtrudeExtent::Blind { depth } => depth,
-            _ => 0.0,
-        };
-        let input = Input::Number(Number::Depth);
-        let negated = (depth(before) * depth(&after) < 0.0)
-            .then(|| step.expressions.iter().find(|(i, _)| *i == input))
-            .flatten()
-            .map(|(_, expression)| expression.negated());
-        self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(after));
+        self.edit_draft(cx, |op| *op = ModelingOperation::Extrude(extrude));
         if negated.is_some() {
-            Self::set_step_expression(cx, step.id, input, negated);
+            Self::set_step_expression(cx, step_id, Input::Number(Number::Depth), negated);
         }
         self.load_numbers();
     }

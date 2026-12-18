@@ -28,6 +28,8 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::extrude::{self, ExtrudeInput};
+use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -99,10 +101,11 @@ impl PartWorkspace {
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
         let mut lines = Vec::new();
-        let stale = self.awaits_end_face(cx, step);
-        let (lost, errors): (Vec<_>, Vec<_>) = errors
+        let status = Self::tool(cx).status(step, &self.dialog, &errors, &warnings, &[]);
+        let (lost, errors): (Vec<_>, Vec<_>) = status
+            .errors
             .into_iter()
-            .filter(|e| e.step == step.id && !stale && !hidden(&e.error))
+            .filter(|e| !hidden(&e.error))
             .partition(|e| {
                 matches!(
                     e.error,
@@ -151,9 +154,10 @@ impl PartWorkspace {
             });
         }
         let mut accepts = 0..;
-        for warning in warnings
+        for warning in status
+            .warnings
             .into_iter()
-            .filter(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
+            .filter(|w| !Self::hides_warning(cx, &w.message))
         {
             let accept = warning
                 .accept
@@ -162,14 +166,16 @@ impl PartWorkspace {
                 .map(Message::AcceptRepair);
             let line = match warning
                 .pick_again
-                .and_then(|error| self.failed_input(cx, &error, step))
+                .as_ref()
+                .and_then(|error| self.failed_input(cx, error, step))
             {
                 Some((label, repair)) => {
                     icara::StatusLine::warning(format!("{label}: {}", warning.message))
                         .action("Pick again", repair)
                         .action("Looks right", accept)
                 }
-                None => icara::StatusLine::warning(warning.message).action("Looks right", accept),
+                None => icara::StatusLine::warning(warning.message.clone())
+                    .action("Looks right", accept),
             };
             lines.push(line);
         }
@@ -186,14 +192,16 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
-        let stale = self.awaits_end_face(cx, step);
-        cx.viewport
+        let notes = cx
+            .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.outbox.step_notes.clone())
+            .map_or_default(|s| s.outbox.step_notes.clone());
+        Self::tool(cx)
+            .status(step, &self.dialog, &[], &[], &notes)
+            .notes
             .into_iter()
-            .filter(|n| n.step == step.id && !stale)
-            .map(|n| icara::StatusLine::info(n.message))
+            .map(|n| icara::StatusLine::info(n.message.clone()))
             .collect()
     }
 
@@ -422,17 +430,18 @@ impl PartWorkspace {
                 if hole.face_plane().is_some() {
                     panel = panel.push(self.pick_field(cx, PickField::References, &step.operation));
                 }
-                let to_face = self.end_face_pending || hole.extent.ends_on_face_or_datum();
+                let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 panel = panel.push(hole_rows(hole, to_face));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
-                let numbered = if self.end_face_pending && !hole.extent.ends_on_face_or_datum() {
-                    ModelingOperation::Hole(Hole {
-                        extent: ExtrudeExtent::ThroughAll,
-                        ..hole.clone()
-                    })
-                } else {
-                    step.operation.clone()
-                };
+                let numbered =
+                    if self.dialog.end_face_pending && !hole.extent.ends_on_face_or_datum() {
+                        ModelingOperation::Hole(Hole {
+                            extent: ExtrudeExtent::ThroughAll,
+                            ..hole.clone()
+                        })
+                    } else {
+                        step.operation.clone()
+                    };
                 if to_face || hole.extent == ExtrudeExtent::ThroughAll {
                     panel = panel.push(self.through_hole_fields(cx, &numbered, hole, to_face));
                 } else {
@@ -610,10 +619,10 @@ impl PartWorkspace {
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
-                let current = if self.end_face_pending {
+                let current = if self.dialog.end_face_pending {
                     Some(ExtentKind::UpToFace)
                 } else {
-                    extent_kind(&extrude.extent)
+                    ExtentKind::of(&extrude.extent)
                 };
                 let extent = |label, kind| {
                     icara::segment_button(
@@ -988,13 +997,10 @@ impl PartWorkspace {
         let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
             ModelingOperation::Extrude(e) => {
-                if e.faces.is_empty() && no_regions(&e.regions) {
-                    Some(PickField::Profiles)
-                } else if self.end_face_pending && !e.extent.ends_on_face_or_datum() {
-                    Some(PickField::EndFace)
-                } else {
-                    None
-                }
+                extrude::missing(e, self.dialog.end_face_pending).map(|input| match input {
+                    ExtrudeInput::Profiles => PickField::Profiles,
+                    ExtrudeInput::EndFace => PickField::EndFace,
+                })
             }
             ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
                 Some(PickField::Edges)
@@ -1003,11 +1009,11 @@ impl PartWorkspace {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)
             }
-            ModelingOperation::Hole(h) if !h.is_placed() => Some(PickField::Centers),
-            ModelingOperation::Hole(h)
-                if self.end_face_pending && !h.extent.ends_on_face_or_datum() =>
-            {
-                Some(PickField::EndFace)
+            ModelingOperation::Hole(h) => {
+                hole::missing(h, self.dialog.end_face_pending).map(|input| match input {
+                    HoleInput::Centers => PickField::Centers,
+                    HoleInput::EndFace => PickField::EndFace,
+                })
             }
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
@@ -1056,26 +1062,13 @@ impl PartWorkspace {
 
     /// Whether `step` is the draft waiting for its end face, whose build still has the extent from before.
     pub(crate) fn awaits_end_face(&self, cx: &ViewCx<'_>, step: &Step) -> bool {
-        Self::drafting(cx, step.id)
-            && self.missing_field(&step.operation) == Some(PickField::EndFace)
+        Self::tool(cx).awaits_end_face(step, &self.dialog)
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
     fn pick_hint(&self, operation: &ModelingOperation) -> Option<&'static str> {
         let missing = self.missing_field(operation)?;
         Some(self.active_field.unwrap_or(missing).hint(operation))
-    }
-}
-
-/// The dialog's extent choice an extrude currently uses, if any.
-const fn extent_kind(extent: &ExtrudeExtent) -> Option<ExtentKind> {
-    match extent {
-        ExtrudeExtent::Blind { .. } => Some(ExtentKind::Blind),
-        ExtrudeExtent::Symmetric { .. } => Some(ExtentKind::Symmetric),
-        ExtrudeExtent::ThroughAll => Some(ExtentKind::ThroughAll),
-        ExtrudeExtent::UpToFace(_) | ExtrudeExtent::UpToDatum(_) => Some(ExtentKind::UpToFace),
-        ExtrudeExtent::UpToNext => Some(ExtentKind::UpToNext),
-        ExtrudeExtent::TwoSides { .. } => None,
     }
 }
 

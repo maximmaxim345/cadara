@@ -202,10 +202,10 @@ impl PartWorkspace {
             Message::PickList(message) => Self::update_pick_list(cx.viewport, &message),
             Message::Blur => {
                 // A press anywhere can move focus off the number field being typed into.
-                self.draft_batch = None;
+                self.dialog.batch.end();
                 self.blur_tree();
             }
-            Message::PointerPressed => self.draft_batch = None,
+            Message::PointerPressed => self.dialog.batch.end(),
             Message::Draft(DraftMessage::AddStep(StepKind::Image)) => {
                 return self.pick_reference_image(cx);
             }

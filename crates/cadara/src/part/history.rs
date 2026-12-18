@@ -6,6 +6,7 @@ use workspace::Read;
 use crate::part::selection::PickField;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::tool::StepTool;
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 /// Why Undo does nothing in a sketch without edits of its own.
@@ -27,15 +28,7 @@ impl PartWorkspace {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
             let before = Self::draft(&cx.read()).map(|d| d.item.clone());
-            Self::commit_session(
-                cx,
-                if undo {
-                    SessionChange::UndoDraft
-                } else {
-                    SessionChange::RedoDraft
-                },
-            );
-            self.draft_batch = None;
+            Self::commit_writes(cx, StepTool::undo(&mut self.dialog, !undo));
             if let Some((_, sketch)) = Self::active_sketch(&cx.read()) {
                 cx.viewport
                     .state
@@ -66,7 +59,7 @@ impl PartWorkspace {
             let fields: Vec<PickField> = after.as_ref().map_or_else(Vec::new, |s| {
                 PickField::fields(&s.operation)
                     .into_iter()
-                    .chain(self.end_face_pending.then_some(PickField::EndFace))
+                    .chain(self.dialog.end_face_pending.then_some(PickField::EndFace))
                     .collect()
             });
             let one_pick = fields.iter().copied().find(|f| f.takes_one());
