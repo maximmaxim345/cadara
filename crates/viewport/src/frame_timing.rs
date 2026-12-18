@@ -1,15 +1,16 @@
 //! How long the viewport's CPU work took per frame, measured for the debug driver.
 //!
 //! Compiled only where the debug driver is. While no measurement runs, each
-//! hook costs one relaxed atomic load. The times are CPU times on the drawing
+//! hook costs one relaxed atomic load, and a frame one more to count it. The times are CPU times on the drawing
 //! thread: what the GPU does with the submitted work is not in them.
 
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 static MEASURING: AtomicBool = AtomicBool::new(false);
+static FRAMES: AtomicU64 = AtomicU64::new(0);
 static RECORDING: Mutex<Option<Recording>> = Mutex::new(None);
 
 /// A part of the viewport's work on the drawing thread.
@@ -113,8 +114,15 @@ fn with_recording(f: impl FnOnce(&mut Recording)) {
     }
 }
 
+/// How many frames the viewports of the process drew, measured or not.
+#[must_use]
+pub fn frames_drawn() -> u64 {
+    FRAMES.load(Ordering::Relaxed)
+}
+
 /// Starts the next frame, drawn into `target`.
 pub(crate) fn begin_frame(target: impl FnOnce() -> Target) {
+    FRAMES.fetch_add(1, Ordering::Relaxed);
     if !measuring() {
         return;
     }

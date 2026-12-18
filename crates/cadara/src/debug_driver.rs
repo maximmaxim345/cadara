@@ -25,6 +25,8 @@ pub struct DebugDriver {
     pub fingers: std::collections::HashMap<u64, iced::Point>,
     /// When the next line started waiting for background builds to land.
     pub build_wait: Option<iced::time::Instant>,
+    /// How many frames the view had drawn when the next line started waiting.
+    pub wait_frames: Option<u64>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
@@ -44,6 +46,7 @@ impl DebugDriver {
             ui: UiInjector::default(),
             fingers: std::collections::HashMap::new(),
             build_wait: None,
+            wait_frames: None,
             landing: false,
             skip_ticks: 0,
         })

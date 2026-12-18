@@ -30,19 +30,22 @@ struct LineWait {
     camera: bool,
     /// Whether it also waits for a ray traced view to finish refining.
     refined: bool,
+    /// Whether it also waits for the view to know the plane of the sketch being edited.
+    sketch: bool,
 }
 
 /// What `line` waits for, `None` for lines that run at once.
 fn line_wait(line: &str) -> Option<LineWait> {
     let mut words = line.split_whitespace();
-    let builds = |camera| LineWait {
+    let builds = |camera, sketch| LineWait {
         limit: BUILD_WAIT,
         camera,
         refined: false,
+        sketch,
     };
     match words.next()? {
-        "shot" | "dump" | "meshdump" | "timing" => Some(builds(false)),
-        "where" => Some(builds(true)),
+        "shot" | "dump" | "meshdump" | "timing" => Some(builds(false, false)),
+        "where" => Some(builds(true, words.next() == Some("sketch"))),
         "wait" => Some(LineWait {
             limit: words
                 .next()
@@ -50,9 +53,10 @@ fn line_wait(line: &str) -> Option<LineWait> {
                 .unwrap_or(WAIT_DEFAULT),
             camera: true,
             refined: true,
+            sketch: false,
         }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => {
-            (words.next() == Some("sketch")).then(|| builds(true))
+            (words.next() == Some("sketch")).then(|| builds(true, true))
         }
         _ => None,
     }
@@ -130,8 +134,8 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation
-    /// and a ray traced view refining.
+    /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
+    /// a ray traced view refining and the plane of the sketch being edited.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
@@ -166,7 +170,7 @@ impl App {
         if wait.camera && moving {
             running.push("the camera animation".into());
         }
-        let refining = state.is_some_and(|s| {
+        let refining = state.as_ref().is_some_and(|s| {
             s.view.appearance.ray_traced
                 && matches!(
                     s.view.appearance.status(),
@@ -175,6 +179,9 @@ impl App {
         });
         if wait.refined && refining {
             running.push("the ray traced view refining".into());
+        }
+        if wait.sketch && state.is_some_and(|s| s.view.last_sketch_frame.is_none()) {
+            running.push("the view taking up the sketch plane".into());
         }
         running
     }
@@ -190,12 +197,21 @@ impl App {
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
-        let running = self.still_running(wait);
+        let first = *driver
+            .wait_frames
+            .get_or_insert_with(viewport::frame_timing::frames_drawn);
+        let mut running = self.still_running(wait);
+        // What the lines before start, such as a preview build or the sketch plane, shows only once the view draws.
+        let drawing = self.active_tab == crate::home::ActiveTab::Document && self.tab().is_some();
+        if drawing && viewport::frame_timing::frames_drawn() < first + 2 {
+            running.push("the view drawing the lines before it".into());
+        }
         if running.is_empty() {
             if std::mem::take(&mut driver.landing) {
                 return None;
             }
             driver.build_wait = None;
+            driver.wait_frames = None;
             return Some(Ok(since.elapsed()));
         }
         driver.landing = true;
@@ -203,6 +219,7 @@ impl App {
             return None;
         }
         driver.build_wait = None;
+        driver.wait_frames = None;
         driver.landing = false;
         Some(Err(running))
     }
