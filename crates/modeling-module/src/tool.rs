@@ -1,4 +1,510 @@
 //! The tools of a part without a UI: what a step dialog does with a draft, which the dialog, a
 //! test and an outside program drive alike.
+//!
+//! A [`StepTool`] reads a part's committed steps and its session, with the open [`Draft`], and
+//! returns the [`Writes`] each action makes: opening a step seeded from a selection, setting its
+//! inputs, Accept, Cancel and Undo inside the draft. [`StepTool::evaluate`] refuses a typed value
+//! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
+//! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
+//! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
+//! lives in a [`StepDialog`] its caller holds. [`extrude`] has the inputs of Extrude, [`hole`]
+//! what Accept of a Hole waits for.
+//!
+//! ```
+//! use modeling_module::tool::{self, StepDialog, StepTool};
+//! use modeling_module::operation::{extrude::Extrude, ModelingOperation};
+//! use modeling_module::number::Number;
+//! use modeling_module::persistent_data::PersistentData;
+//! use modeling_module::session_data::SessionData;
+//! use module::DataSection;
+//!
+//! let (persistent, mut session) = (PersistentData::default(), SessionData::default());
+//! let mut dialog = StepDialog::default();
+//! let operation = ModelingOperation::Extrude(Extrude::default());
+//! let draft = StepTool::new_draft(uuid::Uuid::new_v4(), "Extrude 1".into(), operation, None, Some(1));
+//! for write in StepTool::open(draft) {
+//!     let module::tool::Write::Session(change) = write else { unreachable!() };
+//!     session.apply(change);
+//! }
+//! let tool = StepTool::new(&persistent, &session);
+//! assert_eq!(tool.evaluate(Number::Depth, "0", &[]), Err("Enter a length other than 0, like 10 or 5 mm.".into()));
+//! let deeper = tool.with_number(Number::Depth, 5.0).expect("a draft is open");
+//! let writes = StepTool::edit(&mut dialog.batch, None, tool.edits(&deeper), false);
+//! assert!(!writes.is_empty());
+//! ```
 
+pub mod extrude;
+pub mod hole;
 pub mod sizes;
+
+use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::number::{Input, Number};
+use crate::operation::extrude::{ExtrudeMode, RegionSelection};
+use crate::operation::{ModelingOperation, Operation};
+use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
+use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDraft};
+use crate::step_error::{StepError, StepNote, StepWarning};
+use crate::ModelingModule;
+use module::tool::{Batches, Write};
+use uuid::Uuid;
+
+/// What a step tool writes: steps to the part's log, drafts and the rest to the session.
+pub type Writes = module::tool::Writes<ModelingTransaction, SessionChange>;
+
+/// Records `writes` on `cb`, in order, as changes of `data`.
+pub fn record(
+    writes: Writes,
+    data: &project::DataView<'_, ModelingModule>,
+    cb: &mut project::ChangeBuilder,
+) {
+    for write in writes {
+        match write {
+            Write::Persistent(tx) => data.apply_persistent(tx, cb),
+            Write::Session(change) => data.apply_session(change, cb),
+        }
+    }
+}
+
+/// A run of draft edits that undo as one step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Batch {
+    /// Typing into one number.
+    Number(Number),
+    /// One drag of a placement manipulator.
+    Placement,
+}
+
+/// What a step dialog keeps beside its draft between actions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StepDialog {
+    /// The batch the last edit ran in.
+    pub batch: Batches<Batch>,
+    /// The extent waits for its End face: To face was chosen and nothing picked yet, while
+    /// builds keep the extent from before.
+    pub end_face_pending: bool,
+}
+
+/// The errors, warnings and info lines a build gave one step, in its dialog's order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepStatus<'a> {
+    pub errors: Vec<&'a StepError>,
+    pub warnings: Vec<&'a StepWarning>,
+    pub notes: Vec<&'a StepNote>,
+}
+
+/// The step dialog of a part, over its committed data and the session holding the draft.
+#[derive(Debug, Clone, Copy)]
+pub struct StepTool<'a> {
+    persistent: &'a PersistentData,
+    session: &'a SessionData,
+}
+
+impl<'a> StepTool<'a> {
+    #[must_use]
+    pub const fn new(persistent: &'a PersistentData, session: &'a SessionData) -> Self {
+        Self {
+            persistent,
+            session,
+        }
+    }
+
+    #[must_use]
+    pub const fn of(data: &project::DataView<'a, ModelingModule>) -> Self {
+        Self::new(data.persistent, data.session_data)
+    }
+
+    /// The step open in its dialog.
+    #[must_use]
+    pub const fn draft(&self) -> Option<&'a Draft> {
+        self.session.draft.as_ref()
+    }
+
+    #[must_use]
+    pub fn steps(&self) -> &'a [Step] {
+        self.persistent.steps()
+    }
+
+    /// The step as the dialog sees it: the draft version while drafting.
+    #[must_use]
+    pub fn step(&self, id: Uuid) -> Option<&'a Step> {
+        self.session.step(self.steps(), id)
+    }
+
+    /// Whether a step before the draft puts material into the own body.
+    #[must_use]
+    pub fn body_before(&self) -> bool {
+        self.draft()
+            .is_some_and(|draft| draft.body_before(self.steps()))
+    }
+
+    /// A new step's draft, going before `before` or at the end.
+    #[must_use]
+    pub const fn new_draft(
+        id: Uuid,
+        name: String,
+        operation: ModelingOperation,
+        before: Option<Uuid>,
+        part_number: Option<u32>,
+    ) -> Draft {
+        Draft {
+            item: Step {
+                id,
+                name,
+                operation,
+                part_number,
+                expressions: vec![],
+                suppressed: false,
+            },
+            origin: DraftOrigin::New(before),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }
+    }
+
+    /// The draft editing the committed `step`.
+    #[must_use]
+    pub const fn edit_draft(step: Step) -> Draft {
+        Draft {
+            item: step,
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }
+    }
+
+    /// Opens `draft` in its dialog.
+    #[must_use]
+    pub fn open(draft: Draft) -> Writes {
+        let mut writes = Writes::new();
+        writes.session(SessionChange::OpenDraft(draft));
+        writes
+    }
+
+    /// The part number of a new step with `operation` at `before`, `None` for kinds that make
+    /// no part: above `shown`, the parts the part shows, and above every part number of the
+    /// steps after it or suppressed.
+    #[must_use]
+    pub fn part_number(
+        &self,
+        operation: &ModelingOperation,
+        before: Option<Uuid>,
+        shown: impl IntoIterator<Item = u32>,
+    ) -> Option<u32> {
+        if !matches!(
+            operation,
+            ModelingOperation::Extrude(_)
+                | ModelingOperation::Revolve(_)
+                | ModelingOperation::Sweep(_)
+                | ModelingOperation::Loft(_)
+                | ModelingOperation::Coil(_)
+                | ModelingOperation::Pattern(_)
+        ) {
+            return None;
+        }
+        let steps = self.steps();
+        let later = before
+            .and_then(|b| steps.iter().position(|s| s.id == b))
+            .map_or(&[][..], |i| &steps[i..]);
+        Some(
+            shown
+                .into_iter()
+                .chain(later.iter().filter_map(|s| s.part_number))
+                .chain(
+                    steps
+                        .iter()
+                        .filter(|s| s.suppressed)
+                        .filter_map(|s| s.part_number),
+                )
+                .max()
+                .unwrap_or(0)
+                + 1,
+        )
+    }
+
+    /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its
+    /// sketch, while no step builds on that sketch.
+    pub fn seed_only_region(&self, operation: &mut ModelingOperation) {
+        let (sketch_id, regions) = match operation {
+            ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
+            ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
+            ModelingOperation::Sweep(s) => (s.profile_sketch, &mut s.regions),
+            _ => return,
+        };
+        if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
+            return;
+        }
+        let steps = self.steps();
+        if steps
+            .iter()
+            .any(|s| !s.suppressed && s.operation.referenced_steps().contains(&sketch_id))
+        {
+            return;
+        }
+        let only = steps.iter().find_map(|s| match &s.operation {
+            ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
+                sizes::only_region(sketch_id, sketch)
+            }
+            _ => None,
+        });
+        if let Some(region) = only {
+            *regions = RegionSelection::Regions(vec![region]);
+        }
+    }
+
+    /// The draft edits that make the draft's operation `operation`, one per changed field,
+    /// none when it already is.
+    #[must_use]
+    pub fn edits(&self, operation: &ModelingOperation) -> Vec<ModelingTransaction> {
+        let Some(draft) = self.draft() else {
+            return vec![];
+        };
+        let step_id = draft.item.id;
+        draft
+            .item
+            .operation
+            .changes_to(operation)
+            .into_iter()
+            .map(|change| ModelingTransaction::Edit { step_id, change })
+            .collect()
+    }
+
+    /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
+    /// edit before, showing the preview again with `resume_preview`.
+    #[must_use]
+    pub fn edit(
+        batches: &mut Batches<Batch>,
+        batch: Option<Batch>,
+        edits: Vec<ModelingTransaction>,
+        resume_preview: bool,
+    ) -> Writes {
+        let mut writes = Writes::new();
+        if edits.is_empty() {
+            return writes;
+        }
+        if batches.starts(batch) {
+            writes.session(SessionChange::CheckpointDraft);
+        }
+        if resume_preview {
+            writes.session(SessionChange::SetDraftPreview(true));
+        }
+        for edit in edits {
+            writes.session(SessionChange::EditDraft(edit));
+        }
+        writes
+    }
+
+    /// The draft's operation with `number` at `value`, an Extrude adding while the part has no
+    /// body to cut.
+    #[must_use]
+    pub fn with_number(&self, number: Number, value: f64) -> Option<ModelingOperation> {
+        let mut operation = self.draft()?.item.operation.clone();
+        number.set(&mut operation, value);
+        if let ModelingOperation::Extrude(e) = &mut operation {
+            e.settle_mode(self.body_before());
+        }
+        Some(operation)
+    }
+
+    /// The draft's operation combining with the part as `mode`.
+    #[must_use]
+    pub fn with_mode(&self, mode: ExtrudeMode) -> Option<ModelingOperation> {
+        let mut operation = self.draft()?.item.operation.clone();
+        match &mut operation {
+            ModelingOperation::Extrude(e) => e.pick_mode(mode),
+            ModelingOperation::Revolve(r) => r.mode = mode,
+            ModelingOperation::Sweep(s) => s.mode = mode,
+            ModelingOperation::Loft(l) => l.mode = mode,
+            ModelingOperation::Coil(c) => c.mode = mode,
+            _ => {}
+        }
+        Some(operation)
+    }
+
+    /// The expression of `input` of step `step_id`.
+    fn expression_of(&self, step_id: Uuid, input: Input) -> Option<&'a Expression> {
+        self.step(step_id).and_then(|step| {
+            step.expressions
+                .iter()
+                .find(|(i, _)| *i == input)
+                .map(|(_, e)| e)
+        })
+    }
+
+    /// Types `input` of the drafted step as `expression`, or as a plain value for `None`, as a
+    /// new undo step unless `batch` continues the batch of the edit before. Nothing when it
+    /// already holds it.
+    #[must_use]
+    pub fn type_expression(
+        &self,
+        batches: &mut Batches<Batch>,
+        batch: Option<Batch>,
+        input: Input,
+        expression: Option<Expression>,
+    ) -> Writes {
+        let mut writes = Writes::new();
+        let Some(step_id) = self.draft().map(|d| d.item.id) else {
+            return writes;
+        };
+        if self.expression_of(step_id, input) == expression.as_ref() {
+            return writes;
+        }
+        if batches.starts(batch) {
+            writes.session(SessionChange::CheckpointDraft);
+        }
+        writes.session(SessionChange::EditDraft(
+            ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+            },
+        ));
+        writes
+    }
+
+    /// Whether `input` of step `step_id` holds `expression`, the draft's version while drafting.
+    #[must_use]
+    pub fn holds_expression(
+        &self,
+        step_id: Uuid,
+        input: Input,
+        expression: Option<&Expression>,
+    ) -> bool {
+        self.expression_of(step_id, input) == expression
+    }
+
+    /// The draft's operation with the values its expressions have now, reading `outer`, the
+    /// parameters of the assembly around the part.
+    #[must_use]
+    pub fn resolved(&self, outer: &[Parameter]) -> Option<ModelingOperation> {
+        let draft = self.draft()?;
+        Some(
+            self.persistent
+                .resolved(&draft.item, outer)
+                .0
+                .operation
+                .clone(),
+        )
+    }
+
+    /// The value `text` stands for in `number` of the draft, in mm or degrees, or why the
+    /// dialog refuses it. `outer` holds the parameters of the assembly around the part.
+    ///
+    /// # Errors
+    /// Returns the line the dialog shows under the field: the text is no expression, names an
+    /// unknown parameter, or gives a value `number` does not take.
+    pub fn evaluate(&self, number: Number, text: &str, outer: &[Parameter]) -> Result<f64, String> {
+        let scope = self.persistent.parameters().scoped(outer);
+        let value = Expression::new(text, self.persistent.units())
+            .evaluate(number.unit(), &scope)
+            .map_err(|e| match e {
+                ExpressionError::Invalid => number.hint().to_string(),
+                e => e.to_string(),
+            })?;
+        let refusal = self.resolved(outer).map_or_else(
+            || (!number.accepts(value)).then(|| number.hint()),
+            |operation| number.refusal(&operation, value),
+        );
+        refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
+    }
+
+    /// What blocks Accept of the draft besides refused typed values, `None` when nothing does
+    /// or the draft's kind leaves it to its dialog.
+    #[must_use]
+    pub fn refusal(&self, dialog: &StepDialog) -> Option<&'static str> {
+        match &self.draft()?.item.operation {
+            ModelingOperation::Extrude(e) => {
+                extrude::missing(e, dialog.end_face_pending).map(extrude::ExtrudeInput::hint)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `step` is the draft waiting for its End face, whose builds still have the extent
+    /// from before, so its status says nothing yet.
+    #[must_use]
+    pub fn awaits_end_face(&self, step: &Step, dialog: &StepDialog) -> bool {
+        if self.draft().is_none_or(|d| d.item.id != step.id) {
+            return false;
+        }
+        match &step.operation {
+            ModelingOperation::Extrude(e) => {
+                extrude::missing(e, dialog.end_face_pending) == Some(extrude::ExtrudeInput::EndFace)
+            }
+            ModelingOperation::Hole(h) => {
+                hole::missing(h, dialog.end_face_pending) == Some(hole::HoleInput::EndFace)
+            }
+            _ => false,
+        }
+    }
+
+    /// What a build said about `step`: the errors, warnings and info lines of it among `errors`,
+    /// `warnings` and `notes`, none while it awaits its End face.
+    #[must_use]
+    pub fn status<'m>(
+        &self,
+        step: &Step,
+        dialog: &StepDialog,
+        errors: &'m [StepError],
+        warnings: &'m [StepWarning],
+        notes: &'m [StepNote],
+    ) -> StepStatus<'m> {
+        let stale = self.awaits_end_face(step, dialog);
+        let of_step = |id: Uuid| id == step.id && !stale;
+        StepStatus {
+            errors: errors.iter().filter(|e| of_step(e.step)).collect(),
+            warnings: warnings.iter().filter(|w| of_step(w.step)).collect(),
+            notes: notes.iter().filter(|n| of_step(n.step)).collect(),
+        }
+    }
+
+    /// Accepts the draft into the part as one undo step and closes its dialog, leaving the
+    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it.
+    #[must_use]
+    pub fn accept(&self) -> Writes {
+        let mut writes = Writes::new();
+        let Some(draft) = self.draft() else {
+            return writes;
+        };
+        let committed = self.steps().iter().find(|s| s.id == draft.item.id);
+        let (transactions, session) = draft.accept(committed, self.session.rollback);
+        for tx in transactions {
+            writes.persistent(tx);
+        }
+        for change in session {
+            writes.session(change);
+        }
+        if self.session.active_sketch == Some(draft.item.id) {
+            writes.session(SessionChange::LeaveSketch);
+        }
+        writes
+    }
+
+    /// Closes the dialog without touching the part, leaving the draft's sketch.
+    #[must_use]
+    pub fn cancel(&self) -> Writes {
+        let mut writes = Writes::new();
+        let sketching = self
+            .draft()
+            .is_some_and(|d| self.session.active_sketch == Some(d.item.id));
+        writes.session(SessionChange::CloseDraft);
+        if sketching {
+            writes.session(SessionChange::LeaveSketch);
+        }
+        writes
+    }
+
+    /// Undoes the draft's newest undo step, or redoes the newest undone one with `redo`.
+    #[must_use]
+    pub fn undo(dialog: &mut StepDialog, redo: bool) -> Writes {
+        dialog.batch.end();
+        let mut writes = Writes::new();
+        writes.session(if redo {
+            SessionChange::RedoDraft
+        } else {
+            SessionChange::UndoDraft
+        });
+        writes
+    }
+}
