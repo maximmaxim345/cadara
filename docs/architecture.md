@@ -1113,7 +1113,15 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   overlay layer's copy of the shown mesh's positions and indices for its
   tints and veil, which takes the pieces of the mesh shown before that
   neither changed nor moved and copies the rest (12 bytes per vertex and
-  per triangle, 13 MB on a coil of 718,468 triangles).
+  per triangle, 13 MB on a coil of 718,468 triangles). The buffers of the
+  sketch being edited, the idle sketches and the datum planes stay while
+  the sketch draw data, the view state and the view's bounds they were
+  built from stay equal (`SketchMemo`, `viewport/sketch_memo.rs`), so a
+  frame that changes none of them, such as a refining ray traced frame,
+  builds none again. The memo keeps a copy of the view state, which holds
+  the last shown model, until the next frame draws a viewport or, on a
+  frame that draws none such as on the Projects page, until
+  `RenderPipeline::trim` drops it.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a
