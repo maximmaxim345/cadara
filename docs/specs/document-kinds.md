@@ -18,7 +18,7 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Not in 0.1: editing in place with the rest of the assembly dimmed (right
-after 0.1, only its interfaces are built now), flexible sub-assemblies,
+after 0.1, only its interfaces are built now, `edit-in-place.md`), flexible sub-assemblies,
 drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
@@ -651,16 +651,14 @@ pub struct Embedding { pub placement: Isometry3<f64>, pub mode: DrawMode }
 pub enum DrawMode { Normal, Dimmed }
 ```
 
-- Editing in place is a tab whose `host` is set: the host assembly's
-  plugins draw with `DrawMode::Dimmed` and with the edited instance hidden
-  (through the host's session, like any hidden instance), the
-  part workspace's plugins draw its model at the instance's placement
-  (`Embedding.placement`), and the toolbar and panels come from the part
-  workspace with "Back to Table" in the shell's title box. The host's
-  workspace state stays in the tab, so leaving returns to the assembly as it
-  was.
-- In place, the host's instance of the edited data shows the `shown` build,
-  so the rest of the assembly sees the open draft.
+- What editing in place does for the user is in `edit-in-place.md`. It
+  is a tab whose `host` is set: the host assembly's plugins draw with
+  `DrawMode::Dimmed`, with the edited instance hidden through the host's
+  session, and every other placement of the edited data reads its
+  `shown` build under its own overrides. The part workspace's plugins
+  draw its model at the instance's placement (`Embedding.placement`), the
+  shell's title box carries Back, and the host's workspace state stays
+  in the tab for Back.
 - In 0.1 every plugin takes an `Embedding` (identity, `Normal`), `Tab.host`
   exists and is always `None`. `Dimmed` may draw like `Normal` until editing
   in place lands.
