@@ -1,0 +1,118 @@
+//! The sizes a new step starts with, read from what it was seeded with.
+
+use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::profile::RegionRef;
+use crate::topo::name::{GeometryKey, TopoRef};
+use uuid::Uuid;
+
+/// Fillet radius and chamfer distance used until edges are picked.
+pub const DEFAULT_RADIUS: f64 = 1.0;
+
+/// Extrude depth used for sketches without profile geometry.
+pub const DEFAULT_DEPTH: f64 = 10.0;
+
+/// Half the larger extent of the sketch's profile geometry.
+#[must_use]
+pub fn default_depth(sketch: &Sketch) -> f64 {
+    let pos = |id: &Uuid| {
+        sketch
+            .points
+            .iter()
+            .find(|(p, _)| p == id)
+            .map(|(_, p)| p.pos)
+    };
+    // Each entry is a circle around a point, radius zero for plain points.
+    let mut extents: Vec<(Point2D, f64)> = vec![];
+    for (id, entity) in &sketch.entities {
+        if sketch.construction.contains(id) {
+            continue;
+        }
+        match entity {
+            SketchEntity::Line { start, end } => {
+                extents.extend([start, end].into_iter().filter_map(pos).map(|p| (p, 0.0)));
+            }
+            SketchEntity::Circle { center, radius } => {
+                extents.extend(pos(center).map(|c| (c, *radius)));
+            }
+            SketchEntity::Arc { center, start, .. } => {
+                if let (Some(c), Some(s)) = (pos(center), pos(start)) {
+                    extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
+                }
+            }
+            SketchEntity::Projected { .. } => {}
+        }
+    }
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for (p, r) in extents {
+        for (axis, v) in [p.x, p.y].into_iter().enumerate() {
+            min[axis] = min[axis].min(v - r);
+            max[axis] = max[axis].max(v + r);
+        }
+    }
+    let extent = (max[0] - min[0]).max(max[1] - min[1]);
+    if extent.is_finite() && extent > 0.0 {
+        round_nice(extent / 2.0)
+    } else {
+        DEFAULT_DEPTH
+    }
+}
+
+/// Half the side of a square as large as the first face.
+#[must_use]
+pub fn default_face_depth(faces: &[TopoRef]) -> f64 {
+    match faces.first() {
+        Some(face) if face.fingerprint.size > 0.0 => round_nice(face.fingerprint.size.sqrt() / 2.0),
+        _ => DEFAULT_DEPTH,
+    }
+}
+
+/// A tenth of the shortest picked edge, a circle or arc counting at most its diameter.
+#[must_use]
+pub fn default_radius(edges: &[TopoRef]) -> f64 {
+    let shortest = edges
+        .iter()
+        .map(|e| match e.fingerprint.geometry {
+            GeometryKey::Circle { radius, .. } => e.fingerprint.size.min(2.0 * radius),
+            _ => e.fingerprint.size,
+        })
+        .filter(|size| *size > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    if shortest.is_finite() {
+        round_nice(shortest / 10.0)
+    } else {
+        DEFAULT_RADIUS
+    }
+}
+
+/// Rounds down to 1, 2 or 5 times a power of ten.
+#[must_use]
+pub fn round_nice(value: f64) -> f64 {
+    // Sizes a hair under a nice number, like single precision mesh bounds, count as that number.
+    let value = value * (1.0 + 1e-6);
+    let magnitude = 10f64.powf(value.log10().floor());
+    let mantissa = value / magnitude;
+    let step = if mantissa >= 5.0 {
+        5.0
+    } else if mantissa >= 2.0 {
+        2.0
+    } else {
+        1.0
+    };
+    step * magnitude
+}
+
+/// The filled region of a sketch that has exactly one.
+#[must_use]
+pub fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
+    let profile = crate::profile::shown_profile(sketch_id, sketch)?;
+    let [region] = profile.offset_filled_regions(sketch)[..] else {
+        return None;
+    };
+    Some(RegionRef {
+        key: region.key.clone(),
+        probe: region.probe,
+        boundary: region.key.boundary.clone(),
+        pattern: None,
+        accepted: Vec::new(),
+    })
+}
