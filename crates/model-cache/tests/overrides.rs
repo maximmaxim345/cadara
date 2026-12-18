@@ -114,7 +114,9 @@ fn an_override_follows_its_parameter_through_a_rename() {
 fn the_assembly_build_names_the_step_only_an_override_fails() {
     let (mut f, _, table, depth) = table(&[1, 2]);
     set_depth(&mut f, table, 2, &depth, "0 mm");
-    let Some(model_cache::Shown::Assembly(built)) = ModelCache::new().shown(&f.view(), table)
+    let Some(built) = ModelCache::new()
+        .shown(&f.view(), table)
+        .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
     else {
         panic!("an assembly shows as one");
     };

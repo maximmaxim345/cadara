@@ -21,7 +21,7 @@ use cadara_lib::ui::files::{
 };
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
-use model_cache::{ModelCache, Shown};
+use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -1537,7 +1537,10 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
         eprintln!("{name}: no assembly");
         return;
     };
-    let Some(Shown::Assembly(built)) = ModelCache::new().shown(&loaded.view, data) else {
+    let Some(built) = ModelCache::new()
+        .shown(&loaded.view, data)
+        .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
+    else {
         eprintln!("{name}: the assembly does not build");
         return;
     };

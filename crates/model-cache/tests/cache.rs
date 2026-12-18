@@ -28,9 +28,9 @@ fn table() -> (Fixture, [project::DataId; 3]) {
 }
 
 fn assembly(shown: Option<Shown>) -> Arc<assembly_module::build::BuiltAssembly> {
-    match shown {
-        Some(Shown::Assembly(assembly)) => assembly,
-        other => panic!("an assembly shows as one, got {other:?}"),
+    match shown.as_ref().and_then(Shown::output) {
+        Some(assembly) => assembly,
+        None => panic!("an assembly shows as one, got {shown:?}"),
     }
 }
 

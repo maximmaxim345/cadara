@@ -21,7 +21,7 @@ pub use background::{Background, Progress};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use remote::{Remote, Replica, ServeError, Soon};
 
-use assembly_module::build::{BuiltAssembly, SourceError};
+use assembly_module::build::SourceError;
 use assembly_module::AssemblyModule;
 use building::Building;
 pub use inputs::outer_parameters;
@@ -69,28 +69,51 @@ pub struct PartStep {
     pub step: WalkedStep,
 }
 
-/// A data as built, by its module.
+/// A data as built: its model, and what its kind built besides it, such as
+/// the instances and joints of an assembly.
 #[derive(Debug, Clone)]
-pub enum Shown {
-    Part(Arc<BuiltModel>),
-    Assembly(Arc<BuiltAssembly>),
+pub struct Shown {
+    model: Arc<BuiltModel>,
+    output: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl Shown {
+    /// A build that made only `model`.
     #[must_use]
-    pub fn model(&self) -> &Arc<BuiltModel> {
-        match self {
-            Self::Part(model) => model,
-            Self::Assembly(assembly) => &assembly.model,
+    pub const fn new(model: Arc<BuiltModel>) -> Self {
+        Self {
+            model,
+            output: None,
         }
     }
 
-    fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Part(a), Self::Part(b)) => Arc::ptr_eq(a, b),
-            (Self::Assembly(a), Self::Assembly(b)) => Arc::ptr_eq(a, b),
-            _ => false,
+    /// A build that made `output` besides `model`.
+    #[must_use]
+    pub fn with<T: Any + Send + Sync>(model: Arc<BuiltModel>, output: Arc<T>) -> Self {
+        Self {
+            model,
+            output: Some(output),
         }
+    }
+
+    #[must_use]
+    pub const fn model(&self) -> &Arc<BuiltModel> {
+        &self.model
+    }
+
+    /// What the build made besides its model, `None` when it made no `T`.
+    #[must_use]
+    pub fn output<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        Arc::clone(self.output.as_ref()?).downcast().ok()
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+            && match (&self.output, &other.output) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
     }
 }
 
@@ -450,7 +473,7 @@ impl ModelCache {
             inputs.walked();
             prepare(&model);
             drop(walking);
-            return Ok(Shown::Part(Arc::new(model)));
+            return Ok(Shown::new(Arc::new(model)));
         }
         let assembly = tracked
             .open_data_by_id::<AssemblyModule>(data)
@@ -464,7 +487,7 @@ impl ModelCache {
             persistent.build_shown(session, inputs)
         });
         prepare(&assembly.model);
-        Ok(Shown::Assembly(Arc::new(assembly)))
+        Ok(Shown::with(Arc::clone(&assembly.model), Arc::new(assembly)))
     }
 
     /// Runs `place` while the sources of `assembly` no entry holds yet, but

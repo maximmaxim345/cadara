@@ -381,13 +381,11 @@ impl ModelCache {
 
     /// `shown` without the preview of a draft `view` no longer has.
     fn as_drafted(&self, view: &ProjectView, data: DataId, shown: Shown) -> Shown {
-        let Shown::Part(model) = &shown else {
+        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
             return shown;
         };
-        let drafted = view
-            .open_data_by_id::<ModelingModule>(data)
-            .is_some_and(|part| part.session_data.draft.is_some());
-        if drafted || model.preview.is_none() {
+        let model = shown.model();
+        if part.session_data.draft.is_some() || model.preview.is_none() {
             return shown;
         }
         let mut closed = self.closed();
@@ -396,7 +394,7 @@ impl ModelCache {
                 return copy.clone();
             }
         }
-        let copy = Shown::Part(Arc::new(BuiltModel {
+        let copy = Shown::new(Arc::new(BuiltModel {
             preview: None,
             ..(**model).clone()
         }));
@@ -632,11 +630,11 @@ fn empty(view: &ProjectView, data: DataId) -> Built {
         }
     }
     if view.open_data_by_id::<ModelingModule>(data).is_some() {
-        return Ok(Shown::Part(Arc::new(PersistentData::default().build())));
+        return Ok(Shown::new(Arc::new(PersistentData::default().build())));
     }
     if view.open_data_by_id::<AssemblyModule>(data).is_some() {
         let assembly = Assembly::default().build_shown(None, &Nothing);
-        return Ok(Shown::Assembly(Arc::new(assembly)));
+        return Ok(Shown::with(Arc::clone(&assembly.model), Arc::new(assembly)));
     }
     Err(SourceError::Missing)
 }

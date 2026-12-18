@@ -16,7 +16,7 @@ mod common;
 
 use assembly_module::AssemblyModule;
 use cadara_lib::ui::files::{deserialize_project, unarchive_project};
-use model_cache::{ModelCache, Shown};
+use model_cache::ModelCache;
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::ModelingModule;
@@ -169,7 +169,10 @@ fn assembly_record(
         .open_data_by_id::<AssemblyModule>(data)
         .expect("the data is an assembly")
         .persistent;
-    let Some(Shown::Assembly(built)) = ModelCache::new().shown(view, data) else {
+    let Some(built) = ModelCache::new()
+        .shown(view, data)
+        .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
+    else {
         panic!("{name} builds as an assembly");
     };
     let instances = assembly
