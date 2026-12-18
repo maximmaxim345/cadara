@@ -390,6 +390,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `reference-images.md`: reference images on a plane and their calibration
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
 - `section-measure.md`: the Section and Measure tools
+- `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
 - `sketch-fillets.md`: fillets and chamfers inside a sketch
 - `sketch-offset.md`: offset copies of sketch curves
