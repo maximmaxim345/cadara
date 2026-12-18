@@ -8,7 +8,7 @@
 //! holds the shell itself for its own state like touch density.
 
 use crate::layout::{Page, SizeClass};
-use crate::workspaces::{Lend, Show, WorkspaceState};
+use crate::workspaces::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -45,6 +45,14 @@ impl Default for Kinds {
     }
 }
 
+/// A tab the harness keeps open behind the one on screen.
+struct Tab {
+    document: DocumentId,
+    data: DataId,
+    workspace: WorkspaceState,
+    viewport: viewport::Viewport,
+}
+
 /// A document of a new project, open as the tab on screen.
 pub struct WorkspaceHarness {
     /// Projects root of this harness, removed when it drops.
@@ -59,6 +67,8 @@ pub struct WorkspaceHarness {
     cache: Arc<model_cache::ModelCache>,
     workspace: WorkspaceState,
     viewport: viewport::Viewport,
+    /// The other open tabs.
+    behind: Vec<Tab>,
     /// What the tabs of each kind share, by the kind's module.
     shared: HashMap<ModuleId, Box<dyn Any>>,
     thumbnails: HashMap<DataId, iced::widget::image::Handle>,
@@ -104,6 +114,17 @@ impl WorkspaceHarness {
         })
     }
 
+    /// Opens a new document of `kind` at `path`, the harness opening documents of `kinds`.
+    ///
+    /// # Panics
+    /// Panics when `path` is no valid document path.
+    #[must_use]
+    pub fn create(kinds: Kinds, kind: Kind, path: &str) -> Self {
+        Self::open(kinds, |blank, cb| {
+            kind.create(blank, cb, path.try_into().expect("a valid document path"))
+        })
+    }
+
     /// Opens `data` of the project saved in the project folder `folder`, without its kept drafts.
     ///
     /// # Panics
@@ -122,6 +143,39 @@ impl WorkspaceHarness {
                 .find(|d| d.data().contains(&data))
                 .expect("the project holds the data")
                 .id;
+            (project, document, data)
+        })
+    }
+
+    /// Opens `data` of the project saved in the project folder `folder` by [`Self::save`],
+    /// with its kept drafts, as the app opens a project.
+    ///
+    /// # Panics
+    /// Panics when the project or its kept drafts do not load, or it holds no such data.
+    #[must_use]
+    pub fn load_with(kinds: Kinds, folder: &std::path::Path, data: DataId) -> Self {
+        let workspaces = kinds.workspaces.clone();
+        Self::open_project(kinds, |reg| {
+            let log = std::fs::read(crate::ui::library::log_path(folder))
+                .expect("the project folder holds a log");
+            let mut project = crate::ui::files::deserialize_project(&log, reg)
+                .expect("the project folder holds a project");
+            project.reset_session();
+            let kept = crate::ui::recovery::read(folder, reg).expect("the kept drafts read");
+            crate::ui::recovery::reopen(
+                folder,
+                &mut project,
+                reg,
+                &workspaces,
+                kept,
+                &mut crate::ui::recovery::PreviewGuards::default(),
+            )
+            .expect("the kept drafts reopen");
+            let document = project
+                .create_view(reg)
+                .expect("modules are registered")
+                .owner_of(data)
+                .expect("the project holds the data");
             (project, document, data)
         })
     }
@@ -193,6 +247,7 @@ impl WorkspaceHarness {
             cache,
             workspace,
             viewport,
+            behind: Vec::new(),
             shared,
             thumbnails: HashMap::new(),
             layout,
@@ -231,6 +286,66 @@ impl WorkspaceHarness {
         self.show_tab();
     }
 
+    /// Adds a new document of `kind` at `path` and opens it in a tab on screen, before the
+    /// others, returning its data.
+    ///
+    /// # Panics
+    /// Panics when `path` is no valid document path or its kind has no workspace.
+    pub fn create_tab(&mut self, kind: Kind, path: &str) -> DataId {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        let (document, data) = kind.create(
+            &self.view,
+            &mut cb,
+            path.try_into().expect("a valid document path"),
+        );
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("a new document applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.with_workspace(WorkspaceState::leave);
+        let workspace = self
+            .workspaces
+            .workspace(&self.view, &self.cache, data)
+            .expect("the document's kind has a workspace");
+        let viewport = workspace.viewport(&self.view);
+        self.behind.push(Tab {
+            document: std::mem::replace(&mut self.document, document),
+            data: std::mem::replace(&mut self.data, data),
+            workspace: std::mem::replace(&mut self.workspace, workspace),
+            viewport: std::mem::replace(&mut self.viewport, viewport),
+        });
+        self.measured = None;
+        self.show_tab();
+        data
+    }
+
+    /// Brings the open tab of `data` to the screen, the one on screen going behind.
+    ///
+    /// # Panics
+    /// Panics when no open tab shows `data`.
+    pub fn show_tab_of(&mut self, data: DataId) {
+        if data == self.data {
+            return;
+        }
+        let index = self
+            .behind
+            .iter()
+            .position(|tab| tab.data == data)
+            .expect("a tab of the data is open");
+        self.with_workspace(WorkspaceState::leave);
+        let tab = &mut self.behind[index];
+        std::mem::swap(&mut tab.document, &mut self.document);
+        std::mem::swap(&mut tab.data, &mut self.data);
+        std::mem::swap(&mut tab.workspace, &mut self.workspace);
+        std::mem::swap(&mut tab.viewport, &mut self.viewport);
+        self.measured = None;
+        self.show_tab();
+    }
+
     fn show_tab(&mut self) {
         self.with_workspace(WorkspaceState::enter);
         self.viewport.update(Arc::clone(&self.view));
@@ -259,6 +374,50 @@ impl WorkspaceHarness {
         }
         self.refresh();
         self.settle();
+    }
+
+    /// Hands `message` to the workspace on screen, as the shell routes a workspace's message.
+    pub fn send(&mut self, message: WorkspaceMessage) {
+        let _ = self.with_workspace(|workspace, lend| workspace.update(lend, message));
+        self.refresh();
+        self.settle();
+    }
+
+    /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
+    pub fn key(&mut self, key: &str) {
+        let key = iced::keyboard::Key::Character(key.into());
+        let message =
+            self.workspace
+                .shortcut(self.show(), &key, iced::keyboard::Modifiers::empty());
+        if let Some(message) = message {
+            self.send(message);
+        }
+    }
+
+    /// Writes the project and its kept drafts to the project folder `folder`, as autosave does.
+    ///
+    /// # Panics
+    /// Panics when writing fails.
+    pub fn save(&self, folder: &std::path::Path) {
+        crate::ui::files::write_project(
+            &crate::ui::library::log_path(folder),
+            &self.project,
+            &self.reg,
+        )
+        .expect("the project folder is writable");
+        let kept = crate::ui::recovery::kept_drafts(&self.workspaces, &self.view)
+            .expect("the open drafts serialize");
+        crate::ui::recovery::write(folder, &kept, &self.reg)
+            .expect("the project folder is writable");
+    }
+
+    /// The thumbnail pixels of the data on screen, `None` when it renders nothing.
+    #[must_use]
+    pub fn thumbnail(&self) -> Option<Vec<u8>> {
+        match crate::thumbnails::render(&self.cache, &self.view, self.data) {
+            crate::thumbnails::Rendered::Image(pixels) => Some(pixels),
+            _ => None,
+        }
     }
 
     /// Clicks the point `x`, `y` in millimeters of the sketch being edited, like `click sketch X Y`.
