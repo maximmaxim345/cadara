@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 use iced::{futures::executor::block_on, wgpu, widget::shader, Rectangle, Size};
 use image::{GenericImageView, RgbaImage};
+use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
 use modeling_workspace::viewport::{
     appearance::{Finish, RenderStatus},
@@ -315,6 +316,31 @@ fn a_settled_surface_keeps_its_depth_for_hover_and_restarts_on_scene_changes() {
     assert_eq!(post.get_pixel(40, 116)[3], 255);
     part.appearance.ray_traced = false;
     assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
+}
+
+#[test]
+fn a_frame_without_a_viewport_lets_go_of_the_shown_model() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let built = Arc::new(fixture::plate().build());
+    let model = Arc::downgrade(&built);
+    let mut part = top_view(fixture::shown(&built), 20.0);
+    part.appearance.ray_traced = false;
+    part.overlays.state.view.model = Some(SharedModel(built, true));
+    assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
+    drop(part);
+    assert!(
+        model.upgrade().is_some(),
+        "the sketch buffers keep the view state they were built from"
+    );
+    // iced trims every pipeline after drawing: after a frame that drew the
+    // viewport, and on the Projects page after a frame without one.
+    gpu.storage.trim();
+    assert!(model.upgrade().is_some());
+    gpu.storage.trim();
+    assert!(
+        model.upgrade().is_none(),
+        "a frame without a viewport kept the last shown model"
+    );
 }
 
 #[test]

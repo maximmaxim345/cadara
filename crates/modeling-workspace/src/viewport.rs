@@ -35,6 +35,7 @@ pub mod selection_handle;
 pub mod shared;
 pub mod sketch_follow;
 mod sketch_input;
+pub mod sketch_memo;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
