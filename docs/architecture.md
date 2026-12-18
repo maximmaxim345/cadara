@@ -1796,7 +1796,8 @@ and content alone, so a field added to it fails to compile there, and
 checks the highlights made from it. `bvh.rs` checks instance bounds,
 triangle identity and reuse across moves. `ray_tracing.rs` draws offscreen
 on a compute adapter and checks depth against hover, accumulation, clip
-planes, shadows and the studio switch. `shaders.rs` parses and
+planes, shadows and the studio switch, and skips where no adapter
+qualifies, which the `ci` test profile prints. `shaders.rs` parses and
 validates every module the viewport hands to wgpu, glued as the app glues
 it, with naga and no GPU: those every device builds without downlevel
 capabilities, the tracer's with half packing, and the Metal ray query
