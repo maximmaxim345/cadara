@@ -1,0 +1,427 @@
+# History of a document
+
+Status: draft for the owner's review (step 17 of the foundations plan).
+Nothing here is built yet.
+
+Scope: History, a read only mode of a document tab that shows how the
+document came to be on one timeline under the model, lets the user open
+any earlier state, look at it, measure it, cut it and export it, and then
+return to the present with nothing changed. Branches, `Branch from here`
+and the merge review are in `branches.md`.
+
+Builds on: the document title menu (`design-panel.md`, `ux-core.md`
+section 5.4), the suggestion bar and the tool gallery (`ux-core.md`
+sections 3 and 5.3), Section and Measure (`section-measure.md`), Export
+(`export.md`), framing (`framing.md`), background builds
+(`background-rebuild.md`, `pending-nodes.md`), Undo and drafts
+(`steps.md`), per user state and the recovery file (`saved-format.md`
+sections 6 and 7), document kinds and inline parts (`document-kinds.md`),
+screen sizes and touch (`ux-core.md` sections 1 and 5).
+
+The owner decided on 2026-12-18:
+- History opens from the title menu as a horizontal timeline under the
+  model, in order of the changes (3.1C).
+- An Assembly's timeline also shows changes to the parts and assemblies it
+  uses, nested ones included, as hollow grey marks (3.2A).
+- An earlier state allows navigation, Measure, a temporary Section and
+  export of the model (3.3A).
+
+The owner's description with 3.1C adds dots, lines where changes crowd,
+and grey for changes of used parts. The approved plan adds that a point is
+a full log position shown with its time, that an earlier state shows only
+committed changes, that browsing writes no entry, not even the camera, and
+that there is no Restore (decision 21, step 18). Everything else is a
+proposal: where the text below depends on one, it names the open point.
+
+## Today
+
+- The project keeps every change in its log, and the user can only undo
+  and redo, per tab (`steps.md`, Undo). Nothing shows the history, and
+  `projects.md` lists a version history as out of scope.
+- The project can already be replayed up to a position of its log
+  (`Project::create_view_at`, `crates/project/src/lib.rs:497`), but that
+  view still carries today's open drafts.
+- Per user state (camera, sections, shown and hidden steps and parts) is
+  stored as entries outside undo, and the list of edits already skips them
+  (`saved-format.md` section 6).
+
+## 1. Opening and leaving
+
+- The title menu of a Part, an Assembly and an inline part tab gets
+  `History`, after `Export` and before the separator above `Show in
+  project`. It is there on every screen size, like the rest of the menu.
+  While a sketch is open it is greyed with "Finish the sketch first"
+  (open point 17).
+- `History` puts the tab into History. The timeline (section 2) floats at
+  the bottom of the view in the suggestion bar's place, and the suggestion
+  bar hides while History is open (open point 2).
+- The side panels hide as when the panel button hides them, and the title
+  box with them, as it is part of them (`ux-core.md` section 5.1). The
+  panel button shows them again, read only and as they were at the shown
+  point (open point 1).
+- "Read only" shows in two places that stay visible: the timeline's top
+  row and a tag at the top left of the view (section 5). While the panels
+  show, the title box's small line reads "Read only" too, after the kind or
+  "in Table" where there is one.
+- History opens on the newest point, `Present`, showing the committed
+  model of today (open point 5). Selecting a point shows the state right
+  after that change.
+- An open draft (a step dialog, a section being edited, an Assembly's
+  Insert, Move or Joint) stays open but out of sight: its dialog and its
+  preview leave the view, it takes no Esc, and nothing of it shows at any
+  point, today's included. Opening History never accepts or cancels it.
+- The camera stays where it was when History opened. Opening and leaving
+  History never frame the scene.
+- `Back to present` in the timeline's top row leaves History. So does Esc
+  once nothing else takes it (open point 14): the Esc ladder of `steps.md`
+  first drops Measure's picks, closes Measure and Section and clears the
+  selection, as in the present.
+- Back in the present the tab is as it was before History: the camera from
+  before History, the open draft with its dialog, values, picks and its
+  own undo, the selection where it still exists, the shown and hidden
+  steps, parts and sections, and the panels shown or hidden as before.
+- Closing the tab or the app while in History saves nothing of it. The
+  document opens in the present the next time, with its kept draft
+  (`saved-format.md` section 7). Switching to another tab is open point
+  11.
+
+## 2. The timeline
+
+```
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │ Leg · Length 680 to 720 mm                         [‹] [›]  Back to  │
+ │ Read only · 17 Dec, 10:38 · Change 14 of 32                 present  │
+ │ ──●────○──●──||||||──○───●──────○──┃──●──||||──○──●───────────○──●── │
+ │ 16 Dec               17 Dec             18 Dec               Present │
+ │ ● Table   ○ Used parts                                               │
+ └──────────────────────────────────────────────────────────────────────┘
+```
+
+- One horizontal line, oldest change at the left, newest at the right,
+  ending at `Present`. Each mark is one change, what one Undo takes back:
+  a step accepted with all its edits, a sketch finished, a rename, a
+  delete, a part inserted, a joint made. The document's creation is the
+  first mark.
+- Order follows the log, not the clocks of devices: two changes with the
+  same time keep their order, and a device whose clock was wrong never
+  reorders the timeline. The dates under the line and the times of the
+  changes are local display labels.
+- Marks:
+  - A solid black dot (`INK`, 9 px across): a change of this document's
+    own data.
+  - A hollow grey dot (9 px across, a 2 px `DIMMED_INK` ring on `PANEL`):
+    a change of a part or assembly this document used at that time
+    (section 3).
+  - Where marks crowd at the current zoom, a run of them draws as narrow
+    lines (2 px wide, 16 px tall), black or grey by the same rule, so a
+    burst of activity reads as a dense patch. Zooming in spreads them back
+    into dots.
+  - The selected point: a vertical `ACCENT` blue line through the mark
+    with a 12 px blue dot on it. Blue marks nothing else on the timeline.
+- The top row names the selected change: what it did, then "Read only",
+  who made it, its date and time and "Change 14 of 32". Who made it shows
+  once the app knows users by name (one id and display name per install,
+  plan decision 19), and only the date and time until then. At `Present`
+  the row names the newest change and reads "Present".
+- What it did names the change as the tip of Undo does (`steps.md`, Undo),
+  with the values it set where it set numbers, each with its unit:
+  "Extrude 1 · Depth 8 to 12 mm", "Renamed to Bracket", "Deleted Fillet
+  2". A grey mark starts with the name of the part or assembly it changed:
+  "Leg · Length 650 to 680 mm".
+- Under the line, the dates (days, then hours as the user zooms in) and
+  `Present` at the right end. A legend names the marks: a black dot with
+  the document's name, and a grey dot "Used parts" in a document that has
+  grey marks.
+- A mouse pointer resting on a mark shows its description and time as a
+  tip.
+
+## 3. Which changes show
+
+- Black: every change of this document's own data, made from any tab.
+- Grey: every change of a part or assembly an Assembly used at that time,
+  directly or inside a placed assembly at any depth.
+  - Once per change, even when the part is placed four times or reached
+    through two sub-assemblies.
+  - Only while it was used: from the change that placed its first
+    instance to the change that removed its last. Earlier changes of a
+    part placed later, and changes after its last instance went, don't
+    show.
+  - Changes of an Assembly's inline parts, and whether a hidden instance
+    still counts as used: open point 4.
+  - An inline part's tab and the Assembly parameters its numbers read
+    (`assembly-parameters.md`): open point 6.
+  - The project's material library and named views (`materials.md`,
+    `named-views.md`, both drafts): open point 9.
+- Not shown:
+  - The camera, sections, shown and hidden steps, parts and instances, and
+    every other per user state (`saved-format.md` section 6).
+  - Drafts and their own undo steps: only what was accepted is in the
+    log.
+  - Changes of other documents the document doesn't use, and of the
+    project's folders.
+- Undo and Redo: open point 3.
+- A Part made by `Move to own document`: open point 10.
+- Merges between branches: `branches.md`.
+
+## 4. Moving through history
+
+- A press on the timeline selects the nearest mark, and dragging along it
+  moves the selection from mark to mark, with a mouse, a touchpad or a
+  finger. The view follows (section 5).
+- `‹` and `›` in the top row (tips "Previous change" and "Next change")
+  step one change, also inside a dense run, so every change is reachable
+  however far the timeline is zoomed out. `‹` greys at the first change,
+  `›` at `Present`.
+- The Left and Right arrow keys step like `‹` and `›`, Home goes to the
+  first change and End to `Present`, while no field takes typing.
+- Over the timeline the wheel and a touchpad's sideways swipe scroll it
+  sideways, as every strip that scrolls sideways does (`ux-core.md`
+  section 5.3), and Ctrl or Cmd with the wheel and a pinch zoom it around
+  the pointer. Dragging the selection past either end of what shows
+  scrolls it too. Over the view, gestures navigate the camera as usual
+  (`ux-core.md` section 1).
+- Stepping or dragging never waits for a build: the view keeps the model
+  it shows until the selected point's model lands, and a quick drag builds
+  only the point it stops on (`background-rebuild.md`).
+
+## 5. What the view shows
+
+- The whole project as it was right after the selected change: this
+  document and every part and assembly it used then, with their
+  placements, joints, overrides, parameters and inline parts as they were
+  at that same point. An Assembly never shows a part's newer state under
+  an older placement.
+- Only committed changes: no open draft of today, the user's or anyone
+  else's.
+- Which sections cut and which steps, parts and instances show when a
+  point opens: open point 7.
+- The point is a position in the log, not a time: a change made in
+  another tab while History is open adds its mark at the right, and the
+  selection stays where it was.
+- Builds work as for the present: a point that takes long names its step
+  in the build notice and offers Stop (`pending-nodes.md`), a step that
+  failed then shows its error then, and a point whose model hasn't landed
+  yet keeps the previous model on screen.
+- A tag at the top left of the view reads "Read only" with the selected
+  point's date and time, or "Read only · Present", so a screenshot says
+  what it shows. On Wide and Medium it sits right of the floating panel
+  button, on Compact and Phone, where that button floats at the bottom
+  left, at the top left itself. The merge review's tag takes its place
+  while the review is open (`branches.md`).
+
+## 6. What works in History
+
+- Navigation: orbit, pan, zoom, the view cube and its `View ▾` menu,
+  `Fit` (into the area above the timeline, which framing counts as
+  covered like the suggestion bar), and `Ray traced`, which changes only
+  the view (`ray-traced-view.md`). Recalling a named view, once named
+  views exist, moves only this temporary view.
+- Selection of faces, edges and bodies, and the pick list, for Measure and
+  Section. It is temporary and ends with History.
+- Measure (`U`), as in `section-measure.md`, on the shown model.
+- Section (`V`) opens a new section on the shown model. Accepted, it cuts
+  the view until History ends and is never saved. Sections made in History
+  list in the Sections panel while the panel button shows the panels, and
+  they are the only rows there that take Edit, Show or Hide and Delete. A
+  section draft open in the present stays hidden, and `V` opens a second,
+  temporary one.
+- Export: the Export dialog of the title menu and the history group
+  exports the shown model as STEP, STL or 3MF, by the rules of
+  `export.md`, including its refusal while the model still builds ("The
+  model is still building. Export again once it shows."). Its file name
+  is open point 13. `Export project…` on the project page always writes
+  the whole project with its history, whatever a tab shows.
+- Where the toolbar shows (Wide, Medium, Compact), Section, Measure and
+  Export take presses there. On Phone, which has no toolbar, the
+  timeline's top row holds `Tools`, which opens the tool gallery
+  (`ux-core.md` section 5.3) with only the tools History allows (open
+  point 2).
+- Interference in an Assembly: open point 8.
+- Everything that writes the project is greyed, with the tip "Viewing
+  history. Back to present to edit.": the other tools of the toolbar and
+  the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
+  own document`, the units and `Duplicate document` in the title menu,
+  the row menus' writing entries, handles, dragging parts and joints,
+  double clicks that edit, Delete and every shortcut that edits. A
+  shortcut or a two-finger tap that would edit shows the tip as a notice
+  and changes nothing.
+- `Show in project` and `Show assembly` work, and leave the tab as open
+  point 11 says.
+- Hiding steps, parts and instances: open point 7.
+- There is no Restore. Going on from an earlier state is `Branch from
+  here` in `branches.md`.
+
+## 7. History writes nothing
+
+- Opening, browsing and leaving History add no entry to the project: no
+  change, no camera, no section, no eye, no open branch. The camera
+  written when the tab is left later is the one from before History
+  (`saved-format.md` section 6).
+- The thumbnail never renders from a historical point.
+- Autosave and the recovery file go on with live changes only: edits made
+  in other tabs save as usual, and the kept draft of this tab stays kept.
+- Other tabs of the project stay in the present and editable.
+
+## 8. Screen sizes and touch
+
+- Wide and Medium: the timeline floats across the bottom of the view, 16
+  px from its edges, beside the left column while the panels show. The
+  header keeps its toolbar with the writing tools greyed.
+- Compact: the same, with the floating panel button and document switcher
+  riding on the timeline's top edge as on a bottom sheet (`ux-core.md`
+  section 5.5).
+- Phone held upright: the timeline runs the full width at the bottom like
+  a bottom sheet, with the floating buttons on its top edge and Undo and
+  Redo greyed. The description takes one line and ends in an ellipsis,
+  "Read only", the date, time and place below it, and the legend hides.
+  `Tools`, `‹`, `›` and `Back to present` stay in its top row.
+- Phone held sideways: open point 15.
+- While a dialog (Section, Measure, Export, the merge review) shows as a
+  bottom sheet, the timeline collapses to its top row above the sheet,
+  and comes back whole when the dialog closes.
+- The buttons take the touch target sizes of `ux-core.md` section 5, 44
+  px on Compact and Phone.
+- Touch: one finger along the timeline moves the selection, a pinch on it
+  zooms it, two fingers moving together scroll it. A long press on a mark
+  shows its tip. Touch has no hover, so the selected change's description
+  is always shown. On the view, a two-finger tap undoes nothing and shows
+  the tip of section 6.
+- Turning the phone or resizing the window keeps the selected point.
+
+## 9. Debug driver
+
+New debug messages, proposed:
+- `msg history` opens History on the active tab, `msg present` leaves it.
+- `msg historypoint:<n>` selects change n (1 is the creation, `present`
+  the newest), `msg historyprev` and `msg historynext` step like `‹` and
+  `›`.
+- `msg historyzoom:<factor>` zooms the timeline around the selection.
+- `dump` names the shown point (change n of N, its description and time)
+  and lists the timeline's marks with their kind.
+
+## 10. Acceptance
+
+- In a Part, set Extrude 1's depth from 8 to 12 mm, add a Hole and start a
+  Fillet draft. History shows three states with depths 8 and 12 mm and the
+  hole count of each, none with the fillet. Back to present shows the
+  Fillet dialog with its values and the camera from before. History adds
+  no entry to the log, camera entries included.
+- The same with a quit while in History: the document reopens in the
+  present with the Fillet draft.
+- A section made in History cuts the shown point, is gone after `Back to
+  present` and writes no entry. A saved section of the present is unchanged.
+- With History open, Delete, a step's shortcut key and a two-finger tap
+  change nothing and show "Viewing history. Back to present to edit.". Esc
+  closes Measure, then clears the selection, then (if open point 14 holds)
+  returns to the present.
+- In an Assembly placing Leg four times, change Leg's length from its own
+  tab: one grey mark labeled "Leg · Length 650 to 680 mm". Points before
+  and after it measure 650 and 680 mm and export with those lengths. A
+  nested sub-assembly shows the same way. Changes of Leg before it was
+  placed and after its last instance was deleted show no mark.
+- Two changes with the same wall time keep their order, a point whose
+  build fails shows its step error, and fast dragging while a build runs
+  never shows a model from a point other than one of those passed.
+- On a Phone sized window, Measure and Section open from `Tools`, and
+  their sheets leave the timeline's top row in view.
+- Mouse, touchpad, touch and keyboard on a Wide window and a Phone sized
+  one, checked with debug driver screenshots.
+
+## 11. Changes to other specs
+
+- `design-panel.md`, document title and its menu: `History`, and "Read
+  only" on the title box's small line.
+- `ux-core.md`: section 3.1, the suggestion bar also hides while History
+  is open; section 5, where the timeline sits per size and the collapsed
+  timeline above a bottom sheet; section 5.3, the gallery History opens
+  from `Tools`; section 5.4, the title menu lists `History`.
+- `framing.md`: the timeline counts as covered, and opening and leaving
+  History never frame.
+- `section-measure.md`: sections made in History are never saved.
+- `export.md`: Export of an earlier state, and its file name.
+- `named-views.md`: recalling a view in History moves only the temporary
+  view.
+- `steps.md`, Esc: History's step at the end of the ladder, and a hidden
+  draft takes no Esc.
+- `projects.md`, Phasing: version history is no longer out of scope.
+- `saved-format.md`, "Branches and history: what the format needs now":
+  a point is a full log position, and a date only labels it.
+- `docs/debug-driver.md`: the messages of section 9.
+
+## Open points
+
+Ordered by how much the first implementation step (plan step 18) waits on
+the answer. The first seven block it.
+
+1. (blocks step 18) Side panels in History. Proposal: hidden with the
+   title box, the panel button shows them read only, and "Read only"
+   shows in the timeline's top row and the view's tag (pick). Alternative:
+   the title box stays in view alone, above the floating panel button,
+   carrying "Read only".
+2. (blocks step 18) Tools on Phone. Proposal: the suggestion bar hides
+   everywhere, and on Phone the timeline's top row holds `Tools`, which
+   opens the gallery with Measure, Section, Export and, in an Assembly,
+   Interference if open point 8 holds (pick). Alternative: on Phone the
+   suggestion bar stays above the timeline, offering only the tools
+   History allows.
+3. (blocks step 18) Undo and Redo on the timeline. Proposal: marks of
+   their own, and undone changes keep theirs (pick). Alternative: only
+   changes still in effect, with undone changes and their Undo left out.
+4. (blocks step 18) What an Assembly counts as used. Proposal: its inline
+   parts are used parts with grey marks labeled with the part's name, and
+   a hidden instance still counts, since hiding is the user's view (pick).
+   Alternative: inline parts are black, since they live in the Assembly's
+   document, and only shown instances count.
+5. (blocks step 18) Where History opens. Proposal: at `Present` (pick).
+   Alternative: on the change before it, so the first view already
+   differs.
+6. (blocks step 18) An inline part's tab. Proposal: grey marks for
+   changes of the Assembly parameters its numbers read (pick).
+   Alternative: only the inline part's own changes.
+7. (blocks step 18) Per user state at an earlier point. Proposal: the
+   present's sections, shown and hidden steps, parts and instances apply
+   as temporary copies, and eyes, `Isolate` and sections work until
+   History ends, never saved (pick). Alternative: the ones saved at that
+   point, with eyes greyed.
+8. Interference in History. Proposal: it works on the shown point, since
+   it changes no data (`interference.md`) (pick). Alternative: greyed,
+   since 3.3A names only Measure and Section.
+9. Material library and named views, once built. Proposal: a library
+   change of a material a shown body uses is a grey mark, named view
+   changes don't show (pick). Alternative: both show as black marks.
+10. A Part made by `Move to own document`. Proposal: its timeline starts
+    at the inline part's creation, with the move as a black mark (pick).
+    Alternative: it starts at the move.
+11. Switching tabs. Proposal: the tab stays in History until `Back to
+    present` or its closing, and comes back to the same point (pick).
+    Alternative: leaving the tab returns it to the present.
+12. Undo and Redo on Phone in History. Proposal: greyed in place (pick).
+    Alternative: hidden, giving the timeline the bottom row.
+13. Export file name. Proposal: the document's name with the point's date
+    and time, "Bracket 2026-12-16 10-38.step" (pick). Alternative: the
+    document's name alone, as in the present.
+14. Esc. Proposal: once nothing else takes it, Esc returns to the present
+    (pick). Alternative: only `Back to present` leaves.
+15. Phone held sideways. Proposal: the timeline keeps the full width at
+    the bottom in one row of description and buttons above the line, no
+    dates (pick). Alternative: a side sheet on the left with a vertical
+    timeline.
+16. Where `History` sits in the title menu. Proposal: after `Export`
+    (pick). Alternative: first, above `Rename`.
+17. History while a sketch is open. Proposal: greyed with "Finish the
+    sketch first", as recalling a named view is (`named-views.md`) (pick).
+    Alternative: allowed, the sketch waits like any draft, the history
+    group reads `Document` and the camera leaves the sketch's
+    orthographic view until History ends.
+
+## Left to the implementation
+
+Taken from the draft as proposals, with no answer needed from the owner
+unless he wants one:
+- How close marks crowd before they draw as lines, the timeline's height
+  on each size and the steps of the date labels.
+- Shortening long quiet spans, so two bursts a month apart show side by
+  side.
+- The selection staying on its point when a new change lands, also on
+  `Present`.
+- The exact wording of tips and notices beyond those quoted here.
