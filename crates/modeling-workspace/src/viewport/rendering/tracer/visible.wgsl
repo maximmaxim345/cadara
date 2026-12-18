@@ -6,9 +6,9 @@ struct VisibleVertex {
 }
 
 @vertex
-fn vs_visible(vertex: Vertex, @location(1) body: u32, @location(2) normal: vec3f) -> VisibleVertex {
+fn vs_visible(vertex: Vertex, @location(1) body: u32, @location(2) normal: u32) -> VisibleVertex {
     let clip = camera.view_proj * vec4f(vertex.pos, 1.0);
-    return VisibleVertex(clip, vertex.pos, body, normal);
+    return VisibleVertex(clip, vertex.pos, body, unpack_normal(normal));
 }
 
 struct Visible {

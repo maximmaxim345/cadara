@@ -49,7 +49,6 @@ pub(super) struct Buffers {
     id: uuid::Uuid,
     slots: Arc<[Option<scene::Material>]>,
     finish: Finish,
-    pub normals: wgpu::Buffer,
     pub ground: glam::Vec4,
     pub materials: wgpu::Buffer,
 }
@@ -192,21 +191,14 @@ impl Rays {
                 upload(device, "ray tracing hierarchy", forest.bytes()),
             ]);
         }
-        let (normals, ground) = if let Some(old) = self.buffers.take().filter(|b| b.id == id) {
-            (old.normals, old.ground)
-        } else {
-            let normals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("world shading normals"),
-                contents: bytemuck::cast_slice(geometry.world_normals()),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
-            (normals, super::geometry::ground(geometry))
+        let ground = match self.buffers.take().filter(|b| b.id == id) {
+            Some(old) => old.ground,
+            None => super::geometry::ground(geometry),
         };
         self.buffers = Some(Buffers {
             id,
             slots: Arc::clone(&scene.materials),
             finish,
-            normals,
             ground,
             materials: upload(device, "body finishes", buffers[3]),
         });

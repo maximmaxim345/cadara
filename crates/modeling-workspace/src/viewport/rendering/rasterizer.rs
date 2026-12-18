@@ -21,6 +21,14 @@ const BODY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
     attributes: &wgpu::vertex_attr_array![1 => Uint32],
 };
 
+/// The third vertex buffer of the face pipelines, the shading normal of each vertex packed by
+/// [`pack_normal`](super::normals::pack_normal).
+const NORMAL_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: size_of::<u32>() as wgpu::BufferAddress,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![2 => Uint32],
+};
+
 /// Draws every occurrence's faces, clipped by the scene's planes with the inside of a cut
 /// drawn as a hatched cap.
 #[derive(Debug)]
@@ -124,16 +132,12 @@ impl Rasterizer {
         shader: &wgpu::ShaderModule,
         coverage: bool,
     ) -> wgpu::RenderPipeline {
-        let normal_layout = wgpu::VertexBufferLayout {
-            attributes: &wgpu::vertex_attr_array![2 => Float32x3],
-            ..Vertex::desc()
-        };
         let colors = [
             Some(wgpu::TextureFormat::Rgba32Uint.into()),
             Some(wgpu::TextureFormat::Rg32Uint.into()),
         ];
         let mask = [Some(wgpu::TextureFormat::R8Unorm.into())];
-        let attributes = [Vertex::desc(), BODY_LAYOUT, normal_layout];
+        let attributes = [Vertex::desc(), BODY_LAYOUT, NORMAL_LAYOUT];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(if coverage {
                 "silhouette coverage"
@@ -178,15 +182,11 @@ impl Rasterizer {
         })
     }
 
-    pub(super) fn draw_visible(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        normals: Option<&wgpu::Buffer>,
-    ) {
+    pub(super) fn draw_visible(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(mesh) = self.drawn() {
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
             pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
-            mesh.draw(pass, normals);
+            mesh.draw(pass);
         }
     }
 
@@ -269,7 +269,7 @@ impl Surface for Rasterizer {
             render_pass.set_pipeline(&self.pipeline);
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
-            mesh.draw(render_pass, None);
+            mesh.draw(render_pass);
         }
     }
 }
