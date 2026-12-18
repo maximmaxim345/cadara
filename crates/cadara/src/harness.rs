@@ -2,10 +2,13 @@
 //!
 //! [`WorkspaceHarness`] holds what the shell lends the workspace of a tab and runs
 //! it through the shell's own dispatch: the debug driver's `msg` names and
-//! `dump` lines, and pointer events through the view like `click sketch X Y`.
-//! Its `ui_*` lines lay the workspace's layers and dialog out headless and
-//! replay presses and keys into them like the window, and [`ShellHarness`]
-//! holds the shell itself for its own state like touch density.
+//! `dump` lines, and pointer events through the view like `click sketch X Y`,
+//! each at the time of a clock the caller steps. Only the view reads that
+//! clock: the shell's own timers, like the box hold overlay and notices, read
+//! real time. Its `ui_*` lines lay the workspace's layers and dialog out
+//! headless and replay presses and keys into them like the window, and
+//! [`ShellHarness`] holds the shell itself for its own state like touch
+//! density.
 
 use crate::layout::{Page, SizeClass};
 use crate::workspaces::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
@@ -75,6 +78,8 @@ pub struct WorkspaceHarness {
     layout: workspace::Layout,
     /// The key of the dialog last measured.
     measured: Option<u64>,
+    /// When the next event happens, stepped by [`Self::wait`] and by frames that end a camera move.
+    now: iced::time::Instant,
     ui: Ui,
 }
 
@@ -266,6 +271,7 @@ impl WorkspaceHarness {
                 ),
                 cursor: iced::Point::ORIGIN,
             },
+            now: iced::time::Instant::now(),
         };
         harness.show_tab();
         harness
@@ -707,6 +713,93 @@ impl WorkspaceHarness {
         self.ui.renderer = Some(renderer);
     }
 
+    /// Lets `ms` milliseconds pass before the next event.
+    pub fn wait(&mut self, ms: u64) {
+        self.now += std::time::Duration::from_millis(ms);
+    }
+
+    /// Where the point `x`, `y` in millimeters of the sketch being edited lies in the window.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    #[must_use]
+    pub fn sketch_on_screen(&self, x: f64, y: f64) -> iced::Point {
+        crate::debug_driver::sketch_world(&self.viewport, Point2D::new(x, y))
+            .and_then(|world| crate::debug_driver::on_screen(&self.viewport, world))
+            .unwrap_or_else(|e| panic!("sketch point {x} {y}: {e}"))
+    }
+
+    /// Centers the sketch being edited on its point `center`, at `px_per_mm` window pixels per millimeter.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited.
+    pub fn frame_sketch(&mut self, center: Point2D, px_per_mm: f64) {
+        let middle = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        let world = crate::debug_driver::sketch_world(&self.viewport, center)
+            .unwrap_or_else(|e| panic!("frame sketch: {e}"));
+        #[allow(clippy::cast_possible_truncation)]
+        let world = glam::Vec3::new(world[0] as f32, world[1] as f32, world[2] as f32);
+        let at = self.sketch_on_screen(center.x, center.y);
+        let scale = at.distance(self.sketch_on_screen(center.x + 1.0, center.y));
+        #[allow(clippy::cast_possible_truncation)]
+        let zoom = scale / px_per_mm as f32;
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view
+                    .camera
+                    .pan((at.x - middle.x) / scale, (middle.y - at.y) / scale);
+                s.view.camera.zoom_at(zoom, world);
+            });
+        self.settle();
+    }
+
+    /// Presses the left button where the pointer rests.
+    pub fn press(&mut self) {
+        let at = self.cursor();
+        self.pointer(
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+            at,
+        );
+        self.settle();
+    }
+
+    /// Moves the pointer to the window point `at`.
+    pub fn move_to(&mut self, at: iced::Point) {
+        crate::debug_driver::aim(&self.viewport, at, None);
+        self.pointer(iced::mouse::Event::CursorMoved { position: at }, at);
+        self.settle();
+    }
+
+    /// Releases the left button where the pointer rests.
+    pub fn release(&mut self) {
+        let at = self.cursor();
+        self.pointer(
+            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+            at,
+        );
+        self.settle();
+    }
+
+    /// The state of the view, as the last event left it.
+    ///
+    /// # Panics
+    /// Panics when the view has not drawn yet.
+    #[must_use]
+    pub fn view_state(&self) -> std::sync::Arc<ModelingViewportState> {
+        self.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .expect("the view drew")
+    }
+
+    fn cursor(&self) -> iced::Point {
+        self.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or(iced::Point::ORIGIN, |s| s.view.cursor_position)
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
@@ -756,30 +849,20 @@ impl WorkspaceHarness {
     }
 
     fn event(&mut self, event: &iced::Event, at: iced::Point) {
-        use iced::widget::shader::Program;
         let bounds = iced::Rectangle::new(iced::Point::ORIGIN, WINDOW);
-        self.viewport.program(()).update(
-            &mut (),
-            event,
-            bounds,
-            iced::mouse::Cursor::Available(at),
-        );
+        let _ =
+            self.viewport
+                .update_at(event, bounds, iced::mouse::Cursor::Available(at), self.now);
         self.refresh();
     }
 
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
-        let mut at = iced::time::Instant::now();
         for _ in 0..SETTLE_FRAMES {
             self.measure_dialog();
-            let cursor = self
-                .viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .map_or(iced::Point::ORIGIN, |s| s.view.cursor_position);
-            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(at));
-            self.event(&frame, cursor);
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
+            self.event(&frame, self.cursor());
             let moving = self
                 .viewport
                 .state
@@ -788,7 +871,7 @@ impl WorkspaceHarness {
             if !moving {
                 return;
             }
-            at += std::time::Duration::from_secs(60);
+            self.wait(60_000);
         }
         panic!("the camera still moves after {SETTLE_FRAMES} frames");
     }
