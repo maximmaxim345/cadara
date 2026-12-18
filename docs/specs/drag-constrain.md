@@ -548,6 +548,17 @@ Each step in its own command file with a short sleep, coordinates from a
 15. Press on a point, drag 50 px onto another point, `key Escape`: nothing
     committed, the draft's undo depth is unchanged.
 
+## Scenario tests
+
+`crates/cadara/tests/drag_scenarios/` runs the 28 drag scenarios (`s01` to
+`s25`, `x01` to `x03`) through the Part workspace without a window: each
+draws its sketch with the tools and drags with the Select tool like a hand on
+a touchpad, on a clock the test steps, and checks what is stored, what moved,
+Undo and Esc. `crates/modeling-workspace/tests/point_drag.rs` checks the drag
+rules on `PointDrag` alone. The scenarios need the debug driver, so a
+`--release` run without the `debug-driver` feature builds them empty and
+reports 0 tests.
+
 ## Branch cut
 
 - `feat/driven-dimensions` (S, `modeling-module`, `cadara`), needs nothing
