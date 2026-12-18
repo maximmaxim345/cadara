@@ -23,8 +23,15 @@ inside that view can be built on top later (plan decision 4).
 
 - No color, material or density is stored anywhere.
 - Every face draws in one constant blue gray
-  (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:189`).
-  A body index per vertex reaches the face shaders (`faces.wgsl:10`) and today only
+  (`crates/modeling-workspace/src/viewport/rendering/rasterizer/faces.wgsl:197`),
+  lit from a fixed direction by the normal of its surface, which the kernel
+  gives at each vertex of the mesh. A curved face shades smoothly, a face
+  meeting another at an angle keeps a sharp rim, a tangent edge such as
+  beside a fillet shades without a step, and a flat face is one shade. Where
+  the surface has no normal, as at the tip of a cone, the triangles meeting
+  there shade with the normals of their other corners, and the triangle's
+  own normal takes over only right at the tip.
+  A body index per vertex reaches the face shaders (`faces.wgsl:11`) and today only
   picks the section cap hatching.
 - Thumbnails draw on the CPU in their own copy of that color
   (`crates/cadara/src/ui/thumbnail.rs:13`).
