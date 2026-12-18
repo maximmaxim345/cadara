@@ -296,11 +296,11 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
             release,
         ),
     ] {
-        let event = ViewportEvent {
-            event: iced::Event::Mouse(event),
-            bounds: bounds(),
-            cursor: iced::advanced::mouse::Cursor::Available(cursor),
-        };
+        let event = ViewportEvent::new(
+            iced::Event::Mouse(event),
+            bounds(),
+            iced::advanced::mouse::Cursor::Available(cursor),
+        );
         state = node.run(
             &event,
             &state,

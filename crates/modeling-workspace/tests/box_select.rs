@@ -122,11 +122,11 @@ impl View {
                 data_uuid: self.data,
             }
             .run(
-                &ViewportEvent {
-                    event: event.clone(),
-                    bounds: self.bounds,
-                    cursor: iced::advanced::mouse::Cursor::Available(*at),
-                },
+                &ViewportEvent::new(
+                    event.clone(),
+                    self.bounds,
+                    iced::advanced::mouse::Cursor::Available(*at),
+                ),
                 &state,
                 &self.project,
                 &common::shown(&self.mesh),

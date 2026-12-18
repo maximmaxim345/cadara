@@ -91,6 +91,33 @@ pub struct ViewportEvent {
     pub event: iced::Event,
     pub bounds: iced::Rectangle,
     pub cursor: iced::advanced::mouse::Cursor,
+    /// When the event happened, which timed gestures and animations read.
+    pub now: iced::time::Instant,
+}
+
+impl ViewportEvent {
+    /// `event` as received now, a frame at its own time.
+    #[must_use]
+    pub fn new(
+        event: iced::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::advanced::mouse::Cursor,
+    ) -> Self {
+        Self {
+            now: received_at(&event),
+            event,
+            bounds,
+            cursor,
+        }
+    }
+}
+
+/// A frame's own time, else the time now.
+fn received_at(event: &iced::Event) -> iced::time::Instant {
+    match event {
+        iced::Event::Window(iced::window::Event::RedrawRequested(at)) => *at,
+        _ => iced::time::Instant::now(),
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -183,11 +210,11 @@ impl Viewport {
     /// # Panics
     /// Panics when the pipeline update fails or a state mutex is poisoned.
     pub fn inject_event(&self, event: iced::Event, cursor: iced::Point) {
-        let event = ViewportEvent {
+        let event = ViewportEvent::new(
             event,
-            bounds: self.bounds(),
-            cursor: iced::advanced::mouse::Cursor::Available(cursor),
-        };
+            self.bounds(),
+            iced::advanced::mouse::Cursor::Available(cursor),
+        );
         self.pipeline
             .update(
                 &mut self.state.state.lock().unwrap(),
@@ -196,6 +223,36 @@ impl Viewport {
                 self.project_view_version,
             )
             .unwrap();
+    }
+
+    /// Feeds `event` within `bounds`, as happened at `now`, through the plugins like the shader
+    /// program does. `true` when it changed their state.
+    ///
+    /// # Panics
+    /// Panics when the pipeline update fails or a state mutex is poisoned.
+    #[must_use]
+    pub fn update_at(
+        &self,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::advanced::mouse::Cursor,
+        now: iced::time::Instant,
+    ) -> bool {
+        *self.state.bounds.lock().unwrap() = bounds;
+        let event = ViewportEvent {
+            event: event.clone(),
+            bounds,
+            cursor,
+            now,
+        };
+        self.pipeline
+            .update(
+                &mut self.state.state.lock().unwrap(),
+                event,
+                self.project_view.clone(),
+                self.project_view_version,
+            )
+            .unwrap()
     }
 
     /// The shader program drawing this viewport, publishing `on_change`
@@ -227,22 +284,9 @@ impl<Message: Clone> shader::Program<Message> for ViewportProgram<'_, Message> {
         bounds: iced::Rectangle,
         cursor: iced::advanced::mouse::Cursor,
     ) -> Option<shader::Action<Message>> {
-        let viewport = self.viewport;
-        *viewport.state.bounds.lock().unwrap() = bounds;
-        let event = ViewportEvent {
-            event: event.clone(),
-            bounds,
-            cursor,
-        };
-        let changed = viewport
-            .pipeline
-            .update(
-                &mut viewport.state.state.lock().unwrap(),
-                event,
-                viewport.project_view.clone(),
-                viewport.project_view_version,
-            )
-            .unwrap();
+        let changed = self
+            .viewport
+            .update_at(event, bounds, cursor, received_at(event));
         changed.then(|| shader::Action::publish(self.on_change.clone()))
     }
 
