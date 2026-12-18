@@ -11,6 +11,7 @@ use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_module::operation::sketch::Point2D;
+use modeling_workspace::viewport::appearance::RenderStatus;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -20,21 +21,38 @@ const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long `wait` waits without a limit of its own.
 const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long `line` may wait for builds and whether it also waits for the camera, `None` for lines that run at once.
-fn line_wait(line: &str) -> Option<(std::time::Duration, bool)> {
+/// What a line waits for before it runs.
+#[derive(Clone, Copy)]
+struct LineWait {
+    /// How long it waits at most.
+    limit: std::time::Duration,
+    /// Whether it also waits for the camera to stand still.
+    camera: bool,
+    /// Whether it also waits for a ray traced view to finish refining.
+    refined: bool,
+}
+
+/// What `line` waits for, `None` for lines that run at once.
+fn line_wait(line: &str) -> Option<LineWait> {
     let mut words = line.split_whitespace();
+    let builds = |camera| LineWait {
+        limit: BUILD_WAIT,
+        camera,
+        refined: false,
+    };
     match words.next()? {
-        "shot" | "dump" | "meshdump" | "timing" => Some((BUILD_WAIT, false)),
-        "where" => Some((BUILD_WAIT, true)),
-        "wait" => Some((
-            words
+        "shot" | "dump" | "meshdump" | "timing" => Some(builds(false)),
+        "where" => Some(builds(true)),
+        "wait" => Some(LineWait {
+            limit: words
                 .next()
                 .and_then(|s| std::time::Duration::try_from_secs_f64(s.parse().ok()?).ok())
                 .unwrap_or(WAIT_DEFAULT),
-            true,
-        )),
+            camera: true,
+            refined: true,
+        }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => {
-            (words.next() == Some("sketch")).then_some((BUILD_WAIT, true))
+            (words.next() == Some("sketch")).then(|| builds(true))
         }
         _ => None,
     }
@@ -67,9 +85,9 @@ impl App {
             }
             // The refresh after this tick asks for the builds the lines before it need.
             let waited = match wait {
-                Some((limit, camera)) => match self.settled(&mut driver, limit, camera) {
+                Some(wait) => match self.settled(&mut driver, wait) {
                     None => break,
-                    Some(waited) => Some((limit, waited)),
+                    Some(waited) => Some((wait.limit, waited)),
                 },
                 None => None,
             };
@@ -112,8 +130,9 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// the tab's stand-ins for background outputs and, with `camera`, a camera animation.
-    fn still_running(&self, camera: bool) -> Vec<String> {
+    /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation
+    /// and a ray traced view refining.
+    fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
             let tabs: Vec<String> = self
@@ -140,13 +159,22 @@ impl App {
         if tab.viewport.state.pending() {
             running.push("the view's mesh or another background output".into());
         }
-        let moving = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
+        let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
+        let moving = state
+            .as_ref()
             .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
-        if camera && moving {
+        if wait.camera && moving {
             running.push("the camera animation".into());
+        }
+        let refining = state.is_some_and(|s| {
+            s.view.appearance.ray_traced
+                && matches!(
+                    s.view.appearance.status(),
+                    RenderStatus::Preparing | RenderStatus::Tracing { refining: true, .. }
+                )
+        });
+        if wait.refined && refining {
+            running.push("the ray traced view refining".into());
         }
         running
     }
@@ -156,13 +184,13 @@ impl App {
     fn settled(
         &self,
         driver: &mut debug_driver::DebugDriver,
-        limit: std::time::Duration,
-        camera: bool,
+        wait: LineWait,
     ) -> Option<Result<std::time::Duration, Vec<String>>> {
+        let limit = wait.limit;
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
-        let running = self.still_running(camera);
+        let running = self.still_running(wait);
         if running.is_empty() {
             if std::mem::take(&mut driver.landing) {
                 return None;
