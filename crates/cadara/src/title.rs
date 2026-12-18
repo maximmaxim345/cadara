@@ -137,10 +137,10 @@ impl App {
             .tab()
             .and_then(|tab| self.project_view.module_of(tab.data))
             .and_then(crate::workspaces::Kind::of)
-            == Some(crate::workspaces::Kind::Assembly);
+            == Some(crate::workspaces::ASSEMBLY);
         let under = match self.tab().and_then(|tab| self.inline_of(tab)) {
             Some((_, _, host)) => Some(format!("in {host}")),
-            None => assembly.then(|| crate::workspaces::Kind::Assembly.label().to_string()),
+            None => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
         };
         let page = self.page();
         let lead = (!page.small())

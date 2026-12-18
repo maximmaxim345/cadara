@@ -883,9 +883,9 @@ impl App {
             "newdoc" | "newassembly" => {
                 let folder = debug_folder(arg)?;
                 let kind = if head == "newdoc" {
-                    Kind::Part
+                    crate::workspaces::PART
                 } else {
-                    Kind::Assembly
+                    crate::workspaces::ASSEMBLY
                 };
                 Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
                     folder, kind,

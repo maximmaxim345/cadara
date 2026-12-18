@@ -242,10 +242,9 @@ impl App {
     ) -> bool {
         if let Some(view) = self.project_view_of(path) {
             return view.open_document(document).is_some_and(|d| {
-                d.data().iter().any(|&data| {
-                    view.module_of(data)
-                        .is_some_and(|module| WorkspaceState::has_draft(module, view, data))
-                })
+                d.data()
+                    .iter()
+                    .any(|&data| crate::workspaces::kinds().has_draft(view, data))
             });
         }
         self.home_listing
@@ -271,8 +270,9 @@ impl App {
                             path,
                             &mut project,
                             &self.reg,
+                            &crate::workspaces::kinds(),
                             read,
-                            &mut self.part_session.preview_guards,
+                            &mut self.preview_guards,
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());

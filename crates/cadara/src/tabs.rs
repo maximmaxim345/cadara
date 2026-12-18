@@ -51,13 +51,14 @@ pub enum ShellMenu {
 impl Tab {
     /// A tab of `data` in `document`, `None` when no workspace edits it.
     fn new(
+        kinds: &crate::workspaces::Kinds,
         path: &Path,
         view: &Arc<project::ProjectView>,
         cache: &Arc<model_cache::ModelCache>,
         document: project::DocumentId,
         data: project::DataId,
     ) -> Option<Self> {
-        let workspace = WorkspaceState::new(view, cache, data)?;
+        let workspace = kinds.workspace(view, cache, data)?;
         let viewport = workspace.viewport(view);
         #[cfg(not(target_arch = "wasm32"))]
         viewport.state.set_spawner(crate::builds::spawner());
@@ -186,7 +187,14 @@ impl App {
         ) else {
             return;
         };
-        let Some(tab) = Tab::new(path, &view, &cache, document, data) else {
+        let Some(tab) = Tab::new(
+            &crate::workspaces::kinds(),
+            path,
+            &view,
+            &cache,
+            document,
+            data,
+        ) else {
             self.report_file_error("This document holds no design to open.".into());
             return;
         };
@@ -558,7 +566,7 @@ impl App {
 
     fn tab_kept(&self, tab: &Tab) -> bool {
         self.project_view_of(&tab.path)
-            .is_some_and(|view| WorkspaceState::data_has_draft(view, tab.data))
+            .is_some_and(|view| crate::workspaces::kinds().has_draft(view, tab.data))
     }
 
     /// `Project / Folder` path of a tab.

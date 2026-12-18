@@ -14,6 +14,7 @@ mod common;
 use cadara_lib::ui::files::{deserialize_project, serialize_project, write_project, Autosave};
 use cadara_lib::ui::library::log_path;
 use cadara_lib::ui::recovery;
+use cadara_lib::workspaces::kinds;
 use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, Step};
@@ -385,7 +386,7 @@ fn an_edit_draft_picking_another_end_face_undoes_and_redoes_the_flag_and_is_kept
     let kept = recovery::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
     let view = reopened.create_view(&reg).unwrap();
     let session = view
         .open_data_by_id::<ModelingModule>(data)

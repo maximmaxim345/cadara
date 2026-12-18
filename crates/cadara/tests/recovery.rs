@@ -1,6 +1,7 @@
 use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
 use cadara_lib::ui::library::{log_path, opening_path, recovery_path};
 use cadara_lib::ui::recovery;
+use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
@@ -68,7 +69,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     assert_eq!(kept.len(), 1);
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
     assert!(!opening_path(&dir).exists());
     assert!(!guards.is_guarded(&dir, data));
     let view = reopened.create_view(&reg).unwrap();
@@ -151,7 +152,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     let kept = recovery::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
     let view = reopened.create_view(&reg).unwrap();
     let session_data = view
         .open_data_by_id::<ModelingModule>(data)
@@ -216,7 +217,7 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     assert_eq!(kept.len(), 1);
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
     let view = reopened.create_view(&reg).unwrap();
     let session_data = view
         .open_data_by_id::<AssemblyModule>(data)
@@ -266,7 +267,7 @@ fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
         };
         session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     }
-    let kept = recovery::kept_drafts(&project.create_view(&reg).unwrap()).unwrap();
+    let kept = recovery::kept_drafts(&kinds(), &project.create_view(&reg).unwrap()).unwrap();
     for &(_, data) in &parts {
         session(&mut project, &reg, data, SessionChange::CloseDraft);
     }
@@ -300,7 +301,7 @@ fn only_the_draft_named_by_the_marker_reopens_held() {
     mark_crashed(&p.dir, crashed);
     let mut guards = recovery::PreviewGuards::default();
 
-    recovery::reopen(&p.dir, &mut p.project, &p.reg, kept, &mut guards).unwrap();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
 
     let held = session_of(&p, crashed);
     assert!(held.draft.as_ref().is_some_and(|d| !d.preview));
@@ -323,7 +324,7 @@ fn an_ended_hold_keeps_the_marker_until_a_build_with_the_preview_is_drawn() {
     let crashed = p.parts[0].1;
     mark_crashed(&p.dir, crashed);
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&p.dir, &mut p.project, &p.reg, kept, &mut guards).unwrap();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
     let view = p.project.create_view(&p.reg).unwrap();
     let data = view.open_data_by_id::<ModelingModule>(crashed).unwrap();
     let held = Arc::new(data.persistent.build_session(data.session_data));
@@ -351,7 +352,7 @@ fn a_renamed_project_keeps_its_hold_and_clears_the_moved_marker() {
     let crashed = p.parts[0].1;
     mark_crashed(&p.dir, crashed);
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&p.dir, &mut p.project, &p.reg, kept, &mut guards).unwrap();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
     let renamed = p.dir.with_extension("renamed");
     std::fs::rename(&p.dir, &renamed).unwrap();
 
@@ -427,10 +428,18 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     let written = std::fs::read(recovery_path(&dir)).unwrap();
     let mut guards = recovery::PreviewGuards::default();
 
-    recovery::reopen(&dir, &mut project, &reg, kept.clone(), &mut guards).unwrap();
+    recovery::reopen(
+        &dir,
+        &mut project,
+        &reg,
+        &kinds(),
+        kept.clone(),
+        &mut guards,
+    )
+    .unwrap();
 
     let view = project.create_view(&reg).unwrap();
-    let mut again = recovery::kept_drafts(&view).unwrap();
+    let mut again = recovery::kept_drafts(&kinds(), &view).unwrap();
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
@@ -494,6 +503,7 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
         &untouched_dir,
         &mut untouched,
         &reg,
+        &kinds(),
         kept.clone(),
         &mut guards,
     )
@@ -520,7 +530,7 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
         );
     project.apply_changes(cb, &reg).unwrap();
 
-    recovery::reopen(&dir, &mut project, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut project, &reg, &kinds(), kept, &mut guards).unwrap();
 
     let view = project.create_view(&reg).unwrap();
     let (part, _, notice) = part_draft(&view, EXTRUDE_PART);
@@ -590,7 +600,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     let kept = recovery::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, kept, &mut guards).unwrap();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
     let view = reopened.create_view(&reg).unwrap();
     let session_data = view
         .open_data_by_id::<ModelingModule>(data)

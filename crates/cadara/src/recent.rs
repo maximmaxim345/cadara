@@ -66,7 +66,7 @@ impl App {
             return self.keeps_draft(path, document);
         };
         data.or_else(|| Some(view.open_document(document)?.primary()))
-            .is_some_and(|data| crate::workspaces::WorkspaceState::data_has_draft(view, data))
+            .is_some_and(|data| crate::workspaces::kinds().has_draft(view, data))
     }
 
     /// The recent documents under the header button, while open.

@@ -2,7 +2,7 @@
 //! kept across quitting and closing tabs until Accept (Finish for a sketch)
 //! or Cancel ends them.
 
-use crate::workspaces::WorkspaceState;
+use crate::workspaces::Kinds;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -52,18 +52,21 @@ pub enum ReadRecoveryError {
     Json(#[from] serde_json::Error),
 }
 
-/// The drafts open in `view`, as their workspaces keep them.
+/// The drafts open in `view`, as the workspaces of `kinds` keep them.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-pub fn kept_drafts(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+pub fn kept_drafts(
+    kinds: &Kinds,
+    view: &project::ProjectView,
+) -> Result<Vec<KeptDraft>, serde_json::Error> {
     let mut kept = Vec::new();
     for document in view.documents() {
         for &data in document.data() {
             let Some(module) = view.module_of(data) else {
                 continue;
             };
-            if let Some(draft) = WorkspaceState::kept_draft(module, view, data)? {
+            if let Some(draft) = kinds.kept_draft(module, view, data)? {
                 kept.push(KeptDraft {
                     document: document.id,
                     data,
@@ -160,8 +163,8 @@ pub enum ReopenError {
     Damaged(serde_json::Error),
 }
 
-/// Reopens `drafts` of the project folder `folder`, holding back the
-/// previews of those its marker names, without building any of them.
+/// Reopens `drafts` of the project folder `folder` through the workspaces of `kinds`, holding
+/// back the previews of those its marker names, without building any of them.
 ///
 /// # Errors
 /// Returns [`ReopenError`] when the data of a draft is gone or a draft is damaged, after reopening the others.
@@ -172,6 +175,7 @@ pub fn reopen(
     folder: &Path,
     project: &mut project::Project,
     registry: &project::ModuleRegistry,
+    kinds: &Kinds,
     drafts: Vec<KeptDraft>,
     guards: &mut PreviewGuards,
 ) -> Result<(), ReopenError> {
@@ -181,7 +185,7 @@ pub fn reopen(
         guards.change(folder, |_| true);
         return Ok(());
     }
-    let (held, restored) = restore(project, registry, drafts, &crashed);
+    let (held, restored) = restore(project, registry, kinds, drafts, &crashed);
     guards.change(folder, |map| {
         for data in held {
             map.insert((folder.to_path_buf(), data), Guard::Held);
@@ -394,6 +398,7 @@ fn write_marker(folder: &Path, named: &[project::DataId]) {
 fn restore(
     project: &mut project::Project,
     registry: &project::ModuleRegistry,
+    kinds: &Kinds,
     drafts: Vec<KeptDraft>,
     crashed: &[project::DataId],
 ) -> (Vec<project::DataId>, Result<(), ReopenError>) {
@@ -412,7 +417,7 @@ fn restore(
         if was_crashed {
             held.push(kept.data);
         }
-        let restored = WorkspaceState::restore_draft(
+        let restored = kinds.restore_draft(
             kept.module,
             &view,
             kept.data,

@@ -8,12 +8,12 @@
 //! holds the shell itself for its own state like touch density.
 
 use crate::layout::{Page, SizeClass};
-use crate::part::PartSession;
 use crate::workspaces::{Lend, Show, WorkspaceState};
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use project::{DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use project::{DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
+use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,12 +27,31 @@ const DIALOG: iced::Size = iced::Size::new(crate::DIALOG_WIDTH, 300.0);
 /// How many frames the view gets to finish a camera move before an action returns.
 const SETTLE_FRAMES: usize = 8;
 
+/// The modules a harness's projects hold and the kinds of document it opens, on both sides.
+pub struct Kinds {
+    pub registry: ModuleRegistry,
+    pub builds: model_cache::Kinds,
+    pub workspaces: crate::workspaces::Kinds,
+}
+
+impl Default for Kinds {
+    /// The app's own.
+    fn default() -> Self {
+        Self {
+            registry: modules::registry(),
+            builds: modules::kinds(),
+            workspaces: crate::workspaces::kinds(),
+        }
+    }
+}
+
 /// A document of a new project, open as the tab on screen.
 pub struct WorkspaceHarness {
     /// Projects root of this harness, removed when it drops.
     root: PathBuf,
     path: PathBuf,
     reg: ModuleRegistry,
+    workspaces: crate::workspaces::Kinds,
     project: Project,
     view: Arc<ProjectView>,
     document: DocumentId,
@@ -40,8 +59,8 @@ pub struct WorkspaceHarness {
     cache: Arc<model_cache::ModelCache>,
     workspace: WorkspaceState,
     viewport: viewport::Viewport,
-    part: PartSession,
-    assembly: crate::assembly::Shared,
+    /// What the tabs of each kind share, by the kind's module.
+    shared: HashMap<ModuleId, Box<dyn Any>>,
     thumbnails: HashMap<DataId, iced::widget::image::Handle>,
     layout: workspace::Layout,
     /// The key of the dialog last measured.
@@ -60,7 +79,7 @@ impl WorkspaceHarness {
     /// Opens an empty Part.
     #[must_use]
     pub fn part() -> Self {
-        Self::open(|blank, cb| {
+        Self::open(Kinds::default(), |blank, cb| {
             let planned = blank.create_document::<ModelingModule>(
                 cb,
                 "/Untitled 1".try_into().expect("a valid document path"),
@@ -72,7 +91,7 @@ impl WorkspaceHarness {
     /// Opens an empty Assembly beside an empty Part named `Part`.
     #[must_use]
     pub fn assembly() -> Self {
-        Self::open(|blank, cb| {
+        Self::open(Kinds::default(), |blank, cb| {
             let _ = blank.create_document::<ModelingModule>(
                 cb,
                 "/Part".try_into().expect("a valid document path"),
@@ -91,7 +110,7 @@ impl WorkspaceHarness {
     /// Panics when the project does not load or holds no such data.
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
-        Self::open_project(|reg| {
+        Self::open_project(Kinds::default(), |reg| {
             let log = std::fs::read(crate::ui::library::log_path(folder))
                 .expect("the project folder holds a log");
             let project = crate::ui::files::deserialize_project(&log, reg)
@@ -109,9 +128,10 @@ impl WorkspaceHarness {
 
     /// Opens the document `create` adds to a new project.
     fn open(
+        kinds: Kinds,
         create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
     ) -> Self {
-        Self::open_project(|reg| {
+        Self::open_project(kinds, |reg| {
             let mut project = Project::new();
             let blank = project.create_view(reg).expect("modules are registered");
             let mut cb = project::ChangeBuilder::from(&blank);
@@ -126,17 +146,25 @@ impl WorkspaceHarness {
     ///
     /// # Panics
     /// Panics when the temporary folder cannot be created.
-    fn open_project(load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId)) -> Self {
+    fn open_project(
+        kinds: Kinds,
+        load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId),
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
-        let reg = modules::registry();
+        let Kinds {
+            registry: reg,
+            builds,
+            workspaces,
+        } = kinds;
         let (project, document, data) = load(&reg);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
-        let cache = Arc::new(model_cache::ModelCache::new(modules::kinds()));
-        let workspace =
-            WorkspaceState::new(&view, &cache, data).expect("the document's kind has a workspace");
+        let cache = Arc::new(model_cache::ModelCache::new(builds));
+        let workspace = workspaces
+            .workspace(&view, &cache, data)
+            .expect("the document's kind has a workspace");
         let viewport = workspace.viewport(&view);
         let layout = Page {
             class: SizeClass::of(WINDOW),
@@ -149,10 +177,15 @@ impl WorkspaceHarness {
             safe_area: iced::Padding::ZERO,
         }
         .layout();
+        let shared = workspaces.shared(
+            &crate::ui::library::LibraryState::default(),
+            &crate::ui::recovery::PreviewGuards::default(),
+        );
         let mut harness = Self {
             root,
             path,
             reg,
+            workspaces,
             project,
             view,
             document,
@@ -160,11 +193,7 @@ impl WorkspaceHarness {
             cache,
             workspace,
             viewport,
-            part: PartSession::new(
-                &crate::ui::library::LibraryState::default(),
-                crate::ui::recovery::PreviewGuards::default(),
-            ),
-            assembly: crate::assembly::Shared::default(),
+            shared,
             thumbnails: HashMap::new(),
             layout,
             measured: None,
@@ -193,7 +222,9 @@ impl WorkspaceHarness {
     /// Panics when the document's kind has no workspace.
     pub fn reopen(&mut self) {
         self.with_workspace(WorkspaceState::leave);
-        self.workspace = WorkspaceState::new(&self.view, &self.cache, self.data)
+        self.workspace = self
+            .workspaces
+            .workspace(&self.view, &self.cache, self.data)
             .expect("the document's kind has a workspace");
         self.viewport = self.workspace.viewport(&self.view);
         self.measured = None;
@@ -633,8 +664,10 @@ impl WorkspaceHarness {
             view: &mut self.view,
             reg: &self.reg,
             viewport: &mut self.viewport,
-            part: &mut self.part,
-            assembly: &mut self.assembly,
+            shared: &mut **self
+                .shared
+                .get_mut(&self.workspace.kind().module())
+                .expect("every kind of an open tab has its shared state"),
             thumbnails: &self.thumbnails,
             loading: false,
             shown: true,
@@ -653,8 +686,10 @@ impl WorkspaceHarness {
             view: &self.view,
             reg: &self.reg,
             viewport: &self.viewport,
-            part: &self.part,
-            assembly: &self.assembly,
+            shared: &**self
+                .shared
+                .get(&self.workspace.kind().module())
+                .expect("every kind of an open tab has its shared state"),
             thumbnails: &self.thumbnails,
             loading: false,
             shown: true,
