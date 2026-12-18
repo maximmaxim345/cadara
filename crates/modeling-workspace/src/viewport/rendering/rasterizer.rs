@@ -49,6 +49,7 @@ pub(super) struct Rasterizer {
 
 pub(super) const SHADER: &str = concat!(
     include_str!("../shader.wgsl"),
+    include_str!("normals.wgsl"),
     include_str!("rasterizer/faces.wgsl")
 );
 
@@ -84,7 +85,7 @@ impl Rasterizer {
                 module: &shader,
                 entry_point: Some("vs_face"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Vertex::desc(), BODY_LAYOUT],
+                buffers: &[Vertex::desc(), BODY_LAYOUT, NORMAL_LAYOUT],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -137,7 +138,6 @@ impl Rasterizer {
             Some(wgpu::TextureFormat::Rg32Uint.into()),
         ];
         let mask = [Some(wgpu::TextureFormat::R8Unorm.into())];
-        let attributes = [Vertex::desc(), BODY_LAYOUT, NORMAL_LAYOUT];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(if coverage {
                 "silhouette coverage"
@@ -147,13 +147,9 @@ impl Rasterizer {
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: Some(if coverage { "vs_face" } else { "vs_visible" }),
+                entry_point: Some("vs_face"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: if coverage {
-                    &attributes[..2]
-                } else {
-                    &attributes
-                },
+                buffers: &[Vertex::desc(), BODY_LAYOUT, NORMAL_LAYOUT],
             },
             fragment: Some(wgpu::FragmentState {
                 module: shader,
