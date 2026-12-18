@@ -81,6 +81,13 @@ fn script_url() -> Option<String> {
         .ok()?
         .as_string()?;
     let script = SCRIPT.replace("GLUE", &glue);
+    // Chrome refuses module workers from Blob URLs on a page opened from a file.
+    if glue.starts_with("data:") {
+        return Some(format!(
+            "data:text/javascript;charset=utf-8,{}",
+            js_sys::encode_uri_component(&script)
+        ));
+    }
     let options = web_sys::BlobPropertyBag::new();
     options.set_type("text/javascript");
     let blob = web_sys::Blob::new_with_str_sequence_and_options(
