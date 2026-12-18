@@ -89,6 +89,10 @@ those lines drawn):
   a step being edited keeps its number. While a step other than a sketch
   is selected it also logs every line of its dialog's status block in
   order (`debug dump status: error: ...`, then `warning:` and `info:`).
+  While a step dialog is open it logs what blocks its Accept
+  (`debug dump accept: blocked=Some("Pick the face or plane to extrude up
+  to.")`, `Some("")` for a number field whose text it does not take,
+  `None` when Accept works).
 - `wait [S]`: wait until no build runs, the view draws its mesh and the
   camera stands still, at most S seconds (10 without S), then log how long
   it took (`debug wait: settled after 0.29 s`) or what still runs
@@ -696,7 +700,9 @@ drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), and the open draft and pick field.
+and offset it shows), and the open draft and pick field, with the lines of
+the open dialog's status block (`debug dump status: error: ...`) and what
+blocks its Accept (`debug dump accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 

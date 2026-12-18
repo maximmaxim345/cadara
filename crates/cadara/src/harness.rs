@@ -78,6 +78,8 @@ pub struct WorkspaceHarness {
     layout: workspace::Layout,
     /// The key of the dialog last measured.
     measured: Option<u64>,
+    /// The notices the workspace asked the shell to show, oldest first.
+    notices: Vec<String>,
     /// When the next event happens, stepped by [`Self::wait`] and by frames that end a camera move.
     now: iced::time::Instant,
     ui: Ui,
@@ -272,6 +274,7 @@ impl WorkspaceHarness {
                 cursor: iced::Point::ORIGIN,
             },
             now: iced::time::Instant::now(),
+            notices: Vec::new(),
         };
         harness.show_tab();
         harness
@@ -312,6 +315,20 @@ impl WorkspaceHarness {
                 .create_view(&self.reg)
                 .expect("modules are registered"),
         );
+        self.open_tab_in(document, data);
+        data
+    }
+
+    /// Opens the data `data` of the document on screen in a tab before the others, like the
+    /// shell opens an inline part of the assembly on screen.
+    ///
+    /// # Panics
+    /// Panics when the data's kind has no workspace.
+    pub fn open_tab(&mut self, data: DataId) {
+        self.open_tab_in(self.document, data);
+    }
+
+    fn open_tab_in(&mut self, document: DocumentId, data: DataId) {
         self.with_workspace(WorkspaceState::leave);
         let workspace = self
             .workspaces
@@ -326,7 +343,6 @@ impl WorkspaceHarness {
         });
         self.measured = None;
         self.show_tab();
-        data
     }
 
     /// Brings the open tab of `data` to the screen, the one on screen going behind.
@@ -455,6 +471,28 @@ impl WorkspaceHarness {
         self.pointer(Event::CursorMoved { position: point }, point);
         self.pointer(Event::ButtonPressed(Button::Left), point);
         self.pointer(Event::ButtonReleased(Button::Left), point);
+        self.settle();
+    }
+
+    /// Clicks the sketch region at the world point `at` like [`Self::click_world`], then keeps
+    /// `probe`, in the sketch's coordinates, as the point inside it the pick holds. A click holds
+    /// where its ray met the sketch plane, which differs between platforms in the last digits.
+    ///
+    /// # Panics
+    /// Panics when the click picks no region.
+    pub fn click_region(&mut self, at: [f64; 3], probe: Point2D) {
+        self.click_world(at);
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                let (_, region) = s
+                    .view
+                    .picked_regions
+                    .last_mut()
+                    .unwrap_or_else(|| panic!("the click at {at:?} picks no region"));
+                region.probe = probe;
+            });
+        self.refresh();
         self.settle();
     }
 
@@ -800,6 +838,17 @@ impl WorkspaceHarness {
             .map_or(iced::Point::ORIGIN, |s| s.view.cursor_position)
     }
 
+    /// Selects the instances `parts` as a box drawn around them in the view would.
+    pub fn select_parts(&mut self, parts: &[uuid::Uuid]) {
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view.selected_parts = parts.to_vec();
+            });
+        self.refresh();
+        self.settle();
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
@@ -819,6 +868,11 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn has_dialog(&self) -> bool {
         self.workspace.panels(self.show()).dialog.is_some()
+    }
+
+    /// Takes the notices the workspace asked the shell to show since the last call.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// The notice the workspace shows at the bottom of the page.
@@ -916,7 +970,13 @@ impl WorkspaceHarness {
             layout: self.layout,
             requests: &mut requests,
         };
-        call(&mut self.workspace, lend)
+        let result = call(&mut self.workspace, lend);
+        self.notices
+            .extend(requests.into_iter().filter_map(|request| match request {
+                workspace::Request::Notice(notice) => Some(notice),
+                _ => None,
+            }));
+        result
     }
 
     fn show(&self) -> Show<'_> {

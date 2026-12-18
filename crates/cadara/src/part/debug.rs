@@ -416,6 +416,15 @@ impl PartWorkspace {
                 lines.push(format!("debug dump status: {level}: {}", line.message()));
             }
         }
+        if let Some(draft) = Self::draft(cx) {
+            let operation = &draft.item.operation;
+            let blocked = if self.has_invalid_number(cx, operation) {
+                Some(String::new())
+            } else {
+                self.accept_blocker(operation)
+            };
+            lines.push(format!("debug dump accept: blocked={blocked:?}"));
+        }
         if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {
                 let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
