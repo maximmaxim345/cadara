@@ -11,7 +11,7 @@ use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, ModelCache, Shown};
-use assembly_module::build::{BuiltAssembly, SourceError, WrittenAssembly};
+use assembly_module::build::{SourceError, WrittenAssembly};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
@@ -350,10 +350,10 @@ impl ModelCache {
                 Ok(WrittenShown::Part(model)) => Ok(Shown::new(Arc::clone(
                     reader.model(model).ok_or(ReadError::Index)?,
                 ))),
-                Ok(WrittenShown::Assembly(assembly)) => {
-                    let assembly = assembly.read(&reader).ok_or(ReadError::Index)?;
-                    Ok(Shown::with(Arc::clone(&assembly.model), Arc::new(assembly)))
-                }
+                Ok(WrittenShown::Assembly(assembly)) => Ok(crate::assembly::read_written(
+                    *assembly, &reader,
+                )
+                .ok_or(ReadError::Index)?),
                 Err(error) => Err(error),
             };
             let sources: Option<Vec<crate::inputs::Source>> = landed
@@ -489,9 +489,12 @@ impl Replica {
         for source in &sources {
             self.collect(*source, view, writer, landed);
         }
-        let value = value.map(|shown| match shown.output::<BuiltAssembly>() {
-            Some(assembly) => WrittenShown::Assembly(Box::new(assembly.write(writer))),
-            None => WrittenShown::Part(writer.model(shown.model())),
+        let value = value.map(|shown| {
+            let assembly = crate::assembly::write(&shown, writer);
+            assembly.map_or_else(
+                || WrittenShown::Part(writer.model(shown.model())),
+                |assembly| WrittenShown::Assembly(Box::new(assembly)),
+            )
         });
         landed.push(Landed {
             key,

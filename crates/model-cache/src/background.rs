@@ -5,12 +5,10 @@ use crate::inputs::Chain;
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Found, ModelCache, Shown};
-use assembly_module::assembly::Assembly;
-use assembly_module::build::{SourceError, Sources};
-use assembly_module::AssemblyModule;
+use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
@@ -619,24 +617,9 @@ impl ModelCache {
 
 /// A model of `data` with nothing built yet, which stands in for its first build.
 fn empty(view: &ProjectView, data: DataId) -> Built {
-    struct Nothing;
-    impl Sources for Nothing {
-        fn built(
-            &self,
-            _data: DataId,
-            _overrides: &ParameterOverrides,
-        ) -> Result<Arc<BuiltModel>, SourceError> {
-            Err(SourceError::Missing)
-        }
-    }
-    if view.open_data_by_id::<ModelingModule>(data).is_some() {
-        return Ok(Shown::new(Arc::new(PersistentData::default().build())));
-    }
-    if view.open_data_by_id::<AssemblyModule>(data).is_some() {
-        let assembly = Assembly::default().build_shown(None, &Nothing);
-        return Ok(Shown::with(Arc::clone(&assembly.model), Arc::new(assembly)));
-    }
-    Err(SourceError::Missing)
+    crate::part::empty(view, data)
+        .or_else(|| crate::assembly::empty(view, data))
+        .ok_or(SourceError::Missing)
 }
 
 /// The entry the part built up to its open draft is kept at.

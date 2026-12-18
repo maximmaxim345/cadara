@@ -2,7 +2,6 @@
 
 use assembly_module::references::insertable;
 use assembly_module::AssemblyModule;
-use modeling_module::ModelingModule;
 use project::{AttachmentId, DataId, TrackedProjectView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -25,18 +24,12 @@ impl Read {
     pub fn repeat(self, view: &TrackedProjectView) {
         match self {
             Self::Data(data) => {
-                if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-                    let _ = part.persistent();
-                } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
-                    let _ = assembly.persistent();
-                }
+                let _ = crate::part::read(view, data, false)
+                    || crate::assembly::read(view, data, false);
             }
             Self::Session(data) => {
-                if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-                    let _ = part.session_data();
-                } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
-                    let _ = assembly.session_data();
-                }
+                let _ =
+                    crate::part::read(view, data, true) || crate::assembly::read(view, data, true);
             }
             Self::Attachment(id) => {
                 let _ = view.attachment(id);

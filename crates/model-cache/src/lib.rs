@@ -11,9 +11,11 @@
 //! shown build used, and the entries of the sources it placed still hold
 //! what it used.
 
+mod assembly;
 mod background;
 mod building;
 mod inputs;
+mod part;
 mod reads;
 mod remote;
 
@@ -22,13 +24,12 @@ pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use remote::{Remote, Replica, ServeError, Soon};
 
 use assembly_module::build::SourceError;
-use assembly_module::AssemblyModule;
 use building::Building;
 pub use inputs::outer_parameters;
 use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
-use modeling_module::session_data::{BeforeDraft, Rollback};
+use modeling_module::session_data::BeforeDraft;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -429,65 +430,24 @@ impl ModelCache {
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
-        let session = if build == Build::Shown {
+        if build == Build::Shown {
             inputs.note(Read::Session(data));
-            shown_session(tracked.untracked(), data)
-        } else {
-            None
-        };
-        let prepare = |model: &BuiltModel| {
-            if self.meshes_for_page {
-                model_mesh::rich_mesh::mesh_with(model);
-            } else {
-                model_mesh::rich_mesh::triangulate(model);
-            }
-            if let Some(background) = &self.background {
-                background.prepare(model);
-            }
-        };
-        if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-            let overridden = matches!(build, Build::Overridden(_))
-                .then(|| part.persistent().overridden(overrides));
-            let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
-            let walk = self.walk_of(data);
-            // A walk of another view running on the cache keeps this one from it instead of waiting.
-            // An overridden build walks aside, so the part's own walk keeps its own values.
-            let walking = if overridden.is_some() {
-                None
-            } else {
-                walk.try_walk()
-            };
-            let model = if build == Build::BeforeDraft {
-                let before = before_draft(tracked.untracked(), data).ok_or(SourceError::Missing)?;
-                persistent.build_before_draft(before, inputs, walking.as_ref())
-            } else {
-                match (session, &walking) {
-                    (Some(Session::Part(session)), Some(walking)) => {
-                        persistent.build_shown_cached(session, inputs, walking)
-                    }
-                    (Some(Session::Part(session)), None) => persistent.build_shown(session, inputs),
-                    (_, Some(walking)) => persistent.build_cached(inputs, walking),
-                    (_, None) => persistent.build_with(inputs),
-                }
-            };
-            inputs.walked();
-            prepare(&model);
-            drop(walking);
-            return Ok(Shown::new(Arc::new(model)));
         }
-        let assembly = tracked
-            .open_data_by_id::<AssemblyModule>(data)
-            .ok_or(SourceError::Missing)?;
-        let session = match session {
-            Some(Session::Assembly(session)) => Some(session),
-            _ => None,
-        };
-        let persistent = assembly.persistent();
-        let assembly = self.with_sources_started(tracked.untracked(), data, persistent, || {
-            persistent.build_shown(session, inputs)
-        });
-        prepare(&assembly.model);
-        Ok(Shown::with(Arc::clone(&assembly.model), Arc::new(assembly)))
+        part::build(self, tracked, data, build, overrides, inputs)
+            .or_else(|| assembly::build(self, tracked, data, build == Build::Shown, inputs))
+            .unwrap_or(Err(SourceError::Missing))
+    }
+
+    /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
+    fn prepare(&self, model: &BuiltModel) {
+        if self.meshes_for_page {
+            model_mesh::rich_mesh::mesh_with(model);
+        } else {
+            model_mesh::rich_mesh::triangulate(model);
+        }
+        if let Some(background) = &self.background {
+            background.prepare(model);
+        }
     }
 
     /// Runs `place` while the sources of `assembly` no entry holds yet, but
@@ -676,11 +636,9 @@ enum Session<'a> {
 }
 
 fn shown_session(view: &ProjectView, data: DataId) -> Option<Session<'_>> {
-    if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-        return Some(Session::Part(part.session_data.shown()));
-    }
-    let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
-    Some(Session::Assembly(assembly.session_data.shown()))
+    part::session(view, data)
+        .map(Session::Part)
+        .or_else(|| assembly::session(view, data).map(Session::Assembly))
 }
 
 fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
@@ -701,21 +659,7 @@ fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
 /// Whether the session of `data` shows it as built, `None` when `data` is
 /// neither a part nor an assembly of `view`.
 fn plain_session(view: &ProjectView, data: DataId) -> Option<bool> {
-    if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-        let session = part.session_data;
-        return Some(
-            session.draft.is_none()
-                && session.rollback == Rollback::End
-                && session.hidden_parts.is_empty(),
-        );
-    }
-    let session = view.open_data_by_id::<AssemblyModule>(data)?.session_data;
-    Some(
-        session.draft.is_none()
-            && session.drag.is_none()
-            && session.animated.is_empty()
-            && session.hidden.is_empty(),
-    )
+    part::plain_session(view, data).or_else(|| assembly::plain_session(view, data))
 }
 
 /// How `data` builds as a source with `overrides`: by an id of those that change it, so equal ones share a build.
