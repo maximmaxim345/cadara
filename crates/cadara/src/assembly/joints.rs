@@ -7,9 +7,8 @@ use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::tool::joint::joint_number;
+use assembly_module::tool::joint::SnapRefusal;
 use model_mesh::snap::SnapKind;
-use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -18,7 +17,7 @@ use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapP
 use occara::shape::Shape;
 use uuid::Uuid;
 
-pub use assembly_module::tool::joint::{default_axis, switch_axis, SnapField};
+pub use assembly_module::tool::joint::SnapField;
 
 /// Where on its part a snap sits, as its chip names it.
 pub const fn at_label(at: &SnapGeometry) -> &'static str {
@@ -80,21 +79,20 @@ type BoxOf = fn(&occara::shape::Shape) -> Option<([f64; 3], [f64; 3])>;
 impl AssemblyWorkspace {
     /// Opens a new joint dialog picking its first snap, or joining the origins of two selected parts.
     pub(crate) fn add_joint(&mut self, cx: &mut Cx<'_>) {
-        if Self::draft(&cx.read()).is_some() || Self::assembly(&cx.read()).instances().len() < 2 {
+        if !Self::tool(&cx.read()).can_add_joint() {
             return;
         }
         self.picker = None;
         self.close_analysis(&cx.read());
-        let (first, second) = Self::selected_origins(&cx.read()).unzip();
-        let seeded = first.is_some();
-        let joint = Joint {
-            id: Uuid::new_v4(),
-            name: Self::next_joint_name(&cx.read(), JointKind::Rigid),
-            first: first.map(Box::new),
-            second: second.map(Box::new),
-            flip: seeded,
-            ..Joint::default()
+        let selected = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| s.view.selected_parts.clone());
+        let Some(joint) = Self::tool(&cx.read()).new_joint(&selected) else {
+            return;
         };
+        let seeded = joint.first.is_some();
         self.open_draft(cx, DraftItem::Joint(joint), true, false);
         if seeded {
             Self::select_instance(&cx.read(), None);
@@ -103,39 +101,15 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The origins of the two selected parts, a grounded one second so the other moves onto it.
-    fn selected_origins(cx: &ViewCx<'_>) -> Option<(Snap, Snap)> {
-        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let [a, b] = state.view.selected_parts[..] else {
-            return None;
-        };
-        let assembly = Self::assembly(cx);
-        let (a_grounded, b_grounded) = (
-            assembly.instance(a)?.grounded,
-            assembly.instance(b)?.grounded,
-        );
-        let (first, second) = if a_grounded && !b_grounded {
-            (b, a)
-        } else {
-            (a, b)
-        };
-        let origin =
-            |instance| Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
-        Some((origin(first), origin(second)))
-    }
-
     /// Opens the dialog of a committed joint.
     pub(crate) fn edit_joint(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::draft(&cx.read()).is_some() {
-            return;
-        }
-        let Some(joint) = Self::assembly(&cx.read()).joint(id).cloned() else {
+        let Some(joint) = Self::tool(&cx.read()).joint_to_edit(id) else {
             return;
         };
         self.picker = None;
         self.close_analysis(&cx.read());
         self.open_draft(cx, DraftItem::Joint(joint), false, false);
-        self.axis_chosen = true;
+        self.joint_dialog.axis_chosen = true;
     }
 
     /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers.
@@ -227,21 +201,17 @@ impl AssemblyWorkspace {
         let snap = clicked
             .as_ref()
             .and_then(|pick| pick.snap(model.as_deref()?));
-        let changes = if let Some(snap) = snap {
-            if field.other().snap(&joint).map(|s| s.instance) == Some(snap.instance) {
-                let name = Self::instance_name(&cx.read(), snap.instance);
-                cx.request(workspace::Request::Notice(format!(
-                    "Both snaps would be on {name}. Pick this one on another part."
-                )));
-                self.activate_field(&cx.read(), field);
-                return;
+        let edits = if let Some(snap) = snap {
+            match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
+                Ok(edits) => edits,
+                Err(refusal) => {
+                    let SnapRefusal::SamePart { instance } = refusal;
+                    let name = Self::instance_name(&cx.read(), instance);
+                    cx.request(workspace::Request::Notice(refusal.message(&name)));
+                    self.activate_field(&cx.read(), field);
+                    return;
+                }
             }
-            let mut changes = vec![field.change(Some(snap.clone()))];
-            if field == SnapField::Second && !self.axis_chosen && joint.axis != default_axis(&snap)
-            {
-                changes.extend(switch_axis(&joint, default_axis(&snap)));
-            }
-            changes
         } else {
             // A click on the field's own marker picks its snap again, so a snap saved before
             // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
@@ -257,16 +227,13 @@ impl AssemblyWorkspace {
                 self.activate_field(&cx.read(), field);
                 return;
             };
-            vec![field.change(Some(Snap {
+            let change = field.change(Some(Snap {
                 oriented: true,
                 ..stored.clone()
-            }))]
+            }));
+            vec![edit_joint(&joint, change)]
         };
-        self.edit_draft(
-            cx,
-            None,
-            changes.into_iter().map(|c| edit_joint(&joint, c)).collect(),
-        );
+        self.edit_draft(cx, None, edits);
         let joint = Self::draft_joint(&cx.read()).cloned().unwrap_or(joint);
         if field.other().snap(&joint).is_none() {
             self.activate_field(&cx.read(), field.other());
@@ -278,12 +245,11 @@ impl AssemblyWorkspace {
 
     /// Empties `field` and picks into it.
     pub(crate) fn clear_snap(&mut self, cx: &mut Cx<'_>, field: SnapField) {
-        let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
+        if Self::draft_joint(&cx.read()).is_none() {
             return;
-        };
-        if field.snap(&joint).is_some() {
-            self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(None))]);
         }
+        let edits = Self::tool(&cx.read()).clear_snap(field);
+        self.edit_draft(cx, None, edits);
         self.activate_field(&cx.read(), field);
     }
 
@@ -316,60 +282,22 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn set_joint_kind(&mut self, cx: &mut Cx<'_>, kind: JointKind) {
-        let Some(draft) = Self::draft(&cx.read()).cloned() else {
-            return;
-        };
-        let DraftItem::Joint(joint) = &draft.draft.item else {
-            return;
-        };
-        if joint.kind == kind {
-            return;
-        }
-        let mut changes = vec![JointChange::SetKind(kind)];
-        // A joint keeps its default name in step with its type until the user renames it.
-        let read = cx.read();
-        let committed = Self::assembly(&read).joint(joint.id);
-        let default = |kind| match committed {
-            Some(c) if c.kind == kind => c.name.clone(),
-            _ => Self::next_joint_name(&read, kind),
-        };
-        if committed.is_none_or(|c| joint_number(&c.name, c.kind).is_some())
-            && joint.name == default(joint.kind)
-        {
-            changes.push(JointChange::Rename(default(kind)));
-        }
-        let joint = joint.clone();
-        self.edit_draft(
-            cx,
-            None,
-            changes.into_iter().map(|c| edit_joint(&joint, c)).collect(),
-        );
+        let edits = Self::tool(&cx.read()).with_kind(kind);
+        self.edit_draft(cx, None, edits);
     }
 
     pub(crate) fn set_joint_axis(&mut self, cx: &mut Cx<'_>, axis: JointAxis) {
-        let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
+        if Self::draft_joint(&cx.read()).is_none() {
             return;
-        };
-        self.axis_chosen = true;
-        self.numbers.clear();
-        if joint.axis != axis {
-            let changes = switch_axis(&joint, axis);
-            self.edit_draft(
-                cx,
-                None,
-                changes.into_iter().map(|c| edit_joint(&joint, c)).collect(),
-            );
         }
+        let edits = Self::tool(&cx.read()).with_axis(&mut self.joint_dialog, axis);
+        self.numbers.clear();
+        self.edit_draft(cx, None, edits);
     }
 
     pub(crate) fn toggle_joint_flip(&mut self, cx: &mut Cx<'_>) {
-        if let Some(joint) = Self::draft_joint(&cx.read()).cloned() {
-            self.edit_draft(
-                cx,
-                None,
-                vec![edit_joint(&joint, JointChange::SetFlip(!joint.flip))],
-            );
-        }
+        let edits = Self::tool(&cx.read()).flipped();
+        self.edit_draft(cx, None, edits);
     }
 
     pub(crate) fn toggle_joint_limit(&mut self, cx: &mut Cx<'_>, number: Number) {
@@ -494,25 +422,9 @@ impl AssemblyWorkspace {
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
-    pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
-        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
-            return Some(
-                icara::pointer::tap_word(if joint.first.is_none() {
-                    "Click a snap on the first part."
-                } else {
-                    "Click a snap on the part to join it to."
-                })
-                .into(),
-            );
-        };
-        if first.instance == second.instance {
-            return Some("Pick a snap on another part.".into());
-        }
-        let failed = self
-            .built(cx)
-            .is_some_and(|b| b.joint_errors.iter().any(|(j, _)| *j == joint.id));
-        // An empty reason blocks Accept without a line, the status block names the error.
-        failed.then(String::new)
+    pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let blocker = Self::tool(cx).joint_blocker(self.built(cx).as_deref())?;
+        Some(icara::pointer::tap_word(blocker.message()).into())
     }
 
     /// Joint snaps, preview and markers follow the open draft after every message.

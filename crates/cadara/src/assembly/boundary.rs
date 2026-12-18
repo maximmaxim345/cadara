@@ -583,7 +583,7 @@ impl AssemblyWorkspace {
             return;
         }
         if moved.first {
-            self.batch = None;
+            self.batch.end();
         }
         self.numbers.clear();
         let placement = self.about_middle(&cx.read(), &moved);
@@ -604,7 +604,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.handle_draft = Some(instance.id);
-        self.batch = Some(Batch::Drag);
+        self.batch.join(Batch::Drag);
         self.edit_draft(cx, Some(Batch::Drag), edit_placement(&instance, placement));
     }
 
