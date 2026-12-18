@@ -104,6 +104,15 @@ pub struct RegionMesh {
     pub boundary: Vec<CurveFragmentKey>,
 }
 
+/// The sketch draw data shared by reference count, so each frame shares it instead of copying it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedSketchNode;
+
+#[node(SharedSketchNode)]
+fn run(&self, sketch: &SketchDrawData) -> Arc<SketchDrawData> {
+    Arc::new(sketch.clone())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SketchOverlayNode {
     pub data_uuid: project::DataId,

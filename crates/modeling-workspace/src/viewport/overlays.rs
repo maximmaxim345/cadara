@@ -33,7 +33,7 @@ pub struct OverlayContent {
     pub mesh: Arc<RichMesh>,
     /// The model before a previewed draft whose edges its field picks, for their highlights.
     pub before_draft: Option<Arc<RichMesh>>,
-    pub sketch: SketchDrawData,
+    pub sketch: Arc<SketchDrawData>,
     pub images: ImageDrawData,
 }
 
