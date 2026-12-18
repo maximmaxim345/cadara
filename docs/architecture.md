@@ -1796,8 +1796,14 @@ and content alone, so a field added to it fails to compile there, and
 checks the highlights made from it. `bvh.rs` checks instance bounds,
 triangle identity and reuse across moves. `ray_tracing.rs` draws offscreen
 on a compute adapter and checks depth against hover, accumulation, clip
-planes, shadows and the studio switch. Pictures are checked with the
-debug driver's `shot`.
+planes, shadows and the studio switch. `shaders.rs` parses and
+validates every module the viewport hands to wgpu, glued as the app glues
+it, with naga and no GPU: those every device builds without downlevel
+capabilities, the tracer's with half packing, and the Metal ray query
+module as the Metal backend does. It does not see errors of pipeline
+creation (entry points, the shared layout), the translation to MSL, HLSL,
+SPIR-V or the GLSL of WebGL 2, or the browser's own compiler on WebGPU.
+Pictures are checked with the debug driver's `shot`.
 
 **Rules.**
 
