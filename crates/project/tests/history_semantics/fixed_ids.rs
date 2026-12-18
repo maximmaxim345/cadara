@@ -1,0 +1,465 @@
+//! Data created on first use, its root and the branch list: spec sections 5 and 8, examples 23 to
+//! 25 and 31 to 33.
+
+use crate::prototype::log::State;
+use crate::prototype::{send, sync_all, Op, Payload, Peer, Value, MAIN};
+use crate::support::{assert_converged, three_peers, DEPTH, E1, PART};
+
+const PART_B: &str = "Bracket";
+const E2: &str = "e2";
+const DETAIL: &str = "detail";
+const REVIEW: &str = "review";
+const OPEN: &str = "open branch";
+
+fn libraries(state: &State) -> Vec<&String> {
+    state
+        .data
+        .iter()
+        .filter(|(_, d)| d.purpose.as_deref() == Some("material library"))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// A and B with a part each and no library, every peer holding both parts.
+fn two_parts() -> (Peer, Peer, Peer) {
+    let (mut a, mut b, mut c) = three_peers();
+    b.create_part(PART_B, E2);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    (a, b, c)
+}
+
+#[test]
+fn first_use_on_two_peers_gives_one_library_with_both_definitions() {
+    let (mut a, mut b, mut c) = two_parts();
+    let steel = a.use_material(E1, "Steel", 7850);
+    b.use_material(E2, "PLA", 1240);
+    send(&b, &mut c);
+    send(&a, &mut c);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    let s = assert_converged(&[&a, &b, &c]);
+    let state = &s.states[MAIN];
+    let lib = c.library();
+    assert_eq!(libraries(state), vec![&lib]);
+    assert_eq!(state.number(&lib, "Steel.density"), Some(7850));
+    assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
+    assert_eq!(
+        state.value(E1, "material"),
+        Some(&Value::Text("Steel".into()))
+    );
+    assert_eq!(
+        state.value(E2, "material"),
+        Some(&Value::Text("PLA".into()))
+    );
+    assert!(c.items(MAIN).is_empty());
+
+    assert_eq!(
+        a.log().get(&steel).map(|e| e.scope.clone()),
+        Some(Some(E1.into()))
+    );
+    a.undo(Some(E1));
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    let state = c.state(MAIN);
+    assert_eq!(state.value(E1, "material"), None);
+    assert_eq!(
+        state.number(&lib, "Steel.density"),
+        Some(7850),
+        "creation outlives its first use"
+    );
+    assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
+    assert_eq!(
+        state.value(E2, "material"),
+        Some(&Value::Text("PLA".into()))
+    );
+}
+
+#[test]
+fn one_built_in_material_on_two_peers_is_one_definition() {
+    let (mut a, mut b, mut c) = two_parts();
+    a.use_material(E1, "PLA", 1240);
+    b.use_material(E2, "PLA", 1240);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_converged(&[&a, &b, &c]);
+    let lib = c.library();
+    let state = c.state(MAIN);
+    assert_eq!(libraries(&state).len(), 1);
+    assert_eq!(
+        state.data[&lib].fields.keys().collect::<Vec<_>>(),
+        vec!["PLA.density"]
+    );
+    assert!(c.items(MAIN).is_empty());
+
+    a.set_num(&lib, "PLA.density", 1250);
+    b.set_num(&lib, "PLA.density", 1230);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(
+        c.items(MAIN).len(),
+        1,
+        "two densities compete like any field"
+    );
+}
+
+#[test]
+fn creating_data_at_a_fixed_id_keeps_its_contents_and_refuses_another_kind() {
+    let (mut a, mut b, mut c) = two_parts();
+    a.use_material(E1, "Steel", 7850);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    let lib = a.library();
+    b.change(
+        Some(&lib),
+        vec![Op::EnsureData {
+            id: lib.clone(),
+            module: "materials".into(),
+            owner: None,
+            purpose: "material library".into(),
+        }],
+    );
+    b.change(
+        Some(&lib),
+        vec![Op::EnsureData {
+            id: lib.clone(),
+            module: "modeling".into(),
+            owner: Some(PART.into()),
+            purpose: "material library".into(),
+        }],
+    );
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    let state = c.state(MAIN);
+    assert_eq!(state.number(&lib, "Steel.density"), Some(7850));
+    assert_eq!(state.data[&lib].module, "materials");
+    assert_eq!(state.reports.len(), 1, "{:?}", state.reports);
+    assert_converged(&[&a, &b, &c]);
+}
+
+#[test]
+fn a_copy_of_a_project_keeps_its_library() {
+    let (mut a, _, _) = two_parts();
+    a.use_material(E1, "Steel", 7850);
+    let lib = a.library();
+    let mut copy = a.copy_project("D");
+    assert_eq!(copy.library(), lib, "the copy derives the same id");
+    copy.use_material(E2, "PLA", 1240);
+    let state = copy.state(MAIN);
+    assert_eq!(libraries(&state), vec![&lib]);
+    assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
+}
+
+#[test]
+fn a_copy_using_a_library_first_on_a_branch_forked_before_it_keeps_one_library() {
+    let (mut a, mut b, mut c) = two_parts();
+    a.fork(DETAIL);
+    a.switch(MAIN);
+    a.use_material(E1, "Steel", 7850);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+
+    let mut copy = a.copy_project("D");
+    copy.switch(DETAIL);
+    assert!(
+        !copy.state(DETAIL).data.contains_key(&copy.library()),
+        "Detail was forked before the library"
+    );
+    copy.use_material(E2, "PLA", 1240);
+    copy.switch(MAIN);
+    copy.merge(DETAIL);
+    let state = copy.state(MAIN);
+    assert_eq!(libraries(&state).len(), 1, "{:?}", libraries(&state));
+    let lib = copy.library();
+    assert_eq!(state.number(&lib, "Steel.density"), Some(7850));
+    assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
+}
+
+fn branch_names(peer: &Peer, branch: &str) -> Vec<(String, Value)> {
+    peer.state(branch).data[&peer.branch_list()]
+        .fields
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+#[test]
+fn the_branch_list_shows_every_branch_on_every_branch() {
+    let (mut a, mut b, mut c) = three_peers();
+    a.fork(DETAIL);
+    b.fork(REVIEW);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_converged(&[&a, &b, &c]);
+    let want = vec![
+        (DETAIL.to_string(), Value::Text(MAIN.into())),
+        (REVIEW.to_string(), Value::Text(MAIN.into())),
+    ];
+    for branch in [MAIN, DETAIL, REVIEW] {
+        assert_eq!(
+            branch_names(&c, branch),
+            want,
+            "one list on {branch}, though Detail and Review were made apart"
+        );
+    }
+    assert!(c.items(MAIN).is_empty());
+}
+
+#[test]
+fn the_fork_is_outside_the_undo_of_its_branch() {
+    let (mut a, mut b, mut c) = three_peers();
+    a.fork(DETAIL);
+    a.set_num(E1, DEPTH, 8);
+    a.undo(Some(E1));
+    a.undo(None);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_converged(&[&a, &b, &c]);
+    assert_eq!(
+        c.num(DETAIL, E1, DEPTH),
+        Some(5),
+        "the next project Undo on a new branch does not empty it"
+    );
+    assert!(c.state(DETAIL).documents.contains_key(PART));
+    assert_eq!(branch_names(&c, MAIN).len(), 1);
+}
+
+#[test]
+fn the_open_branch_is_user_state_of_each_user_on_every_branch() {
+    let (mut a, mut b, mut c) = three_peers();
+    a.fork(DETAIL);
+    let list = a.branch_list();
+    a.user_state(&list, OPEN, Value::Text(DETAIL.into()));
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    b.user_state(&list, OPEN, Value::Text(MAIN.into()));
+    a.set_num(E1, DEPTH, 8);
+    a.undo(Some(E1));
+    a.undo(None);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_converged(&[&a, &b, &c]);
+    for branch in [MAIN, DETAIL] {
+        assert_eq!(
+            c.user_value(branch, "A", &list, OPEN),
+            Some(Value::Text(DETAIL.into())),
+            "A's open branch reads the same on {branch} and outlives A's Undo"
+        );
+        assert_eq!(
+            c.user_value(branch, "B", &list, OPEN),
+            Some(Value::Text(MAIN.into()))
+        );
+    }
+    assert!(c.items(MAIN).is_empty() && c.items(DETAIL).is_empty());
+}
+
+fn lists(state: &State) -> Vec<&String> {
+    state
+        .data
+        .iter()
+        .filter(|(_, d)| d.module == "branches")
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The roots the sessions of `p`'s log recorded.
+fn roots(p: &Peer) -> std::collections::BTreeSet<String> {
+    p.log()
+        .entries()
+        .filter_map(|e| match &e.payload {
+            Payload::NewSession { root: Some(r), .. } => Some(r.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An old file on three devices, each continued by an old build apart and upgraded apart, using
+/// a material and creating a branch, and a guest with nothing: every order of first deliveries
+/// before a full exchange ends with one root and one library.
+#[test]
+fn an_old_file_on_three_devices_and_a_guest_share_one_root_in_every_order() {
+    let mut base = Peer::new("O");
+    base.legacy = true;
+    base.create_part(PART, E1);
+    base.set_num(E1, DEPTH, 5);
+    let mut peers: Vec<Peer> = ["A", "B", "C"]
+        .iter()
+        .map(|n| base.copy_project(n))
+        .collect();
+    for (i, (d, depth)) in peers.iter_mut().zip([6, 7, 8]).enumerate() {
+        d.set_num(E1, DEPTH, depth);
+        assert!(d.upgrade().is_empty(), "an old build wrote it");
+        d.use_material(E1, &format!("M{i}"), 1000 + depth);
+        d.fork(&format!("branch {i}"));
+        d.switch(MAIN);
+    }
+    peers.push(Peer::join("G", &peers[0]));
+    for order in crate::support::permutations(&[0usize, 1, 2, 3]) {
+        let mut ps = peers.clone();
+        for w in order.windows(2) {
+            let from = ps[w[0]].clone();
+            send(&from, &mut ps[w[1]]);
+        }
+        let mut refs: Vec<&mut Peer> = ps.iter_mut().collect();
+        sync_all(&mut refs);
+        let s = assert_converged(&ps.iter().collect::<Vec<_>>());
+        assert_eq!(libraries(&s.states[MAIN]).len(), 1, "order {order:?}");
+        assert_eq!(roots(&ps[0]).len(), 1, "order {order:?}");
+    }
+}
+
+/// Every peer derives one library holding both definitions and one branch list naming both
+/// branches, on every branch.
+fn assert_one_library_and_one_list(peers: &[&Peer], branches: &[&str]) {
+    assert_converged(peers);
+    let p = peers[0];
+    let lib = p.library();
+    for branch in [MAIN].iter().chain(branches) {
+        let state = p.state(branch);
+        assert_eq!(libraries(&state), vec![&lib], "on {branch}");
+        assert_eq!(lists(&state), vec![&p.branch_list()], "on {branch}");
+        let names: Vec<&String> = state.data[&p.branch_list()].fields.keys().collect();
+        assert_eq!(names, branches.to_vec(), "on {branch}");
+    }
+    let state = p.state(MAIN);
+    assert_eq!(state.number(&lib, "Steel.density"), Some(7850));
+    assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
+}
+
+#[test]
+fn copies_of_an_empty_project_share_one_library_and_one_branch_list() {
+    // The app saves a new project with an empty log. B is a copy of that file, C joins before
+    // the first edit: each starts its own first entry.
+    let mut a = Peer::new("A");
+    let mut b = a.copy_project("B");
+    let mut c = Peer::new("C");
+    a.create_part(PART, E1);
+    a.use_material(E1, "Steel", 7850);
+    a.fork(DETAIL);
+    a.switch(MAIN);
+    b.create_part(PART_B, E2);
+    b.use_material(E2, "PLA", 1240);
+    b.fork(REVIEW);
+    b.switch(MAIN);
+    c.user_state("camera", "zoom", Value::Num(2));
+    assert_eq!(a.library(), b.library(), "derived before they meet");
+    for p in [&a, &b, &c] {
+        let first = p.log().entries().next().expect("a first entry");
+        assert!(
+            matches!(&first.payload, Payload::NewSession { root: Some(r), .. } if r == "P"),
+            "each first entry records the project id"
+        );
+    }
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_one_library_and_one_list(&[&a, &b, &c], &[DETAIL, REVIEW]);
+    assert_eq!(
+        a.log()
+            .entries()
+            .filter(|e| matches!(e.payload, Payload::NewSession { root: Some(_), .. }))
+            .count(),
+        3,
+        "a session records the root only when its history holds none"
+    );
+}
+
+#[test]
+fn old_copies_of_an_empty_project_continued_apart_share_one_root() {
+    let mut a = Peer::new("A");
+    a.legacy = true;
+    let mut b = a.copy_project("B");
+    a.create_part(PART, E1);
+    b.create_part(PART_B, E2);
+    assert_ne!(
+        a.log().entries().next().map(|e| &e.key),
+        b.log().entries().next().map(|e| &e.key),
+        "two first entries"
+    );
+    assert!(a.upgrade().is_empty(), "an old build wrote it");
+    assert!(b.upgrade().is_empty(), "an old build wrote it");
+    a.use_material(E1, "Steel", 7850);
+    a.fork(DETAIL);
+    a.switch(MAIN);
+    b.use_material(E2, "PLA", 1240);
+    b.fork(REVIEW);
+    b.switch(MAIN);
+    let mut c = Peer::new("C");
+    send(&b, &mut c);
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    assert_one_library_and_one_list(&[&a, &b, &c], &[DETAIL, REVIEW]);
+}
+
+#[test]
+fn a_copy_under_a_new_project_id_keeps_the_root_its_log_holds() {
+    let (mut a, _, _) = two_parts();
+    a.use_material(E1, "Steel", 7850);
+    let lib = a.library();
+    let mut d = a.as_new_project("D", "Q");
+    assert_eq!(
+        d.library(),
+        lib,
+        "the root is the one recorded, not the new id"
+    );
+    d.fork(DETAIL);
+    d.use_material(E2, "PLA", 1240);
+    d.switch(MAIN);
+    d.merge(DETAIL);
+    assert_eq!(libraries(&d.state(MAIN)), vec![&lib]);
+
+    let empty = Peer::in_project("E", "R");
+    let mut f = empty.as_new_project("F", "S");
+    f.create_part(PART, E1);
+    assert_eq!(
+        f.root(),
+        "S",
+        "a copy made before any root was recorded gets its own"
+    );
+}
+
+#[test]
+fn two_examples_from_one_bundled_log_get_their_own_roots() {
+    let mut bundle = Peer::new("bundle");
+    bundle.legacy = true;
+    bundle.create_part(PART, E1);
+    bundle.set_num(E1, DEPTH, 5);
+    let mut one = bundle.as_new_project("U", "example of U");
+    let mut two = bundle.as_new_project("V", "example of V");
+    for p in [&mut one, &mut two] {
+        assert!(p.upgrade().is_empty(), "the bundled log is old");
+        p.use_material(E1, "Steel", 7850);
+    }
+    assert_ne!(one.library(), two.library());
+    let mut laptop = one.copy_project("U2");
+    laptop.use_material(E1, "PLA", 1240);
+    assert_eq!(
+        laptop.library(),
+        one.library(),
+        "a copy of one example is that project"
+    );
+}
+
+#[test]
+fn entries_pass_only_between_peers_of_one_project_id() {
+    // D is a copy of A's empty project under the new id Q, as the example is made.
+    let a0 = Peer::in_project("A", "P");
+    let mut d = a0.as_new_project("D", "Q");
+    let mut a = a0;
+    a.create_part(PART, E1);
+    a.use_material(E1, "Steel", 7850);
+    d.create_part(PART_B, E2);
+    d.use_material(E2, "PLA", 1240);
+    let mut c = Peer::in_project("C", "P");
+    let got = send(&d, &mut c);
+    assert!(got.other_project, "the connection is refused");
+    assert_eq!(c.log().len(), 0, "and passes nothing");
+    sync_all(&mut [&mut d, &mut c]);
+    assert_eq!(c.log().len(), 0);
+    send(&a, &mut c);
+    c.use_material(E1, "ABS", 1050);
+    let state = c.state(MAIN);
+    assert_eq!(libraries(&state), vec![&a.library()]);
+    assert_eq!(state.number(&a.library(), "ABS.density"), Some(1050));
+    assert_ne!(d.library(), a.library(), "Q is another project");
+}
+
+#[test]
+fn a_guest_takes_the_hosts_project_id_before_writing() {
+    let mut host = Peer::in_project("H", "P");
+    let mut guest = Peer::join("G", &host);
+    guest.user_state("camera", "zoom", Value::Num(2));
+    host.create_part(PART, E1);
+    host.use_material(E1, "Steel", 7850);
+    guest.create_part(PART_B, E2);
+    guest.use_material(E2, "PLA", 1240);
+    sync_all(&mut [&mut host, &mut guest]);
+    assert_converged(&[&host, &guest]);
+    assert_eq!(libraries(&host.state(MAIN)), vec![&host.library()]);
+    assert_eq!(guest.library(), host.library());
+}
