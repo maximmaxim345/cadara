@@ -301,6 +301,26 @@ impl WalkState<'_> {
         });
     }
 
+    /// Warns of picked edges the feature left as they are.
+    fn warn_of_result(&mut self, step: Uuid, chosen: &[Edge], feature: EdgeFeature) {
+        let smooth = chosen
+            .iter()
+            .filter(|e| self.body.is_smooth_edge(e))
+            .count();
+        if smooth > 0 {
+            self.warnings.push(StepWarning {
+                step,
+                message: if smooth == 1 {
+                    "1 picked edge joins its faces smoothly and stays as it is.".into()
+                } else {
+                    format!("{smooth} picked edges join their faces smoothly and stay as they are.")
+                },
+                accept: None,
+                pick_again: Some(feature.smooth_edge_error()),
+            });
+        }
+    }
+
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
     /// `picks` holds the place in the pick list of each chosen edge.
     fn apply_edge_feature(
@@ -343,22 +363,7 @@ impl WalkState<'_> {
         }
         let result = built.expect("a failed build returned above");
         let history = builder.into_history();
-        let smooth = chosen
-            .iter()
-            .filter(|e| self.body.is_smooth_edge(e))
-            .count();
-        if smooth > 0 {
-            self.warnings.push(StepWarning {
-                step,
-                message: if smooth == 1 {
-                    "1 picked edge joins its faces smoothly and stays as it is.".into()
-                } else {
-                    format!("{smooth} picked edges join their faces smoothly and stay as they are.")
-                },
-                accept: None,
-                pick_again: Some(feature.smooth_edge_error()),
-            });
-        }
+        self.warn_of_result(step, chosen, feature);
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()
