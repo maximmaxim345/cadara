@@ -18,7 +18,7 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Not in 0.1: editing in place with the rest of the assembly dimmed (right
-after 0.1, only its interfaces are built now), flexible sub-assemblies,
+after 0.1, only its interfaces are built now, `edit-in-place.md`), flexible sub-assemblies,
 drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
@@ -651,16 +651,23 @@ pub struct Embedding { pub placement: Isometry3<f64>, pub mode: DrawMode }
 pub enum DrawMode { Normal, Dimmed }
 ```
 
-- Editing in place is a tab whose `host` is set: the host assembly's
-  plugins draw with `DrawMode::Dimmed` and with the edited instance hidden
-  (through the host's session, like any hidden instance), the
-  part workspace's plugins draw its model at the instance's placement
-  (`Embedding.placement`), and the toolbar and panels come from the part
-  workspace with "Back to Table" in the shell's title box. The host's
-  workspace state stays in the tab, so leaving returns to the assembly as it
-  was.
-- In place, the host's instance of the edited data shows the `shown` build,
-  so the rest of the assembly sees the open draft.
+- What editing in place does for the user is in `edit-in-place.md`. It
+  is a tab whose `host` is set: the host assembly's plugins draw with
+  `DrawMode::Dimmed`, with the edited instance hidden through the host's
+  session. The part workspace's plugins draw the edited data's `shown`
+  build at the instance's placement (`Embedding.placement`), the shell's
+  title box carries Back, and the host's workspace state stays in the
+  tab for Back.
+- A `shown` build stops at the open draft's step (`Plan::drafted`), so it
+  can't stand in for the other placements or for the joints: with Leg's
+  first sketch open it holds no Extrude. While a draft is open in place
+  the cache builds the edited data a third way, the draft spliced in and
+  every step built to the end, once with the part's own values and once
+  per distinct set of effective overrides among its instances, keyed as
+  `Build::Overridden` keys them so equal overrides share one. The host's
+  build places every instance of the edited data, the edited one too,
+  from those, and solves its joints on them (`edit-in-place.md` section
+  3.1).
 - In 0.1 every plugin takes an `Embedding` (identity, `Normal`), `Tab.host`
   exists and is always `None`. `Dimmed` may draw like `Normal` until editing
   in place lands.
