@@ -413,6 +413,8 @@ field has the focus and the one typed into
 sketch pattern dialog `key Escape` puts back the number typed into, `key
 Tab` moves typing to its next number and `key Enter` keeps the typed value
 or, with nothing typed, accepts the pattern.
+While a sketch is open `dump` logs the text of its dialog's Offset field
+(`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
 

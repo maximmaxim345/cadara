@@ -201,7 +201,7 @@ impl PartWorkspace {
     }
 
     /// The drafted sketch's offset as its field shows it untyped: its expression, else its value.
-    fn offset_text(cx: &ViewCx<'_>) -> Option<String> {
+    pub(crate) fn offset_text(cx: &ViewCx<'_>) -> Option<String> {
         let step = &Self::draft(cx)?.item;
         let ModelingOperation::Sketch(sketch) = &step.operation else {
             return None;
