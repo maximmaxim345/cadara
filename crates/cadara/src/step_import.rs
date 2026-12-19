@@ -1,8 +1,7 @@
 //! Importing STEP files as new documents of a project.
 
-mod document;
-
 use crate::{App, Message};
+use model_io::step_import;
 use project::FolderPath;
 use std::path::Path;
 
@@ -43,7 +42,7 @@ impl App {
     ) {
         let mut created = None;
         let result = self.edit_project(path, None, |view, cb| {
-            created = Some(document::add_document(view, cb, folder, file, bytes)?);
+            created = Some(step_import::add_document(view, cb, folder, file, bytes)?);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
