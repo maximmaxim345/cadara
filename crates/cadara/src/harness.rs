@@ -1002,6 +1002,13 @@ impl ShellHarness {
         );
     }
 
+    /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
+    pub fn key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            self.event(&event);
+        }
+    }
+
     /// Lays the shell out in a window of `width` by `height`.
     pub fn resize(&mut self, width: f32, height: f32) {
         self.event(&iced::Event::Window(iced::window::Event::Resized(
@@ -1036,6 +1043,108 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Runs the debug driver's `msg NAME` of the workspace on screen, as the shell runs a name
+    /// it has no message of, then what its task sends at once, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the workspace on screen has no message of that name.
+    pub fn workspace_msg(&mut self, name: &str) {
+        let (head, arg) = name.split_once(':').unwrap_or((name, ""));
+        let task = self
+            .app
+            .with_workspace(|workspace, lend| workspace.debug_message(lend, head, arg))
+            .flatten()
+            .unwrap_or_else(|| panic!("the workspace on screen has no message `{name}`"));
+        let _ = self.app.refresh();
+        self.run_task(task.map(crate::Message::Workspace));
+        self.frame();
+    }
+
+    /// The name of the kind of the tab on screen, like `Part`, `None` on the Projects page.
+    #[must_use]
+    pub fn tab_kind(&self) -> Option<&'static str> {
+        (self.app.active_tab == crate::home::ActiveTab::Document)
+            .then(|| self.app.tab())
+            .flatten()
+            .map(|tab| tab.workspace.kind().label())
+    }
+
+    /// The lines the debug driver's `dump` logs for the workspace of the tab on screen.
+    #[must_use]
+    pub fn dump(&self) -> Vec<String> {
+        self.app
+            .shown_workspace()
+            .map_or_default(|(workspace, show)| workspace.debug_dump(show, "dump"))
+    }
+
+    /// Clicks the middle of the text `label` where the window shows it, runs the messages the
+    /// click sends and what their tasks send at once, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn click_text(&mut self, label: &str) {
+        use iced::mouse::{Button, Event};
+        let mut renderer = iced::futures::executor::block_on(
+            <iced::Renderer as iced::advanced::renderer::Headless>::new(
+                iced::Font::DEFAULT,
+                iced::Pixels(16.0),
+                Some("tiny-skia"),
+            ),
+        )
+        .expect("tiny-skia renders headless");
+        let mut messages = Vec::new();
+        {
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let mut find = FindText { label, found: None };
+            ui.operate(&renderer, &mut find);
+            let at = find
+                .found
+                .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+                .center();
+            let events = [
+                Event::CursorMoved { position: at },
+                Event::ButtonPressed(Button::Left),
+                Event::ButtonReleased(Button::Left),
+            ]
+            .map(iced::Event::Mouse);
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        for message in messages {
+            self.run(message);
+        }
+        self.frame();
+    }
+
+    /// Runs `message` and the messages its task sends without waiting.
+    fn run(&mut self, message: crate::Message) {
+        let task = self.app.update(message);
+        self.run_task(task);
+    }
+
+    /// Runs the messages `task` sends without waiting.
+    fn run_task(&mut self, task: iced::Task<crate::Message>) {
+        use iced::futures::{FutureExt, StreamExt};
+        let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+            return;
+        };
+        while let Some(Some(action)) = stream.next().now_or_never() {
+            if let iced_runtime::Action::Output(message) = action {
+                self.run(message);
+            }
+        }
+    }
+
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without
     /// a tab.
     #[must_use]
@@ -1046,6 +1155,24 @@ impl ShellHarness {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|state| state.inbox.touch_density)
+    }
+}
+
+/// Finds the bounds of the first text reading `label`.
+struct FindText<'a> {
+    label: &'a str,
+    found: Option<iced::Rectangle>,
+}
+
+impl iced::advanced::widget::Operation for FindText<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        if self.found.is_none() && text == self.label {
+            self.found = Some(bounds);
+        }
     }
 }
 
