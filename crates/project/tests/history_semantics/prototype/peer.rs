@@ -1,0 +1,678 @@
+//! An in memory peer: it writes entries with what it had seen, and receives entries in any order.
+
+use super::entry::{
+    Branch, Cut, DataId, Entry, Key, Op, Payload, Sid, Value, LOCAL, MAIN, PROJECT,
+};
+use super::log::{Log, State};
+use super::review::Item;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// The history a merge review showed, which accepting it takes.
+#[derive(Clone, Debug)]
+pub struct Review {
+    pub from: Branch,
+    pub heads: Vec<Key>,
+}
+
+/// An explicit choice for a review item.
+#[derive(Clone, Debug)]
+pub enum Choice {
+    Keep,
+    Take(Key),
+    Value(Value),
+}
+
+/// What one delivery did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Received {
+    /// The peers hold different project ids, so the connection passed nothing.
+    pub other_project: bool,
+    pub exposed: usize,
+    pub duplicates: usize,
+    pub refused: usize,
+}
+
+/// Everything a peer shows, for comparing peers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub entries: Vec<Entry>,
+    pub held: usize,
+    pub states: BTreeMap<Branch, State>,
+    pub items: BTreeMap<Branch, Vec<Item>>,
+}
+
+#[derive(Clone)]
+pub struct Peer {
+    pub name: String,
+    /// The id of the project this peer has open, as its file body holds it.
+    project: String,
+    branch: Branch,
+    session: Option<Sid>,
+    sessions_made: usize,
+    clock: u64,
+    /// Writes entries as a build before the seen field did.
+    pub legacy: bool,
+    log: Log,
+    heads: BTreeSet<Key>,
+    held: BTreeMap<Key, Entry>,
+    /// Entries refused on receipt, kept so a second delivery is neither asked for nor reported.
+    refused: BTreeMap<Key, Entry>,
+    /// The refused keys in the order they were reported, each once.
+    reports: Vec<Key>,
+}
+
+impl Peer {
+    /// A peer of the project `PROJECT` with nothing received yet.
+    pub fn new(name: &str) -> Self {
+        Self::in_project(name, PROJECT)
+    }
+
+    /// A peer of the project `project` with nothing received yet: its creator, or a device that
+    /// opens a copy of its empty file.
+    pub fn in_project(name: &str, project: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            project: project.to_string(),
+            branch: MAIN.to_string(),
+            session: None,
+            sessions_made: 0,
+            clock: 0,
+            legacy: false,
+            log: Log::default(),
+            heads: BTreeSet::new(),
+            held: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            reports: Vec::new(),
+        }
+    }
+
+    /// A guest joining `host`'s project: its local project takes the host's project id before it
+    /// writes anything.
+    pub fn join(name: &str, host: &Self) -> Self {
+        Self::in_project(name, &host.project)
+    }
+
+    /// A copy of the project file opened by `name`, with the same log and the same project id,
+    /// as a Finder copy, a `.cadara` export imported elsewhere or a second device has it.
+    pub fn copy_project(&self, name: &str) -> Self {
+        let mut copy = self.clone();
+        copy.name = name.to_string();
+        copy.session = None;
+        copy.sessions_made = 0;
+        copy
+    }
+
+    /// A copy of the project with the same log under the new project id `project`, as
+    /// `Project::as_new_project` makes the example, and Duplicate of a project and the local copy
+    /// of refused work would.
+    pub fn as_new_project(&self, name: &str, project: &str) -> Self {
+        let mut copy = self.copy_project(name);
+        copy.project = project.to_string();
+        copy
+    }
+
+    /// The root this peer derives fixed ids from: the one its history holds, else its own
+    /// project id, which its next session start records.
+    pub fn root(&self) -> String {
+        self.log
+            .root()
+            .cloned()
+            .unwrap_or_else(|| self.project.clone())
+    }
+
+    pub const fn log(&self) -> &Log {
+        &self.log
+    }
+
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+
+    pub const fn clock(&self) -> u64 {
+        self.clock
+    }
+
+    /// Unrelated work that raised the clock.
+    pub fn tick_to(&mut self, clock: u64) {
+        self.clock = self.clock.max(clock);
+    }
+
+    /// Opens `branch`. The next entry starts a session on it.
+    pub fn switch(&mut self, branch: &str) {
+        self.branch = branch.to_string();
+        self.session = None;
+    }
+
+    pub fn heads(&self) -> Vec<Key> {
+        self.heads.iter().cloned().collect()
+    }
+
+    /// Starts the session of the open branch now, if none is open.
+    pub fn open_session(&mut self) -> Sid {
+        if let Some(s) = &self.session {
+            return s.clone();
+        }
+        self.sessions_made += 1;
+        let s = if self.sessions_made == 1 {
+            self.name.clone()
+        } else {
+            format!("{}{}", self.name, self.sessions_made)
+        };
+        self.session = Some(s.clone());
+        let root = (!self.legacy && self.log.root().is_none()).then(|| self.project.clone());
+        let user = if self.legacy {
+            LOCAL.to_string()
+        } else {
+            self.name.clone()
+        };
+        self.write_entry(
+            &s,
+            None,
+            Payload::NewSession {
+                user,
+                branch: self.branch.clone(),
+                root,
+            },
+        );
+        s
+    }
+
+    fn write(&mut self, scope: Option<&str>, payload: Payload) -> Key {
+        let session = self.open_session();
+        self.write_entry(&session, scope, payload)
+    }
+
+    fn write_entry(&mut self, session: &str, scope: Option<&str>, payload: Payload) -> Key {
+        let key = Key::new(self.clock, session);
+        let entry = Entry {
+            key: key.clone(),
+            scope: scope.map(str::to_string),
+            seen: (!self.legacy).then(|| self.heads()),
+            payload,
+        };
+        self.expose(entry);
+        key
+    }
+
+    fn expose(&mut self, entry: Entry) {
+        let key = entry.key.clone();
+        self.log.insert(entry);
+        let history = self.log.history(&key);
+        self.heads.retain(|h| !history.contains(h));
+        self.heads.insert(key.clone());
+        self.clock = self.clock.max(key.clock + 1);
+    }
+
+    pub fn change(&mut self, scope: Option<&str>, ops: Vec<Op>) -> Key {
+        self.write(scope, Payload::Changes(ops))
+    }
+
+    pub fn set(&mut self, data: &str, field: &str, value: Value) -> Key {
+        self.change(
+            Some(data),
+            vec![Op::Set {
+                data: data.to_string(),
+                field: field.to_string(),
+                value,
+            }],
+        )
+    }
+
+    pub fn set_num(&mut self, data: &str, field: &str, n: i64) -> Key {
+        self.set(data, field, Value::Num(n))
+    }
+
+    pub fn add(&mut self, data: &str, field: &str, amount: i64) -> Key {
+        self.change(
+            Some(data),
+            vec![Op::Add {
+                data: data.to_string(),
+                field: field.to_string(),
+                amount,
+            }],
+        )
+    }
+
+    pub fn undo(&mut self, scope: Option<&str>) -> Key {
+        self.write(scope, Payload::Undo)
+    }
+
+    pub fn redo(&mut self, scope: Option<&str>) -> Key {
+        self.write(scope, Payload::Redo)
+    }
+
+    /// A document with one data of the modeling module as its primary.
+    pub fn create_part(&mut self, doc: &str, data: &str) -> Key {
+        self.change(
+            None,
+            vec![
+                Op::CreateDocument {
+                    doc: doc.to_string(),
+                    path: format!("/{doc}"),
+                    primary: data.to_string(),
+                },
+                Op::CreateData {
+                    id: data.to_string(),
+                    module: "modeling".to_string(),
+                    owner: Some(doc.to_string()),
+                },
+            ],
+        )
+    }
+
+    pub fn review(&self, from: &str) -> Review {
+        Review {
+            from: from.to_string(),
+            heads: self.heads(),
+        }
+    }
+
+    /// Accepts a review into the open branch.
+    pub fn accept(&mut self, review: &Review) -> Key {
+        let taken = (!self.legacy).then(|| review.heads.clone());
+        self.write(
+            None,
+            Payload::Merge {
+                from: review.from.clone(),
+                into: self.branch.clone(),
+                taken,
+            },
+        )
+    }
+
+    pub fn merge(&mut self, from: &str) -> Key {
+        let review = self.review(from);
+        self.accept(&review)
+    }
+
+    pub fn choose(&mut self, item: &Item, choice: Choice) -> Key {
+        let value = match choice {
+            Choice::Keep => item.current.clone().expect("the field has a value"),
+            Choice::Take(key) => item
+                .alternatives
+                .iter()
+                .find(|(k, _)| *k == key)
+                .expect("an alternative of the item")
+                .1
+                .clone(),
+            Choice::Value(v) => v,
+        };
+        self.change(
+            Some(&item.data.clone()),
+            vec![Op::Resolve {
+                data: item.data.clone(),
+                field: item.field.clone(),
+                settles: item.keys.clone(),
+                value,
+            }],
+        )
+    }
+
+    /// The fixed id of the project's material library.
+    pub fn library(&self) -> DataId {
+        Log::fixed_id(&self.root(), "material library", None)
+    }
+
+    /// The fixed id of the project's branch list.
+    pub fn branch_list(&self) -> DataId {
+        Log::fixed_id(&self.root(), "branch list", None)
+    }
+
+    /// Creates `branch` from the open branch and opens it: its line in the branch list, then the
+    /// fork, both in the branch list's scope, which no tab undoes.
+    pub fn fork(&mut self, branch: &str) -> Key {
+        let parent = self.branch.clone();
+        let list = self.branch_list();
+        let exists = self.state(&parent).data.contains_key(&list);
+        self.switch(branch);
+        let mut ops = Vec::new();
+        if !exists {
+            ops.push(Op::EnsureData {
+                id: list.clone(),
+                module: "branches".to_string(),
+                owner: None,
+                purpose: "branch list".to_string(),
+            });
+        }
+        ops.push(Op::Set {
+            data: list.clone(),
+            field: branch.to_string(),
+            value: Value::Text(parent.clone()),
+        });
+        self.change(Some(&list), ops);
+        let taken = self.heads();
+        self.write(
+            Some(&list),
+            Payload::Merge {
+                from: parent,
+                into: branch.to_string(),
+                taken: Some(taken),
+            },
+        )
+    }
+
+    /// Writes user state: `field` of `data` for this peer's user.
+    pub fn user_state(&mut self, data: &str, field: &str, value: Value) -> Key {
+        self.write(
+            None,
+            Payload::UserState(vec![Op::Set {
+                data: data.to_string(),
+                field: field.to_string(),
+                value,
+            }]),
+        )
+    }
+
+    /// Writes user state changes of this peer's user, such as hiding a part (`Op::Record`),
+    /// showing it again (`Op::Forget`) or setting a step back to its default (`Op::Unset`).
+    pub fn user_ops(&mut self, ops: Vec<Op>) -> Key {
+        self.write(None, Payload::UserState(ops))
+    }
+
+    /// The user state `branch` shows to `viewer`: every change written as `LOCAL`, then the
+    /// viewer's own, each in key order.
+    pub fn user_value(&self, branch: &str, viewer: &str, data: &str, field: &str) -> Option<Value> {
+        self.state(branch)
+            .data
+            .get(data)?
+            .user_view(viewer)
+            .remove(field)
+    }
+
+    /// Assigns a built in material to `part`, adding the library and the definition first in an
+    /// entry of the library's scope. Returns the key of the assignment.
+    pub fn use_material(&mut self, part: &str, material: &str, density: i64) -> Key {
+        let lib = self.library();
+        let state = self.state(&self.branch.clone());
+        let field = format!("{material}.density");
+        let mut ops = Vec::new();
+        if !state.data.contains_key(&lib) {
+            ops.push(Op::EnsureData {
+                id: lib.clone(),
+                module: "materials".to_string(),
+                owner: None,
+                purpose: "material library".to_string(),
+            });
+        }
+        if state.value(&lib, &field).is_none() {
+            ops.push(Op::Set {
+                data: lib.clone(),
+                field,
+                value: Value::Num(density),
+            });
+        }
+        if !ops.is_empty() {
+            self.change(Some(&lib), ops);
+        }
+        self.set(part, "material", Value::Text(material.to_string()))
+    }
+
+    /// Duplicates `source` of the open branch as `doc`, giving each owned data the id `<old>@<doc>`.
+    pub fn duplicate(&mut self, source: &str, doc: &str, path: &str) -> Key {
+        let state = self.state(&self.branch.clone());
+        let map = state.documents[source]
+            .data
+            .iter()
+            .map(|id| (id.clone(), format!("{id}@{doc}")))
+            .collect();
+        let taken = self.heads();
+        self.change(
+            None,
+            vec![Op::Duplicate {
+                source: source.to_string(),
+                branch: self.branch.clone(),
+                taken,
+                doc: doc.to_string(),
+                path: path.to_string(),
+                map,
+            }],
+        )
+    }
+
+    /// Pins `pin` to the fields of `source` on `branch` as this peer has them now.
+    pub fn pin(&mut self, pin: &str, source: &str, branch: &str) -> Key {
+        let taken = self.heads();
+        self.change(
+            Some(pin),
+            vec![Op::Pin {
+                pin: pin.to_string(),
+                source: source.to_string(),
+                branch: branch.to_string(),
+                taken,
+            }],
+        )
+    }
+
+    pub fn state(&self, branch: &str) -> Rc<State> {
+        self.log.state(branch, &self.log.full_cut())
+    }
+
+    pub fn state_at(&self, branch: &str, cut: &Cut) -> Rc<State> {
+        self.log.state(branch, cut)
+    }
+
+    /// The number `branch` shows for a field.
+    pub fn num(&self, branch: &str, data: &str, field: &str) -> Option<i64> {
+        self.state(branch).number(data, field)
+    }
+
+    pub fn items(&self, branch: &str) -> Vec<Item> {
+        self.log.items(branch, &self.log.full_cut())
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        self.log.entries().cloned().collect()
+    }
+
+    pub fn entry(&self, key: &Key) -> Entry {
+        self.log.get(key).expect("an exposed entry").clone()
+    }
+
+    /// The entries `self` has exposed and `other` holds in neither its log nor aside and has not
+    /// refused: a summary of what a peer holds lists what it refused.
+    pub fn missing_in(&self, other: &Self) -> Vec<Entry> {
+        self.log
+            .entries()
+            .filter(|e| {
+                !other.log.contains(&e.key)
+                    && !other.held.contains_key(&e.key)
+                    && !other.refused.contains_key(&e.key)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn held(&self) -> usize {
+        self.held.len()
+    }
+
+    /// The entries waiting aside.
+    pub fn held_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.held.values()
+    }
+
+    /// The entries this peer refused, each reported once, in the order it refused them.
+    pub fn refused(&self) -> &[Key] {
+        &self.reports
+    }
+
+    /// The entries still waiting aside, which a peer reports once an exchange left nothing
+    /// missing: each waits for a refused entry or for one no peer sent.
+    pub fn waiting(&self) -> Vec<Key> {
+        self.held.keys().cloned().collect()
+    }
+
+    /// A writer that skips the checks of its own entries, as a faulty build would: `entry` is
+    /// exposed as it is.
+    pub fn write_unchecked(&mut self, entry: Entry) {
+        self.expose(entry);
+    }
+
+    /// Opens the log as a build with these fields, which starts a new session. Returns the old
+    /// sessions that do not start with their `NewSession` at their lowest clock and go on at
+    /// consecutive clocks, reported once: the device keeps working on the file, and other peers
+    /// hold the entries after the gap aside, since the clock rule of receiving relies on it.
+    pub fn upgrade(&mut self) -> Vec<Sid> {
+        self.legacy = false;
+        self.session = None;
+        self.log.gapped_old_sessions()
+    }
+
+    /// Whether `e` can be exposed now. An entry waits until every head of its history is exposed.
+    /// An entry written before the seen field waits for the entry one clock below it in its
+    /// session, unless it starts the session: every build before these fields wrote a session's
+    /// entries at consecutive clocks and never merged logs.
+    fn ready(&self, e: &Entry) -> bool {
+        match &e.seen {
+            Some(heads) => heads.iter().all(|h| self.log.contains(h)),
+            None => {
+                matches!(e.payload, Payload::NewSession { .. })
+                    || e.key.clock.checked_sub(1).is_some_and(|c| {
+                        self.log.contains(&Key {
+                            clock: c,
+                            session: e.key.session.clone(),
+                        })
+                    })
+            }
+        }
+    }
+
+    /// Whether `e`, ready to be exposed, is refused: a `taken` reaching outside its history.
+    fn refuse_when_ready(&self, e: &Entry) -> bool {
+        let takes: Vec<&Vec<Key>> = match &e.payload {
+            Payload::Merge {
+                taken: Some(taken), ..
+            } => vec![taken],
+            Payload::Changes(ops) => ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::Pin { taken, .. } | Op::Duplicate { taken, .. } => Some(taken),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        !takes.is_empty() && {
+            let history = self.log.closure(e.seen.as_deref().unwrap_or_default());
+            takes
+                .iter()
+                .any(|taken| taken.iter().any(|h| !history.contains(h)))
+        }
+    }
+
+    fn refuse(&mut self, e: &Entry) {
+        self.refused.insert(e.key.clone(), e.clone());
+        self.report(&e.key);
+    }
+
+    /// Reports a refused key once.
+    fn report(&mut self, key: &Key) {
+        if !self.reports.contains(key) {
+            self.reports.push(key.clone());
+        }
+    }
+
+    /// Receives entries in the order given. An entry with other content at a key this peer holds,
+    /// with a clock not above every head it names or with a `taken` outside its history is
+    /// refused alone, kept and reported once. Other entries wait aside until
+    /// they are ready. Receiving writes nothing.
+    pub fn receive(&mut self, entries: &[Entry]) -> Received {
+        let mut out = Received::default();
+        for e in entries {
+            let below_history = e
+                .seen
+                .as_ref()
+                .is_some_and(|heads| heads.iter().any(|h| h.clock >= e.key.clock));
+            let held = self
+                .log
+                .get(&e.key)
+                .or_else(|| self.held.get(&e.key))
+                .or_else(|| self.refused.get(&e.key));
+            match held {
+                Some(have) if have == e => out.duplicates += 1,
+                Some(_) => {
+                    out.refused += 1;
+                    self.report(&e.key);
+                }
+                None if below_history => {
+                    out.refused += 1;
+                    self.refuse(e);
+                }
+                None => {
+                    self.held.insert(e.key.clone(), e.clone());
+                }
+            }
+        }
+        loop {
+            let ready: Vec<Key> = self
+                .held
+                .values()
+                .filter(|e| self.ready(e))
+                .map(|e| e.key.clone())
+                .collect();
+            if ready.is_empty() {
+                break;
+            }
+            for key in ready {
+                let e = self.held.remove(&key).expect("collected above");
+                if self.refuse_when_ready(&e) {
+                    out.refused += 1;
+                    self.refuse(&e);
+                } else {
+                    self.expose(e);
+                    out.exposed += 1;
+                }
+            }
+        }
+        out
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let cut = self.log.full_cut();
+        let branches = self.log.branches();
+        Snapshot {
+            entries: self.entries(),
+            held: self.held.len(),
+            states: branches
+                .iter()
+                .map(|b| (b.clone(), (*self.log.state(b, &cut)).clone()))
+                .collect(),
+            items: branches
+                .iter()
+                .map(|b| (b.clone(), self.log.items(b, &cut)))
+                .collect(),
+        }
+    }
+}
+
+/// Sends `from` what `to` lacks, once the connection found both on one project id.
+pub fn send(from: &Peer, to: &mut Peer) -> Received {
+    if from.project != to.project {
+        return Received {
+            other_project: true,
+            ..Received::default()
+        };
+    }
+    let missing = from.missing_in(to);
+    to.receive(&missing)
+}
+
+/// Every peer sends every other peer of its project id what it lacks, until nothing moves.
+pub fn sync_all(peers: &mut [&mut Peer]) {
+    loop {
+        let mut moved = 0;
+        for i in 0..peers.len() {
+            for j in 0..peers.len() {
+                if i != j && peers[i].project == peers[j].project {
+                    let missing = peers[i].missing_in(peers[j]);
+                    moved += missing.len();
+                    peers[j].receive(&missing);
+                }
+            }
+        }
+        if moved == 0 {
+            break;
+        }
+    }
+}
