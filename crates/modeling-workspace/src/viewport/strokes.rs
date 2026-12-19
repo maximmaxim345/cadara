@@ -220,6 +220,8 @@ pub struct StrokeRenderer {
     sectioned_bind_group: wgpu::BindGroup,
 }
 
+pub(super) const SHADER: &str = include_str!("stroke.wgsl");
+
 impl StrokeRenderer {
     #[allow(clippy::too_many_lines)]
     pub fn new(
@@ -232,9 +234,7 @@ impl StrokeRenderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("stroke"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "stroke.wgsl"
-            ))),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
         });
         let entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,

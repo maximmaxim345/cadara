@@ -5,3 +5,8 @@ default-filter = "not (test(=coils_on_every_body_are_right_or_fail_cleanly) | te
 [profile.ci]
 fail-fast = false
 slow-timeout = { period = "120s", terminate-after = 10 }
+
+# The GPU tests pass without running where no adapter qualifies. Show their skip notes.
+[[profile.ci.overrides]]
+filter = 'package(modeling-workspace) & binary(ray_tracing)'
+success-output = "final"

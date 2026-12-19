@@ -52,21 +52,21 @@ impl Gpu {
         let Ok(adapter) =
             block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         else {
-            eprintln!("No headless graphics adapter is available.");
+            eprintln!("Skipped: no headless graphics adapter is available.");
             return None;
         };
         let flags = adapter.get_downlevel_capabilities().flags;
         if backends != wgpu::Backends::GL
             && !flags.contains(wgpu::DownlevelFlags::SHADER_F16_IN_F32)
         {
-            eprintln!("The compute adapter lacks half packing in float shaders.");
+            eprintln!("Skipped: the compute adapter lacks half packing in float shaders.");
             return None;
         }
         // iced falls back to downlevel limits, with only four storage buffers per stage.
         if !wgpu::Limits::default().check_limits(&adapter.limits())
             || !flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
         {
-            eprintln!("The adapter lacks the compute limits required for tracing.");
+            eprintln!("Skipped: the adapter lacks the compute limits required for tracing.");
             return None;
         }
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {

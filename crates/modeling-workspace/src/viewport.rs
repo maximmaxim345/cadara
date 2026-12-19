@@ -26,7 +26,7 @@ pub mod point_drag;
 pub mod reference_images;
 mod rendering;
 pub use overlay_layer::AXIS_COLORS;
-pub use rendering::RenderPrimitive;
+pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
 pub mod ruler;
 pub mod scene_nodes;
@@ -41,6 +41,25 @@ pub mod sketch_picks;
 pub mod state;
 mod strokes;
 pub mod value_handle;
+
+/// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
+/// glues them.
+#[doc(hidden)]
+#[must_use]
+pub fn shaders() -> Vec<(&'static str, &'static str)> {
+    overlay_layer::SHADERS
+        .into_iter()
+        .chain([("stroke", strokes::SHADER)])
+        .chain(rendering::SHADERS)
+        .collect()
+}
+
+/// The WGSL modules the ray tracer hands to wgpu, only on a device that passes its support check.
+#[doc(hidden)]
+#[must_use]
+pub fn traced_shaders() -> Vec<(&'static str, &'static str)> {
+    rendering::TRACED_SHADERS.to_vec()
+}
 
 #[derive(Clone, Debug)]
 pub struct ModelingViewportPluginOutput {}

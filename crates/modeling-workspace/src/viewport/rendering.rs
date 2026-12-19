@@ -16,6 +16,16 @@ use rasterizer::Rasterizer;
 use surface::Surface;
 use tracer::Tracer;
 
+/// The modules the rasterizer hands to wgpu, by label.
+pub(super) const SHADERS: [(&str, &str); 1] = [("faces", rasterizer::SHADER)];
+
+/// The modules the tracer hands to wgpu, by label, only on a device it supports.
+pub(super) const TRACED_SHADERS: [(&str, &str); 6] = tracer::SHADERS;
+
+/// The module naga compiles for Metal ray queries on macOS 14 and later.
+#[doc(hidden)]
+pub const RAY_QUERY_SHADER: &str = tracer::RAY_QUERY_SHADER;
+
 #[derive(Debug)]
 pub struct RenderPrimitive {
     /// The surface to draw.

@@ -39,14 +39,16 @@ pub(super) struct Rasterizer {
     cutting: bool,
 }
 
+pub(super) const SHADER: &str = concat!(
+    include_str!("../shader.wgsl"),
+    include_str!("rasterizer/faces.wgsl")
+);
+
 impl Rasterizer {
     pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("faces"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(concat!(
-                include_str!("../shader.wgsl"),
-                include_str!("rasterizer/faces.wgsl")
-            ))),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
         });
         let camera_layout = create_camera_layout(device);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
