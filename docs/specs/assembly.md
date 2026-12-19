@@ -227,6 +227,10 @@ Rules:
   typing to the next number (outlined in `ACCENT`), so letters are
   shortcuts again and a digit types into that number. Enter keeps a typed
   value with the dialog open, Enter with nothing typed accepts it.
+- Text a number of the Insert, Move or Joint dialog refuses, typed into
+  its field or the Offset box, moves the part back to the value the number
+  held before the typing, and Esc in the field puts that value back. The
+  Parameters fields of a placed part keep the last value they took.
 - Once both snaps are picked and no field picks, an arrow on the joint axis
   at the moving part points the way a positive `Offset` moves that part, for
   every kind. It starts past the snap triads and the turn arc, a plus sits
