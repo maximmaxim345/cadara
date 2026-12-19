@@ -12,12 +12,16 @@ comes later (section 8).
 
 Builds on: the project log and its merge rule (`saved-format.md`),
 branches and the merge review (planned, steps 24 to 26 of the plan),
-drafts and the recovery file (`saved-format.md` section 7, `steps.md`),
+what each change records about what its writer had seen and frozen
+history (`history-semantics.md`, plan step 16a), drafts and the recovery
+file (`saved-format.md` section 7, `steps.md`),
 the per user camera, sections and visibility (`saved-format.md`
 section 6), attachments (`attachments-and-step-import.md`), screen sizes
 and touch (`ux-core.md` section 5), the web app (`web.md`).
 
-Decided by the owner on 2026-12-18: 5.1A to 5.4A and 6A. Decided in the
+Decided by the owner on 2026-12-18: 5.1A to 5.4A and 6A, and confirmed
+in the owner's review of this spec: the host approves each guest, and
+refused work is kept as a local copy. Decided in the
 approved plan: three roles given by one trusted host that admits every
 write, without signed changes, every guest receives the whole history,
 every branch and every attachment, peers agree on versions before the
@@ -76,14 +80,17 @@ point, which is not decided yet.
   open, and your changes keep your name in the project's history."
   `Request to join` sends the request. The code only finds the session,
   it grants nothing.
-- The guest waits with "Waiting for Robin to let you in" and `Cancel`.
-  Nothing of the project reaches the guest's device before the host
-  admits them and both sides agree on versions.
+- The guest waits with "Waiting for Robin to let you in", the request
+  code of their request ("Request code 7KP W2M", below) with "Robin sees
+  this code beside your request.", and `Cancel`. Nothing of the project
+  reaches the guest's device before the host admits them and both sides
+  agree on versions.
 - The host sees "Alex wants to join Workshop", whichever page or tab is
-  on screen (open point 4), with "Check who is asking before sharing
-  Workshop. Alex is a display name.", an `Access for Alex` choice and
-  `Decline` and `Admit Alex`. Several waiting guests each get their own
-  request.
+  on screen (open point 4), with the request's code ("Request code 7KP
+  W2M"), "Check who is asking before sharing Workshop. Alex is a display
+  name. Ask Alex which request code their screen shows.", an `Access for
+  Alex` choice and `Decline` and `Admit Alex`. Several waiting guests each
+  get their own request.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
   permits (section 3) and repeats "All roles receive every branch, past
@@ -92,15 +99,40 @@ point, which is not decided yet.
   receives no project data. The session stays open for others.
 - The host approves each guest (5.1A). A display name is what the guest
   typed and grants nothing. Two guests may use the same name, and the
-  host tells them apart by their requests. Neither does the user id every
-  change carries grant anything, since every guest receives everyone's
-  user id with the history. How a guest who comes back proves to be the
-  same person is not designed yet (open point 1).
+  host tells them apart by their request codes. Neither does the user id
+  every change carries grant anything, since every guest receives
+  everyone's user id with the history. How a guest who comes back proves
+  to be the same person is not designed yet (open point 1).
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
   refused with "Update CADara to join this session." What a host with
   the older app sees is open point 8.
+
+### Request codes
+
+- Every request has a request code: 6 letters and digits, without O, 0, I
+  and 1, in two groups of 3 ("7KP W2M"). The guest's waiting box and the
+  host's request box show the same request code for the same request, so
+  the host admits the Alex whose screen shows the code in the request
+  box, read out in the room or on a call.
+- The request code is derived from the connection that carries the
+  request: the keys each side proves on that encrypted connection, and a
+  random value from each side, where the guest's side commits to its
+  value before it sees the host's and reveals it after. So nobody passing
+  the traffic (the signaling service, a relay) and no other requester can
+  steer the code to one they want. A request whose revealed value
+  differs from the one committed to never shows on the host.
+- A second requester can't get the request code of Alex's request:
+  sending a copy of Alex's request on another connection gives other keys
+  and other random values, so it arrives as a request of its own with
+  another code. Each request gets a fresh code: `Cancel` and a new
+  request, also from the same guest, give a new one.
+- Like the display name, the request code grants nothing. It only lets
+  the host and the guest check that they look at the same request. After
+  admission the session list shows each person's request code under
+  their name (section 3), so two admitted people with one name stay apart
+  there too.
 
 ### What the network sees
 
@@ -141,8 +173,9 @@ the guest at any time from the session list.
 | `Edit own branch` | Also edit a branch of their own (open point 12), which everyone in the session receives. Only someone who may edit a branch can merge into it. |
 | `Edit shared branches` | Also edit and merge into the shared branches, Main included. Admitting guests and giving roles stays with the host. |
 
-- The session list shows each person with their display name, role and
-  whether they are connected, with `Change access` and `Remove`.
+- The session list shows each person with their display name, the
+  request code they were admitted with, their role and whether they are
+  connected, with `Change access` and `Remove`.
 - A viewer's writing tools are greyed with "Robin gave you view only
   access.". A viewer can still orbit, cut and hide parts for themselves:
   their camera, sections and hidden parts (`saved-format.md` section 6)
@@ -208,22 +241,54 @@ the guest at any time from the session list.
   change is saved on the device at once, survives a restart and shows as
   waiting: "Saved on this device, 1 change waiting", with the list of
   waiting changes ("Leg, Length 720 to 760 mm") in the status's tip.
+- A change counts as accepted once the host has stored it with the files
+  it needs (section 2, "Receiving the project"). The host's
+  acknowledgement only tells the writer. A connection that drops partway
+  through leaves every change the host stored accepted, also when its
+  acknowledgement never arrived, and every other change waiting, also one
+  whose files were cut off.
 - Opening the project from its card reconnects when the host is
-  reachable (open point 7). The host first establishes that it is the
-  same person (open point 1), checks their current role and both sides'
-  versions, then the waiting changes are submitted and checked like any
-  write (section 3).
-- Accepted changes sync once, and the status turns `Up to date`: "Robin
-  accepted your change.".
-- Refused work is kept: the waiting changes go into a new, independent
-  project on the guest's device, "Workshop (offline copy)", that holds the
-  guest's whole local copy with them (open point 13), in the collection
-  of the session's project (open point 6). It opens like any project and
-  can be edited freely. The app reveals it and says why: "Your offline
-  edit was saved in a separate project because Robin withdrew your
-  editing access. It did not change the shared design.", naming the
-  reason (access withdrawn, removed from the session, a merge into a
-  branch the role doesn't allow).
+  reachable (open point 7). Reconnecting goes in this order:
+  1. The host establishes that it is the same person (open point 1) and
+     both sides check versions.
+  2. Both sides compare what they hold (the sync crate, plan step 28). A
+     waiting change the host already holds was accepted before the
+     connection dropped: it is not sent or checked again, it counts as
+     accepted whatever the guest's role is now, since a changed role
+     takes effect for the next write (section 3), and the guest sees
+     "Robin accepted your change.".
+  3. Only the changes the host doesn't hold are then submitted and
+     checked against the guest's current role, like any write (section
+     3), in the order they were written.
+- Accepted changes sync once, and the status turns `Up to date`.
+- Each change records what its writer had seen, on every branch, and
+  that record never changes afterwards (`history-semantics.md` sections 2
+  and 3). So a refused change takes every later change of the same writer
+  with it, also one the role allows on its own: those name the refused
+  change in what their writer had seen, and the shared project never
+  holds it. Example: offline, Alex, who may edit shared branches, sets
+  Leg to 760 mm on Main, then adds a shelf on the branch Alex. Robin
+  meanwhile lowers Alex to `Edit own branch`. On reconnect the leg is
+  refused, and the shelf is refused with it because it builds on the
+  leg. Changes Alex wrote before the leg are checked on their own and can
+  be accepted. User state written after the refused change (camera,
+  sections, hidden parts) goes the same way, and the offline copy keeps
+  it.
+- The app never rewrites a waiting change to leave out a refused one,
+  since only the user's own action writes a change. Alex can make the
+  shelf again in the shared project, with the offline copy open beside
+  it.
+- Refused work is kept (5.4A): the refused changes, together with every
+  change refused with them, go into a new, independent project on the
+  guest's device, "Workshop (offline copy)", that holds the guest's whole
+  local copy with them (open point 13), in the collection of the
+  session's project (open point 6). It opens like any project and can be
+  edited freely. The app reveals it and says why: "Your offline edit was
+  saved in a separate project because Robin withdrew your editing
+  access. It did not change the shared design.", naming the reason
+  (access withdrawn, removed from the session, a merge into a branch the
+  role doesn't allow) and, for a change refused with another, "It builds
+  on an edit that was refused.". The host passes on none of them.
 - Waiting changes are dropped only after that copy is written. When
   writing fails, they stay waiting and the notice offers `Try again`.
 - When the host goes offline, everyone keeps their local copy and works
@@ -278,8 +343,9 @@ Each check runs with three peers in one session, natively and on the web
 where the driver runs there, and passes when the stated result holds.
 
 1. Alex and a second guest both named Alex request to join: the host
-   sees two requests, admits one as `View only` and declines the other,
-   who receives no project data.
+   sees two requests with different request codes, each the code that
+   guest's screen shows, admits the one with the invited Alex's code as
+   `View only` and declines the other, who receives no project data.
 2. A replaced code and an ended code: a guest trying either sees "This
    code is no longer valid.", and the host sees no request.
 3. A guest on an older app: refused with "Update CADara to join this
@@ -300,6 +366,43 @@ where the driver runs there, and passes when the stated result holds.
    "Workshop (offline copy)" holds the edit, the shared project doesn't.
 10. Robin ends the session: every guest keeps their local copy.
 
+### Checks with peers in memory
+
+The sync crate and host admission (plan steps 28 and 29) prove these
+with a host and two guests in memory, the connections between them
+simulated, natively and on the web. Each holds in every order the
+requests or changes can arrive in, and with the connection dropped after
+each message.
+
+11. Indistinguishable requests. Two guests on different installs, both
+    named Alex, request to join with the same code at once, and a third
+    peer sends a copy of the first Alex's request on a connection of its
+    own. The host holds three requests with three different request
+    codes, each equal to the code on the screen of the peer that sent it.
+    Admitting the request with the first Alex's code sends project data
+    to the first Alex alone. Asking again after `Cancel` gives a new
+    code. A requester whose revealed value differs from the one it
+    committed to shows no request on the host.
+12. A connection dropping partway through acceptance. Alex holds three
+    waiting changes, the second needing a file. The connection drops,
+    in separate runs, after the host stored the first change and before
+    its acknowledgement, while the second's file is half sent, and after
+    the host stored all three and before any acknowledgement. Between
+    the drop and the reconnect Robin lowers Alex from `Edit shared
+    branches` to `View only`. On reconnect every change the host stored
+    counts as accepted, is not sent or checked again and shows "Robin
+    accepted your change.", every other one is checked against `View
+    only` and refused into the offline copy, the host and both guests
+    hold the same entries, no entry is held twice and a second sync adds
+    nothing.
+13. A refused change with an allowed one built on it. Offline, Alex sets
+    Leg to 760 mm on Main and then adds a shelf on the branch Alex, and
+    Robin lowers Alex to `Edit own branch`. On reconnect the leg and the
+    shelf are both refused, the shelf with "It builds on an edit that was
+    refused.", changes Alex wrote before the leg are accepted, neither
+    refused change reaches the other guest, and the offline copy holds
+    both and builds the shelf on the 760 mm leg.
+
 ## 10. Debug driver
 
 `msg invite` opens the Invite box of the shown project and `msg
@@ -309,8 +412,9 @@ a join request (`_` types a space). On the host `msg admit:<n>:<role>`
 access:<n>:<role>` and `msg removeguest:<n>` act on the n-th request or
 person of the session list, from 0. `msg disconnect` and `msg reconnect`
 cut and restore the connection, `msg hidedraft:<n>` toggles the n-th
-draft's label. `dump` logs the session list with roles and connection,
-the sync status, the waiting changes and the drafts shown.
+draft's label. `dump` logs the waiting requests and the session list
+with their request codes, roles and connection, the sync status, the
+waiting changes and the drafts shown.
 
 ## Left to the implementation
 
