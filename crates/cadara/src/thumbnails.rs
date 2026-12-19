@@ -394,7 +394,7 @@ impl App {
                     .map(|entry| entry.kind)
             })
             .flatten()
-            .and_then(Kind::of)
+            .and_then(crate::workspaces::kind_of)
     }
 
     /// Loads stored thumbnails of the primary data of `documents` not looked up yet.

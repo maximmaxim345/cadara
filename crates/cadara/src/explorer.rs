@@ -152,7 +152,10 @@ impl App {
             Item::Folder(folder) => (icara::Icon::Folder, folder.get_name().into_owned()),
             Item::Document(id) => {
                 let document = view.open_document(*id)?;
-                let kind = document.kind().and_then(Kind::of).unwrap_or(PART);
+                let kind = document
+                    .kind()
+                    .and_then(crate::workspaces::kind_of)
+                    .unwrap_or(PART);
                 (kind.icon(), document.name().into_owned())
             }
             Item::Part(data) => (PART.icon(), crate::assembly::inline_host(view, *data)?.1),
@@ -623,7 +626,7 @@ impl App {
         self.page_project()
             .and_then(|p| self.project_view_of(p))
             .and_then(|view| view.open_document(document))
-            .is_some_and(|d| d.kind().and_then(Kind::of).is_none())
+            .is_some_and(|d| d.kind().and_then(crate::workspaces::kind_of).is_none())
     }
 
     /// Folders a document can move to, labelled by their path.
@@ -1218,7 +1221,7 @@ impl Tree<'_> {
             .view
             .open_document(id)
             .and_then(|d| d.kind())
-            .and_then(Kind::of);
+            .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let listed = location.is_some();
         let meta = match location {

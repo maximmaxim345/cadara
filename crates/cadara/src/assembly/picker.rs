@@ -11,6 +11,7 @@ use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
 use modeling_module::placement::Placement;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -160,14 +161,14 @@ impl AssemblyWorkspace {
     }
 
     /// The documents the picker lists, Parts and Assemblies by name, with their folder.
-    fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, Kind)> {
+    fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, icara::Icon)> {
         let mut docs: Vec<_> = cx
             .view
             .documents()
             .filter_map(|d| {
-                let kind = Kind::of(d.kind()?)?;
+                let kind = cx.shared.kinds.of(d.kind()?)?;
                 let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
-                Some((d.name().into_owned(), d.primary(), folder, kind))
+                Some((d.name().into_owned(), d.primary(), folder, kind.icon()))
             })
             .collect();
         docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0));
@@ -206,7 +207,7 @@ impl AssemblyWorkspace {
                     .into()
             },
             |data| {
-                let kind = cx.view.module_of(data).and_then(Kind::of);
+                let kind = cx.view.module_of(data).and_then(|m| cx.shared.kinds.of(m));
                 column![
                     icara::thumbnail(
                         cx.thumbnails.get(&data),
@@ -313,7 +314,11 @@ impl AssemblyWorkspace {
                 picker,
                 part.data,
                 part.name.clone(),
-                crate::workspaces::PART,
+                Kind::placeholder(
+                    cx.shared
+                        .kinds
+                        .of(project::ModuleId::from_module::<ModelingModule>()),
+                ),
                 0,
                 String::new(),
             ));
@@ -389,7 +394,7 @@ impl AssemblyWorkspace {
         picker: &InsertPicker,
         data: DataId,
         name: String,
-        kind: Kind,
+        icon: icara::Icon,
         depth: usize,
         meta: String,
     ) -> iced::Element<'static, Message> {
@@ -412,7 +417,7 @@ impl AssemblyWorkspace {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
                 cx.thumbnails.get(&data),
-                kind.icon(),
+                icon,
                 64.0,
                 40.0,
             )),

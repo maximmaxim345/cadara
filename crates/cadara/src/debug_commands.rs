@@ -735,7 +735,7 @@ impl App {
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(tab.data))
-            .and_then(Kind::of)
+            .and_then(crate::workspaces::kind_of)
             .map_or("none", Kind::label);
         let inline = self
             .inline_of(tab)
@@ -826,7 +826,7 @@ impl App {
                 let kind = self
                     .project_view_of(&tab.path)
                     .and_then(|view| view.module_of(tab.data))
-                    .and_then(Kind::of)
+                    .and_then(crate::workspaces::kind_of)
                     .map_or("none", Kind::label);
                 format!("{} ({kind})", self.tab_name(tab))
             },

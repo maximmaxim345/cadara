@@ -381,6 +381,7 @@ impl KindWorkspace for PostWorkspace {
     }
 
     fn shared(
+        _kinds: &cadara_lib::workspaces::Kinds,
         _library: &cadara_lib::ui::library::LibraryState,
         _guards: &cadara_lib::ui::recovery::PreviewGuards,
     ) -> PostShared {

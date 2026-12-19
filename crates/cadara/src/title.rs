@@ -136,7 +136,7 @@ impl App {
         let assembly = self
             .tab()
             .and_then(|tab| self.project_view.module_of(tab.data))
-            .and_then(crate::workspaces::Kind::of)
+            .and_then(crate::workspaces::kind_of)
             == Some(crate::workspaces::ASSEMBLY);
         let under = match self.tab().and_then(|tab| self.inline_of(tab)) {
             Some((_, _, host)) => Some(format!("in {host}")),

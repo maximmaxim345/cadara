@@ -156,6 +156,8 @@ impl AssemblyWorkspace {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 pub struct Shared {
+    /// The app's kinds of document, which the Insert picker and the Parts panel show.
+    pub kinds: crate::workspaces::Kinds,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.

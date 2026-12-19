@@ -212,7 +212,10 @@ impl AssemblyWorkspace {
         for instance in instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
-            let kind = cx.view.module_of(instance.source).and_then(Kind::of);
+            let kind = cx
+                .view
+                .module_of(instance.source)
+                .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
             let note = Self::row_note(cx, &instance);

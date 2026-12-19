@@ -340,6 +340,7 @@ impl crate::workspaces::KindWorkspace for PartWorkspace {
     }
 
     fn shared(
+        _kinds: &crate::workspaces::Kinds,
         library: &crate::ui::library::LibraryState,
         guards: &crate::ui::recovery::PreviewGuards,
     ) -> PartSession {

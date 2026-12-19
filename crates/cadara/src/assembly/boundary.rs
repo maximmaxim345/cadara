@@ -1165,10 +1165,12 @@ impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
     }
 
     fn shared(
+        kinds: &crate::workspaces::Kinds,
         library: &crate::ui::library::LibraryState,
         guards: &crate::ui::recovery::PreviewGuards,
     ) -> Shared {
         Shared {
+            kinds: kinds.clone(),
             joint_intro_dismissed: library.joint_intro_dismissed,
             preview_guards: guards.clone(),
             ..Shared::default()

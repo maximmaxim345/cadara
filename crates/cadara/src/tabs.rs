@@ -534,7 +534,7 @@ impl App {
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(tab.data))
-            .and_then(Kind::of);
+            .and_then(crate::workspaces::kind_of);
         icara::thumbnail(
             self.thumbnails.handle(tab.data).as_ref(),
             Kind::placeholder(kind),
@@ -672,7 +672,7 @@ impl App {
                 Kind::placeholder(
                     self.project_view_of(&tab.path)
                         .and_then(|view| view.module_of(tab.data))
-                        .and_then(Kind::of),
+                        .and_then(crate::workspaces::kind_of),
                 ),
                 self.tab_name(tab),
             ),

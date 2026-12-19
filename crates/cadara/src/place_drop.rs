@@ -4,7 +4,7 @@ use crate::assembly::{self, PickerMessage};
 use crate::explorer::Item;
 use crate::home::{ActiveTab, HomeMessage};
 use crate::tabs::Tab;
-use crate::workspaces::{Kind, WorkspaceMessage};
+use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message};
 use project::DataId;
 
@@ -39,7 +39,11 @@ impl App {
     fn drop_source(&self, index: usize, item: &Item) -> Option<Result<DataId, String>> {
         let tab = self.tabs.get(index)?;
         let view = self.project_view_of(&tab.path)?;
-        if view.module_of(tab.data).and_then(Kind::of) != Some(crate::workspaces::ASSEMBLY) {
+        if view
+            .module_of(tab.data)
+            .and_then(crate::workspaces::kind_of)
+            != Some(crate::workspaces::ASSEMBLY)
+        {
             return Some(Err("Only an assembly places parts".into()));
         }
         if self.home_view.project_path() != Some(tab.path.as_path()) {

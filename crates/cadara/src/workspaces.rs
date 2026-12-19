@@ -31,6 +31,12 @@ pub const fn kinds() -> Kinds {
     Kinds(Cow::Borrowed(APP_KINDS))
 }
 
+/// The app's kind of data of `module`, `None` for modules no workspace edits.
+#[must_use]
+pub fn kind_of(module: ModuleId) -> Option<Kind> {
+    kinds().of(module)
+}
+
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
 pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
     /// The module of the data the workspace edits, whose documents are of its kind.
@@ -44,8 +50,8 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
     /// The workspace of a new tab of `data`.
     fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self;
 
-    /// What the tabs of the kind share, made once when the app starts.
-    fn shared(library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+    /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
+    fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
 }
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
@@ -56,7 +62,7 @@ pub struct Kind {
     detail: &'static str,
     icon: icara::Icon,
     create: fn(&ProjectView, &mut ChangeBuilder, project::Path) -> (DocumentId, DataId),
-    shared: fn(&LibraryState, &PreviewGuards) -> Box<dyn Any>,
+    shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
     kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
@@ -85,12 +91,6 @@ impl Kind {
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
         }
-    }
-
-    /// The app's kind of data of `module`, `None` for modules no workspace edits.
-    #[must_use]
-    pub fn of(module: ModuleId) -> Option<Self> {
-        kinds().of(module)
     }
 
     #[must_use]
@@ -154,8 +154,12 @@ fn create<M: module::Module>(
     (planned.id, planned.primary)
 }
 
-fn shared<W: KindWorkspace>(library: &LibraryState, guards: &PreviewGuards) -> Box<dyn Any> {
-    Box::new(W::shared(library, guards))
+fn shared<W: KindWorkspace>(
+    kinds: &Kinds,
+    library: &LibraryState,
+    guards: &PreviewGuards,
+) -> Box<dyn Any> {
+    Box::new(W::shared(kinds, library, guards))
 }
 
 fn open<W: KindWorkspace>(data: DataId, cache: Arc<model_cache::ModelCache>) -> Box<dyn Dispatch> {
@@ -163,7 +167,7 @@ fn open<W: KindWorkspace>(data: DataId, cache: Arc<model_cache::ModelCache>) -> 
 }
 
 /// The kinds of document a shell opens, one per module.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Kinds(Cow<'static, [Kind]>);
 
 impl Kinds {
@@ -193,7 +197,7 @@ impl Kinds {
         guards: &PreviewGuards,
     ) -> HashMap<ModuleId, Box<dyn Any>> {
         self.iter()
-            .map(|kind| (kind.module(), (kind.shared)(library, guards)))
+            .map(|kind| (kind.module(), (kind.shared)(self, library, guards)))
             .collect()
     }
 
