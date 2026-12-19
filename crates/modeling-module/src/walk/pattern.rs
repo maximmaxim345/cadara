@@ -179,7 +179,12 @@ impl WalkState<'_> {
         let mut indices: Vec<usize> = Vec::new();
         for id in sources {
             let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
-                self.fail(step, PatternError::MissingSource);
+                let error = if self.step_names.contains_key(id) {
+                    PatternError::MissingSource
+                } else {
+                    PatternError::DeletedSource
+                };
+                self.fail(step, error);
                 return;
             };
             indices.push(i);

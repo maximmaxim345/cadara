@@ -343,6 +343,61 @@ fn pattern_with_missing_source_reports_error() {
     );
 }
 
+fn pattern_errors(pd: &PersistentData) -> Vec<String> {
+    pd.build()
+        .errors
+        .iter()
+        .filter(|e| e.step == Uuid::from_u128(PATTERN))
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn patterned_hole() -> PersistentData {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_pattern_whose_feature_was_deleted_says_so() {
+    let mut pd = patterned_hole();
+    assert!(pattern_errors(&pd).is_empty());
+    pd.apply(ModelingTransaction::Delete(
+        modeling_module::persistent_data::Delete {
+            id: Uuid::from_u128(HOLE),
+            name: "Step 500".into(),
+        },
+    ));
+    assert_eq!(
+        pattern_errors(&pd),
+        ["A picked feature was deleted. Pick the features again."]
+    );
+}
+
+#[test]
+fn a_pattern_whose_feature_moved_after_it_names_the_order() {
+    let mut pd = patterned_hole();
+    pd.apply(ModelingTransaction::Reorder(
+        modeling_module::persistent_data::Reorder {
+            id: Uuid::from_u128(PATTERN),
+            before: Some(Uuid::from_u128(HOLE)),
+        },
+    ));
+    assert_eq!(
+        pattern_errors(&pd),
+        ["A picked feature is no longer before the pattern. Pick the features again."]
+    );
+}
+
 #[test]
 fn linear_pattern_warns_about_an_instance_off_the_body() {
     let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);

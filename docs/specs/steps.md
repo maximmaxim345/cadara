@@ -369,5 +369,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   Pattern opens it on that body. Copied bodies fuse into the model unless
   New body is on. Switching the pattern type keeps the Features or Bodies
   field picking.
+- A Pattern whose picked feature was deleted fails with "A picked feature
+  was deleted. Pick the features again.", one whose feature now comes after
+  it with "A picked feature is no longer before the pattern. Pick the
+  features again.", both with Pick again on Features. The walk only sees
+  the part, which no longer holds a deleted step, so the deleted message
+  can't name it.
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
