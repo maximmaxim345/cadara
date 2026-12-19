@@ -47,6 +47,7 @@ cargo make dev                # Build WASM (dev) and start server on :8080
 cargo make debug              # Build WASM with debug info and serve
 cargo make build-wasm-dev     # Build WASM target only (development)
 cargo make test-wasm          # Run WASM-specific tests
+cargo make bundle-web         # Build the release web app as one HTML file in target/web-bundle
 ```
 
 Tests run in both native and WASM contexts. Only run `cargo make test-wasm` if specifically requested or when working on WASM-related changes.
@@ -146,6 +147,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
+- **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
@@ -439,6 +441,15 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - **Description**: short plain prose, 2 to 4 sentences, no headings. What it does, then why or what else it fixes, then known limitations or how-to-test. Link issues with `Closes #N` (or inline `#N` for remaining work). `chore`/`docs` PRs may have an empty body; `feat`/`refactor` PRs should have one. `.github/pull_request_template.md` holds only a reminder of these rules, as a comment to delete
 - **Pictures**: a change the user sees carries before and after pictures or a short clip, made with the debug driver where it can show the change. They show only models built through the driver, never a user's or tester's files
 - CI **blocks autosquash commits** (`fixup!`/`squash!`). Clean up history *before* pushing
+
+### Before you open a pull request
+
+- `cargo make verify` passes on the tip, and every commit compiles
+- A change to sketching, dragging or the solver also passes the drag scenarios, 28 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
+- A change to code that is part of the web build also builds for the web (`cargo make build-wasm-dev`), and `cargo make test-wasm` passes when it touches what replays or saves a project. `cargo make bundle-web` builds the release web app as one HTML file in `target/web-bundle`, to try it in a browser or on a phone
+- A change to what the view draws is compared picture by picture with the base: shoot the states of `crates/shots/scripts` twice with a build of the base and once with the tip, then `cargo make shots compare TIP BASE1 BASE2` (`docs/debug-driver.md`, Picture comparison). Every shot matches a base run, or the description says which differ and why
+- A change that may cost frame time is measured with the driver's `timing start` and `timing stop PATH` on the base and on the tip (`docs/debug-driver.md`, Frame timing), and the description gives both numbers
+- A change the user sees is driven in the real app with the debug driver, at a wide window and at phone size, and its spec in `docs/specs/` says what it does now
 
 ### Merging
 
