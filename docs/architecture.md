@@ -1546,10 +1546,11 @@ Decided on 2026-12-06.
 
 What to read and what to touch for each kind of change. A recipe names
 the extension point, the files, the tests that fail when the change is done
-wrong and the rules to check. It describes the code as it is: where a kind
-of change has no single extension point yet, it lists every place the
-change reaches. A change that moves what a recipe names updates the
-recipe in the same PR.
+wrong and the rules to check, and ends with its exercise: one test that
+runs that kind of change end to end, in `cargo make verify` and so in CI.
+It describes the code as it is: where a kind of change has no single
+extension point yet, it lists every place the change reaches. A change
+that moves what a recipe names updates the recipe in the same PR.
 
 ### Read this for that change
 
@@ -1610,6 +1611,12 @@ it changes saved projects.
   saved format (section 4): changing what a stored change means takes a
   migration (`docs/specs/saved-format.md` sections 3 and 11).
 - A fix of the UI is checked with a debug driver screenshot.
+
+**Exercise.** `an_add_apart_from_the_body_shows_an_info_line_in_its_dialog`
+and `an_add_apart_from_the_body_shows_no_warning_in_its_dialog` in
+`crates/cadara/tests/part_workspace.rs` pin a fix both ways through
+`WorkspaceHarness`:
+`cargo nextest run -p cadara an_add_apart_from_the_body_shows_`.
 
 ### 7.2 A new step kind
 
@@ -1696,6 +1703,13 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - The selection made before the tool seeds its inputs
   (`docs/specs/picking.md`).
 
+**Exercise.**
+`a_fillet_seeded_from_a_selected_edge_keeps_the_name_of_its_round_after_a_rebuild`
+in `crates/cadara/tests/part_workspace.rs` takes a Fillet from the selected
+edge to Accept, rebuilds it after an earlier step changes, and picks its
+round by the same name:
+`cargo nextest run -p cadara a_fillet_seeded_from_a_selected_edge`.
+
 ### 7.3 A new module with its document kind
 
 **Extension point.** The `Module` and `DataSection` traits
@@ -1754,6 +1768,11 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   (`check_versions`).
 - `docs/specs/document-kinds.md` describes the kind.
 
+**Exercise.** `a_post_is_created_saved_reopened_and_thumbnailed` and
+`a_post_built_in_a_worker_replica_lands_with_what_its_kind_built` in
+`crates/cadara/tests/third_kind.rs` run a kind known only to the test
+through the app and a Web Worker replica: `cargo nextest run -p cadara a_post_`.
+
 ### 7.4 A new workspace
 
 **Extension point.** The `Workspace` trait (`crates/workspace/src/lib.rs`)
@@ -1790,6 +1809,11 @@ needs no UI goes into its module crate and is tested there.
   its serialized form (section 3.2).
 - Requests to the shell go through `Context::request`.
 - `docs/specs/document-kinds.md` section 4 describes the boundary.
+
+**Exercise.** `two_post_tabs_share_their_state_and_keep_their_drafts` in
+`crates/cadara/tests/third_kind.rs` runs two tabs of the test kind's
+workspace through messages, a shortcut and draft recovery:
+`cargo nextest run -p cadara two_post_tabs`.
 
 ### 7.5 A second renderer
 
@@ -1896,6 +1920,14 @@ Pictures are checked with the debug driver's `shot`.
   ("Patched wgpu-hal" in `CLAUDE.md`).
 - GPU buffers are one set per window, shared by all tabs (section 3.13).
 
+**Exercise.** `a_renderer_reads_a_sectioned_assembly_from_its_source_meshes`
+in `crates/scene/tests/clipping.rs` reads a sectioned assembly from a
+`Scene` without iced: a part placed twice from one source mesh, each
+triangle moved by its occurrence onto the world mesh, a hidden instance
+left out and the triangles the clip keeps:
+`cargo nextest run -p scene a_renderer_reads_a_sectioned_assembly`. The
+edge preview and overlays on a depth image are in `overlay_depth.rs`.
+
 ### 7.6 A new front end
 
 **Extension point.** The tools of section 3.2 for the step dialogs and
@@ -1930,9 +1962,15 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
+- Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
+  (section 7.5), picked against its world triangles and named by the
+  mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI
+  crate, so a front end casts its own rays.
 
 **Tests.** `crates/modeling-module/tests/extrude_tool.rs` and
-`crates/assembly-module/tests/joint_tool.rs` drive the tools without a UI.
+`crates/assembly-module/tests/joint_tool.rs` drive the tools without a UI,
+and `crates/modules/tests/front_end.rs` drives Extrude from a face picked
+in a `Scene` with no UI crate in its dependencies.
 `crates/cadara/tests/baselines.rs` opens projects and builds
 them through `ModelCache` without a window, and
 `crates/model-io/tests/headless.rs` opens, builds and exports one with no
@@ -1947,6 +1985,12 @@ and the Assembly workspace without one.
   `ModelCache::new` included, so only a model built outside the cache
   (`PersistentData::build`) must be triangulated by its caller before it
   is meshed on several threads.
+
+**Exercise.** `a_face_picked_in_the_scene_is_pulled_up_accepted_and_undone`
+in `crates/modules/tests/front_end.rs` picks a face in the scene on the
+CPU and pulls it up through `StepTool`, with a refusal, Cancel, the
+preview, Undo inside the draft, Accept and Undo:
+`cargo nextest run -p modules a_face_picked_in_the_scene`.
 
 ### 7.7 An outside tool that reads and writes projects
 
@@ -1973,7 +2017,9 @@ a part or an assembly the way a dialog does drives `StepTool` or
 
 **Tests.** `crates/cadara/tests/persistence.rs` and `library.rs` read and
 write projects, and `crates/cadara/tests/baselines.rs` opens `.cadara`
-files and builds them. `crates/modeling-module/tests/extrude_tool.rs` and
+files and builds them. The tool of `crates/modules/tests/common/outside_tool.rs`
+reads and writes the `.cadara` zip itself, as an outside tool must while the
+archive helpers stay in the app crate. `crates/modeling-module/tests/extrude_tool.rs` and
 `crates/assembly-module/tests/joint_tool.rs` edit a project through the
 tools.
 
@@ -1993,3 +2039,14 @@ tools.
   built against an older CADara cannot open newer projects.
 - Attachments are named by the BLAKE3 hash of their bytes and stored
   deflated in `.library/attachments/` of the projects root.
+
+**Exercise.**
+`an_archive_edited_and_saved_as_a_copy_keeps_its_attachment_history_and_picks`
+in `crates/modules/tests/outside_tool.rs` opens an archive holding a STEP
+attachment with no UI crate in its dependencies, deepens an Extrude
+through `StepTool` and saves a copy, and
+`a_copy_an_outside_tool_saved_opens_in_the_app_with_its_history_and_picks`
+in `crates/cadara/tests/outside_tool.rs` opens that copy of an archive the
+app exported in `WorkspaceHarness`, with the same archive files, the log,
+the new depth and a chamfer pick that only lands on the deepened part:
+`cargo nextest run -p modules -p cadara --test outside_tool`.

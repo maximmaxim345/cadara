@@ -113,7 +113,7 @@ and every `msg` name by area are in `docs/debug-driver.md`.
 A fuller description of how the crates fit together is in `docs/architecture.md`.
 `docs/architecture.md` describes the structure, flows, rules and debts of the code, not its sizes. A change that moves a responsibility, adds a crate, a cache or a flow between components, or settles one of its debts updates it in the same PR.
 
-Before a change, read its recipe in `docs/architecture.md` section 7 (extension point, files, tests and rules), which starts with a "read this for that change" table:
+Before a change, read its recipe in `docs/architecture.md` section 7 (extension point, files, tests, rules and the exercise that runs that kind of change end to end), which starts with a "read this for that change" table:
 - A bug fix: section 7.1
 - A new step kind of a Part: section 7.2
 - A new module with its document kind: section 7.3
