@@ -273,7 +273,11 @@ only navigate once a pen was seen".
   it drags. With sections shown, a face or edge counts by the part the
   sections keep. Edges behind a cap still count as shown.
 - The release selects what the box takes and replaces the selection. With
-  Shift held it adds. A release within the slop selects nothing and keeps
+  Shift held it adds.
+- A box needs travel. A mouse press released within the slop is a click
+  however long it was held, so a slow click on empty space clears the
+  selection and one on a sketch region a field picks picks it. A finger
+  held for the hold and lifted within the slop selects nothing and keeps
   the selection.
 - The box takes what the pick mode takes: in sketch mode points and curves
   (never the origin or the axes) and only with Select armed, in a Part
