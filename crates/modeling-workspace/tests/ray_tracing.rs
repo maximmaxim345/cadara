@@ -43,8 +43,10 @@ impl Gpu {
     }
 
     fn for_backends(backends: wgpu::Backends) -> Option<Self> {
+        // As iced creates the window's device. Debug flags compile Direct3D shaders unoptimized, which WARP loses the device on.
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends,
+            flags: wgpu::InstanceFlags::empty(),
             ..Default::default()
         });
         let Ok(adapter) =
@@ -67,8 +69,17 @@ impl Gpu {
             eprintln!("The adapter lacks the compute limits required for tracing.");
             return None;
         }
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("the adapter meets the requested limits");
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
+        .expect("the adapter meets the requested limits");
+        // wgpu drops errors of a lost device, so the next mapped upload would only report an invalid buffer.
+        device.set_device_lost_callback(|reason, message| {
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                panic!("The graphics device was lost: {message}");
+            }
+        });
         Some(Self {
             device,
             queue,
