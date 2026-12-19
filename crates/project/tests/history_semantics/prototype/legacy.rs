@@ -80,6 +80,7 @@ pub fn entries_of_body(json: &[u8]) -> Vec<Entry> {
                         "NewSession" => Payload::NewSession {
                             user: text(&body["user"]),
                             branch: text(&body["branch"]),
+                            root: None,
                         },
                         "Changes" => Payload::Changes(changes(body)),
                         "UserState" => Payload::UserState(changes(body)),

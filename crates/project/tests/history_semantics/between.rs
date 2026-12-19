@@ -4,7 +4,7 @@
 //! still converge and lose nothing.
 
 use crate::prototype::entry::{DataId, Key};
-use crate::prototype::log::State;
+use crate::prototype::log::{Data, State, WIDE_MODULES};
 use crate::prototype::review::Item;
 use crate::prototype::{Choice, Entry, Op, Payload, Peer, Value};
 use crate::support::{Rng, DEPTH, E1, PART};
@@ -292,7 +292,11 @@ fn check(p: &Peer, expect: Expect, checks: &mut Checks) {
                 now.documents, shown.documents,
                 "{child} shows {source} as forked"
             );
-            assert_eq!(now.data, shown.data, "{child} shows {source} as forked");
+            assert_eq!(
+                own(&now.data),
+                own(&shown.data),
+                "{child} shows {source} as forked"
+            );
         }
         Expect::Import {
             branch,
@@ -376,4 +380,11 @@ pub fn union(peers: &[Peer]) -> Vec<Entry> {
         }
     }
     all.into_values().collect()
+}
+
+/// The data of a branch apart from project wide data, which every branch shows alike.
+fn own(data: &BTreeMap<DataId, Data>) -> BTreeMap<&DataId, &Data> {
+    data.iter()
+        .filter(|(_, d)| !WIDE_MODULES.contains(&d.module.as_str()))
+        .collect()
 }

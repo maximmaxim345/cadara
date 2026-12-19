@@ -437,6 +437,7 @@ fn taken_before_the_fork(start: &Key, from: &str) -> Vec<Entry> {
         Payload::NewSession {
             user: "W".into(),
             branch: "child".into(),
+            root: None,
         },
     );
     let fork = at(
