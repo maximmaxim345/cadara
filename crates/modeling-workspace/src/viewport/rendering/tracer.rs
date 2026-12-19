@@ -368,7 +368,8 @@ impl Tracer {
         let camera_moved = previous.is_some_and(|p| p.view != scene.view);
         let moving = camera_moved && !self.reference;
         let unchanged = previous == Some(shot);
-        let limit = self.limit;
+        // One sample shows a view without faces, since nothing in it casts a shadow.
+        let limit = if self.rays.empty() { 1 } else { self.limit };
         if unchanged && self.still >= limit {
             return Ok(self.status(view, false));
         }
@@ -435,7 +436,9 @@ impl Tracer {
             }
         }
         let current = 1 - self.current;
-        if !self.rays.trace(
+        if self.rays.empty() {
+            images.clear_lighting(&mut encoder);
+        } else if !self.rays.trace(
             device,
             &mut encoder,
             images,

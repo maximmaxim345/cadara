@@ -593,6 +593,67 @@ fn clipping_an_instance_behind_the_camera_removes_its_shadow() {
     );
 }
 
+fn empty_view() -> RenderPrimitive {
+    let empty = modeling_module::persistent_data::PersistentData::default().build();
+    let mut part = top_view(fixture::shown(&Arc::new(empty)), 20.0);
+    part.appearance.studio = true;
+    part
+}
+
+#[test]
+fn an_empty_view_traces_the_studio_backdrop_with_one_sample() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let part = empty_view();
+    let status = gpu.prepare(&part);
+    let RenderStatus::Tracing { backend, .. } = status else {
+        panic!("an empty view traces, not {status:?}")
+    };
+    let settled = RenderStatus::Tracing {
+        backend,
+        samples: 1,
+        size: [VIEW.width, VIEW.height],
+        refining: false,
+    };
+    assert_eq!(part.appearance.status(), settled, "one sample settles");
+    assert_eq!(gpu.prepare(&part), settled, "no second sample");
+    assert_eq!(
+        gpu.pixels(&part).get_pixel(120, 80)[3],
+        255,
+        "the studio backdrop covers the view"
+    );
+
+    let mut plain = part;
+    plain.appearance.studio = false;
+    assert_eq!(gpu.prepare(&plain), settled);
+    assert_eq!(
+        gpu.pixels(&plain).get_pixel(120, 80)[3],
+        0,
+        "the plain background shows through"
+    );
+}
+
+#[test]
+fn a_model_appearing_in_and_leaving_an_empty_view_traces_on_the_same_backend() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let mut part = empty_view();
+    let status = gpu.prepare(&part);
+    let RenderStatus::Tracing { backend, .. } = status else {
+        panic!("an empty view traces, not {status:?}")
+    };
+    let empty = Arc::clone(&part.scene.geometry);
+    let plate = Arc::new(Geometry::of(&fixture::shown(&Arc::new(
+        fixture::plate().build(),
+    ))));
+    for geometry in [&plate, &empty, &plate, &empty] {
+        part.scene.geometry = Arc::clone(geometry);
+        let status = gpu.prepare(&part);
+        assert!(
+            matches!(status, RenderStatus::Tracing { backend: b, samples: 1, .. } if b == backend),
+            "{status:?} after {backend}"
+        );
+    }
+}
+
 #[test]
 fn the_studio_catches_a_shadow_without_changing_the_plate_or_the_viewport_bounds() {
     let Some(mut gpu) = Gpu::new() else { return };

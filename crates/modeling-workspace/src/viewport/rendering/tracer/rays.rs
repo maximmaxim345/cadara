@@ -51,7 +51,12 @@ pub(super) struct Buffers {
     finish: Finish,
     pub ground: glam::Vec4,
     pub materials: wgpu::Buffer,
+    /// The scene has no faces, so no rays are traced.
+    pub empty: bool,
 }
+
+/// The studio floor of a scene without faces, under the origin. Nothing casts a shadow on it.
+const EMPTY_GROUND: glam::Vec4 = glam::Vec4::new(0.0, 0.0, 0.0, 100.0);
 
 fn upload(device: &wgpu::Device, label: &str, data: &[u8]) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -143,6 +148,9 @@ impl Rays {
         if self.rejected == Some(id) {
             return Err(RenderStatus::TooLarge);
         }
+        if geometry.world_indices().is_empty() {
+            return Ok(self.prepare_empty(device, scene, finish));
+        }
         let geometry_changed = self.buffers.as_ref().is_none_or(|b| b.id != id);
         if !geometry_changed
             && self.buffers.as_ref().is_some_and(|b| {
@@ -205,8 +213,42 @@ impl Rays {
             finish,
             ground,
             materials: upload(device, "body finishes", buffers[3]),
+            empty: false,
         });
         Ok(true)
+    }
+
+    /// Prepares only the finishes, which are never empty, and leaves the
+    /// acceleration structures and source buffers of the last model alone.
+    fn prepare_empty(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &scene::Scene,
+        finish: Finish,
+    ) -> bool {
+        let id = scene.geometry.id();
+        if self
+            .buffers
+            .as_ref()
+            .is_some_and(|b| b.id == id && b.finish == finish)
+        {
+            return false;
+        }
+        let looks = materials(scene, finish.look());
+        self.buffers = Some(Buffers {
+            id,
+            slots: Arc::clone(&scene.materials),
+            finish,
+            ground: EMPTY_GROUND,
+            materials: upload(device, "body finishes", bytemuck::cast_slice(&looks)),
+            empty: true,
+        });
+        true
+    }
+
+    /// Whether the prepared scene has no faces.
+    pub fn empty(&self) -> bool {
+        self.buffers.as_ref().is_some_and(|b| b.empty)
     }
 
     #[cfg_attr(
