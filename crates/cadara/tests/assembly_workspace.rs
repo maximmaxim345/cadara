@@ -151,3 +151,64 @@ fn a_move_draft_accepted_after_an_undo_commits_what_it_shows() {
     assert_eq!(draft(&assembly), None, "Accept closes the draft");
     assert_eq!(instances(&assembly)[1], *instance(&shown));
 }
+
+/// An assembly placing once a 20 mm block whose height is the part parameter `knob_h` = 12 mm.
+fn assembly_with_a_part_parameter() -> WorkspaceHarness {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/part-parameter");
+    let data = serde_json::from_value(serde_json::json!("9d31cb1a-7cc2-4cbb-a73e-4f233e8ccd38"))
+        .expect("a data id");
+    WorkspaceHarness::load(std::path::Path::new(folder), data)
+}
+
+/// The placement and the stored overrides of the open dialog's instance.
+fn drafted(assembly: &WorkspaceHarness) -> (modeling_module::placement::Placement, Vec<String>) {
+    let draft = draft(assembly).expect("the dialog opens a draft");
+    let instance = instance(&draft);
+    (
+        instance.placement,
+        instance
+            .overrides
+            .values()
+            .map(|e| e.text.clone())
+            .collect(),
+    )
+}
+
+/// Clicks the last text field the page shows, which selects its text.
+fn click_last_field(assembly: &mut WorkspaceHarness) {
+    let field = *assembly.ui_fields().last().expect("the page shows a field");
+    assembly.ui_click(field.center());
+}
+
+#[test]
+fn a_part_parameter_field_keeps_the_keys_after_its_first_sets_an_override() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    let (placed, _) = drafted(&assembly);
+    click_last_field(&mut assembly);
+
+    assembly.ui_type("20");
+
+    assert_eq!(drafted(&assembly), (placed, vec!["20".to_owned()]));
+}
+
+#[test]
+fn a_part_parameter_field_keeps_the_keys_after_its_value_fails_the_part() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    assembly.msg("override:knob_h=2");
+    let (placed, _) = drafted(&assembly);
+    click_last_field(&mut assembly);
+
+    assembly.ui_type("0");
+    assert!(
+        assembly
+            .dump()
+            .iter()
+            .any(|line| line.starts_with("debug dump instance:") && !line.contains("errors=[]")),
+        "the part fails with knob_h at 0"
+    );
+    assembly.ui_type(".5");
+
+    assert_eq!(drafted(&assembly), (placed, vec!["0.5".to_owned()]));
+}
