@@ -551,6 +551,16 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Where the camera on screen shows the world point `at` in millimeters, like `where X Y Z`.
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    #[must_use]
+    pub fn on_screen(&self, at: [f64; 3]) -> iced::Point {
+        crate::debug_driver::on_screen(&self.viewport, at)
+            .unwrap_or_else(|e| panic!("where {at:?}: {e}"))
+    }
+
     /// Runs `msg NAME` like [`Self::msg`], then the focus and selection it asks of the widgets.
     ///
     /// # Panics

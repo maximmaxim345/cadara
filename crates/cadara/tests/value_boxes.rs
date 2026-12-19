@@ -162,6 +162,90 @@ fn a_digit_typed_with_no_field_focused_opens_the_step_box_with_it() {
     assert_eq!(depth(&part), "85");
 }
 
+/// A Part with a 20 x 20 x 12 mm block whose top edges Fillet 1 rounds by 4 mm, open for editing.
+fn fillet() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 20.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:12");
+    part.msg("accept");
+    part.msg("add:fillet");
+    part.click_world([10.0, 10.0, 12.0]);
+    part.msg("value:4");
+    part.msg("accept");
+    part.msg("edit:2");
+    part
+}
+
+/// The Radius the Fillet's handle shows.
+fn radius(part: &WorkspaceHarness) -> String {
+    let line = dump_line(part, "debug dump value handle:");
+    let rest = &line[line.find("Radius=").expect("the handle shows the Radius") + 7..];
+    rest.split(' ').next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_value_the_step_cannot_build_keeps_the_box_typing() {
+    let mut part = fillet();
+    part.lag_meshes();
+    type_into_step_box(&mut part, "99");
+    assert!(
+        dump_line(&part, "debug dump status:").contains("larger than the face"),
+        "a radius of 99 fails the fillet"
+    );
+    assert!(step_box(&part).1, "the box stays open for typing");
+
+    part.ui_key("Backspace");
+    part.ui_key("Backspace");
+    part.ui_type("3");
+
+    assert_eq!(radius(&part), "3");
+    assert!(step_box(&part).1, "the box keeps typing");
+}
+
+#[test]
+fn a_far_value_the_step_cannot_build_keeps_the_box_typing() {
+    let mut part = fillet();
+    type_into_step_box(&mut part, "999");
+    assert!(step_box(&part).1, "the box stays open for typing");
+
+    for _ in 0..3 {
+        part.ui_key("Backspace");
+    }
+    part.ui_type("3");
+
+    assert_eq!(radius(&part), "3");
+    assert!(step_box(&part).1, "the box keeps typing");
+}
+
+#[test]
+fn a_drag_released_on_a_size_that_fails_keeps_the_handle_and_its_box() {
+    let mut part = fillet();
+    let handle = dump_line(&part, "debug dump value handle:");
+    let grab = point_after(&handle, "grab=");
+    let edge = point_after(&handle, "anchor=");
+    // The arrow points from the edge's middle into the top face, so three face widths out from the edge lie along it.
+    let along = [
+        3.0f64.mul_add(10.0 - f64::from(edge.x), f64::from(edge.x)),
+        3.0f64.mul_add(10.0 - f64::from(edge.y), f64::from(edge.y)),
+        12.0,
+    ];
+
+    part.ui_drag(grab, part.on_screen(along));
+
+    assert!(
+        dump_line(&part, "debug dump status:").starts_with("debug dump status: error:"),
+        "the dragged radius fails the fillet"
+    );
+    assert!(radius(&part).parse::<f64>().expect("a radius") > 9.0);
+    assert!(!step_box(&part).1, "the box reads the dragged radius");
+}
+
 /// A Part sketch with a 40 x 25 mm rectangle and the Offset dialog open on it, its Distance 5 mm.
 fn offset() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();

@@ -142,10 +142,12 @@ impl PartWorkspace {
         covers: &[(glam::Vec2, glam::Vec2)],
     ) -> Option<glam::Vec2> {
         let bounds = cx.viewport.bounds();
-        let (tip, direction) =
-            shown
-                .handle
-                .tip_on_screen(shown.value, &state.view.camera, local(bounds))?;
+        let camera = &state.view.camera;
+        // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
+        let (tip, direction) = shown
+            .handle
+            .tip_on_screen(shown.value, camera, local(bounds))
+            .or_else(|| shown.handle.tip_on_screen(0.0, camera, local(bounds)))?;
         let (low, high) =
             crate::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
