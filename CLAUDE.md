@@ -377,6 +377,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
+- `duplicate.md`: duplicating a Part or Assembly document, what the copy holds and what it leaves behind
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
 - `export.md`: STEP, STL and 3MF export of Parts and Assemblies

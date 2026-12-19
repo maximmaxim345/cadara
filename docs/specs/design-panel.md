@@ -317,13 +317,13 @@ Replaces the always-visible text input.
 - Click (anywhere on the box): opens the document menu below the box, left
   aligned, same width:
   - `Rename` (F2 when the title has focus)
+  - `Duplicate` (`duplicate.md`)
   - `Description...` opens an inline multi-line field under the name
   - `Units: Millimeters ▸` submenu (mm, cm, m, in). Phase 2, shown greyed in
     phase 1 with tooltip "Coming soon"
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)
-  - `Duplicate document`
 - `Rename`: the text becomes an editable field in place, text selected. Enter
   or click away commits (undoable), Esc reverts. The tab label updates live.
 - Double-click on the title is a shortcut for `Rename` (Finder and Fusion
