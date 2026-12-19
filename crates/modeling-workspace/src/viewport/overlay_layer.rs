@@ -17,7 +17,6 @@ use crate::viewport::{
     section::cut_outline,
     sketch_memo::SketchMemo,
     state::PickMode,
-    strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
 use scene::clip::Clip;
 
@@ -37,6 +36,7 @@ mod sketch_buffers;
 mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
+mod strokes;
 mod value_handle_mesh;
 mod view_cube;
 
@@ -59,6 +59,7 @@ use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
+use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
@@ -177,9 +178,10 @@ const SHADER: &str = concat!(
 );
 
 /// The modules the overlay layer hands to wgpu, by label.
-pub(super) const SHADERS: [(&str, &str); 2] = [
+pub(super) const SHADERS: [(&str, &str); 3] = [
     ("overlays", SHADER),
     ("reference image shader", reference_images::SHADER),
+    ("stroke", strokes::SHADER),
 ];
 
 impl OverlayLayer {

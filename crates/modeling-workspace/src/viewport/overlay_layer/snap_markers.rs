@@ -2,8 +2,8 @@ use iced::wgpu;
 
 use crate::viewport::{
     camera::Camera,
+    overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     state::ModelingViewportState,
-    strokes::{Segment, Stroke, StrokeBuffer},
 };
 
 /// Segments of a view-facing circle of `radius_px` around `at`.

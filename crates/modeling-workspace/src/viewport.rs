@@ -40,7 +40,6 @@ pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
-mod strokes;
 pub mod value_handle;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
@@ -50,7 +49,6 @@ pub mod value_handle;
 pub fn shaders() -> Vec<(&'static str, &'static str)> {
     overlay_layer::SHADERS
         .into_iter()
-        .chain([("stroke", strokes::SHADER)])
         .chain(rendering::SHADERS)
         .collect()
 }
