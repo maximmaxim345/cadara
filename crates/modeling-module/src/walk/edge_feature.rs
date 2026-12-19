@@ -217,8 +217,8 @@ impl WalkState<'_> {
         };
         if unresolved {
             let picked = match &f.target {
-                FilletTarget::Edges(refs) => refs.len(),
-                FilletTarget::WholeBody | FilletTarget::Face(_) => 0,
+                FilletTarget::Edges(refs) => refs.as_slice(),
+                FilletTarget::WholeBody | FilletTarget::Face(_) => &[],
             };
             self.report_lost_edges(step, picked, &picks, FilletError::MissingTarget);
         }
@@ -238,7 +238,7 @@ impl WalkState<'_> {
         let ChamferTarget::Edges(refs) = &c.target;
         let (chosen, picks, unresolved) = resolve_picks(&self.names, refs);
         if unresolved {
-            self.report_lost_edges(step, refs.len(), &picks, ChamferError::MissingTarget);
+            self.report_lost_edges(step, refs, &picks, ChamferError::MissingTarget);
         }
         // An empty pick list is a chamfer still being set up, not an error.
         if chosen.is_empty() {
@@ -254,11 +254,12 @@ impl WalkState<'_> {
         );
     }
 
-    /// Fails `step` with `error` when no picked edge is left, else warns how many of the `picked` were lost.
+    /// Fails `step` with `error` when no picked edge is left, else warns how many of the `picked` were lost,
+    /// naming a suppressed step they lie on.
     fn report_lost_edges(
         &mut self,
         step: Uuid,
-        picked: usize,
+        picked: &[TopoRef],
         picks: &[Option<usize>],
         error: impl Into<WalkError>,
     ) {
@@ -267,15 +268,34 @@ impl WalkState<'_> {
             self.fail(step, error);
             return;
         }
-        let mut found: Vec<usize> = picks.iter().flatten().copied().collect();
-        found.dedup();
-        let lost = picked - found.len();
-        let was = if lost == 1 { "was" } else { "were" };
+        let lost: Vec<&TopoRef> = picked
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !picks.contains(&Some(*index)))
+            .map(|(_, r)| r)
+            .collect();
+        let suppressed = lost.iter().find_map(|r| self.suppressed.get(&r.name.step));
+        let total = picked.len();
+        let message = suppressed.map_or_else(
+            || {
+                let was = if lost.len() == 1 { "was" } else { "were" };
+                format!(
+                    "{} of {total} picked edges {was} lost after an earlier step changed.",
+                    lost.len()
+                )
+            },
+            |name| {
+                let on = lost
+                    .iter()
+                    .filter(|r| self.suppressed.contains_key(&r.name.step))
+                    .count();
+                let is = if on == 1 { "is" } else { "are" };
+                format!("{on} of {total} picked edges {is} on {name}, which is suppressed.")
+            },
+        );
         self.warnings.push(StepWarning {
             step,
-            message: format!(
-                "{lost} of {picked} picked edges {was} lost after an earlier step changed."
-            ),
+            message,
             accept: None,
             pick_again: Some(error),
         });

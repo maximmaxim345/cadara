@@ -217,9 +217,6 @@ impl AssemblyWorkspace {
         let scope = overridden.scoped(&outer);
         let units = part.units();
         let mut fields = column![text("Parameters").size(icara::theme::TEXT_SMALL)].spacing(4);
-        if let Some(failure) = self.override_failure(cx, instance) {
-            fields = fields.push(icara::status_block(vec![icara::StatusLine::error(failure)]));
-        }
         for parameter in part.parameters().iter() {
             let id = parameter.id;
             let stored = instance.overrides.get(&id);
@@ -262,20 +259,19 @@ impl AssemblyWorkspace {
                     .on_submit(Message::Draft(DraftMessage::Accept))
                     .error(error)
                     .note(note);
-            fields = fields.push(if is_set {
-                row![
-                    iced::Element::from(field),
-                    icara::link_button(
-                        "Reset",
-                        Some(Message::Draft(DraftMessage::ResetOverride(id)))
-                    ),
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center)
-                .into()
-            } else {
-                iced::Element::from(field)
+            let reset = is_set.then(|| {
+                icara::link_button(
+                    "Reset",
+                    Some(Message::Draft(DraftMessage::ResetOverride(id))),
+                )
             });
+            // A row with or without Reset, so the field keeps its focus when Reset comes.
+            fields = fields.push(
+                row![iced::Element::from(field)]
+                    .push(reset)
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
+            );
         }
         Some(fields.into())
     }

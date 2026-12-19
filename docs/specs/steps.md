@@ -51,15 +51,19 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   nothing outside the dialog.
 - These show it above the footer (`icara::Dialog::hint`), in a sheet too,
   with the hint of a number whose text they don't take ("Depth: Enter a
-  length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`)
-  and a Joint number a limit holds ("Angle: Held at the maximum, 110°."),
+  length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`),
+  why the part parameter overrides of an Assembly instance fail its part
+  ("Leg builds nothing with these values.", `assembly.md`) and a Joint
+  number a limit holds ("Angle: Held at the maximum, 110°."),
   followed by what the step still needs before Accept ("Pick the face or
   plane to extrude up to.") or, while a Joint snap field picks, its
   prompt, so a line that appears after a press or a key in the dialog
   moves none of its rows. A floating step dialog keeps the place of a line
-  that leaves until it closes or shows another step, so Looks right or a
-  pick never moves its footer up under the pointer, and a Hole keeps its
-  hint line while it has no hint.
+  that leaves until it closes or shows another step, and a floating
+  Insert, Move, Parameters or Joint dialog until it closes or shows
+  another instance or joint, so Looks right, a pick or a corrected number
+  never moves its footer up under the pointer, and a Hole keeps its hint
+  line while it has no hint.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
@@ -115,7 +119,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   wrong."), and one whose sketch failed names it in its error ("Sketch 3
   failed, so Extrude 4 can't build.").
 - A Fillet or Chamfer that lost some of its edges rounds the rest and warns
-  how many it lost, with Pick again, and fails only with none left.
+  how many it lost, with Pick again, and fails only with none left. Edges
+  on a suppressed step count as lost, and the warning names the step: "1 of
+  3 picked edges is on Extrude 2, which is suppressed."
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).

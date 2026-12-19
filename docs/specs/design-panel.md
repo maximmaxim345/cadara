@@ -214,7 +214,9 @@ Onshape convention).
   as after a Delete of it (warnings, Pick again), with an error naming it
   ("Sketch 1 is suppressed.", `StepError::suppressed`), and build again on
   Unsuppress with their references intact, unless an edit meanwhile picked
-  their inputs again.
+  their inputs again. A pick on a face or edge of a suppressed or deleted
+  step is never repaired from its neighbors or position onto another step's
+  geometry (`docs/specs/naming.md` section 10).
 - The row stays at its place in the timeline, drawn in `DISABLED_INK` with
   its name struck through, also when rolled back. It keeps hover, select,
   rename, reorder, roll back and delete. It has no eye and no error badge.
