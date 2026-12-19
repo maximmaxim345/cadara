@@ -172,6 +172,55 @@ impl WalkState<'_> {
         names
     }
 
+    /// What the source features at `indices` of the snapshots added and removed, `None` after a failure.
+    fn feature_deltas(&mut self, step: Uuid, indices: &[usize]) -> Option<PatternDeltas> {
+        let first = *indices.iter().min().expect("a pattern has a source");
+        let last = *indices.iter().max().expect("a pattern has a source");
+        let before = if first == 0 {
+            Compound::builder().build()
+        } else {
+            self.snapshots[first - 1].1.clone()
+        };
+        let after = self.snapshots[last].1.clone();
+        let (Some(before), Some(after)) = (
+            self.changed_apart(&before, &after),
+            self.changed_apart(&after, &before),
+        ) else {
+            self.fail(step, PatternError::Boolean);
+            return None;
+        };
+        let empty = || Compound::builder().build();
+        let delta_add = if body_is_empty(&before) {
+            after.clone()
+        } else {
+            let op = after.subtract_op(&before);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, PatternError::Boolean);
+                return None;
+            };
+            delta
+        };
+        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
+            empty()
+        } else {
+            let op = before.subtract_op(&after);
+            let Ok(delta) = op.shape() else {
+                self.fail(step, PatternError::Boolean);
+                return None;
+            };
+            delta
+        };
+        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
+            self.fail(step, PatternError::NoMaterial);
+            return None;
+        }
+        Some(PatternDeltas {
+            sub_mass: delta_sub.volume(),
+            add: delta_add,
+            sub: delta_sub,
+        })
+    }
+
     fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
         if sources.is_empty() {
             return;
@@ -189,53 +238,11 @@ impl WalkState<'_> {
             };
             indices.push(i);
         }
-        let first = *indices.iter().min().expect("sources checked non-empty");
-        let last = *indices.iter().max().expect("sources checked non-empty");
-        let before = if first == 0 {
-            Compound::builder().build()
-        } else {
-            self.snapshots[first - 1].1.clone()
-        };
-        let after = self.snapshots[last].1.clone();
-        let (Some(before), Some(after)) = (
-            self.changed_apart(&before, &after),
-            self.changed_apart(&after, &before),
-        ) else {
-            self.fail(step, PatternError::Boolean);
+        let Some(deltas) = self.feature_deltas(step, &indices) else {
             return;
         };
-        let empty = || Compound::builder().build();
-        let delta_add = if body_is_empty(&before) {
-            after.clone()
-        } else {
-            let op = after.subtract_op(&before);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return;
-            };
-            delta
-        };
-        let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
-            empty()
-        } else {
-            let op = before.subtract_op(&after);
-            let Ok(delta) = op.shape() else {
-                self.fail(step, PatternError::Boolean);
-                return;
-            };
-            delta
-        };
-        if body_is_empty(&delta_add) && body_is_empty(&delta_sub) {
-            self.fail(step, PatternError::NoMaterial);
-            return;
-        }
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
-        };
-        let deltas = PatternDeltas {
-            sub_mass: delta_sub.volume(),
-            add: delta_add,
-            sub: delta_sub,
         };
         let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
