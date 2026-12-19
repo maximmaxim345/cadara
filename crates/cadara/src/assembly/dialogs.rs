@@ -550,15 +550,17 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The numbers of the open dialog that take a value.
+    /// The numbers of the open dialog that take a value, none in the Parameters dialog, which shows none.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
-        Self::draft(cx).map_or_default(|draft| {
-            Number::of(&draft.draft.item)
-                .iter()
-                .copied()
-                .filter(|n| self.idle_reason(cx, *n).is_none())
-                .collect()
-        })
+        Self::draft(cx)
+            .filter(|d| !d.parameters_only)
+            .map_or_default(|draft| {
+                Number::of(&draft.draft.item)
+                    .iter()
+                    .copied()
+                    .filter(|n| self.idle_reason(cx, *n).is_none())
+                    .collect()
+            })
     }
 
     /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.

@@ -214,6 +214,17 @@ fn a_part_parameter_field_keeps_the_keys_after_its_value_fails_the_part() {
 }
 
 #[test]
+fn a_digit_typed_in_the_parameters_dialog_moves_no_part() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    let shown = drafted(&assembly);
+
+    assembly.ui_key("5");
+
+    assert_eq!(drafted(&assembly), shown);
+}
+
+#[test]
 fn the_insert_filter_keeps_the_keys_after_its_first_hides_the_own_parts() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("insert");
