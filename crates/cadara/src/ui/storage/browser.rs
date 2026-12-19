@@ -228,6 +228,9 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
                 Change::Delete(path) => store.delete(&key(path))?,
             };
         }
+        // Without it a page that goes away drops the transaction before its automatic commit.
+        #[allow(deprecated)]
+        let _ = transaction.commit();
         Ok::<_, JsValue>(transaction)
     })();
     let paths: Vec<PathBuf> = changes.iter().map(|c| c.path().to_path_buf()).collect();

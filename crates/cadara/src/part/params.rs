@@ -601,20 +601,16 @@ impl PartWorkspace {
         if !held && preview_typed(self, &cx.read()) {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
         }
-        if let Some(value) = parsed {
-            self.set_step_number(cx, batch, number, value);
-            if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
-                Self::commit_session(cx, SessionChange::SetDraftPreview(true));
-            }
-            if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) {
-                self.type_draft_expression(
-                    cx,
-                    Some(batch),
-                    step_id,
-                    Input::Number(number),
-                    expression,
-                );
-            }
+        let Some(value) = parsed else {
+            self.put_back_typed_number(cx, number);
+            return;
+        };
+        self.set_step_number(cx, batch, number, value);
+        if held && !Self::preview_held(&cx.read()) && preview_typed(self, &cx.read()) {
+            Self::commit_session(cx, SessionChange::SetDraftPreview(true));
+        }
+        if let Some(step_id) = Self::draft(&cx.read()).map(|d| d.item.id) {
+            self.type_draft_expression(cx, Some(batch), step_id, Input::Number(number), expression);
         }
     }
 
