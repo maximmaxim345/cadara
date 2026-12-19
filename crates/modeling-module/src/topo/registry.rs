@@ -5,7 +5,7 @@ use super::name::{
     SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -16,6 +16,8 @@ pub struct NameRegistry {
     by_name: HashMap<TopoName, usize>,
     /// Positions in `entries` of the names holding a live subshape, by its identity hash.
     by_shape: HashMap<u64, Vec<usize>>,
+    /// The steps whose lost names may be repaired, `None` for every step.
+    repairable: Option<HashSet<Uuid>>,
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -656,6 +658,11 @@ impl NameRegistry {
             )
     }
 
+    /// Repairs only the names of `steps` from now on, every name with `None`.
+    pub(crate) fn repair_only(&mut self, steps: Option<HashSet<Uuid>>) {
+        self.repairable = steps;
+    }
+
     /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.
     fn repair(&self, r: &TopoRef) -> Option<&Shape> {
         let candidates = self.repair_candidates(r);
@@ -666,8 +673,16 @@ impl NameRegistry {
         }
     }
 
-    /// The live subshapes of `r`'s kind, each once.
+    /// The live subshapes of `r`'s kind, each once, none when `r`'s step may not be repaired.
     fn repair_candidates(&self, r: &TopoRef) -> Vec<&LiveSubshape> {
+        // A pick on a suppressed or deleted step fails rather than moving onto another step's subshape.
+        if self
+            .repairable
+            .as_ref()
+            .is_some_and(|steps| !steps.contains(&r.name.step))
+        {
+            return Vec::new();
+        }
         // A face merged from two named faces holds both names but is one candidate.
         let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
         self.entries

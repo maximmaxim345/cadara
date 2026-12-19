@@ -44,7 +44,19 @@ impl MeshCache {
             .meshes
             .iter()
             .position(|mesh| mesh.model.as_ref() == Some(model))
-            .map(|index| kept.meshes.remove(index));
+            .map(|index| kept.meshes.remove(index))
+            .or_else(|| {
+                // Only the settled flag differs, so the same model keeps its triangles and id.
+                let index = kept.meshes.iter().position(|mesh| {
+                    mesh.model
+                        .as_ref()
+                        .is_some_and(|shown| Arc::ptr_eq(&shown.0, &model.0))
+                })?;
+                Some(Arc::new(RichMesh {
+                    model: Some(model.clone()),
+                    ..Arc::unwrap_or_clone(kept.meshes.remove(index))
+                }))
+            });
         let mesh = found.unwrap_or_else(|| {
             let mesh = if model.0.occurrences.is_empty() {
                 mesh_of(&model.0)

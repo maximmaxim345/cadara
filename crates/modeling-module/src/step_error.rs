@@ -575,6 +575,8 @@ pub enum DatumError {
 pub enum PatternError {
     #[error("A picked feature is no longer before the pattern. Pick the features again.")]
     MissingSource,
+    #[error("A picked feature was deleted. Pick the features again.")]
+    DeletedSource,
     #[error("A picked body is no longer in the model. Pick the bodies again.")]
     MissingBody,
     #[error("The picked features add or remove nothing to copy. Pick other features.")]
