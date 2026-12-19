@@ -2,10 +2,10 @@
 
 Scope: what is particular to CADara running in a browser: the page and its
 canvas, the safe area, the on-screen keyboard, tools the web lacks, leaving
-the page, browsers that can't run it and the loading line. Builds in the browser run in a
-Web Worker (`background-rebuild.md`), the keyboard bridge is in
-`ux-core.md` section 6.3 and what leaving the page writes in
-`saved-format.md` section 10.
+the page, browsers that can't run it, the loading line and the one file
+build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
+the keyboard bridge is in `ux-core.md` section 6.3 and what leaving the
+page writes in `saved-format.md` section 10.
 
 ## Page and canvas
 
@@ -48,6 +48,30 @@ On WebGL 2 the View menu keeps Modeling and disables Ray traced.
 On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.
+
+## One file build
+
+`cargo make bundle-web` writes the release web app as one HTML file,
+`target/web-bundle/cadara-<commit>.html`, holding the program, its
+JavaScript and the page's scripts. It runs opened from disk or served,
+with the build workers, the ray traced view's worker and the build id of
+the served app.
+
+- It keeps projects in the browser under the same database name as the
+  served app, which the browser keeps apart per origin: a bundle opened
+  from disk, the same file served over http and the public app each have
+  their own projects, and so does each address and port it is served from.
+- In Chrome every bundle opened from disk shares one project store,
+  whatever its file name or folder. A newer bundle opens the projects an
+  older one saved. An older bundle meeting a project with a step it does
+  not know lists it as "Can't be opened. The file is not a valid CADara
+  project: unknown variant `Coil`, expected one of ..." and leaves it
+  unchanged, so the newer bundle still opens it. A newer format or module
+  version reads as "saved by a newer CADara" instead
+  (`saved-format.md` section 2).
+- A tester who switches between builds serves each one from its own
+  address or port, or exports the project as `.cadara` first and imports
+  it in the other build.
 
 ## Browsers that can't run it
 

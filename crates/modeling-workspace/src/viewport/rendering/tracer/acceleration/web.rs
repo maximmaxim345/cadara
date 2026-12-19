@@ -41,6 +41,11 @@ fn script_url() -> Result<String, JsValue> {
         .as_string()
         .ok_or("The page did not provide cadaraGlue")?;
     let script = include_str!("web.js").replace("GLUE", &glue);
+    // Chrome refuses module workers from Blob URLs on a page opened from a file.
+    if glue.starts_with("data:") {
+        let script = js_sys::encode_uri_component(&script);
+        return Ok(format!("data:text/javascript;charset=utf-8,{script}"));
+    }
     let options = web_sys::BlobPropertyBag::new();
     options.set_type("text/javascript");
     let blob =

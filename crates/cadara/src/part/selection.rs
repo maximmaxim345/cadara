@@ -200,7 +200,9 @@ impl PickField {
                 Self::Plane
             }
             WalkError::Datum(DatumError::SecondPlane(_)) => Self::SecondPlane,
-            WalkError::Pattern(PatternError::MissingSource) => Self::Features,
+            WalkError::Pattern(PatternError::MissingSource | PatternError::DeletedSource) => {
+                Self::Features
+            }
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,

@@ -1,0 +1,97 @@
+# The models drawing-states.txt shoots, built once and saved, so every run
+# of the states starts from the same project with the same ids
+# (docs/debug-driver.md, Picture comparison):
+#
+#   cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
+#
+# It makes the project `New project` beside the examples, with the Part
+# `Untitled 1`, the Assembly `Untitled 2` placing it twice apart and the
+# Assembly `Untitled 3` placing it twice overlapping. The app saves them
+# when it quits at the end of the run.
+
+resize 1400 900
+msg newproject:Personal
+msg newdoc
+wait
+
+# A plate of 80 x 50 x 8 mm centered on the origin with four holes of 8 mm,
+# its top edge dimensioned.
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -40 -25
+
+click sketch 40 25
+
+msg tool:circle
+
+click sketch -25 -10
+
+click sketch -21 -10
+
+msg tool:circle
+
+click sketch 25 -10
+
+click sketch 29 -10
+
+msg tool:circle
+
+click sketch -25 10
+
+click sketch -21 10
+
+msg tool:circle
+
+click sketch 25 10
+
+click sketch 29 10
+
+msg done
+msg constraint:dimension
+
+click sketch 0 25
+
+click sketch 0 31
+
+msg dimval:80
+msg dimcommit
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:8
+msg accept
+wait
+
+# The plate twice, 100 mm apart along X and 20 mm along Y, for a joint.
+msg newassembly
+wait
+msg insertsrc:0
+wait
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=100
+msg value:y=20
+msg accept
+wait
+
+# The plate twice, overlapping by half its length, for the interference check.
+msg newassembly
+wait
+msg insertsrc:0
+wait
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=40
+msg accept
+wait
+msg save

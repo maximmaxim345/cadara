@@ -44,7 +44,10 @@ those lines drawn):
   the view, or outside the part of it the floating panels leave free (their
   insets, so a point beside a short panel counts too), still gets the line
   and logs a warning (`debug click: sketch (60, 10) at 1106.73 319.19 lies
-  outside the view`).
+  outside the view`). `world X Y Z` in place of `X Y` names a point of the
+  model in millimeters, aimed at through the camera on screen like `where`
+  (`click world 40 0 8` clicks the front top edge of a plate 80 x 50 x 8 mm
+  on the origin), with the same warning.
 - `where X Y Z` / `where sketch X Y`: log where a world point, or a point
   of the sketch being edited, lies in the window through the camera on
   screen, in window-logical coordinates, and whether it lies inside the
@@ -70,10 +73,14 @@ those lines drawn):
   arguments and replays into the whole widget tree (see Touch below).
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
 - `resize W H`: resize the window to W x H logical pixels.
-- `shot PATH`: write a screenshot as raw RGBA (`u32le width, u32le height,
-  pixels`), taken via `iced::window::screenshot`. It holds physical pixels,
-  so divide a point read from it by its width over the window width the
-  layout dump logs (2 on a Retina screen) before a `move` or `uimove` to it.
+- `shot PATH`: write a screenshot, taken via `iced::window::screenshot`. A
+  PATH ending in `.png` gets a PNG whose text chunks record the scale
+  factor, the renderer of the tab on screen (`rasterizer`,
+  `ray tracer (Metal)` or `ray tracer (compute)`), whether a ray traced view
+  still refined and the build. Any other PATH gets raw RGBA (`u32le width,
+  u32le height, pixels`). A shot holds physical pixels, so divide a point
+  read from it by its width over the window width the layout dump logs (2
+  on a Retina screen) before a `move` or `uimove` to it.
 - `dump`: log the build id the Projects page shows (`debug dump build:
   0.1.0 (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
   kind, pick and selection state (`active_field`, `pick_mode`, selection
@@ -93,11 +100,19 @@ those lines drawn):
   (`debug dump accept: blocked=Some("Pick the face or plane to extrude up
   to.")`, `Some("")` for a number field whose text it does not take,
   `None` when Accept works).
-- `wait [S]`: wait until no build runs, the view draws its mesh and the
-  camera stands still, at most S seconds (10 without S), then log how long
+- `wait [S]`: wait until no build runs, the view draws its mesh, the
+  camera stands still and a ray traced view stopped refining, at most S
+  seconds (10 without S), then log how long
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
+- `tick [N]`: run the lines after it N ticks later (1 without N, at once
+  with 0), so the
+  lines of one file spread over frames like a gesture of a hand
+  (`press 700 400`, `move 706 400`, `tick`, `move 712 400`, `tick`, ...).
+- `timing start` / `timing stop PATH`: measure how long the view's frames
+  take and write the report to PATH (see Frame timing below). Both wait
+  like `shot`.
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
@@ -148,9 +163,9 @@ Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
 
-Convert the raw screenshot to PNG with stdlib-only Python (read `w` and `h`
-from the 8-byte header, wrap rows with filter byte 0, zlib-compress into a
-minimal IHDR, IDAT, IEND PNG), then read the PNG to inspect the UI state.
+Name the shot `.png` to get a PNG, or convert a raw one with
+`cargo make shots png --scale 2 shot.raw` (see Picture comparison), then
+read the PNG to inspect the UI state.
 
 ## General
 
@@ -164,8 +179,15 @@ model of the commands before them, also in the same command file. After
 still running: model builds of Untitled 1, running the line anyway`), so a
 shot taken while a build hangs misses notices that last less than 5 s.
 `wait S` waits the same way with its own limit. `where` and mouse lines
-at `sketch` coordinates also wait like `shot`, and for the camera to stand
-still, so they aim through the camera the view ends on.
+at `sketch` or `world` coordinates also wait like `shot`, and for the
+camera to stand still, so they aim through the camera the view ends on.
+Lines at `sketch` coordinates also wait until the view knows the plane of
+the sketch being edited. All of them wait for the view to draw two frames
+after the lines before them, since what those start, such as a preview
+build, only shows from the view's next frame on (`debug: shot waited 5.00
+s, still running: the view drawing the lines before it`). On the Projects
+page, where no view draws, they skip that and wait instead until the
+thumbnails of the shown project are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
@@ -313,8 +335,9 @@ changes its fallback finish. `msg studio:<on|off>` switches the floor and
 backdrop. `msg guides:<on|off>` switches ordinary edges and the ground grid.
 `dump` reports the choices and renderer status, including the backend,
 physical viewport size, stationary frames and whether the view is refining.
-`wait` waits for model builds. To capture a settled still, wait for
-`refining: false` in the renderer line before sending `shot`.
+`wait` waits for model builds and for the view to stop refining, so `wait`
+before `shot` captures a settled still. Traced pictures differ between the
+Metal and the compute backend, so compare them only within one backend.
 
 In a native build with the debug driver, `CADARA_FORCE_COMPUTE=1` bypasses
 Metal ray queries. `CADARA_SAMPLES=N` sets the stationary frame limit.
@@ -325,6 +348,206 @@ Both counts are limited to 1-2048. `CADARA_TRACE_TIMING=1` with
 number (0 in motion), sampling stride, time to submit the ray work and
 time until the queue callback, both in microseconds. The latter includes
 queueing and polling time.
+
+## Frame timing
+
+`timing start` starts a measurement of the view's frames and `timing stop
+PATH` ends it and writes its report to PATH, logging a summary
+(`debug timing: 61 frames, cpu median 0.248 ms p90 0.273 ms max 0.333 ms,
+wrote /tmp/orbit.txt`). Both wait like `shot`, so a measurement starts on a
+settled view and ends after the frames of the lines before it, so the
+frames drawn while it waits count too (a few after the last move of a
+gesture, more while a ray traced view refines). Lines of one
+file run in one tick, which draws one frame, so a gesture to time spreads
+its moves over ticks with `tick`. Measure a release build with the driver
+(`cargo build --release -p cadara --features debug-driver`): a debug build
+spends about twice as long or more in every stage. Builds without the
+driver have none of this code, and while no measurement runs each timed
+stage costs one atomic load and each frame one atomic add, which counts
+the frames drawn for the waits of the driver (see General).
+
+The report holds, in this order: the build and whether it is a debug or
+release build, the document on screen and its kind, how many frames and
+events it measured over how long, the window in physical pixels with its
+scale factor and the view in logical pixels (when the document or the window
+changed during the measurement, `changed,` and each with its frames, such as
+`window: changed, 2800x1800 physical, ... (8 frames), 2000x1400 physical,
+... (7 frames)`), each renderer that drew and how
+many frames (`rasterizer`, `ray tracer (Metal)` or `ray tracer (compute)`)
+and the triangles of the shown mesh (a range when they changed). Then a
+table in milliseconds with count, median, 90th percentile (both by nearest
+rank) and maximum of each series, and the raw times of each series in order
+as `raw NAME: ...` lines:
+
+- `update`: each event the view handled, the synthetic ones of the driver
+  and the redraw iced sends every frame included.
+- `scene`: running the scene graph to the frame's primitive.
+- `prepare`: the primitive's `prepare`, uploads and the renderer's work for
+  the frame. In the ray traced view it encodes and submits the ray work.
+- `render`: the primitive's `render`, encoding the draw commands.
+- `cpu`: `scene`, `prepare` and `render` of a frame together.
+- `interval`: from the start of one frame's `prepare` to the next, which
+  follows the ticks while the driver moves things, else the display.
+- `ray_submit` and `ray_done` (ray traced frames only): from the start of
+  encoding the ray work to its submission, and to the queue's callback that
+  the work is done, which includes queueing and polling.
+
+The times are CPU times on the drawing thread. The GPU time of the
+rasterizer, iced's own layout and drawing of the panels, and presenting the
+frame are not in them. `ray_done` is the only bound on GPU work it gives.
+`CADARA_TRACE_TIMING=1` (see Ray traced view) logs the same ray times for
+every ray frame with its stationary frame number and sampling stride, also
+outside a measurement.
+
+Timing an orbit of a plate with four holes (right drag, in one command file):
+
+```
+timing start
+move 1100 650
+rpress
+move 1104 650
+tick
+move 1108 650
+tick
+...
+rrelease
+timing stop /tmp/track-123-dbg/orbit.txt
+```
+
+writes, in a release build on an M-series Mac with a Retina screen (raw
+lines cut short here):
+
+```
+# CADara frame timing
+build: 0.1.0 (8f1dccfd4-dirty, 2026-12-16) release
+document: Untitled 1 (Part)
+measured: 61 frames, 124 events in 1.228 s
+window: 2800x1800 physical, scale factor 2, viewport 1400x900 logical
+renderer: rasterizer (61 frames)
+triangles: 1036
+
+ms           count     median        p90        max
+update         124      0.058      0.085      0.105
+scene           61      0.026      0.028      0.029
+prepare         61      0.214      0.238      0.297
+render          61      0.008      0.009      0.010
+cpu             61      0.248      0.273      0.333
+interval        60     19.873     26.552     31.309
+
+raw update: 0.102 0.025 0.029 ...
+raw scene: 0.024 0.023 0.023 ...
+raw prepare: 0.204 0.197 0.213 ...
+raw render: 0.009 0.007 0.007 ...
+raw cpu: 0.237 0.228 0.243 ...
+raw interval: 31.309 11.758 27.883 ...
+```
+
+The same orbit in the ray traced view (`msg renderer:ray`) drew 147 frames
+in the same 1.2 s with the `ray tracer (Metal)` renderer, as the view
+redraws for its refinement: cpu median 0.743 ms, `ray_submit` 0.392 ms and
+`ray_done` 8.662 ms at the median.
+
+## Picture comparison
+
+The `shots` crate (`crates/shots`) turns shots into PNG files, compares two sets
+of shots and runs a driver script that takes a set, through
+`cargo make shots` (a release build of the crate, run from the repository
+root):
+
+- `cargo make shots png [--scale S] FILE.raw...` writes `FILE.png` beside
+  each raw shot, recording the scale S.
+- `cargo make shots compare [--tolerance N] [--out DIR] TIP BASE [BASE2]`
+  compares every shot in the folder TIP with the shot of the same name
+  (without extension, a PNG before a raw shot) in BASE and, given BASE2, in
+  a second run of the base. Per shot it prints the size and scale, the
+  renderer, for each base the number of pixels whose largest channel
+  differs by more than N (0 without `--tolerance`) and the largest channel
+  difference, the two base runs against each other, and a verdict:
+  `matches a base run` when it is the same picture as either base run,
+  `within tolerance N of a base run` when no pixel differs from one by more
+  than N but some differ, `differs from both`, or `unchecked` when a set
+  lacks the shot or the shots cannot be compared. It refuses to compare
+  shots of different sizes, or whose PNG files record different scales or
+  renderers (ray traced shots of two backends among them), and notes a ray
+  traced shot taken while the view still refined. For a shot that differs
+  it notes the rectangle of the differing pixels and writes a difference
+  image `NAME.vs-a.png` (`vs-b` for the second base) into DIR (`TIP/diff`
+  without `--out`), after removing the difference images an earlier
+  comparison wrote there: the tip faded, pixels above the tolerance red,
+  pixels that differ within it amber. It exits with 0 when every shot
+  matches a base run, also within the tolerance, 1 when one differs from
+  all and 2 when one is unchecked.
+- `cargo make shots run --app BIN [--out DIR] [--projects FOLDER] SCRIPT`
+  starts the app BIN with the driver, the projects folder `DIR/driver/projects`
+  (a copy of FOLDER without its thumbnails, which each run draws anew, or
+  empty) and a hidden window, sends SCRIPT one command file after another
+  (blank lines end a command file, `#` starts a comment, `{out}` stands for
+  DIR), waits for each to be taken and for the shots and timing reports it
+  names to be written, and once it ran the last one lets the app quit like
+  `msg quit`, which saves its projects. The app's log goes to
+  `DIR/app.log`. It refuses a `DIR/driver` that an earlier run did not make.
+
+Two scripts in `crates/shots/scripts` shoot the states a change to what the
+view draws most likely affects. `drawing-models.txt` builds the models once
+with the driver: a plate with four holes and a dimensioned sketch, an
+Assembly placing it twice apart and one placing it twice overlapping.
+`drawing-states.txt` starts from a copy of that projects folder and shoots
+the plate with its top face selected and its front face hovered, its front
+top edge hovered, its sketch with the dimension and a constraint glyph, a
+sketch on its top face over the body, the Fillet preview of an edge, a
+Section across the selected face, a datum plane, a phone sized window, the
+ray traced view, a joint between two holes in its dialog, an interference
+check with the overlap drawn, and the Projects page with the thumbnails of
+the example project. For a pull request that changes drawing, build the
+models once, shoot the states twice with the base build and once with the
+tip, and compare:
+
+```bash
+cargo build -p cadara            # on the base, then copy target/debug/cadara to /tmp/cadara-base
+cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
+M=/tmp/shots/models/driver/projects
+S=crates/shots/scripts/drawing-states.txt
+cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base1 $S
+cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base2 $S
+cargo make shots run --app target/debug/cadara --projects $M --out /tmp/shots/tip $S
+cargo make shots compare /tmp/shots/tip /tmp/shots/base1 /tmp/shots/base2
+```
+
+The base build makes the models, since a later build opens what an earlier
+one saved. Two runs of one debug build from one models folder, compared
+(`cargo make shots compare /tmp/shots/run1 /tmp/shots/run2`):
+
+```
+tip: /tmp/shots/run1
+base a: /tmp/shots/run2
+tolerance: 0 (a pixel differs when a channel differs by more)
+
+shot                  size          renderer            vs a         verdict
+01-part-hover-select  2800x1800 @2  rasterizer          0 px, max 0  matches the base
+02-edge-hover         2800x1800 @2  rasterizer          0 px, max 0  matches the base
+03-sketch-dimension   2800x1800 @2  rasterizer          0 px, max 0  matches the base
+04-sketch-over-body   2800x1800 @2  rasterizer          0 px, max 0  matches the base
+05-fillet-preview     2800x1800 @2  rasterizer          0 px, max 0  matches the base
+06-section-selection  2800x1800 @2  rasterizer          0 px, max 0  matches the base
+07-datum-plane        2800x1800 @2  rasterizer          0 px, max 0  matches the base
+08-phone              780x1688 @2   rasterizer          0 px, max 0  matches the base
+09-ray-traced         2800x1800 @2  ray tracer (Metal)  0 px, max 0  matches the base
+10-assembly-joint     2800x1800 @2  rasterizer          0 px, max 0  matches the base
+11-interference       2800x1800 @2  rasterizer          0 px, max 0  matches the base
+12-projects-page      2800x1800 @2  ?                   0 px, max 0  matches the base
+
+12 shots: 12 match, 0 differ, 0 unchecked
+```
+
+Runs from one models folder match, in debug and in release builds with
+the driver. Runs that each build their models do not: every run gives its
+sketch entities new random ids, the sketch orders the curves of its
+profile by those ids (`crates/modeling-module/src/profile.rs`), so the
+faces of a body, and the triangles and strokes drawn from them, come in
+another order, and strokes that overlap blend in another order, one level
+apart at a few pixels. A saved project keeps its ids, so it draws the same
+in every run. The Projects page shows how long ago each example was
+edited, so a set shot on another day can differ there.
 
 ## Steps
 
@@ -413,6 +636,8 @@ field has the focus and the one typed into
 sketch pattern dialog `key Escape` puts back the number typed into, `key
 Tab` moves typing to its next number and `key Enter` keeps the typed value
 or, with nothing typed, accepts the pattern.
+While a sketch is open `dump` logs the text of its dialog's Offset field
+(`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
 
@@ -626,8 +851,10 @@ blocks Accept.
 
 ## Assemblies
 
-In an Assembly tab, `n` counts instances in the Parts panel and joints in
-the Joints panel from the top, and documents by name as on the Projects page.
+In an Assembly tab, `n` counts from 0: instances in the Parts panel and
+joints in the Joints panel from the top, and documents by name as on the
+Projects page (`msg partparams:0` opens the Parameters dialog of the first
+instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
@@ -650,7 +877,7 @@ part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
-its tab. Inline parts count from the top of the assembly's own parts:
+its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
 `msg deletepart:<n>` asks to delete it with its instances and joints, then
@@ -667,7 +894,8 @@ motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
 and `msg offsetbox` clicks the value box at its tip, which then takes typing
 (`dump` logs the box's center, the offset it shows and whether it is typed
-into).
+into, and the window point the arrow drags from: `debug dump offset arrow:
+grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
@@ -700,9 +928,10 @@ drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), and the open draft and pick field, with the lines of
-the open dialog's status block (`debug dump status: error: ...`) and what
-blocks its Accept (`debug dump accept: blocked=...`, as for a step).
+and offset it shows), the open draft and pick field, the Insert picker's
+selected document and filter, the lines of the open dialog's status block
+(`debug dump status: error: ...`) and what blocks its Accept (`debug dump
+accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 

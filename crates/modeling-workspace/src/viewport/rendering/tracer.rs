@@ -224,6 +224,8 @@ pub(super) struct Tracer {
     motion: Motion,
     reference: bool,
     limit: u32,
+    /// A target size whose images the device could not allocate.
+    rejected: Option<iced::Size<u32>>,
 }
 
 impl Tracer {
@@ -258,6 +260,7 @@ impl Tracer {
             limit: reference
                 .or_else(|| samples("CADARA_SAMPLES"))
                 .unwrap_or(SAMPLES),
+            rejected: None,
         }
     }
 
@@ -267,6 +270,15 @@ impl Tracer {
 
     pub(super) const fn ready(&self) -> bool {
         self.display.is_some()
+    }
+
+    #[cfg(debug_driver)]
+    pub(super) const fn renderer_name(&self) -> &'static str {
+        if self.rays.uses_metal() {
+            "ray tracer (Metal)"
+        } else {
+            "ray tracer (compute)"
+        }
     }
 
     pub(super) fn update(
@@ -312,8 +324,7 @@ impl Tracer {
             || view.x.saturating_add(view.width) > size.width
             || view.y.saturating_add(view.height) > size.height
             || size.width.saturating_mul(size.height) > 16_777_216
-            || std::mem::size_of_val(scene.geometry.world_normals()) as u64
-                > device.limits().max_buffer_size
+            || self.rejected == Some(size)
         {
             return Err(RenderStatus::TooLarge);
         }
@@ -354,7 +365,12 @@ impl Tracer {
         }
         if resized {
             self.previous = None;
-            self.images = Some(Images::new(device, size));
+            self.images = None;
+            let Some(images) = Images::allocate(device, size) else {
+                self.rejected = Some(size);
+                return Err(RenderStatus::TooLarge);
+            };
+            self.images = Some(images);
         }
         let stride = if moving { self.motion.stride() } else { 1 };
         let still = if moving {
@@ -395,15 +411,8 @@ impl Tracer {
         let start = Instant::now();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         if uniform.mode[0] != 1 {
-            let buffers = self.rays.buffers.as_ref().expect("prepared geometry");
-            self.passes.visibility(
-                &mut encoder,
-                images,
-                rasterizer,
-                frame,
-                &buffers.normals,
-                uniform,
-            );
+            self.passes
+                .visibility(&mut encoder, images, rasterizer, frame, uniform);
             if self.rays.uses_metal() {
                 // In wgpu 27 HAL callbacks run before deferred passes on the same encoder.
                 if self.previous.is_none() {
@@ -454,6 +463,13 @@ impl Tracer {
                     "ray frame {backend} {still} {stride} {submitted} {}",
                     start.elapsed().as_micros()
                 );
+            });
+        }
+        #[cfg(debug_driver)]
+        if viewport::frame_timing::measuring() {
+            viewport::frame_timing::note_time("ray_submit", start.elapsed());
+            queue.on_submitted_work_done(move || {
+                viewport::frame_timing::note_time("ray_done", start.elapsed());
             });
         }
         if still == 0 {

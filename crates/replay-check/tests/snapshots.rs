@@ -1,0 +1,159 @@
+//! Views of the baseline projects at every position, opened through the replay snapshots that
+//! earlier views left, equal a replay from the start, natively and on the web. The views are
+//! opened from the start to the tip, back again and in jumps, so the snapshots a view starts from
+//! were taken by views below and above it, across the Undo and Redo entries of the baselines.
+
+use assembly_module::AssemblyModule;
+use modeling_module::ModelingModule;
+use module::Module;
+use project::{BranchId, Project, ProjectView, UserId};
+use std::collections::BTreeMap;
+use std::io::Read;
+use wasm_bindgen_test::wasm_bindgen_test;
+
+/// The persistent and user data of every data of module `M` in `view`, by id.
+fn data_of<M: Module>(
+    view: &ProjectView,
+) -> BTreeMap<project::DataId, (&M::PersistentData, &M::PersistentUserData)> {
+    view.open_data_by_type::<M>()
+        .map(|data| (data.id, (data.persistent, data.persistent_user)))
+        .collect()
+}
+
+/// Whether `a` and `b` hold the same folders, documents and data.
+fn same(a: &ProjectView, b: &ProjectView) -> bool {
+    let documents = |view: &ProjectView| -> BTreeMap<_, _> {
+        view.documents()
+            .map(|d| (d.id, (d.path().cloned(), d.primary(), d.data().to_vec())))
+            .collect()
+    };
+    let only_known_modules = |view: &ProjectView| {
+        view.documents().all(|d| {
+            d.data().iter().all(|id| {
+                view.open_data_by_id::<ModelingModule>(*id).is_some()
+                    || view.open_data_by_id::<AssemblyModule>(*id).is_some()
+            })
+        })
+    };
+    assert!(
+        only_known_modules(a) && only_known_modules(b),
+        "every data is a part or an assembly"
+    );
+    a.folders() == b.folders()
+        && documents(a) == documents(b)
+        && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
+        && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
+}
+
+fn check(name: &str, archive: &[u8]) {
+    wasm_libc::init();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip archive");
+    let mut log = Vec::new();
+    zip.by_name("project.log")
+        .expect("the archive holds a project")
+        .read_to_end(&mut log)
+        .expect("the project unpacks");
+    let reg = modules::registry();
+    let project = Project::from_bytes(&log, &reg).expect("the baseline loads");
+    let body: serde_json::Value =
+        serde_json::from_slice(&project::format::decode(&log).expect("the baseline decodes"))
+            .expect("the body is JSON");
+    let mut positions: Vec<u64> = body["log"]
+        .as_array()
+        .expect("the body holds a log")
+        .iter()
+        .map(|entry| entry["lamport"].as_u64().expect("a Lamport clock"))
+        .collect();
+    positions.sort_unstable();
+    positions.dedup();
+    positions.push(u64::MAX);
+
+    let branch = BranchId::main();
+    let count = positions.len();
+    let stride = (7..).find(|s| gcd(*s, count) == 1).expect("a stride");
+    let orders: [(&str, Vec<usize>); 3] = [
+        ("from the start", (0..count).collect()),
+        ("from the tip", (0..count).rev().collect()),
+        (
+            "in jumps",
+            (0..count).map(|i| (i * stride) % count).collect(),
+        ),
+    ];
+    for (order, indices) in orders {
+        for index in indices {
+            let as_of = positions[index];
+            let view = project
+                .create_view_at(&reg, branch, as_of)
+                .expect("the baseline replays");
+            let full = project
+                .fork_replica(UserId::local())
+                .create_view_at(&reg, branch, as_of)
+                .expect("the baseline replays");
+            assert!(
+                same(&view, &full),
+                "{name}: the view at {as_of} opened {order} differs from a replay from the start"
+            );
+        }
+    }
+}
+
+const fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
+}
+
+macro_rules! baselines {
+    ($($test:ident: $name:literal,)*) => {
+        $(
+            #[wasm_bindgen_test(unsupported = test)]
+            fn $test() {
+                check(
+                    $name,
+                    include_bytes!(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../cadara/tests/data/baselines/",
+                        $name,
+                        ".cadara"
+                    )),
+                );
+            }
+        )*
+
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn every_baseline_is_checked() {
+            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../cadara/tests/data/baselines");
+            let mut missing: Vec<String> = std::fs::read_dir(dir)
+                .expect("the baselines are listed")
+                .map(|entry| entry.expect("the baselines are listed").path())
+                .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
+                .filter_map(|file| Some(file.file_stem()?.to_str()?.to_owned()))
+                .filter(|name| ![$($name),*].contains(&name.as_str()))
+                .collect();
+            missing.sort();
+            assert!(missing.is_empty(), "Add {missing:?} to `baselines!`.");
+        }
+    };
+}
+
+baselines! {
+    coil: "coil",
+    drybox: "Drybox",
+    drybox_1: "Drybox-1",
+    example: "example",
+    example_desk_lamp: "example-desk-lamp",
+    holes: "holes",
+    pin_in_hole: "pin-in-hole",
+    polygons: "polygons",
+    settled_angle: "settled-angle",
+    settled_sketch: "settled-sketch",
+    sketch_fillets: "sketch-fillets",
+    sketch_offset: "sketch-offset",
+    sweep_chain: "sweep-chain",
+    tester_a: "tester-a",
+    tester_b: "tester-b",
+    tester_b_limits: "tester-b-limits",
+}

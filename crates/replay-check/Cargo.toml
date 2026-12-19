@@ -13,6 +13,7 @@ publish = false
 
 [dev-dependencies]
 project.workspace = true
+module.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 modules.workspace = true
