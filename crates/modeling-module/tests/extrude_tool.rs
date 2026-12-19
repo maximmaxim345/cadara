@@ -1,0 +1,482 @@
+//! The Extrude dialog driven through its tool, without a UI: seeding from a selection, inputs,
+//! refusals, the preview and its status, Accept, Cancel and Undo inside the draft.
+
+mod common;
+use common::rect_sketch;
+use modeling_module::expression::{AngleUnit, LengthUnit, Units};
+use modeling_module::number::Number;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{Plane, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
+use modeling_module::session_data::Draft;
+use modeling_module::tool::extrude::{self, ExtentChoice, ExtentKind};
+use modeling_module::tool::{self, StepDialog, StepTool, Writes};
+use modeling_module::ModelingModule;
+use uuid::Uuid;
+
+const SKETCH: Uuid = Uuid::from_u128(1);
+const EXTRUDE: Uuid = Uuid::from_u128(2);
+const DATUM: Uuid = Uuid::from_u128(3);
+
+/// A part holding one sketch of a 40 x 25 mm rectangle, as a dialog's caller holds it.
+struct Part {
+    reg: project::ModuleRegistry,
+    project: project::Project,
+    data: project::DataId,
+    dialog: StepDialog,
+}
+
+impl Part {
+    fn new() -> Self {
+        let mut reg = project::ModuleRegistry::new();
+        reg.register::<ModelingModule>();
+        let mut project = project::Project::new();
+        let view = project.create_view(&reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let data = view
+            .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+            .primary;
+        project.apply_changes(cb, &reg).unwrap();
+        let mut part = Self {
+            reg,
+            project,
+            data,
+            dialog: StepDialog::default(),
+        };
+        part.commit_step(
+            SKETCH,
+            "Sketch 1",
+            ModelingOperation::Sketch(rect_sketch(
+                SketchPlane::World(Plane::XY),
+                100,
+                (0.0, 0.0),
+                (40.0, 25.0),
+            )),
+        );
+        part
+    }
+
+    fn commit_step(&mut self, id: Uuid, name: &str, operation: ModelingOperation) {
+        let mut writes = Writes::new();
+        writes.persistent(ModelingTransaction::Create(Create {
+            id,
+            before: None,
+            name: name.into(),
+            operation,
+            part_number: None,
+        }));
+        self.apply(writes);
+    }
+
+    /// Runs one action of the tool and records what it writes as one change batch, returning
+    /// the log entries it added.
+    fn act(&mut self, action: impl FnOnce(&StepTool, &mut StepDialog) -> Writes) -> usize {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let writes = action(&StepTool::of(&data), &mut self.dialog);
+        let before = self.project.log_len();
+        let mut cb = project::ChangeBuilder::from(&data);
+        tool::record(writes, &data, &mut cb);
+        self.project
+            .apply_changes_in(cb, self.data, &self.reg)
+            .unwrap();
+        self.project.log_len() - before
+    }
+
+    fn apply(&mut self, writes: Writes) -> usize {
+        self.act(|_, _| writes)
+    }
+
+    fn read<R>(&self, read: impl FnOnce(&StepTool, &StepDialog) -> R) -> R {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        read(&StepTool::of(&data), &self.dialog)
+    }
+
+    fn steps(&self) -> Vec<Step> {
+        self.read(|tool, _| tool.steps().to_vec())
+    }
+
+    fn draft(&self) -> Option<Draft> {
+        self.read(|tool, _| tool.draft().cloned())
+    }
+
+    fn extrude(&self) -> Extrude {
+        match self.draft().expect("a draft is open").item.operation {
+            ModelingOperation::Extrude(e) => e,
+            other => panic!("expected an extrude, got {other:?}"),
+        }
+    }
+
+    /// Opens a new Extrude as the toolbar does with nothing selected.
+    fn open_extrude(&mut self) {
+        self.act(|tool, dialog| {
+            *dialog = StepDialog::default();
+            let mut extrude = Extrude::default();
+            extrude::start(&mut extrude, tool.steps());
+            let mut operation = ModelingOperation::Extrude(extrude);
+            tool.seed_only_region(&mut operation);
+            let part = tool.part_number(&operation, None, []);
+            StepTool::open(StepTool::new_draft(
+                EXTRUDE,
+                "Extrude 1".into(),
+                operation,
+                None,
+                part,
+            ))
+        });
+    }
+
+    /// Types `value` into `number` as its own undo step.
+    fn set(&mut self, number: Number, value: f64) {
+        self.act(|tool, dialog| {
+            let operation = tool.with_number(number, value).unwrap();
+            StepTool::edit(
+                &mut dialog.batch,
+                Some(tool::Batch::Number(number)),
+                tool.edits(&operation),
+                false,
+            )
+        });
+    }
+
+    fn edit(&mut self, edit: impl FnOnce(&mut Extrude)) {
+        let mut extrude = self.extrude();
+        edit(&mut extrude);
+        self.act(|tool, dialog| {
+            StepTool::edit(
+                &mut dialog.batch,
+                None,
+                tool.edits(&ModelingOperation::Extrude(extrude)),
+                false,
+            )
+        });
+    }
+
+    /// What the part builds with the open draft previewed.
+    fn preview_volume(&self) -> f64 {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let model = data.persistent.build_session(data.session_data);
+        model.bodies.iter().map(|b| b.shape.volume()).sum()
+    }
+}
+
+/// A named face of a unit cube built on its own.
+fn cube_face() -> modeling_module::topo::name::TopoRef {
+    let mut cube = modeling_module::persistent_data::PersistentData::default();
+    common::cube(&mut cube, 0.0, 500);
+    let built = cube.build();
+    let shape = &built.bodies[0].shape;
+    let first = shape.faces().next().expect("a cube has faces");
+    built
+        .names
+        .reference(&occara::shape::Shape::from_face(&first), shape)
+        .expect("a face of the cube has a name")
+}
+
+fn depth(extrude: &Extrude) -> f64 {
+    match extrude.extent {
+        ExtrudeExtent::Blind { depth } => depth,
+        ref other => panic!("expected a distance, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_new_extrude_takes_the_only_region_of_the_newest_sketch_at_half_its_size() {
+    let mut part = Part::new();
+    part.open_extrude();
+
+    let extrude = part.extrude();
+    assert_eq!(extrude.sketch_id, SKETCH);
+    assert!(matches!(&extrude.regions, RegionSelection::Regions(r) if r.len() == 1));
+    assert_eq!(depth(&extrude), 20.0, "half of the 40 mm side, rounded");
+    assert_eq!(part.draft().unwrap().item.part_number, Some(1));
+}
+
+#[test]
+fn the_preview_builds_the_draft_and_the_part_keeps_nothing_of_it() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.set(Number::Depth, 10.0);
+
+    assert!((part.preview_volume() - 40.0 * 25.0 * 10.0).abs() < 1e-6);
+    assert_eq!(part.steps().len(), 1, "the draft is not a step yet");
+}
+
+#[test]
+fn a_datum_selected_with_profiles_ends_the_extrude_on_it() {
+    let mut extrude = Extrude::default();
+    extrude::end_on_selected_datum(&mut extrude, &[DATUM], false);
+    assert_eq!(
+        extrude.extent,
+        ExtrudeExtent::default(),
+        "a datum alone does not"
+    );
+
+    extrude::end_on_selected_datum(&mut extrude, &[DATUM], true);
+    assert_eq!(extrude.extent, ExtrudeExtent::UpToDatum(DATUM));
+}
+
+#[test]
+fn picked_faces_replace_the_regions_and_regions_replace_the_faces() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let regions = match part.extrude().regions {
+        RegionSelection::Regions(r) => r,
+        RegionSelection::All => panic!("the only region is picked"),
+    };
+    let face = cube_face();
+    let mut extrude = part.extrude();
+    extrude.faces_oriented = false;
+    extrude::take_faces(&mut extrude, vec![face]);
+    assert_eq!(extrude.regions, RegionSelection::Regions(vec![]));
+    assert!(
+        extrude.faces_oriented,
+        "new faces read their normals out of the material"
+    );
+    extrude::take_regions(
+        &mut extrude,
+        SKETCH,
+        RegionSelection::Regions(regions.clone()),
+    );
+    assert!(extrude.faces.is_empty());
+    assert_eq!(extrude.regions, RegionSelection::Regions(regions));
+}
+
+#[test]
+fn a_typed_value_the_depth_cannot_take_is_refused_with_its_reason() {
+    let mut part = Part::new();
+    part.open_extrude();
+
+    part.read(|tool, _| {
+        assert_eq!(
+            tool.evaluate(Number::Depth, "0", &[]),
+            Err("Enter a length other than 0, like 10 or 5 mm.".into())
+        );
+        assert_eq!(
+            tool.evaluate(Number::Depth, "abc", &[]),
+            Err("There is no parameter “abc”.".into())
+        );
+        assert_eq!(tool.evaluate(Number::Depth, "2 cm", &[]), Ok(20.0));
+    });
+}
+
+#[test]
+fn a_plain_number_reads_in_the_parts_length_unit() {
+    let mut part = Part::new();
+    let mut writes = Writes::new();
+    writes.persistent(ModelingTransaction::SetUnits(Units {
+        length: LengthUnit::Centimeter,
+        angle: AngleUnit::Degree,
+    }));
+    part.apply(writes);
+    part.open_extrude();
+    assert_eq!(
+        part.read(|tool, _| tool.evaluate(Number::Depth, "2", &[])),
+        Ok(20.0)
+    );
+}
+
+#[test]
+fn a_negative_depth_keeps_adding_while_there_is_no_body_to_cut() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let operation = part
+        .read(|tool, _| tool.with_number(Number::Depth, -5.0))
+        .unwrap();
+    let ModelingOperation::Extrude(extrude) = operation else {
+        panic!("the draft is an extrude");
+    };
+    assert_eq!(depth(&extrude), -5.0);
+    assert_eq!(extrude.mode(), ExtrudeMode::Add);
+}
+
+#[test]
+fn the_first_profiles_size_the_depth() {
+    let part = Part::new();
+    let ModelingOperation::Sketch(sketch) = part.steps()[0].operation.clone() else {
+        panic!("the first step is the sketch");
+    };
+    let mut extrude = Extrude {
+        extent: ExtrudeExtent::Blind { depth: 7.0 },
+        ..Extrude::default()
+    };
+    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    assert_eq!(depth(&extrude), 20.0, "half the sketch");
+    extrude::take_faces(&mut extrude, vec![cube_face()]);
+    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    assert_eq!(depth(&extrude), 0.5, "half the face");
+}
+
+#[test]
+fn a_picked_face_ends_the_extrude() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let face = cube_face();
+    part.edit(|e| extrude::end_on_face(e, face.clone()));
+    assert_eq!(
+        part.extrude().extent,
+        ExtrudeExtent::UpToFace(Box::new(face))
+    );
+    assert_eq!(part.read(|tool, dialog| tool.refusal(dialog)), None);
+}
+
+#[test]
+fn to_face_refuses_accept_until_its_end_face_is_picked() {
+    let mut part = Part::new();
+    part.open_extrude();
+
+    let choice = part.read(|tool, _| tool.extent(ExtentKind::UpToFace));
+    assert_eq!(choice, Some(ExtentChoice::AwaitsEndFace(true)));
+    part.dialog.end_face_pending = true;
+    assert_eq!(
+        part.read(|tool, dialog| tool.refusal(dialog)),
+        Some("Pick the face or plane to extrude up to.")
+    );
+
+    part.edit(|e| extrude::end_on_datum(e, DATUM));
+    assert_eq!(part.read(|tool, dialog| tool.refusal(dialog)), None);
+    assert_eq!(part.extrude().extent, ExtrudeExtent::UpToDatum(DATUM));
+}
+
+#[test]
+fn an_extrude_without_profiles_is_refused() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.edit(|e| e.regions = RegionSelection::Regions(vec![]));
+
+    assert_eq!(
+        part.read(|tool, dialog| tool.refusal(dialog)),
+        Some("Pick the regions or faces to extrude.")
+    );
+}
+
+#[test]
+fn the_status_names_what_the_build_said_of_the_draft_unless_it_awaits_its_end_face() {
+    let mut part = Part::new();
+    part.commit_step(
+        Uuid::from_u128(9),
+        "Extrude 0",
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: SKETCH,
+            extent: ExtrudeExtent::Blind { depth: 30.0 },
+            ..Extrude::default()
+        }),
+    );
+    part.open_extrude();
+    part.edit(|e| e.regions = RegionSelection::All);
+    part.set(Number::Depth, 10.0);
+
+    let view = part.project.create_view(&part.reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(part.data).unwrap();
+    let model = data.persistent.build_session(data.session_data);
+    let tool = StepTool::of(&data);
+    let step = tool.draft().unwrap().item.clone();
+    let status = tool.status(
+        &step,
+        &part.dialog,
+        &model.errors,
+        &model.warnings,
+        &model.notes,
+    );
+    assert_eq!(
+        status
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .collect::<Vec<_>>(),
+        ["This adds nothing. Pick Subtract to cut it."]
+    );
+
+    let waiting = StepDialog {
+        end_face_pending: true,
+        ..StepDialog::default()
+    };
+    let status = tool.status(
+        &step,
+        &waiting,
+        &model.errors,
+        &model.warnings,
+        &model.notes,
+    );
+    assert!(
+        status.warnings.is_empty(),
+        "a build of the extent before says nothing"
+    );
+}
+
+#[test]
+fn accept_writes_the_step_as_one_undo_step_and_closes_the_dialog() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.set(Number::Depth, 10.0);
+    part.set(Number::Depth, 12.0);
+
+    let entries = part.act(|tool, _| tool.accept());
+
+    assert_eq!(entries, 1, "one log entry");
+    assert!(part.draft().is_none());
+    let steps = part.steps();
+    let ModelingOperation::Extrude(extrude) = &steps[1].operation else {
+        panic!("the extrude is the second step");
+    };
+    assert_eq!(depth(extrude), 12.0);
+    part.project.undo_in(part.data);
+    assert_eq!(part.steps().len(), 1, "undo takes the whole step back");
+}
+
+#[test]
+fn cancel_closes_the_dialog_and_writes_nothing_to_the_log() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.set(Number::Depth, 10.0);
+    let entries = part.project.log_len();
+
+    part.act(|tool, _| tool.cancel());
+
+    assert!(part.draft().is_none());
+    assert_eq!(part.project.log_len(), entries);
+    assert_eq!(part.steps().len(), 1);
+}
+
+#[test]
+fn undo_inside_the_draft_steps_back_one_batch_and_redo_steps_forward() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.edit(|e| e.pick_mode(ExtrudeMode::NewBody));
+    part.set(Number::Depth, 7.0);
+    part.set(Number::Depth, 9.0);
+
+    part.act(|_, dialog| StepTool::undo(dialog, false));
+    assert_eq!(
+        depth(&part.extrude()),
+        20.0,
+        "typing into one number is one step"
+    );
+    assert_eq!(
+        part.dialog.batch.current(),
+        None,
+        "typing after Undo starts a step of its own"
+    );
+    assert_eq!(part.extrude().picked_mode, Some(ExtrudeMode::NewBody));
+    part.act(|_, dialog| StepTool::undo(dialog, false));
+    assert_eq!(part.extrude().picked_mode, None);
+    part.act(|_, dialog| StepTool::undo(dialog, true));
+    assert_eq!(part.extrude().picked_mode, Some(ExtrudeMode::NewBody));
+    assert_eq!(depth(&part.extrude()), 20.0);
+    assert_eq!(part.steps().len(), 1, "undo inside a draft leaves the part");
+}
+
+#[test]
+fn flip_runs_the_depth_the_other_way_and_keeps_adding_without_a_body() {
+    let mut part = Part::new();
+    part.open_extrude();
+
+    let (flipped, negated) = part.read(|tool, _| tool.flipped()).unwrap();
+
+    assert_eq!(depth(&flipped), -20.0);
+    assert_eq!(flipped.mode(), ExtrudeMode::Add, "nothing to cut yet");
+    assert_eq!(negated, None, "the depth reads no expression");
+}

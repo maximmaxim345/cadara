@@ -688,7 +688,7 @@ impl AssemblyWorkspace {
     }
 
     /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.
-    fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
+    pub(crate) fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
             let id = draft.draft.item.id();

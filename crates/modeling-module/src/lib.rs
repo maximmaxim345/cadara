@@ -22,6 +22,7 @@ pub mod session_data;
 mod shared_data;
 pub mod snap;
 pub mod step_error;
+pub mod tool;
 pub mod topo;
 pub mod transfer;
 mod walk;

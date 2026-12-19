@@ -255,7 +255,8 @@ Step by step, with the code that does it:
    `crates/project/src/lib.rs`). The draft keeps its own undo history
    (`Draft::history`, `Draft::redo`).
 4. **Accept into the log.** Finish calls `PartWorkspace::accept_draft`
-   (`crates/cadara/src/part/draft.rs`), which asks `StepDraft::accept` for the
+   (`crates/cadara/src/part/draft.rs`), which asks `StepTool::accept`
+   (`crates/modeling-module/src/tool.rs`, over `StepDraft::accept`) for the
    persistent `ModelingTransaction`s and session changes, records them on
    one `ChangeBuilder` and applies it with `Project::apply_changes_in`
    (`crates/project/src/lib.rs`). That appends one `LogEntry` holding
@@ -452,6 +453,33 @@ keep the shape recovery files written before the engine hold
 (`crates/cadara/tests/data/recovery/four-drafts`) and write their drafts
 through `saved_draft.rs` instead.
 
+**Tools without UI.** A dialog's rules live in its module as a tool that
+reads the data and the open draft and returns what each action writes:
+`module::tool::Writes` (`crates/module/src/tool.rs`), persistent and
+session changes in the order they apply, which the caller records on one
+`ChangeBuilder`. `Batches` says which edits undo together. The dialog, a
+test and an outside program drive the same tool and write the same
+changes. What a dialog keeps beside its draft between actions (the batch
+of the last edit, a pending End face) is a small struct its caller holds.
+The step tool is in section 3.3.
+
+`Writes` carries the persistent and session changes of the one data the
+tool reads. It carries no attachment (the image of a Reference Image or
+the file of an Import is added by the app with `Project::add_attachment`),
+no user state (`Context::commit_user_state`) and no change to another data
+or document (making an inline part writes to the assembly and the new
+part). A tool that needs one of these extends `Writes` first.
+
+What goes in a tool: a rule that reads only the data, the draft, the
+dialog's struct and the references it is given, with the texts of its
+refusals and blockers. What stays in the app: reading the view's picks
+into references (a face, a region), what a pick does to the view's own
+selection, hover, camera and picking mode, and the shell's notices and
+tabs. The Profiles field of Extrude shows the split: the app keeps the kind
+picked last in the view's selection and drops the other
+(`crates/cadara/src/part/selection.rs`), then `extrude::take_faces` or
+`take_regions` decides what the references do to the draft.
+
 ### 3.3 Modeling module (`crates/modeling-module`)
 
 Owns what a part is and how it builds.
@@ -476,6 +504,20 @@ transactions of one undo step, and `src/saved_draft.rs` gives its
 serialized form. Sketch pattern, polygon and fillet dialogs are sub drafts
 (`PatternDraft`, `PolygonDraft`, `FilletDraft`). Specs:
 `docs/specs/sketch.md`, `docs/specs/background-rebuild.md`.
+
+**The step tool.** `StepTool` (`src/tool.rs`, section 3.2) is the step
+dialog without UI, kept beside its caller's `StepDialog`: opening a new or
+committed step, its part number, edits and typed expressions as undo
+batches, the value a typed text stands for or why the dialog refuses it
+(`StepTool::evaluate`), the status of the draft's step, Accept, Cancel and
+Undo inside the draft. `src/tool/extrude.rs` holds the inputs of Extrude:
+its start, profiles from faces or regions, the End face or datum, the
+Extent choice, Flip and what still blocks Accept. `src/tool/hole.rs`
+says what Accept of a Hole waits for. `src/tool/sizes.rs`
+sizes a new step from its first picks. Every kind goes through the
+generic part. The inputs of the other kinds still live in
+`crates/cadara/src/part/` (section 3.8). Tests:
+`tests/extrude_tool.rs`.
 
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
@@ -868,7 +910,10 @@ owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`part/tool_fit.rs`) and suggestions (`part/suggestions.rs`).
 `part/selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports
-every operation type, so every new operation touches it. Part of the
+every operation type, so every new operation touches it. The dialogs
+write through `StepTool` (section 3.3), and
+`crates/cadara/tests/tool_sessions.rs` records what Extrude and Joint
+sessions write, so a change to either shows in the log. Part of the
 workspace's state lives in the modeling session data (the draft, the
 rollback, the active tool), part in `PartWorkspace` fields, part in the view
 state, and caches sit in `RefCell`s so drawing can fill them.
@@ -1348,7 +1393,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    `crates/cadara/src/part.rs` and `part/`, through `WorkspaceHarness` (section
    3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
    recovery, export and the baselines, and `part` is a private module.
-   `RefCell` caches let `view` write state (`part.rs`).
+   `RefCell` caches let `view` write state (`part.rs`). Only Extrude has
+   its rules in a tool with its own tests (section 3.2). The other
+   dialogs keep theirs in `part/` and `assembly/`.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening, saving and every undo or redo cost more the older
    a project is, whatever its size.
@@ -1502,7 +1549,7 @@ recipe in the same PR.
 | A new workspace | Sections 3.7, 3.8 and 3.9, `docs/specs/document-kinds.md` section 4 | 7.4 |
 | A second renderer | Section 2 steps 6 and 7, sections 3.7 and 3.13 | 7.5 |
 | A new front end | Sections 1, 2 and 3.5, "Where background work may run" in section 4 | 7.6 |
-| An outside tool that reads and writes projects | Section 3.1, "Saved versus session" in section 4, `docs/specs/saved-format.md` | 7.7 |
+| An outside tool that reads and writes projects | Sections 3.1 to 3.3, "Saved versus session" in section 4, `docs/specs/saved-format.md` | 7.7 |
 | A change to a saved type | "Determinism of `apply`" in section 4, `docs/specs/saved-format.md` sections 3 and 11, "Saved formats" in `CLAUDE.md` | Rules of 7.1 |
 | A sketch or solver change | "Sketches and the solver" in section 3.3, `docs/specs/sketch.md`, `docs/specs/drag-constrain.md`, the drag tests `crates/modeling-module/tests/sketch_drag.rs`, `crates/modeling-workspace/tests/point_drag.rs` and `curve_drag.rs` | Rules of 7.1 |
 | A kernel call | Section 3.11, "Thread safety" in section 4, "Working with OpenCASCADE" in `CLAUDE.md` | The `crates/occara` files of 7.2 |
@@ -1588,14 +1635,17 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
   (`docs/specs/naming.md`).
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
+- `tool.rs` (`StepTool::part_number`: which kinds get a part number,
+  `StepTool::seed_only_region`), and its inputs in a `tool/<kind>.rs` with
+  a `tests/<kind>_tool.rs` like `tool/extrude.rs` (section 3.3).
 
 **Files in `crates/cadara/src/part/`:**
 
 - `step_kind.rs` (`StepKind`, `step_kind`, `step_icon`), `toolbar.rs`
   (`CREATE_TOOLS`, `search_names`), `tool_fit.rs` (`takes`).
 - `params.rs` (`new_step_operation`, `update_params` and its
-  `DraftMessage`s), `draft.rs` (`add_draft_step`, which kinds get a part
-  number), `dialogs.rs` (`param_dialog`, `missing_field`).
+  `DraftMessage`s), `draft.rs` (`add_draft_step`, `start_values`),
+  `dialogs.rs` (`param_dialog`, `missing_field`).
 - `selection.rs`: its pick fields and how a selection fills them
   (section 3.8).
 - `debug.rs` (`debug_part_message`), with its messages in
@@ -1836,7 +1886,8 @@ Pictures are checked with the debug driver's `shot`.
 
 ### 7.6 A new front end
 
-**Extension point.** None for editing. Below the UI, `project`, `module`,
+**Extension point.** The step tool of section 3.3, whose inputs are
+there for Extrude. Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
 `model-mesh`, `scene`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
@@ -1856,7 +1907,10 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   `Project::apply_changes_in` (section 2 step 4). The sketch commit rules
   are functions of `crates/modeling-module/src/operation/sketch_commit.rs`,
   and a draft is edited through `SessionChange`
-  (`crates/modeling-module/src/session_data.rs`).
+  (`crates/modeling-module/src/session_data.rs`). `StepTool` gives the
+  changes a step dialog writes (`tool::record` records them), with
+  Extrude complete and the other kinds' inputs still in the app (section
+  3.3).
 - Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
@@ -1864,7 +1918,8 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
 
-**Tests.** `crates/cadara/tests/baselines.rs` opens projects and builds
+**Tests.** `crates/modeling-module/tests/extrude_tool.rs` drives the step
+tool without a UI. `crates/cadara/tests/baselines.rs` opens projects and builds
 them through `ModelCache` without a window, and
 `crates/model-io/tests/headless.rs` opens, builds and exports one with no
 UI crate in its dependencies. `WorkspaceHarness` runs the Part
@@ -1885,7 +1940,9 @@ and the Assembly workspace without one.
 `saved.rs`) and the project folder (`docs/specs/saved-format.md`
 section 1). A tool takes the registry from `modules::registry`
 (`crates/modules/src/lib.rs`). No library wraps the folder and archive
-helpers, which are in the app crate (`cadara_lib::ui`).
+helpers, which are in the app crate (`cadara_lib::ui`). A tool that edits
+a part the way a dialog does drives `StepTool` (section 3.3) and records
+its `Writes` with `tool::record` on one `ChangeBuilder`.
 
 **Files.**
 
@@ -1901,7 +1958,8 @@ helpers, which are in the app crate (`cadara_lib::ui`).
 
 **Tests.** `crates/cadara/tests/persistence.rs` and `library.rs` read and
 write projects, and `crates/cadara/tests/baselines.rs` opens `.cadara`
-files and builds them.
+files and builds them. `crates/modeling-module/tests/extrude_tool.rs`
+edits a project through the step tool.
 
 **Rules.**
 

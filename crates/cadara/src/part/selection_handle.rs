@@ -97,7 +97,7 @@ impl PartWorkspace {
             };
             self.update_params(cx, &DraftMessage::AddStep(kind));
             // The drag's values join the opening state, so Undo never shows the defaults.
-            self.draft_batch = Some(DraftBatch::Number(number));
+            self.dialog.batch.join(DraftBatch::Number(number));
         }
         match tool {
             SelectionTool::Extrude if at_zero => self.rest_at_zero(cx, Number::Depth),

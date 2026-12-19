@@ -214,7 +214,7 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
             || self.calibration.is_some()
-            || (self.end_face_pending && PickField::EndFace.summary(operation).is_none())
+            || (self.dialog.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
             return None;
         }
@@ -273,7 +273,7 @@ impl PartWorkspace {
             history: draft.history.len(),
             in_box,
         });
-        self.draft_batch = None;
+        self.dialog.batch.end();
     }
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number that takes typing with `text`,
@@ -392,13 +392,14 @@ impl PartWorkspace {
             Self::draft(&cx.read()).map_or(0, |d| d.history.len().saturating_sub(edit.history));
         let only_typed = typed_steps == 0
             || (typed_steps == 1
-                && self.draft_batch == Some(crate::part::draft::DraftBatch::Number(edit.number)));
+                && self.dialog.batch.current()
+                    == Some(crate::part::draft::DraftBatch::Number(edit.number)));
         if only_typed {
             Self::commit_session(
                 cx,
                 modeling_module::session_data::SessionChange::RevertDraft(edit.history),
             );
-            self.draft_batch = None;
+            self.dialog.batch.end();
             self.numbers.insert(edit.number, edit.original);
         } else {
             self.update_number_text(cx, Field::Step(edit.number), edit.original);

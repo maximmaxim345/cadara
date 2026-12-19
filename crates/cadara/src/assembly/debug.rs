@@ -397,6 +397,20 @@ impl AssemblyWorkspace {
             self.picker.as_ref().map(|p| p.selected),
             Self::session(cx).hidden,
         ));
+        if Self::draft(cx).is_some() {
+            for line in self.status_lines(cx) {
+                let level = match line.level() {
+                    icara::StatusLevel::Error => "error",
+                    icara::StatusLevel::Warning => "warning",
+                    icara::StatusLevel::Info => "info",
+                };
+                lines.push(format!("debug dump status: {level}: {}", line.message()));
+            }
+            lines.push(format!(
+                "debug dump accept: blocked={:?}",
+                self.accept_blocker(cx)
+            ));
+        }
         lines
     }
 }

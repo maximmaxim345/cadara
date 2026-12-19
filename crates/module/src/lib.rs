@@ -4,6 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 
 pub mod draft;
+pub mod tool;
 
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};

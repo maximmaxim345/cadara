@@ -83,7 +83,7 @@ impl PartWorkspace {
             return;
         }
         if moved.first {
-            self.draft_batch = None;
+            self.dialog.batch.end();
             self.load_numbers();
         }
         let before = Self::draft(&cx.read())

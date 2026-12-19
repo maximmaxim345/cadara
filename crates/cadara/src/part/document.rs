@@ -30,6 +30,20 @@ impl PartWorkspace {
         cx.commit(cb);
     }
 
+    /// The step dialog's tool over the part and its session.
+    pub(crate) fn tool<'v>(cx: &ViewCx<'v>) -> modeling_module::tool::StepTool<'v> {
+        modeling_module::tool::StepTool::new(Self::persistent(cx), Self::session(cx))
+    }
+
+    /// Commits what the step dialog's tool writes as one change batch.
+    pub(crate) fn commit_writes(cx: &mut Cx<'_>, writes: modeling_module::tool::Writes) {
+        if !writes.is_empty() {
+            Self::commit(cx, |data, cb| {
+                modeling_module::tool::record(writes, data, cb);
+            });
+        }
+    }
+
     /// Commits one session change through the normal pipeline.
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
         Self::commit(cx, |data, cb| {

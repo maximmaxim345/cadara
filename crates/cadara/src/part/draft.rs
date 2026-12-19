@@ -1,7 +1,6 @@
 //! Draft lifecycle of steps edited in their dialog: open, edit, accept, cancel.
 
 use crate::part::{Cx, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::history::Cancelled;
@@ -10,26 +9,18 @@ use crate::part::numbers::Number;
 use crate::part::selection::{Filled, PickField, Preselection};
 use crate::part::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::{ExtrudeExtent, RegionSelection},
-    hole::Hole,
-    sketch::{Point2D, Sketch, SketchEntity, SketchPlane},
-    ModelingOperation, Operation,
+    extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
-use modeling_module::profile::RegionRef;
-use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
-use modeling_module::topo::name::{GeometryKey, TopoRef};
+use modeling_module::session_data::{Draft, SessionChange};
+pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
+use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// A run of draft edits that undo as one step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DraftBatch {
-    Number(crate::part::numbers::Number),
-    Placement,
-}
+pub use modeling_module::tool::Batch as DraftBatch;
 
 pub fn record_edit(
     data: &project::DataView<modeling_module::ModelingModule>,
@@ -84,31 +75,16 @@ impl PartWorkspace {
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
-        let step_id = draft.item.id;
-        let changes = draft.item.operation.changes_to(&operation);
-        if changes.is_empty() {
+        let edits = Self::tool(&cx.read()).edits(&operation);
+        if edits.is_empty() {
             return;
         }
-        let checkpoint = batch.is_none() || batch != self.draft_batch;
-        self.draft_batch = batch;
         let resume_preview = Self::end_preview_hold(cx)
             && !self
                 .active_field
                 .is_some_and(|f| f.hides_preview(&operation));
-        Self::commit(cx, |data, cb| {
-            if checkpoint {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-            }
-            if resume_preview {
-                data.apply_session(SessionChange::SetDraftPreview(true), cb);
-            }
-            for change in changes {
-                data.apply_session(
-                    SessionChange::EditDraft(ModelingTransaction::Edit { step_id, change }),
-                    cb,
-                );
-            }
-        });
+        let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
+        Self::commit_writes(cx, writes);
     }
 
     /// Drops typed number text so the fields show the draft's values.
@@ -121,7 +97,7 @@ impl PartWorkspace {
         self.cancelled = None;
         self.reopened = None;
         crate::box_select::end_box_next(cx.viewport);
-        Self::commit_session(cx, SessionChange::OpenDraft(draft));
+        Self::commit_writes(cx, StepTool::open(draft));
         self.show_draft_dialog(cx);
     }
 
@@ -133,8 +109,7 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
-        self.draft_batch = None;
-        self.end_face_pending = false;
+        self.dialog = StepDialog::default();
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;
@@ -174,32 +149,13 @@ impl PartWorkspace {
             &operation,
             ModelingOperation::Sketch(s) if matches!(s.plane, SketchPlane::Face { .. })
         );
-        let part_number = matches!(
-            operation,
-            ModelingOperation::Extrude(_)
-                | ModelingOperation::Revolve(_)
-                | ModelingOperation::Sweep(_)
-                | ModelingOperation::Loft(_)
-                | ModelingOperation::Coil(_)
-                | ModelingOperation::Pattern(_)
-        )
-        .then(|| Self::next_part_number(&cx.read(), before));
+        let shown = Self::parts(&cx.read())
+            .into_iter()
+            .map(|(_, number)| number);
+        let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
         self.open_draft(
             cx,
-            Draft {
-                item: Step {
-                    id,
-                    name,
-                    operation,
-                    part_number,
-                    expressions: vec![],
-                    suppressed: false,
-                },
-                origin: DraftOrigin::New(before),
-                preview: true,
-                history: vec![],
-                redo: vec![],
-            },
+            StepTool::new_draft(id, name, operation, before, part_number),
         );
         if is_sketch {
             if preselected_plane {
@@ -229,7 +185,7 @@ impl PartWorkspace {
         if let Some(preset @ Preset::Datum(_)) = preset {
             preset.apply(operation);
         }
-        Self::seed_only_region(cx, operation);
+        Self::tool(cx).seed_only_region(operation);
         filled
     }
 
@@ -246,13 +202,7 @@ impl PartWorkspace {
         let size = |fraction| Self::body_fraction(cx, fraction);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                if let Some((sketch_id, sketch)) = &last_sketch {
-                    extrude.sketch_id = *sketch_id;
-                    extrude.extent = ExtrudeExtent::Blind {
-                        depth: default_depth(sketch),
-                    };
-                }
-                extrude.regions = RegionSelection::Regions(vec![]);
+                modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps());
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some((sketch_id, _)) = &last_sketch {
@@ -297,57 +247,6 @@ impl PartWorkspace {
         }
     }
 
-    /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its sketch, while no step builds on that sketch.
-    fn seed_only_region(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
-        let (sketch_id, regions) = match operation {
-            ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
-            ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
-            ModelingOperation::Sweep(s) => (s.profile_sketch, &mut s.regions),
-            _ => return,
-        };
-        if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
-            return;
-        }
-        let steps = Self::steps(cx);
-        if steps
-            .iter()
-            .any(|s| !s.suppressed && s.operation.referenced_steps().contains(&sketch_id))
-        {
-            return;
-        }
-        let only = steps.iter().find_map(|s| match &s.operation {
-            ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
-                only_region(sketch_id, sketch)
-            }
-            _ => None,
-        });
-        if let Some(region) = only {
-            *regions = RegionSelection::Regions(vec![region]);
-        }
-    }
-
-    /// The part number for a new step at `before`: above every part shown and
-    /// every part number of the steps after it or suppressed.
-    fn next_part_number(cx: &ViewCx<'_>, before: Option<Uuid>) -> u32 {
-        let steps = Self::steps(cx);
-        let later = before
-            .and_then(|b| steps.iter().position(|s| s.id == b))
-            .map_or(&[][..], |i| &steps[i..]);
-        Self::parts(cx)
-            .into_iter()
-            .map(|(_, number)| number)
-            .chain(later.iter().filter_map(|s| s.part_number))
-            .chain(
-                steps
-                    .iter()
-                    .filter(|s| s.suppressed)
-                    .filter_map(|s| s.part_number),
-            )
-            .max()
-            .unwrap_or(0)
-            + 1
-    }
-
     /// `fraction` of the smallest side of the scene's bounding box, rounded.
     fn body_fraction(cx: &ViewCx<'_>, fraction: f64) -> Option<f64> {
         let (min, max) = cx
@@ -380,16 +279,7 @@ impl PartWorkspace {
         };
         let picking = PickField::opening(drilled.as_ref().unwrap_or(&step.operation));
         let (step_id, opened) = (step.id, step.operation.clone());
-        self.open_draft(
-            cx,
-            Draft {
-                item: step,
-                origin: DraftOrigin::Edit { edits: vec![] },
-                preview: true,
-                history: vec![],
-                redo: vec![],
-            },
-        );
+        self.open_draft(cx, StepTool::edit_draft(step));
         if let Some(drilled) = drilled {
             Self::commit(cx, |data, cb| {
                 for change in opened.changes_to(&drilled) {
@@ -428,26 +318,14 @@ impl PartWorkspace {
         }
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
-        self.sizes_to_remember = Some((draft.item.id, draft.item.operation.clone()));
-        let committed = Self::steps(&cx.read())
-            .into_iter()
-            .find(|s| s.id == draft.item.id);
+        self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         let picked_image = Self::picked_image_file(&cx.read());
-        let (transactions, mut session) =
-            draft.accept(committed.as_ref(), Self::session(&cx.read()).rollback);
-        if Self::session(&cx.read()).active_sketch == Some(draft.item.id) {
-            session.push(SessionChange::LeaveSketch);
-        }
+        let writes = Self::tool(&cx.read()).accept();
         Self::commit(cx, |data, cb| {
             if let Some(bytes) = picked_image {
                 cb.add_attachment(bytes);
             }
-            for tx in transactions {
-                data.apply_persistent(tx, cb);
-            }
-            for change in session {
-                data.apply_session(change, cb);
-            }
+            modeling_module::tool::record(writes, data, cb);
         });
         self.selected_step = None;
     }
@@ -467,13 +345,9 @@ impl PartWorkspace {
         self.drop_ruler_edit(&cx.read());
         self.hover_glyph(&cx.read(), None);
         Self::hover_named(&cx.read(), None);
-        let sketching = Self::draft(&cx.read())
-            .is_some_and(|d| Self::session(&cx.read()).active_sketch == Some(d.item.id));
-        Self::commit_session(cx, SessionChange::CloseDraft);
+        let writes = Self::tool(&cx.read()).cancel();
+        Self::commit_writes(cx, writes);
         self.cache.drop_shown(cx.data);
-        if sketching {
-            Self::commit_session(cx, SessionChange::LeaveSketch);
-        }
         self.selected_step = None;
     }
 
@@ -539,111 +413,4 @@ impl LastSizes {
             _ => {}
         }
     }
-}
-
-/// Fillet radius and chamfer distance used until edges are picked.
-pub const DEFAULT_RADIUS: f64 = 1.0;
-
-/// Extrude depth used for sketches without profile geometry.
-const DEFAULT_DEPTH: f64 = 10.0;
-
-/// Half the larger extent of the sketch's profile geometry.
-pub fn default_depth(sketch: &Sketch) -> f64 {
-    let pos = |id: &Uuid| {
-        sketch
-            .points
-            .iter()
-            .find(|(p, _)| p == id)
-            .map(|(_, p)| p.pos)
-    };
-    // Each entry is a circle around a point, radius zero for plain points.
-    let mut extents: Vec<(Point2D, f64)> = vec![];
-    for (id, entity) in &sketch.entities {
-        if sketch.construction.contains(id) {
-            continue;
-        }
-        match entity {
-            SketchEntity::Line { start, end } => {
-                extents.extend([start, end].into_iter().filter_map(pos).map(|p| (p, 0.0)));
-            }
-            SketchEntity::Circle { center, radius } => {
-                extents.extend(pos(center).map(|c| (c, *radius)));
-            }
-            SketchEntity::Arc { center, start, .. } => {
-                if let (Some(c), Some(s)) = (pos(center), pos(start)) {
-                    extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
-                }
-            }
-            SketchEntity::Projected { .. } => {}
-        }
-    }
-    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for (p, r) in extents {
-        for (axis, v) in [p.x, p.y].into_iter().enumerate() {
-            min[axis] = min[axis].min(v - r);
-            max[axis] = max[axis].max(v + r);
-        }
-    }
-    let extent = (max[0] - min[0]).max(max[1] - min[1]);
-    if extent.is_finite() && extent > 0.0 {
-        round_nice(extent / 2.0)
-    } else {
-        DEFAULT_DEPTH
-    }
-}
-
-/// Half the side of a square as large as the first face.
-pub fn default_face_depth(faces: &[TopoRef]) -> f64 {
-    match faces.first() {
-        Some(face) if face.fingerprint.size > 0.0 => round_nice(face.fingerprint.size.sqrt() / 2.0),
-        _ => DEFAULT_DEPTH,
-    }
-}
-
-/// A tenth of the shortest picked edge, a circle or arc counting at most its diameter.
-pub fn default_radius(edges: &[TopoRef]) -> f64 {
-    let shortest = edges
-        .iter()
-        .map(|e| match e.fingerprint.geometry {
-            GeometryKey::Circle { radius, .. } => e.fingerprint.size.min(2.0 * radius),
-            _ => e.fingerprint.size,
-        })
-        .filter(|size| *size > 0.0)
-        .fold(f64::INFINITY, f64::min);
-    if shortest.is_finite() {
-        round_nice(shortest / 10.0)
-    } else {
-        DEFAULT_RADIUS
-    }
-}
-
-/// Rounds down to 1, 2 or 5 times a power of ten.
-pub fn round_nice(value: f64) -> f64 {
-    // Sizes a hair under a nice number, like single precision mesh bounds, count as that number.
-    let value = value * (1.0 + 1e-6);
-    let magnitude = 10f64.powf(value.log10().floor());
-    let mantissa = value / magnitude;
-    let step = if mantissa >= 5.0 {
-        5.0
-    } else if mantissa >= 2.0 {
-        2.0
-    } else {
-        1.0
-    };
-    step * magnitude
-}
-
-/// The filled region of a sketch that has exactly one.
-fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
-    let profile = modeling_module::profile::shown_profile(sketch_id, sketch)?;
-    let [region] = profile.offset_filled_regions(sketch)[..] else {
-        return None;
-    };
-    Some(RegionRef {
-        key: region.key.clone(),
-        probe: region.probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    })
 }

@@ -22,6 +22,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
+use modeling_module::tool::extrude;
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -319,7 +320,7 @@ impl PickField {
     pub const fn hint(self, operation: &ModelingOperation) -> &'static str {
         match self {
             Self::Profiles => match operation {
-                ModelingOperation::Extrude(_) => "Pick the regions or faces to extrude.",
+                ModelingOperation::Extrude(_) => extrude::ExtrudeInput::Profiles.hint(),
                 ModelingOperation::Revolve(_) => "Pick the regions to revolve.",
                 ModelingOperation::Coil(_) => "Pick the profile for the coil.",
                 _ => "Pick the regions to sweep.",
@@ -327,7 +328,7 @@ impl PickField {
             Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
                 "Pick the face or plane to drill to."
             }
-            Self::EndFace => "Pick the face or plane to extrude up to.",
+            Self::EndFace => extrude::ExtrudeInput::EndFace.hint(),
             Self::Edges => match operation {
                 ModelingOperation::Chamfer(_) => {
                     "Pick the edges to chamfer, or faces for all their edges."
@@ -937,14 +938,11 @@ impl PickField {
                     state.view.selected = Shared::default();
                 }
                 if state.view.selected.is_empty() {
-                    e.faces.clear();
-                    (e.sketch_id, e.regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
+                    let (sketch_id, regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
+                    extrude::take_regions(e, sketch_id, regions);
                 } else {
                     let faces = refs(state, SubshapeKind::Face, &e.faces);
-                    // Every face of a step reads its normal out of the material once its faces change.
-                    e.faces_oriented |= faces != e.faces;
-                    e.faces = faces;
-                    e.regions = RegionSelection::Regions(vec![]);
+                    extrude::take_faces(e, faces);
                 }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
@@ -1033,7 +1031,7 @@ impl PickField {
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
                 if let Some(datum) = read_end_datum(state, &e.extent) {
-                    e.set_extent(datum);
+                    extrude::end_on_datum(e, datum);
                     return;
                 }
                 let current = match &e.extent {
@@ -1041,13 +1039,13 @@ impl PickField {
                     _ => None,
                 };
                 if let Some(pick) = read_newest_pick(state, current) {
-                    e.set_extent(ExtrudeExtent::UpToFace(Box::new(pick.reference())));
+                    extrude::end_on_face(e, pick.reference());
                     state.view.selected_datums.clear();
                 }
             }
             (Self::EndFace, ModelingOperation::Hole(h)) => {
                 if let Some(datum) = read_end_datum(state, &h.extent) {
-                    h.extent = datum;
+                    h.extent = ExtrudeExtent::UpToDatum(datum);
                     return;
                 }
                 let current = match &h.extent {
@@ -1266,19 +1264,15 @@ impl Preselection {
                 coil.section = CoilSection::Sketch;
             }
         }
-        // A datum picked with profiles is where the Extrude ends.
-        if let (ModelingOperation::Extrude(extrude), [datum]) =
-            (&mut *operation, self.picks.view.selected_datums.as_slice())
-        {
+        if let ModelingOperation::Extrude(e) = &mut *operation {
             let flat_face = self
                 .picks
                 .view
                 .selected
                 .iter()
                 .any(|p| p.kind == SubshapeKind::Face && p.planar);
-            if !self.picks.view.picked_regions.is_empty() || flat_face {
-                extrude.set_extent(ExtrudeExtent::UpToDatum(*datum));
-            }
+            let profiles = !self.picks.view.picked_regions.is_empty() || flat_face;
+            extrude::end_on_selected_datum(e, &self.picks.view.selected_datums, profiles);
         }
         let mut left = self.picks.clone();
         let mut body = self.body.clone();
@@ -1492,7 +1486,7 @@ pub const fn plane_in(field: PickField, operation: &ModelingOperation) -> Option
 fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchPlane) {
     match (field, operation, plane) {
         (PickField::EndFace, ModelingOperation::Extrude(e), SketchPlane::Datum(id)) => {
-            e.set_extent(ExtrudeExtent::UpToDatum(id));
+            extrude::end_on_datum(e, id);
         }
         (PickField::EndFace, ModelingOperation::Hole(h), SketchPlane::Datum(id)) => {
             h.extent = ExtrudeExtent::UpToDatum(id);
@@ -1662,10 +1656,7 @@ fn read_datum(state: &mut ModelingViewportState) -> Option<SketchPlane> {
 }
 
 /// A datum picked into the End face field in place of `current`, dropping every other pick.
-fn read_end_datum(
-    state: &mut ModelingViewportState,
-    current: &ExtrudeExtent,
-) -> Option<ExtrudeExtent> {
+fn read_end_datum(state: &mut ModelingViewportState, current: &ExtrudeExtent) -> Option<Uuid> {
     let held = match current {
         ExtrudeExtent::UpToDatum(id) => Some(*id),
         _ => None,
@@ -1683,7 +1674,7 @@ fn read_end_datum(
         })?;
     state.view.selected_datums = vec![datum];
     state.view.selected.clear();
-    Some(ExtrudeExtent::UpToDatum(datum))
+    Some(datum)
 }
 
 /// The newest picked flat face as a plane, dropping every other face pick.
@@ -2213,7 +2204,7 @@ impl PartWorkspace {
             return;
         };
         self.active_field = Some(field);
-        self.draft_batch = None;
+        self.dialog.batch.end();
         let steps = Self::steps(&cx.read());
         let preview =
             !field.hides_preview(&draft.item.operation) && !Self::preview_held(&cx.read());
@@ -2430,7 +2421,7 @@ impl PartWorkspace {
     pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
         self.active_field = None;
         self.seed_on_land = false;
-        self.draft_batch = None;
+        self.dialog.batch.end();
         self.read_picks = None;
         if !Self::preview_held(&cx.read()) && Self::draft(&cx.read()).is_some_and(|d| !d.preview) {
             Self::commit_session(cx, SessionChange::SetDraftPreview(true));
@@ -2861,16 +2852,11 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Extrude(e) => {
-                let sketch = Self::step(cx, e.sketch_id).map(|s| s.operation);
-                if let ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } =
-                    &mut e.extent
-                {
-                    if !e.faces.is_empty() {
-                        *depth = crate::part::draft::default_face_depth(&e.faces);
-                    } else if let Some(ModelingOperation::Sketch(sketch)) = sketch {
-                        *depth = crate::part::draft::default_depth(&sketch);
-                    }
-                }
+                let sketch = Self::step(cx, e.sketch_id).and_then(|s| match s.operation {
+                    ModelingOperation::Sketch(sketch) => Some(sketch),
+                    _ => None,
+                });
+                extrude::size_to_profiles(e, sketch.as_ref());
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

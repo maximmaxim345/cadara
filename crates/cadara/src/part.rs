@@ -81,10 +81,8 @@ pub struct PartWorkspace {
     numbers: std::collections::BTreeMap<crate::part::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
-    /// What the newest draft undo step groups, extended while it continues.
-    draft_batch: Option<crate::part::draft::DraftBatch>,
-    /// `To face` is chosen for the extrude but no face is picked yet.
-    end_face_pending: bool,
+    /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
+    dialog: modeling_module::tool::StepDialog,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::part::reference_images::CalibrationInput>,
     /// Row selected in the Design panel.
@@ -216,8 +214,7 @@ impl PartWorkspace {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
-            draft_batch: None,
-            end_face_pending: false,
+            dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
             tree_selected: None,
             body_selected: None,

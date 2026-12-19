@@ -151,7 +151,7 @@ impl PartWorkspace {
             return;
         };
         let scale = typed / measured;
-        self.draft_batch = None;
+        self.dialog.batch.end();
         self.edit_draft(cx, |op| {
             if let ModelingOperation::ReferenceImage(image) = op {
                 image.width *= scale;
