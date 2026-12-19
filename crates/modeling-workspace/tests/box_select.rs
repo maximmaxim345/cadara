@@ -304,7 +304,7 @@ fn a_box_dragged_left_also_takes_what_it_crosses() {
 }
 
 #[test]
-fn a_held_press_released_in_place_keeps_the_selection() {
+fn a_held_mouse_press_released_within_the_slop_clicks() {
     let view = View::new();
     let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
     let (empty, _) = view.around(20.0);
@@ -315,7 +315,62 @@ fn a_held_press_released_in_place_keeps_the_selection() {
     ];
     let picked = view.run(view.state(), &click);
     assert_eq!(counts(&picked), (1, 0));
-    let held = view.run(picked, &held_drag(empty, empty));
+    let jitter = iced::Point::new(empty.x + 3.0, empty.y);
+    let held = view.run(picked.clone(), &held_drag(empty, jitter));
+    assert!(held.tools.box_drag.is_none());
+    assert_eq!(counts(&held), (0, 0), "a click on empty space clears");
+}
+
+#[test]
+fn a_held_finger_lifted_in_place_keeps_the_selection() {
+    use iced::touch::{Event as Touch, Finger};
+    let view = View::new();
+    let top = view.screen(Vec3::new(0.5, 0.5, 0.3));
+    let (empty, _) = view.around(20.0);
+    let finger = Finger(1);
+    let tap = [
+        (
+            iced::Event::Touch(Touch::FingerPressed {
+                id: finger,
+                position: top,
+            }),
+            top,
+        ),
+        (
+            iced::Event::Touch(Touch::FingerLifted {
+                id: finger,
+                position: top,
+            }),
+            top,
+        ),
+    ];
+    let picked = view.run(view.state(), &tap);
+    assert_eq!(counts(&picked), (1, 0));
+    let start = Instant::now()
+        .checked_sub(BOX_HOLD)
+        .expect("the clock runs past the hold");
+    let redraw = |at| iced::Event::Window(iced::window::Event::RedrawRequested(at));
+    let held = view.run(
+        picked,
+        &[
+            (
+                iced::Event::Touch(Touch::FingerPressed {
+                    id: finger,
+                    position: empty,
+                }),
+                empty,
+            ),
+            (redraw(start), empty),
+            (redraw(start + BOX_HOLD), empty),
+            (
+                iced::Event::Touch(Touch::FingerLifted {
+                    id: finger,
+                    position: empty,
+                }),
+                empty,
+            ),
+        ],
+    );
     assert_eq!(counts(&held), (1, 0));
 }
 

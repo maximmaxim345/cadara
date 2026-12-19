@@ -825,7 +825,7 @@ fn dimension_spots(
     .collect()
 }
 
-/// Starts, drags and releases a box, and keeps the selection on the release of a press held
+/// Starts, drags and releases a box, and keeps the selection on the lift of a finger held
 /// long enough to draw one. `true` when the gesture went to the box.
 #[allow(clippy::too_many_arguments)]
 fn box_gesture(
@@ -878,7 +878,9 @@ fn box_gesture(
             state.view.cursor_position = gesture.position;
             true
         }
-        GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => armed,
+        // A mouse press released in place clicks however long it was held, a box needs travel.
+        GestureKind::Tap | GestureKind::DoubleTap => armed && gesture.pointer == PointerKind::Touch,
+        GestureKind::LongPress => armed,
         _ => false,
     }
 }
