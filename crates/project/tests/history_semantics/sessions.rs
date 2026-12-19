@@ -5,6 +5,7 @@ use crate::prototype::{sync_all, Entry, Key, Op, Payload, Peer, Value, MAIN};
 use crate::support::{
     assert_converged, depth, depth_on_main, packetings, permutations, three_peers, DEPTH, E1,
 };
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const TALL: &str = "tall";
 const TOP: &str = "top";
@@ -24,7 +25,7 @@ fn starts(peer: &Peer) -> Vec<(String, String)> {
         .collect()
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn switching_back_resumes_the_branch_session_with_its_undo_and_redo() {
     let (mut a, mut b, mut c) = three_peers();
     let main_session = a.session().cloned().expect("A has a session on Main");
@@ -66,7 +67,7 @@ fn switching_back_resumes_the_branch_session_with_its_undo_and_redo() {
     assert_eq!(depth_on_main(&c), Some(720));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn edits_on_another_branch_leave_the_redo_of_this_one() {
     let (mut a, mut b, mut c) = three_peers();
     a.set_num(E1, DEPTH, 720);
@@ -86,7 +87,7 @@ fn edits_on_another_branch_leave_the_redo_of_this_one() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_merge_made_before_a_switch_stays_in_the_resumed_session() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(TALL);
@@ -107,7 +108,7 @@ fn a_merge_made_before_a_switch_stays_in_the_resumed_session() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn closing_the_project_ends_every_session() {
     let (mut a, mut b, mut c) = three_peers();
     let before = a.session().cloned();
@@ -128,7 +129,7 @@ fn closing_the_project_ends_every_session() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn what_arrived_while_a_session_was_parked_is_seen_when_it_resumes() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(TALL);
@@ -146,7 +147,7 @@ fn what_arrived_while_a_session_was_parked_is_seen_when_it_resumes() {
 
 /// A writes on Main, then on Tall in another session, then on Main again in its resumed session,
 /// with an Undo there. Every order and every packet split of A's entries place them the same.
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn one_peer_s_parked_and_resumed_sessions_land_the_same_in_every_delivery_order() {
     let (mut a, _, c0) = three_peers();
     let base = a.heads();
@@ -225,7 +226,7 @@ fn two_starts() -> (Peer, Vec<Entry>) {
     (c, vec![start(20, MAIN), start(22, TALL), edit])
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn two_starts_of_one_session_declare_it_by_the_lower_key_in_every_order() {
     let (c0, entries) = two_starts();
     let mut first = None;
@@ -245,7 +246,7 @@ fn two_starts_of_one_session_declare_it_by_the_lower_key_in_every_order() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_restart_of_a_session_that_saw_its_first_start_declares_nothing() {
     let (mut c, entries) = two_starts();
     c.receive(&entries[..1]);

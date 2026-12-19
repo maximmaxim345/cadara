@@ -10,6 +10,7 @@ use crate::prototype::peer::Review;
 use crate::prototype::{send, sync_all, Choice, Entry, Op, Payload, Peer, Value, MAIN};
 use crate::support::{assert_converged, three_peers, Rng, DEPTH, E1, PART};
 use std::collections::BTreeMap;
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const BRANCHES: [&str; 4] = [MAIN, "b1", "b2", "b3"];
 const VALUES: [i64; 3] = [5, 8, 12];
@@ -688,19 +689,20 @@ fn run_seeds(default: u64, between: bool) {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn random_histories_converge_in_every_delivery_order() {
     run_seeds(200, false);
 }
 
 /// After every packet of the random deliveries, every action of the receiving peer converges
 /// and loses nothing once the rest arrives.
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn every_action_between_packets_converges_and_loses_nothing() {
     run_seeds(60, true);
 }
 
 /// The same on 1000 seeds, run by `cargo make verify-all`.
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "slow, run by verify-all"]
 fn random_histories_converge_on_a_thousand_seeds() {

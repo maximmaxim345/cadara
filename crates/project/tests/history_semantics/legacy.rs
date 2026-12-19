@@ -13,6 +13,7 @@ use project::{BranchId, ChangeBuilder, DataId, ModuleRegistry, Path, Project, Us
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+use wasm_bindgen_test::wasm_bindgen_test;
 
 fn id<T: serde::Serialize>(value: T) -> String {
     serde_json::to_value(value)
@@ -79,7 +80,7 @@ fn real_replicas(
     (replicas, data, branches)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn logs_written_before_the_new_fields_replay_as_today() {
     let mut reg = ModuleRegistry::new();
     reg.register::<MinimalTestModule>();
@@ -135,7 +136,7 @@ fn old_writer() -> (Peer, Vec<Entry>) {
     (a, entries)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_old_entry_waits_for_the_entries_before_it_in_its_session() {
     let (mut a, entries) = old_writer();
     let mut b = Peer::new("B");
@@ -175,7 +176,7 @@ fn an_old_entry_waits_for_the_entries_before_it_in_its_session() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_old_session_waits_whole_for_its_first_entry() {
     let (_, entries) = old_writer();
     let mut b = Peer::new("B");
@@ -187,7 +188,7 @@ fn an_old_session_waits_whole_for_its_first_entry() {
     assert_eq!(depth_on_main(&b), Some(8));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn every_order_of_old_entries_exposes_only_whole_session_prefixes() {
     let (a, entries) = old_writer();
     let want = a.snapshot();
@@ -203,7 +204,7 @@ fn every_order_of_old_entries_exposes_only_whole_session_prefixes() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_old_session_with_a_gap_opens_and_is_held_back_only_from_sharing() {
     // A log no build wrote but the format 1 API can: an old session whose clocks skip, as
     // `merge_remote` followed by an edit leaves one.
@@ -235,7 +236,7 @@ fn an_old_session_with_a_gap_opens_and_is_held_back_only_from_sharing() {
     assert!(ok.upgrade().is_empty());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn old_copies_edited_apart_and_upgraded_raise_no_item() {
     let (mut a, _) = old_writer();
     let mut b = a.copy_project("B");
@@ -361,25 +362,67 @@ fn project_log(zip: &[u8]) -> &[u8] {
     panic!("the archive holds no project.log");
 }
 
+/// The baseline projects of `crates/cadara/tests/data/baselines`, read at build time so the web run
+/// has them too.
+macro_rules! baselines {
+    ($($name:literal),* $(,)?) => {
+        const BASELINES: &[(&str, &[u8])] = &[$((
+            $name,
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../cadara/tests/data/baselines/",
+                $name,
+                ".cadara"
+            )),
+        )),*];
+    };
+}
+
+baselines!(
+    "Drybox-1",
+    "Drybox",
+    "coil",
+    "example-desk-lamp",
+    "example",
+    "holes",
+    "pin-in-hole",
+    "polygons",
+    "settled-angle",
+    "settled-sketch",
+    "sketch-fillets",
+    "sketch-offset",
+    "sweep-chain",
+    "tester-a",
+    "tester-b-limits",
+    "tester-b",
+);
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn every_baseline_is_read() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../cadara/tests/data/baselines");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .expect("the baselines are listed")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
+        .collect();
+    files.sort();
+    let mut listed: Vec<String> = BASELINES.iter().map(|(n, _)| (*n).to_owned()).collect();
+    listed.sort();
+    assert_eq!(files, listed, "add new baselines to `baselines!`");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn real_projects_replay_as_today() {
     let mut reg = ModuleRegistry::new();
     reg.register::<Modeling>();
     reg.register::<Assembly>();
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../cadara/tests/data/baselines");
-    let mut files: Vec<_> = std::fs::read_dir(&dir)
-        .expect("the baselines are listed")
-        .map(|e| e.expect("an entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
-        .collect();
-    files.sort();
-    assert!(files.len() >= 16, "{files:?}");
     let main = id(BranchId::main());
     let (mut user_states, mut undos) = (0, 0);
-    for file in &files {
-        let zip = std::fs::read(file).expect("readable");
-        let bytes = project_log(&zip);
+    for (file, zip) in BASELINES {
+        let bytes = project_log(zip);
         let real = Project::from_bytes(bytes, &reg).expect("opens");
         let entries = legacy::entries_of_body(&project::format::decode(bytes).expect("decodes"));
         let mut log = Log::default();
@@ -409,7 +452,7 @@ fn real_projects_replay_as_today() {
                 .create_view_at(&reg, BranchId::main(), as_of)
                 .expect("registered");
             let proto = log.state(&main, &cut);
-            let at = format!("{}, as of {as_of}", file.display());
+            let at = format!("{file}, as of {as_of}");
             let want: BTreeMap<String, (String, String, Vec<String>)> = view
                 .documents()
                 .map(|d| {

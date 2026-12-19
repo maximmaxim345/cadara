@@ -6,6 +6,7 @@ use crate::prototype::entry::Key;
 use crate::prototype::{sync_all, Entry, Op, Payload, Peer, Value, MAIN};
 use crate::support::{three_peers, Rng, DEPTH, E1, PART};
 use std::collections::BTreeSet;
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const BRANCHES: [&str; 3] = [MAIN, "detail", "nowhere"];
 
@@ -139,7 +140,7 @@ fn read_all(p: &Peer) {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn hostile_entries_never_panic_and_end_the_same_in_every_order() {
     for seed in 0..60 {
         let mut rng = Rng::new(seed);
