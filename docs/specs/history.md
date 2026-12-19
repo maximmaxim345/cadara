@@ -26,6 +26,9 @@ The owner decided on 2026-12-18:
 - An earlier state allows navigation, Measure, a temporary Section and
   export of the model (3.3A).
 
+The owner's review of pull request 373 on 2026-12-19 keeps the document
+timeline and the read only preview as described here.
+
 The owner's description with 3.1C adds dots, lines where changes crowd,
 and grey for changes of used parts. The approved plan adds that a point is
 a full log position shown with its time, that an earlier state shows only
@@ -122,7 +125,17 @@ proposal: where the text below depends on one, it names the open point.
   who made it, its date and time and "Change 14 of 32". Who made it shows
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`
-  the row names the newest change and reads "Present".
+  the row names the timeline's newest change and reads "Present" in place
+  of its date and time, with "Includes later changes of other documents"
+  after it while `Present` and the newest mark differ.
+- `Present` is a point of its own: the whole project as it is now, every
+  document and folder included. While the project's newest change has a
+  mark on this timeline, `Present` is that mark. Once a later change has
+  no mark here (another document edited or created, a folder renamed),
+  `Present` sits at the right end after the newest mark, and the two are
+  different points. Edit Bracket, then create an unrelated Shaft: Bracket
+  looks the same at its newest mark and at `Present`, but only `Present`
+  holds Shaft, which `Branch from here` takes (`branches.md` section 4).
 - What it did names the change as the tip of Undo does (`steps.md`, Undo),
   with the values it set where it set numbers, each with its unit:
   "Extrude 1 · Depth 8 to 12 mm", "Renamed to Bracket", "Deleted Fillet
@@ -171,7 +184,9 @@ proposal: where the text below depends on one, it names the open point.
 - `‹` and `›` in the top row (tips "Previous change" and "Next change")
   step one change, also inside a dense run, so every change is reachable
   however far the timeline is zoomed out. `‹` greys at the first change,
-  `›` at `Present`.
+  `›` at `Present`. Where `Present` and the newest mark differ (section
+  2), `›` on the newest mark goes on to `Present` and `‹` from `Present`
+  comes back to it.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
   first change and End to `Present`, while no field takes typing.
 - Over the timeline the wheel and a touchpad's sideways swipe scroll it
@@ -182,7 +197,8 @@ proposal: where the text below depends on one, it names the open point.
   (`ux-core.md` section 1).
 - Stepping or dragging never waits for a build: the view keeps the model
   it shows until the selected point's model lands, and a quick drag builds
-  only the point it stops on (`background-rebuild.md`).
+  only the point it stops on (`background-rebuild.md`). The view's tag
+  names the point on screen meanwhile (section 5).
 
 ## 5. What the view shows
 
@@ -199,15 +215,26 @@ proposal: where the text below depends on one, it names the open point.
   another tab while History is open adds its mark at the right, and the
   selection stays where it was.
 - Builds work as for the present: a point that takes long names its step
-  in the build notice and offers Stop (`pending-nodes.md`), a step that
-  failed then shows its error then, and a point whose model hasn't landed
-  yet keeps the previous model on screen.
-- A tag at the top left of the view reads "Read only" with the selected
-  point's date and time, or "Read only · Present", so a screenshot says
-  what it shows. On Wide and Medium it sits right of the floating panel
-  button, on Compact and Phone, where that button floats at the bottom
-  left, at the top left itself. The merge review's tag takes its place
-  while the review is open (`branches.md`).
+  in the build notice and offers Stop (`pending-nodes.md`), and a step
+  that failed then shows its error then.
+- Until the selected point's model lands, the view keeps the model on
+  screen, which belongs to the point shown before. Everything that reads
+  the view reads that model, as in the present (`pending-nodes.md`, What
+  the user sees): picks, the pick list, Measure and the caps of a Section.
+  Export waits for the selected point's model (section 6).
+- A tag at the top left of the view names the point whose model is on
+  screen, so a screenshot says what it shows: "Read only" with that
+  point's date and time, or "Read only · Present". While the selected
+  point's model still builds, the tag names the point on screen first and
+  then the one building: in Table, with Leg at 680 mm on screen and an
+  older point with Leg at 650 mm selected, "Read only · 18 Dec, 09:12 ·
+  Building 17 Dec, 10:38". In the frame the selected model shows, the tag
+  reads "Read only · 17 Dec, 10:38". A selected point that fails shows
+  its own model with its step errors and its own date. On Wide and Medium
+  the tag sits right of the floating panel button, on Compact and Phone,
+  where that button floats at the bottom left, at the top left itself.
+  The merge review's tag takes its place while the review is open
+  (`branches.md`).
 
 ## 6. What works in History
 
@@ -218,7 +245,11 @@ proposal: where the text below depends on one, it names the open point.
   views exist, moves only this temporary view.
 - Selection of faces, edges and bodies, and the pick list, for Measure and
   Section. It is temporary and ends with History.
-- Measure (`U`), as in `section-measure.md`, on the shown model.
+- Measure (`U`), as in `section-measure.md`, on the model on screen.
+  While that model is another point's than the selected one (section 5),
+  a line above Measure's values names it like the tag: "Measured at 18
+  Dec, 09:12. 17 Dec, 10:38 is still building." Once the selected point's
+  model shows, the line goes and the values read that model.
 - Section (`V`) opens a new section on the shown model. Accepted, it cuts
   the view until History ends and is never saved. Sections made in History
   list in the Sections panel while the panel button shows the panels, and
@@ -296,8 +327,10 @@ New debug messages, proposed:
   the newest), `msg historyprev` and `msg historynext` step like `‹` and
   `›`.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
-- `dump` names the shown point (change n of N, its description and time)
-  and lists the timeline's marks with their kind.
+- `dump` names the selected point (change n of N, its description and
+  time, or `present`), the point whose model is on screen when that is
+  another one, the log position of each and of `Present`, and lists the
+  timeline's marks with their kind.
 
 ## 10. Acceptance
 
@@ -322,6 +355,20 @@ New debug messages, proposed:
 - Two changes with the same wall time keep their order, a point whose
   build fails shows its step error, and fast dragging while a build runs
   never shows a model from a point other than one of those passed.
+- In Table, with Leg at 680 mm on screen, select an older point with Leg
+  at 650 mm while that point's model still builds: the tag names the 680
+  mm point's date, then "Building" with the 650 mm point's date, Measure
+  reads 680 mm under the line naming the 680 mm point's date, Export
+  refuses, and `dump` names both points. Once the 650 mm model shows, the
+  tag names only its date, Measure reads 650 mm and `dump` names one
+  point.
+- Edit Bracket, then create an unrelated Shaft in another document.
+  Bracket's timeline shows `Present` right of Bracket's newest mark, both
+  points show the same Bracket, and `dump` gives them different log
+  positions. `Branch from here` at the newest mark makes a branch without
+  Shaft, at `Present` one with Shaft (`branches.md` section 4). Where
+  Bracket's newest change is also the project's newest, the two are one
+  point.
 - On a Phone sized window, Measure and Section open from `Tools`, and
   their sheets leave the timeline's top row in view.
 - Mouse, touchpad, touch and keyboard on a Wide window and a Phone sized
@@ -337,7 +384,8 @@ New debug messages, proposed:
   from `Tools`; section 5.4, the title menu lists `History`.
 - `framing.md`: the timeline counts as covered, and opening and leaving
   History never frame.
-- `section-measure.md`: sections made in History are never saved.
+- `section-measure.md`: sections made in History are never saved, and
+  Measure's line naming the model on screen while another point builds.
 - `export.md`: Export of an earlier state, and its file name.
 - `named-views.md`: recalling a view in History moves only the temporary
   view.
