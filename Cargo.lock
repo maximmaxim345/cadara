@@ -3604,6 +3604,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "modeling-module",
+ "module",
  "modules",
  "project",
  "serde",
