@@ -9,6 +9,12 @@ use iced::{futures::executor::block_on, wgpu, widget::shader, Rectangle, Size};
 use image::{GenericImageView, RgbaImage};
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_workspace::viewport::{
     appearance::{Finish, RenderStatus},
     camera::{Camera, StandardView},
@@ -17,7 +23,9 @@ use modeling_workspace::viewport::{
     state::ModelingViewportState,
     RenderPrimitive,
 };
+use module::DataSection;
 use scene::{Clip, ClipPlane, Geometry, Projection, Scene};
+use uuid::Uuid;
 use viewport::ErasedPrimitive;
 
 #[path = "../../scene/tests/common/mod.rs"]
@@ -419,6 +427,124 @@ fn a_frame_without_a_viewport_lets_go_of_the_shown_model() {
         model.upgrade().is_none(),
         "a frame without a viewport kept the last shown model"
     );
+}
+
+// Pixels at most a quarter as bright as each of their four lit neighbours.
+fn specks(image: &RgbaImage) -> Vec<(u32, u32)> {
+    let sum = |x: u32, y: u32| {
+        let p = image.get_pixel(x, y);
+        (p[3] == 255).then(|| p.0[..3].iter().map(|&c| u32::from(c)).sum::<u32>())
+    };
+    let mut found = Vec::new();
+    for y in 1..TARGET.height - 1 {
+        for x in 1..TARGET.width - 1 {
+            let Some(center) = sum(x, y) else { continue };
+            let lit = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+                .into_iter()
+                .map(|(x, y)| sum(x, y))
+                .collect::<Option<Vec<_>>>()
+                .is_some_and(|around| around.iter().all(|&s| s > 150 && center * 4 < s));
+            if lit {
+                found.push((x, y));
+            }
+        }
+    }
+    found
+}
+
+/// An 80 x 50 x 30 block with a wall 47 mm high and 20 mm thick along its front.
+fn l_body() -> PersistentData {
+    let rectangle = |first: u128, [x, y]: [f64; 2]| {
+        let id = |i: u128| Uuid::from_u128(first + i);
+        let corners = [(0.0, 0.0), (x, 0.0), (x, y), (0.0, y)];
+        let points = (0..4)
+            .map(|i| {
+                let (x, y) = corners[i as usize];
+                (
+                    id(i),
+                    SketchPoint {
+                        pos: Point2D::new(x, y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect();
+        let entities = (0..4)
+            .map(|i| {
+                (
+                    id(10 + i),
+                    SketchEntity::Line {
+                        start: id(i),
+                        end: id((i + 1) % 4),
+                    },
+                )
+            })
+            .collect();
+        (points, entities)
+    };
+    let mut data = PersistentData::default();
+    for (step, plane, size, depth) in [
+        (1, Plane::XY, [80.0, 50.0], 30.0),
+        (3, Plane::XZ, [80.0, 47.0], 20.0),
+    ] {
+        let (points, entities) = rectangle(100 * step, size);
+        let sketch = Sketch {
+            plane: SketchPlane::World(plane),
+            points,
+            entities,
+            ..Sketch::default()
+        };
+        let extrude = Extrude {
+            sketch_id: Uuid::from_u128(step),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        };
+        for (id, operation) in [
+            (step, ModelingOperation::Sketch(sketch)),
+            (step + 1, ModelingOperation::Extrude(extrude)),
+        ] {
+            data.apply(ModelingTransaction::Create(Create {
+                id: Uuid::from_u128(id),
+                before: None,
+                name: format!("Step {id}"),
+                operation,
+                part_number: None,
+            }));
+        }
+    }
+    data
+}
+
+#[test]
+fn faces_meeting_a_hidden_side_at_an_edge_have_no_black_pixels() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let mut part = top_view(fixture::shown(&Arc::new(l_body().build())), 20.0);
+    part.appearance.studio = true;
+    // A pixel center lies close enough to the far edge of the wall for a tie in only a few views.
+    let mut seen = Vec::new();
+    for step in 0..200 {
+        let camera = &mut part.overlays.state.view.camera;
+        camera.target = Vec3::new(40.0, 15.0, 23.5);
+        camera.yaw = 2.356 + (step as f32 - 100.0) * 0.003;
+        camera.pitch = -0.6155;
+        camera.projection = Projection::Perspective { fov: 0.611 };
+        camera.pos = camera.target - camera.front() * 284.0;
+        camera.near = 2.84;
+        camera.far = 28400.0;
+        part.scene.view = camera.view();
+        for _ in 0..16 {
+            gpu.prepare(&part);
+        }
+        let found = specks(&gpu.pixels(&part));
+        if !found.is_empty() {
+            seen.push((step, found));
+        }
+    }
+    assert!(seen.is_empty(), "black pixels in views {seen:?}");
 }
 
 #[test]
