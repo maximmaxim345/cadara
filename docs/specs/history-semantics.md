@@ -1,0 +1,910 @@
+# History semantics: what a writer had seen, sessions, frozen history and the review
+
+Status: rules for step 16a of the foundations plan. Nothing here is built
+in the app or in the saved format. The owner decided on 2026-12-18 that a
+merge happens on its own and the user keeps working with unresolved items
+(1.1A, 1.2A, 1.3A), and that Duplicate is one command naming a frozen
+source (10.2C). Section 13 lists the rules the drafts of that day settle,
+and everything under "Open points" is a proposal. The rules run on three
+in memory peers in a prototype written for the tests
+(`crates/project/tests/history_semantics/`), natively and on the web
+(`cargo make test-wasm`). The stored form of the new
+fields waits for the owner's approval after those tests pass (step 21).
+Data with a fixed id, the branch list and the rest of creating a branch
+wait for a review of their own.
+
+Scope: which entries a branch shows at a point of its history, what a new
+entry records about the history its writer had, what a session is, what
+a merge, a fork, a pin and a duplicate take and keep, which differences
+between two writers need a review and how a choice settles them, Undo
+and Redo inside all of this, user state, and what a peer can do between
+two packets of a delivery. What the user sees of it (the history
+timeline, the branch list, the merge review) is in the specs of steps
+17, 24 and 25. Repairs of the cases that end differently by key order
+today (a constraint on a deleted point, two documents with one path, a
+document in a deleted folder) belong to step 22.
+
+Builds on: the project log and its compatibility promise
+(`saved-format.md` sections 2, 3, 6 and 11), branches as they exist
+(`saved-format.md`, "Branches and history"), sessions across branch
+switches (`branches.md` section 8, step 24) and Duplicate
+(`projects.md`).
+
+## Today
+
+Read at ff8cdea23.
+
+- An entry is keyed by `(lamport, session)`, compared by clock, then by
+  session id. The wall clock time is for display only
+  (`crates/project/src/oplog.rs:24`).
+- Every entry takes the next clock of the project and is appended at once
+  (`new_entry`, `crates/project/src/lib.rs:1029`), and a session starts
+  with its `NewSession`. Only `merge_remote` raises the clock above that
+  (`crates/project/src/merge.rs:52`).
+- The app never calls `merge_remote`, `merge_branch` or `switch_branch`
+  (nothing outside `crates/project` does, at 8a68e48ac and at ff8cdea23),
+  and never writes `MergeBranch` or `Checkpoint`
+  (`crates/cadara/tests/every_change.rs:34`, `NEVER_WRITTEN`). So every
+  file a user has is on Main and holds `NewSession`, `Changes`, `Undo`,
+  `Redo` and `UserState` entries, and each session's entries have
+  consecutive clocks. The session is not saved: loading starts a new one
+  (`reset_session`, `crates/cadara/src/project_io.rs:264`), so no session
+  goes on after a load or in two copies. The 16 baseline projects and the
+  two user test files of 2026-11-30 hold exactly that.
+- `switch_branch` starts a new session (`crates/project/src/lib.rs:744`),
+  so each switch ends the session of the branch left.
+- `merge_remote` joins two logs as a set union by key and assumes equal
+  content at equal keys (`crates/project/src/merge.rs:35`). It raises the
+  clock and does not start a new session, so a session that goes on
+  after it skips clocks (Open work).
+- Undo and Redo are walked per session and scope over the whole log
+  before any branch is considered (`crates/project/src/resolve.rs:48`,
+  `crates/project/src/replay.rs:63`).
+- A branch merge is a visibility rule bounded by clocks (`op_is_visible`,
+  `crates/project/src/resolve.rs:86`): an entry of the source shows on
+  the target when its clock is below the merge's. So an offline entry
+  arriving later with a lower clock enters a merge already accepted, and
+  an Undo on the source after the merge removes what the target took.
+- User state (`UserState` entries, written by `commit_user_state`) applies
+  whether or not Undo cancelled anything, only for the user who wrote it,
+  on the branches where its session's entries show
+  (`crates/project/src/replay.rs:80`).
+- No entry records what its writer had seen, so two edits made one after
+  the other cannot be told from two made at the same time, and no
+  conflict is recorded.
+
+## 1. Terms
+
+- Key: `(clock, session)`, ordered by clock, then by session. Nothing else
+  orders entries, wall time never does.
+- Session: the entries one writer wrote on one branch while the project
+  stayed open. Switching to another branch parks it, switching back
+  resumes it, and closing the project ends every session (`branches.md`
+  section 8). A session belongs to one user and one branch, declared by
+  its first entry (`NewSession`). Its entries have rising clocks, with
+  gaps where its writer wrote on other branches.
+- Position: a key `(c, s)` standing for that entry and every entry of
+  session `s` before it.
+- History: a set of entries that holds, for each of its entries, every
+  earlier entry of the same session. It is written as one position per
+  session.
+- Heads of a history: the entries of it that no other entry of it lists
+  in its own history. The heads and their histories give back the whole
+  history (section 2).
+- Exposed: an entry a peer has received together with everything its
+  writer had seen. Only exposed entries count anywhere below.
+- Old entry: an entry written before these fields, without `seen`.
+- Branch of a session: the branch of its `NewSession`, the one with the
+  lower key should a log hold two (section 3).
+- Import: a merge entry. It records what it took (`taken`). A fork is the
+  first import of a branch.
+- Shown branch: Main, and a branch whose fork the peer has exposed
+  (section 5).
+- Route: one way a session reaches a branch, either directly (the session
+  is on the branch) or through an import, possibly nested.
+
+## 2. What an entry records
+
+- `seen`: the heads of the history its writer had when writing it,
+  including the writer's own previous entry. That is every entry the
+  writer had exposed, on every branch, not only the branch it edits. The
+  first entry of a resumed session names what arrived and what its
+  writer wrote on other branches while it was parked. User state entries
+  record it too (open point 2).
+- The history of an entry is the union of each of its heads and the
+  history of that head. An old entry has no `seen`, and its history is
+  its own session before it. A missing `seen` and an empty list are
+  different: the first entry of a new project has an empty list.
+- The clock of a new entry is above every clock in its history. Receiving
+  checks it (section 3).
+- An import also records `taken`: the heads of the source history the
+  review showed, captured when the review opened. `taken` lies inside the
+  history its `seen` names.
+- A pin and a duplicate record `taken` the same way: the heads of their
+  writer's history at the time.
+- Receiving, viewing, deriving review items and replay write nothing.
+  Only a user's action writes an entry, so two peers never answer each
+  other's records.
+
+## 3. Receiving entries
+
+- Refused on arrival: an entry with other content at a key the peer
+  holds (in its log, waiting aside or refused), and an entry whose clock
+  is not above every head in its `seen`, which also catches an entry
+  naming itself or two entries naming each other.
+- Refused when its history is exposed: an import, a pin or a duplicate
+  whose `taken` names an entry its `seen` does not reach, or that reads a
+  branch other than Main at a history holding no fork of that branch.
+  Reaching follows what each entry names, its `seen` and for an old
+  entry the entry before it in its session, never a position, so a key
+  inside a gap of a session's clocks is never reached, whether an entry
+  arrives there later or not. Neither check depends on what else arrived
+  first, and replay never looks up an entry that is not there.
+- Two session starts of one session, which no build writes: the start
+  with the lower key declares the session's user and branch on every
+  peer, the other declares nothing and is reported once. A resumed
+  session writes no second start. No other entry is refused for it.
+- A refused entry is refused alone (open point 7): the content held first
+  stays and the delivery carries on. The peer keeps its key and content,
+  reports it once, and lists it in the summary of what it holds, so no
+  peer sends it again (step 28). The same entry arriving again is a
+  duplicate. An entry naming a refused entry in its `seen` waits aside
+  like any entry whose history has not arrived.
+- After an exchange that left nothing missing on either side, the peer
+  reports the entries still waiting aside: those naming a refused entry
+  with that refusal, the others as waiting for entries no peer sent.
+- An entry with the same content at a key the peer holds is a duplicate
+  and is dropped.
+- An entry waits aside until every head in its `seen` is exposed, then it
+  is exposed, and so on until nothing more can be.
+- An old entry waits aside until the entry one clock below it in its
+  session is exposed, unless it is its session's `NewSession`. Old
+  sessions have consecutive clocks (Today), so this exposes an old session
+  only as a whole prefix, and a `seen` or a `taken` naming an old entry
+  names exactly the entries before it (open point 1). The upgrade checks
+  this for every file and reports one that fails (section 10).
+- Exposing an entry raises the peer's clock above that entry's.
+- For entries every peer admitted with one content per key, neither a
+  delivery order, a packet boundary, a duplicate nor a dropped packet that
+  is sent again later changes what the peer ends with: equal exposed
+  entries give equal views, equal review items, equal history and equal
+  reports. A second exchange of two peers holding the same entries adds
+  nothing. Two peers that first received different content at one key
+  keep their different entries.
+- No received entry makes a peer panic or loop: whatever its `seen`,
+  `taken`, keys and payload, it is refused, waits aside or replays.
+
+## 4. What a branch shows at a history
+
+Everything here is a function of the exposed entries alone. `H` is the
+history the view is taken at: all exposed entries for the live view, or
+a history row (section 5).
+
+Walk. `Walk(s, p)` is today's walk of one session: the `Changes` and
+import entries of session `s` up to clock `p`, in clock order, where an
+Undo cancels the newest active entry of its own scope, a Redo restores
+the newest cancelled one of its scope, and a new entry of a scope clears
+that scope's redo. User state takes no part in it.
+
+Routes. `Routes(b, H)` gives, per session, the positions at which it
+reaches `b`:
+
+1. Each session of branch `b` with entries in `H` reaches it at `H[s]`.
+2. An import found into a branch reached at some history adds its source
+   at the history of `taken`: each session of the source there reaches
+   `b` at its position in that history, and the imports into the source
+   inside that history are found in turn.
+3. The imports found and not yet decided are decided one at a time, the
+   one with the highest key first. An import of session `s` counts when
+   it is active in `Walk(s, P)`, where `P` is the furthest position at
+   which any route found so far, or the history it was found in, includes
+   `s`. This is 1.3A for imports: a withdrawal of a nested import counts
+   once any surviving route includes it. Deciding from the newest down is
+   well founded, since everything an import takes lies in its writer's
+   history, below its clock, so only a newer import can bring its session
+   past it. An old `MergeBranch` reaches its source's whole history
+   (section 10), and this holds only for imports with `taken`.
+
+An import only adds routes, it replaces none. A refresh takes the source
+further, and the furthest position decides per session (below), which is
+how a later accepted merge updates the earlier import of that source and
+undoing the update restores the previous import. Imports made apart both
+count, and an import accepted from a review opened before an earlier
+import arrived does not drop it. Since `taken` lies in the import's
+history, every nested route points at a strictly earlier history, and
+branch names are never followed to their live heads.
+
+Effective entries. For each session `s` with routes, let `P` be the
+largest position among them. The effective entries of `s` are its
+`Changes` entries active in `Walk(s, P)` that some route covers, and its
+user state entries that some route covers, whatever the walk. So:
+
+- An entry reaching a branch by several routes applies once.
+- Where routes include a session to different positions, the furthest
+  position decides, with every Undo and Redo up to there, also one
+  imported from the source (decision 1.3A). A route to an earlier
+  position can neither bring back an edit the session undid later nor
+  apply an edit twice.
+
+State. The effective entries of all sessions apply in key order, the
+changes inside an entry in their order, as `apply` does today.
+`Duplicate` and `Pin` read their source branch at the history of their
+`taken` (sections 5 and 9).
+
+What follows from these rules:
+
+- An entry arriving after an import with a lower clock than the import,
+  or an Undo on the source written after it, is not in the history the
+  import took and changes nothing on the target. It shows on the source
+  as not yet merged. The next accepted import takes it.
+- Undoing an import on the target removes all it brought. Redoing it
+  brings back what it took, not what the source holds now. Where another
+  route includes one of its sessions further, the furthest position
+  decides for that session, so a Redo after a later refresh that saw the
+  source undo or withdraw something brings back only what the refresh
+  left (1.3A, open point 10).
+- Undoing a refresh brings back what the import before it took.
+- A source Undo changes the source alone until it is imported. Then it
+  counts on the target even while another route still carries the undone
+  edit (1.3A).
+- Withdrawing a nested import on its branch (undoing it there) reaches a
+  target with the next import that includes that Undo, by the same route
+  or another one (1.3A). A direct import of the same source stays.
+- A fork merged back into its parent brings the parent's own sessions
+  only up to the fork point, and the parent's direct route goes further,
+  so an Undo on the parent after the fork stands.
+
+## 5. History rows, forks, pins and reviews
+
+- A history row is a full key `k`. Its history is every exposed entry
+  with a key up to `k`, which holds everything those entries had seen
+  since receiving checks their clocks. A late entry with a lower key
+  changes what a row shows when it arrives. Browsing is not frozen.
+- Creating a branch writes the fork, an import of the parent into the new
+  branch taking the writer's whole history, as the first entry of the new
+  branch's session after its start, in the scope `forks`, which no tab
+  undoes. The branch starts at that history and grows on its own.
+- A branch other than Main shows once an import into it is exposed: its
+  fork, or a later import whose writer held the fork. A branch of old
+  entries shows once a session on it is exposed. Only a shown branch can
+  be opened, forked, imported, pinned or duplicated from, so a peer that
+  holds a branch's session start but not its fork neither shows the
+  branch nor lets a child start from it empty.
+- A pin stays at the history it took until the user updates it, which
+  writes a new pin.
+- A review captures the heads when it opens. Accepting it writes an import
+  that takes exactly those, even when the source moved while the review
+  was open.
+
+## 6. Competing inputs and the review
+
+A merge never waits for the review. It applies at once, the user keeps
+working while items are open, and steps show their normal build errors
+(1.1A to 1.3A). The rules below only decide which items are open.
+
+Writes. A write is a field set (`Set`) or a choice (`Resolve`) on a field
+of a data, in an effective `Changes` entry that has `seen`. Within one
+entry the last write of a field counts. Old entries hold no writes, so an
+old write competes with no write, old or new (open point 8). User state
+holds no writes.
+
+Input. `w` was an input of `v` when `w` is effective on the branch of
+`v`'s session at the history of `v`. Holding another branch on disk is
+not using it: an edit on Main written while the writer held an unmerged
+edit of Tall competes with that edit once Tall is merged. Two writes are
+apart when neither was an input of the other. This holds inside one
+session too: A sets 8 mm, undoes it, writes 12 mm in another scope and
+redoes 8 mm, and the two compete, since 8 mm was undone when A wrote
+12 mm.
+
+Rivals. For a write `w`, its rivals are the writes apart from `w` that
+were the input of no other write apart from `w`: of each line of edits
+competing with `w`, only the newest counts.
+
+Pairs. Two writes of one field form a competing pair when each is a
+rival of the other and they store different values. Values compare as
+stored, so an expression and a literal that give the same number still
+compete. Two identical values never compete (1.1A): both entries stay
+in history, and undoing one leaves the other supplying the value.
+
+Settled. A pair is settled when an effective choice of that field names
+both its writes. When the write a choice named for a line is undone and
+an older write of that line becomes the newest, the choice did not name
+it, and its pair with the other side opens again.
+
+Items. A field of a data that exists in the view gets one open item when
+it has an unsettled pair. The item holds the writes of all its unsettled
+pairs in key order (its alternatives, with their values, one per write
+even when two hold the same value, which the review may show together)
+and the value the field shows now. The data, the field, the kind (a
+field write) and these keys identify it. Every peer holding the same
+entries derives the same items, in the same order. Competing writes to
+data that no longer exists open no item (open point 9), and undoing the
+deletion brings the item back.
+
+A later ordinary edit does not close an item, even one made after seeing
+both sides (1.2A). It changes the value, and the item shows the original
+alternatives and the new current value until someone chooses.
+
+Choices. A choice is one entry in the field's data scope holding one
+`Resolve`: the keys of the item it settles and the value it keeps. Keep
+writes the current value again, taking an alternative writes its value,
+and a new value writes that value. A choice applies only to the item as
+the open branch shows it when the user confirms: the same branch, the
+same competing writes and the same current value. When an entry that
+arrived since the review showed the item changed any of them, the choice
+is stale and writes nothing, and the review shows the item as it is now.
+So:
+
+- A choice changes the field like any write and is undone with its value
+  in one step. Undoing it reopens the item if both sides are still
+  effective, Redo settles it again.
+- A choice settles only the keys it names. A write its writer had not
+  seen forms a new pair with the newest write of the line it competes
+  with, the choice included, and opens a new item.
+- Two choices made apart with different values are a competing pair, and
+  two with the same value agree.
+- When one side of a pair is undone the pair is gone, and it comes back
+  with Redo.
+- Keep never writes back a value that arrived while the review was open.
+- A choice outlives the import it settled: once the import is undone, the
+  choice is still a write of its value on the branch, and the value the
+  import replaced does not come back.
+
+The plan's exceptions to field writes (a deleted step wins over an edit
+to it, constraints and joints whose target is gone, a sketch solved
+again after unseen edits, two documents with one path, renames of one
+parameter) are repairs of step 22 and step 27 and are not part of these
+items.
+
+## 7. Undo and Redo
+
+- Undo stays per session and scope (plan decision 23). An import is one
+  unit in the project scope of the session that wrote it, a fork is in
+  the scope `forks` (section 5).
+- A session resumed after a switch keeps its walk: Undo and Redo on a
+  branch reach what was written on it before the switch, in their order,
+  and never a change of another branch, since each branch has its own
+  session. Edits on another branch never clear its Redo. A merge made
+  before a switch stays an Undo step of the resumed session. After the
+  project closes and opens again, every branch starts a new session with
+  nothing to undo.
+- What an Undo reaches is decided by the walk of its own session, so it
+  never touches another session's entries. On a branch that imports the
+  session, it counts once the import's history includes it (section 4).
+- A choice undoes with its value. User state is never undone.
+
+## 8. User state
+
+User state (the camera, sections, shown and hidden steps and parts) is
+per user and outside every undo history, as today
+(`saved-format.md` section 6).
+
+- A user state entry has `seen` like any entry, is exposed the same way
+  and reaches every peer of the project (open point 2).
+- It is never undone, takes no undo slot and clears no redo
+  (`user_state_takes_no_undo_slot_clears_no_redo_and_never_competes`).
+- A viewer's user state is the module's `apply` of every user state
+  change written as `local`, then of every change of the viewer, each in
+  key order (plan decision 19). Every entry of a build before user ids is
+  `local`, so each user starts from the cameras, sections and hidden
+  parts saved before the upgrade, and the user's own changes act on that
+  state: hiding one more part keeps the old hidden ones, and showing a
+  part an old build hid, setting a step back to its default or removing
+  an old section works for that user alone. This stores nothing.
+- It applies wherever a route covers it, whatever the walk: on its own
+  branch, and on a branch that imports it through the history the import
+  took, as today's visibility does (open point 6)
+  (`an_import_brings_the_user_state_its_history_took`).
+- It never competes: two user state writes to one field apply in key
+  order and open no item.
+- The user state seeded on a duplicate (10.3A) is written beside the
+  `Duplicate` and is not copied by it.
+
+## 9. Duplicate
+
+Duplicate is one change, `Duplicate { source, branch, taken, document,
+path, map }`, written in the project scope of the session (10.2C):
+
+- `taken`: the heads of the writer's history when duplicating. `map`:
+  for every data the source document holds, the fresh id of its copy,
+  chosen once by the writer. `document` and `path` are the copy's fresh
+  document id and its path.
+- Applying it reads the source document on `branch` at the history of
+  `taken`. When the source is missing there, or `map` lacks one of its
+  data, nothing is created and the change is reported. Otherwise each
+  data is copied under its new id, owned by the new document, a reference
+  to a data of the copy is remapped to the copy and any other reference
+  is kept, and the document is created with the mapped primary and the
+  data in their order.
+- The copy never follows the live source: a later source Undo, a deleted
+  source, an entry arriving later with a lower clock and an import of the
+  source undone later all leave it as it was.
+- An entry waits for the history it took (section 3), so a copy is never
+  built from a partial source.
+- Undo removes the copy, Redo brings it back under the same ids. A copy
+  received twice is one copy. Two peers duplicating one source make two
+  copies even under one path, which step 22 repairs.
+- A copy of a copy reads the first copy at its own `taken`, which reaches
+  strictly earlier histories.
+
+## 10. Entries written before these fields
+
+- No user file holds an import, a branch other than Main or a
+  `Checkpoint` (Today). Old entries replay exactly as today: the walk of
+  each session over the whole history, user state wherever its session
+  shows, read by every viewer as the `local` baseline (section 8).
+- The upgrade checks, on the device that upgrades, that every old session
+  starts with its `NewSession` at its lowest clock and goes on at
+  consecutive clocks. A file failing it still opens and upgrades, the
+  report names its sessions once, and the device keeps working on it,
+  since a load exposes its own log without the receive rules. Only
+  sharing is held back: other peers hold the entries after the gap aside
+  and report them as waiting (section 3). No build wrote such a file
+  (Today), but the format 1 API can (Open work).
+- An old entry is exposed only with the entries before it in its session
+  (section 3).
+- No review item is derived from an old entry, and no order of keys is
+  read as a writer having seen another entry.
+- An old `MergeBranch`, which only test logs hold, replays as today: it
+  routes its source below its clock, with the source's walk over the
+  whole history. Nothing else here refers to it.
+- The prototype reads the 16 baseline projects, which pass the upgrade
+  check, and gives, at five clocks each, the same documents, names, data,
+  every transaction applied to each data and the user's state as today's
+  replay. It reads random logs
+  of today's crate with branches, `MergeBranch` and replica unions too
+  and gives the same data as today's replay on every branch and at four
+  clocks.
+
+## 11. Between two packets
+
+A peer works on what it holds while a delivery is still arriving, so a
+user can act after any packet. Whatever the user does then, once the rest
+has arrived:
+
+- What it wrote converges: a peer receiving everything in another order
+  ends the same.
+- A write stays effective on its branch and either shows or is an
+  alternative of an open item, unless its data is gone by then (open
+  point 9) or an old write with a higher key replaced it (open point 8).
+- A child shows exactly what its source showed when it was forked, and
+  the history it took holds the source's own fork (section 5).
+- An import keeps every entry it showed when written effective, unless
+  that entry's own session undid it later and the Undo reached the branch
+  (1.3A). An entry its source showed only through an import that the
+  importing session had undone on its own branch stays out, also when it
+  comes in again through another branch, since a session counts once, at
+  its furthest position (1.3A).
+- Keep writes the value the field showed when the user chose, or is
+  stale and writes nothing (section 6).
+- A copy and a pin keep the fields their writer saw.
+
+`every_action_between_packets_converges_and_loses_nothing` checks this
+on the random histories of section 12, on 60 seeds: after every packet
+of every delivery they make, it takes each action on a copy of the
+receiving peer (a write on the open branch and on another shown branch,
+a child of each, an import, Keep in a review opened before the packet and
+in one opened after it, a duplicate and a pin), delivers everything the
+peers hold to that copy in a random order and in random packets, and
+compares. That is 704 peer states and 4298 actions, 23 of them stale
+choices, and 19 entries that imports took from their source without
+showing them, as the second rule above says. The run takes about 30
+seconds natively.
+
+These hold for entries written by the rules. Entries of a faulty writer
+that start one session twice, or that add an entry inside the past of a
+session, end the same on every peer but can change what an earlier
+import, pin or copy showed (open point 5).
+
+## 12. Worked examples
+
+Each starts from Extrude 1 at 5 mm on Main on three peers A, B and C, each
+with a session on Main. Branches Detail and Review start with a fork from
+Main. The tests named are in `crates/project/tests/history_semantics/`.
+
+1. Sequential. A writes 8 mm at (10,A). B receives it and writes 12 mm at
+   (14,B). C, in every order of the two: 12 mm and no item. C receiving
+   B's entry first holds it aside and shows 5 mm until A's arrives
+   (`an_edit_made_after_seeing_another_wins_without_review_in_every_order`).
+2. Concurrent. As 1, but B has not received A's entry: 12 mm and one item
+   with 8 mm and 12 mm. Receiving only B's entry first shows 12 mm without
+   an item, which appears with A's
+   (`edits_made_without_seeing_each_other_take_the_higher_key_and_list_both`).
+3. Keys swapped: A at (14,A), B at (10,B) gives 8 mm with the same item.
+   Equal clocks compare by session
+   (`swapped_keys_give_the_other_value_with_the_same_review`,
+   `equal_clocks_compare_by_session`).
+4. Delivery. A writes 6 then 8 mm, B sees both and writes 12 mm and a
+   width. Every split of these four into packets, in order and reversed,
+   gives the same peer. Packets delivered twice, a dropped packet and a
+   reconnect give the same, receiving wrote no entry and a second
+   exchange adds none. A forged entry at a known key is refused
+   (`packet_boundaries_and_their_order_do_not_change_the_result`,
+   `duplicated_and_dropped_packets_converge_and_receiving_writes_nothing`,
+   `other_content_at_a_known_key_is_refused`).
+5. Bad clocks. B writes 12 mm at (9,B) naming A's 8 mm at (10,A) in its
+   `seen`: C refuses it, reports it, shows 8 mm without an item, and B's
+   entry naming it waits aside. An entry naming itself is refused, and of
+   two entries naming each other the lower is refused on every peer
+   (`an_entry_with_a_clock_not_above_its_history_is_refused_alone`,
+   `entries_naming_each_other_are_refused_on_every_peer`).
+6. Stored is not seen. A writes 8 mm on Tall, B holds it but writes 12 mm
+   on Main, then Main imports Tall: one item. Had B imported Tall before
+   writing 12 mm, no item
+   (`a_branch_stored_on_disk_is_not_seen_until_merged`).
+7. An old review. B opens a review of Detail at 8 mm, A writes 9 mm, B
+   accepts the review: Main shows 8 mm
+   (`accepting_an_old_review_takes_only_the_reviewed_inputs`).
+8. Source Undo after a merge. Detail 8 mm, Main imports it and pins it,
+   Detail undoes to 5 mm: Main and the pin stay at 8 mm. Main refreshes:
+   5 mm. Main undoes the refresh: 8 mm
+   (`a_source_undo_after_a_merge_changes_the_source_alone_until_taken`).
+9. Undo of an import. Main imports 8 mm and undoes the import: 5 mm.
+   Detail writes 9 mm. Main redoes: 8 mm
+   (`undoing_a_merge_removes_the_import_and_redo_restores_its_inputs`).
+10. Late arrival. C, offline on Detail, sets the width at (12,C). Main
+    accepted Detail at (20,B) without it, pinned Detail and forked
+    Variant. After C arrives: Main, the pin and Variant show no width,
+    Detail shows it, and it shows as not yet merged. The next import takes
+    it, the pin waits for its own update
+    (`a_late_lower_key_stays_out_of_an_accepted_merge_a_fork_and_a_pin`).
+11. Nested. Detail 8 mm, Review imports Detail, Main imports Review: 8 mm.
+    Review undoes its import: Review 5 mm, Main 8 mm. Main refreshes
+    Review: 5 mm. Undoing the refresh: 8 mm. Had Main also imported
+    Detail itself, it stays at 8 mm after the refresh
+    (`a_nested_merge_undone_on_its_branch_reaches_main_on_refresh`,
+    `a_direct_import_survives_withdrawing_a_nested_route`).
+12. A withdrawal by another route (1.3A for imports). As 11 after Review
+    undoes its import, A forks Other from Main and imports Review into it
+    (5 mm), and Main imports Other: Main 5 mm, since Main now includes
+    Review's session up to its Undo. Undoing that import: 8 mm
+    (`a_withdrawn_nested_import_counts_when_it_arrives_by_another_route`).
+13. One edit, two routes (1.3A). As 11, and Main also imported Detail.
+    Detail undoes 8 mm, Main refreshes Detail while Review still carries
+    8 mm: Main 5 mm, Review 8 mm. Undoing the refresh: 8 mm. An additive
+    edit taken by both routes counts once
+    (`one_edit_taken_twice_follows_the_furthest_position_of_its_session`,
+    `an_additive_edit_taken_by_two_routes_applies_once`).
+14. Redo after a refresh. A sets 8 mm on X, Detail imports X, B imports
+    Detail into Main (8 mm) and undoes that import (5 mm). Detail
+    withdraws its import of X, C refreshes Detail into Main (5 mm), B
+    redoes its import: Main 5 mm, since Detail's session counts at the
+    refresh's position. Undoing the refresh gives B's 8 mm back
+    (`redoing_an_import_follows_the_furthest_position_a_later_refresh_took`).
+15. A fork merged back. B writes 8 mm on Main, A forks Tall, B undoes,
+    A edits the width on Tall, Main imports Tall: 5 mm and the new width
+    (`a_fork_merged_back_cannot_revive_an_undo_on_its_parent`).
+16. Two imports of one source. B imports Detail at 8 mm. A undoes, C
+    imports Detail without B's import: in either exchange order Main shows
+    5 mm. C importing Detail before 8 mm reached it, with a higher key
+    than B's import, does not drop B's 8 mm, and neither does C accepting
+    a review it opened before B's import reached it
+    (`concurrent_imports_of_one_source_converge_in_either_order`,
+    `an_import_written_without_the_earlier_one_does_not_replace_it`,
+    `an_import_from_a_review_opened_before_an_earlier_import_does_not_drop_it`).
+17. Rows and pins. C writes the width at (12,C) offline, B writes at
+    (14,B) and pins. The row at (14,B) shows the width once C arrives, the
+    pin does not (`a_late_entry_moves_history_rows_but_not_a_pin`).
+18. Identical inputs (1.1A). A and B both write 8 mm: no item, both
+    entries stay. A undoes: still 8 mm from B
+    (`identical_concurrent_inputs_stay_in_history_without_review`).
+19. An expression `w` giving 8 mm and a literal 8 mm compete
+    (`an_expression_and_a_literal_of_equal_value_still_compete`).
+20. A later edit (1.2A). After example 2, C writes 10 mm: Main 10 mm, the
+    item still offers 8 and 12 mm with 10 mm as current
+    (`a_later_ordinary_edit_does_not_close_the_review`).
+21. Choices. Keep closes the item at 12 mm, its Undo reopens it, Redo
+    closes it. Taking 8 mm changes the value and closes it, its Undo gives
+    12 mm and the item. A new 9 mm closes it. A write of 15 mm made
+    without seeing the choice opens a new item of the choice and 15 mm.
+    Two choices made apart with different values open an item, with the
+    same value none. Undoing one side drops the item, Redo brings it back.
+    Of A's 6 and 8 mm only 8 mm is offered, and once A undoes 8 mm after a
+    choice named it, 6 mm and 12 mm form an item again
+    (`keeping_the_current_value_is_an_explicit_choice_that_undoes`,
+    `choosing_the_other_value_changes_it_in_one_undoable_unit`,
+    `choosing_a_new_value_settles_the_item`,
+    `an_older_choice_does_not_dismiss_a_write_it_had_not_seen`,
+    `two_choices_of_different_values_compete`,
+    `undoing_one_side_drops_the_item_and_redo_brings_it_back`,
+    `one_line_of_edits_offers_only_its_latest_value`,
+    `a_choice_settles_a_pair_only_when_it_names_both_writes`).
+22. More items. A's own 8 mm, undone while A wrote 12 mm in the project
+    scope and redone, competes with that 12 mm. 8 mm from A, 12 mm from B
+    and 8 mm from C list three alternatives. The Part deleted after
+    example 2 drops the item, undoing the deletion brings it back
+    (`two_writes_of_one_session_compete_when_one_was_undone_while_the_other_was_written`,
+    `three_writes_list_each_alternative_also_equal_values`,
+    `competing_writes_to_deleted_data_open_no_item`).
+23. Duplicate. Part at 8 mm is duplicated. The source undoes to 5 mm, an
+    older offline entry of the source arrives, the source is deleted, a
+    peer receives everything in reverse: the copy shows 8 mm throughout
+    (`a_copy_stays_through_source_undo_a_late_lower_key_and_deletion`).
+24. More copies. A copy of a copy keeps 9 mm after the first copy is
+    undone. A copy received twice is one, two peers make two. Undo and
+    Redo keep the ids. A copy of a part imported from Detail keeps 8 mm
+    after both imports are undone. References inside are remapped. An
+    incomplete map creates nothing. A copy waits for the history it took
+    (`a_copy_of_a_copy_reaches_an_earlier_revision_and_outlives_its_source`,
+    `a_copy_received_twice_is_one_copy_and_two_peers_make_two`,
+    `undo_and_redo_of_a_copy_keep_its_ids`,
+    `a_copy_made_from_an_imported_source_keeps_it_after_the_imports_are_undone`,
+    `a_copy_remaps_its_own_references_and_keeps_outside_ones`,
+    `an_incomplete_copy_creates_nothing`,
+    `a_copy_waits_for_the_history_it_took`).
+25. Old entries with a gap. A, an old build, writes (0,A) its session,
+    (1,A) the part, (2,A) 5 mm, (3,A) 8 mm and (4,A) the width. B receives
+    all but (3,A): (4,A) waits, B shows 5 mm, then pins, duplicates and
+    forks Detail. When (3,A) arrives B shows 8 mm and the width, and the
+    pin, the copy and Detail stay at 5 mm without the width. An old
+    session without its `NewSession` waits whole, and every order of the
+    five entries exposes only whole prefixes and ends the same
+    (`an_old_entry_waits_for_the_entries_before_it_in_its_session`,
+    `an_old_session_waits_whole_for_its_first_entry`,
+    `every_order_of_old_entries_exposes_only_whole_session_prefixes`).
+26. Old copies. The file of 25 is copied twice and each copy edited by an
+    old build, then two of them upgrade and sync: no item. A then writes
+    7 mm without the third copy's old 20 mm, which arrives later: no item
+    (`old_copies_edited_apart_and_upgraded_raise_no_item`).
+27. Today's logs. The 16 baselines and random logs of today's crate replay
+    as today, and the list read holds every baseline in the folder
+    (section 10; `real_projects_replay_as_today`,
+    `logs_written_before_the_new_fields_replay_as_today`,
+    `every_baseline_is_read`).
+28. Receive checks. A merge, a pin and a duplicate of B taking A's 8 mm,
+    which B had not received, are refused, also by a peer holding 8 mm.
+    One bad entry delivered three times is reported once. A faulty writer
+    W exposes a bad entry and writes on top of it: syncing with W ends,
+    every other peer reports the bad entry once, reports W's later entry
+    as waiting and is offered neither again. An old session with clocks
+    0, 1, 2 and 10 is reported at the upgrade, the device writes 9 mm and
+    shows it, and a peer syncing with it shows 5 mm and reports the entry
+    at 10 and the device's new session as waiting
+    (`a_taken_outside_the_writers_history_is_refused`,
+    `a_refused_entry_is_kept_reported_once_and_not_sent_again`,
+    `an_old_session_with_a_gap_opens_and_is_held_back_only_from_sharing`).
+29. A choice outlives its import. Main 12 mm from B, Detail 8 mm from A,
+    Main imports Detail and C takes 8 mm. B undoes the import: Main 8 mm,
+    no item (`a_choice_outlives_withdrawing_the_import_it_settled`).
+30. The `local` baseline. An old build saves a camera, hides part p,
+    shows step s1 against its default and adds section x, and the install
+    gets its user id A with the upgrade: A and B see all four. A moves the
+    camera: A sees its own, B the old one. A hides q: A sees p and q
+    hidden, B only p. A shows p, sets s1 back to its default and removes
+    x: A sees none of the three, B all of them
+    (`user_state_an_old_build_wrote_is_a_baseline_for_every_viewer`,
+    `a_first_new_hide_keeps_the_parts_an_old_build_hid`,
+    `what_an_old_build_hid_or_set_can_be_undone_by_each_user`).
+
+31. Resumed sessions. A sets 720 mm on Main, forks Tall and sets its top
+    to 48 mm, and switches back: Undo takes back 720 mm, Redo brings it
+    back, Tall keeps its top, and the resumed session wrote no second
+    start and had seen the top. On Tall, Undo reaches only the top. An
+    Undo on Main, edits on Tall and a switch back leave Main's Redo. A
+    merge of Tall made before a visit to Tall is still undone on Main
+    after it. After the project is reopened, Undo has nothing to take
+    back. B's 12 mm, received while A was on Tall, was seen by A's next
+    entry on Main: no item. Every order and every packet split of A's six
+    entries on the two branches gives the same peer
+    (`switching_back_resumes_the_branch_session_with_its_undo_and_redo`,
+    `edits_on_another_branch_leave_the_redo_of_this_one`,
+    `a_merge_made_before_a_switch_stays_in_the_resumed_session`,
+    `closing_the_project_ends_every_session`,
+    `what_arrived_while_a_session_was_parked_is_seen_when_it_resumes`,
+    `one_peer_s_parked_and_resumed_sessions_land_the_same_in_every_delivery_order`).
+32. A session started twice. A faulty writer starts session S on Main at
+    (20,S) and on Tall at (22,S), neither start having seen the other,
+    and writes 9 mm at (23,S) naming the second. In every order and every
+    packet split S is on Main, Main shows 9 mm, Tall 5 mm, and (22,S) is
+    reported once. A start at (21,S) that had seen (20,S) declares nothing
+    either (`two_starts_of_one_session_declare_it_by_the_lower_key_in_every_order`,
+    `a_restart_of_a_session_that_saw_its_first_start_declares_nothing`).
+33. A branch before its fork. C holds Detail's session start but not its
+    fork: C shows only Main. With the fork C shows Detail at 5 mm, and a
+    child of Detail holds the part. A child, a pin and a copy a faulty
+    writer took from Detail at a history without its fork are refused,
+    whether the fork arrived first or not
+    (`a_branch_shows_once_its_fork_arrives`).
+34. A stale choice. C's review shows the item of example 2, then A's
+    10 mm arrives: Keep is stale and writes nothing, Main shows 10 mm, and
+    Keep on the item as it shows now writes 10 mm. B undoing 12 mm, or C
+    opening another branch, makes a choice stale too
+    (`a_choice_for_an_item_changed_since_the_review_showed_it_is_stale`).
+35. Hostile lists. A's session on Detail skips clocks. A merge, a pin and
+    a copy whose `taken` names a key in that gap are refused, also when a
+    faulty writer's entry at that key arrives first, and the view stays.
+    Random entries whose `seen` and `taken` name held keys, keys in gaps,
+    sessions no one started and future clocks, with any payload, never
+    make a peer panic, and three orders end with the same peer,
+    refusals and waiting entries
+    (`a_taken_naming_a_key_in_a_gap_of_a_session_is_refused_in_either_order`,
+    `hostile_entries_never_panic_and_end_the_same_in_every_order`).
+
+`random_histories_converge_in_every_delivery_order` runs 200 seeds and
+`random_histories_converge_on_a_thousand_seeds` (ignored, run by `cargo
+make verify-all`) 1000. Four in ten seeds start from a file an old build
+wrote, with copies edited apart by old builds and upgraded peers that
+received part of it, three in ten from an empty project copied and
+joined, each peer writing its first entries and branches before they
+meet. Each seed then writes 60 random actions on three peers (edits,
+expressions, additive edits, Undo and Redo in both scopes, branch
+switches that park and resume sessions, forks, closing and reopening the
+project, imports with old reviews, choices on any shown branch,
+duplicates, pins, user state) with random deliveries
+that shuffle, split, duplicate and drop entries. A second generator mixes
+in two sequences: an edit imported by one route, undone at its source and
+brought by a nested route to the same branch, and two peers choosing for
+one item apart. In half the seeds every peer then receives, twice and
+in its own order, entries a faulty writer could send: one with a clock
+below its history, one naming it, and an import taking an entry outside
+its history. Every peer then holds the same entries, view, items and
+history and reports the same refusals once each, a fourth peer receiving
+everything in another order too, every pin and copy still effective
+shows its source as its writer saw it when writing, every history row
+holds what its entries had seen. The run
+prints how often it drew imports, imports taking a nested import, routes
+of one session disagreeing (1.3A), choices and choices made apart, old
+entries and old entries waiting for their session, empty projects
+copied, forged entries, user state and the pins and copies checked, and
+fails when one falls below its share of the seeds. A failure prints its
+seed. Section 11 runs every action between the packets of these
+deliveries.
+
+## 13. Rules the drafts settle
+
+The drafts of 2026-12-18 (`history.md`, `duplicate.md`) and today's code
+settle these, beyond the owner's decisions:
+
+- A choice is a write of the value it keeps, so Keep writes the current
+  value again and two choices made apart compete by value (1.2A;
+  `history.md`: "Keep the choice and its value together for Undo", "Two
+  competing choices of different values are themselves competing
+  writes").
+- Of each line of edits competing with a write, only the newest is an
+  alternative (`history.md`: "Within one line of edits, the later edit
+  replaces the earlier candidate").
+- "Input" means effective on the writer's branch at its history, not
+  merely held (`history.md`: "Merely storing another branch on disk does
+  not mean the edit used its values"), with the consequences in section 6.
+- Imports made apart both count, and a refresh covers an earlier import
+  per session by the furthest position (`history.md`: "For repeated
+  imports of one source, a refresh replaces the observations it
+  supersedes. Retain independent concurrent imports until a refresh
+  covers them. Combine included session prefixes before deciding whether
+  the original edit is active", "Remove contributions reachable only
+  through a withdrawn nested merge"). The furthest position with 1.3A
+  for imports gives what the replaced observations would, without a rule
+  naming which import a refresh supersedes, which imports made apart and
+  an old review accepted late would need.
+- A duplicate whose map misses a data of the source creates nothing and
+  is reported (`duplicate.md`: "Reject an incomplete owned-data copy
+  atomically").
+- An import counts for the branch it names as `into`, whichever branch
+  its writer's session is on, as `MergeBranch` does today. The host
+  checks the destination of a merge (`plan-foundations.md`, decision on
+  the first sessions: "checks the payload and the destination of every
+  merge").
+- User state written as `local` is a baseline every viewer inherits,
+  with the viewer's own on top (`plan-foundations.md`, decision 19:
+  "`local` entries are a baseline for every viewer, with the viewer's own
+  changes on top field by field"). The real user state clears by removal
+  (showing a part, a step back to its default, removing a section), so
+  "on top" means the viewer's changes applied after the `local` ones, not
+  a field of the viewer covering the same field of `local` (section 8).
+- A `taken` lies inside its writer's history (section 2), so receiving
+  refuses one that does not, as it refuses a clock below the history
+  (`plan-foundations.md`, step 29: "clock bounds"; `history.md`: "Every
+  nested edge points to earlier captured inputs").
+
+## Open points
+
+Each gives the question, the options with what each stores, and the pick
+the prototype follows. 1 to 5 shape the stored bytes, 6 to 10 store
+nothing and change only how entries replay, so they can be settled later
+but before step 21 ships, since no rule may change the replay of a log
+written before it.
+
+1. Old entries proven complete. A peer must know it holds every old entry
+   before the one a new entry names, but old entries name nothing. Every
+   build wrote a session's entries at consecutive clocks starting with
+   its `NewSession`.
+   - A (pick): an old entry waits for the one a clock below it. The
+     upgrade reports a file whose old sessions skip clocks and opens it,
+     and only its sharing is held back. Stores nothing.
+   - B: the first version 2 entry a device writes records, per old session
+     it names, the number of its entries, and an entry naming an old head
+     waits for that many. Stores one number per old session per device
+     that upgrades, and also makes a file with gaps shareable, which no
+     build wrote but the format 1 API can (Open work).
+2. User state in the history. The camera, sections and hidden parts are
+   per user and never undone, and a later entry of any kind may follow
+   one. Including them in the history order means every peer holds every
+   user's state.
+   - A (pick): user state records `seen` like any entry and reaches every
+     peer, and a viewer's state is every `local` change, then its own,
+     applied in key order (section 8). Stores `seen` on every user state
+     entry (part of the 0.7 % to 3 % measured), and nothing for the
+     `local` rule.
+   - B: no `seen` on user state, kept out of other entries' history, so it
+     can stay on its user's devices. Stores nothing on it, but an entry
+     can then follow a user state entry its reader cannot check, and the
+     `local` baseline of old files still has to reach every peer.
+3. The form of `seen`. Each entry names the history its writer had, and
+   the history can be named by its last entries or by a position per
+   session.
+   - A (pick): the heads, the entries of the history no other entry of it
+     names, usually one or two keys. Stores a short list per entry.
+   - B: one position per session ever seen. Stores a list growing with
+     every session of the project, since each opening starts one,
+     repeated on every entry.
+4. What a pin and a duplicate record as `taken`. They keep their source
+   as their writer saw it, so they name a history.
+   - A (pick): the writer's whole history, as heads. Stores the heads.
+   - B: only the positions of the sessions reaching the source branch.
+     Stores a list that can be shorter, but whose content depends on the
+     route rules of the writer's build.
+5. One session written in two places. A faulty writer, or a format 1
+   union that continues a session (Open work), can write two starts of
+   one session, or entries of one session that do not see each other,
+   one of them inside the past of the other.
+   - A (pick): the start with the lower key declares the session and the
+     other is reported, and a history keeps one position per session, so
+     both lines count by key and every peer ends the same. An entry
+     arriving later inside a session's past can change what an earlier
+     import, pin or copy showed. Stores nothing.
+   - B: every entry names its session's previous entry in `seen`, and a
+     history taken is the entries its heads name, not a position per
+     session, so an entry added inside a session's past stays out of
+     what was taken. Stores one key more on an entry whose writer
+     received, since its own previous entry, an entry that had seen it,
+     and needs histories as named sets.
+6. User state across imports. An import brings what its source's
+   sessions wrote, and user state is written in those sessions too.
+   - A (pick): user state applies wherever a route covers it, as today's
+     visibility does. Stores nothing.
+   - B: user state applies only on the branch it was written on. Stores
+     nothing.
+7. A refused entry. A peer refuses an entry that breaks a receive rule,
+   and the rest of the delivery may be fine.
+   - A (pick): refuse that entry alone, keep it and report it once, and
+     let entries naming it wait. Stores nothing in the log, the peer keeps
+     the refused entries beside it.
+   - B: refuse the whole delivery from that peer. Stores nothing.
+8. Old writes and new writes. Old entries record nothing seen, so
+    whether a new writer had an old write as an input can only be guessed
+    from whether it held it.
+    - A (pick): old writes never compete, with old or new ones (example
+      26). Stores nothing.
+    - B: an old write competes with a new write whose history does not
+      hold it. Stores nothing.
+9. Competing writes to deleted data. Two writes competing for a field of
+    a step that is then deleted have nothing to show.
+    - A (pick): no item until the deletion is undone, step 22 reports the
+      lost edits. Stores nothing.
+    - B: an item with no current value. Stores nothing.
+10. Redo of an import after a refresh. B undoes its import of Detail,
+    Detail then withdraws an edit and C refreshes Detail on Main, and B
+    redoes its import (example 14). The draft says both "Redo restores
+    exactly its original inputs" and "use the furthest included position"
+    (1.3A).
+    - A (pick): the furthest position decides, so the Redo brings back
+      only what the refresh left (5 mm). Undoing the refresh gives 8 mm.
+      Stores nothing.
+    - B: a redone import brings back exactly what it took (8 mm) until the
+      next refresh. Stores nothing, and needs per route positions for
+      redone imports, so one edit could count on one route and not on
+      another.
+
+## Open work
+
+- A format 1 union must not continue the session it merged into: today
+  `merge_remote` raises the clock and keeps the session, so an edit after
+  it skips clocks in that session. A test against the real `Project` at
+  8f1dccfd4 shows it: project `a` edits (session S1 at clocks 0 and 1),
+  `b = a.fork_replica(..)` edits twice (S2 at 2, 3 and 4),
+  `a.merge_remote(&b)` and `a` edits again, and `a.to_bytes` holds S1 at
+  0, 1 and 5. The fix is that `merge_remote` resets the session, with a
+  test that no path of the API writes a session with a gap. It is a
+  precondition of step 18a, the first caller of a union, and is not on
+  this branch, which changes nothing under `crates/*/src`.

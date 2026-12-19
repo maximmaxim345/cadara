@@ -384,6 +384,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `framing.md`: when the camera frames the scene on its own, and the free area
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
+- `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches and what a peer can do between two packets
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders

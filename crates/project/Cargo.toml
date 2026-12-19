@@ -29,3 +29,4 @@ js-sys.workspace = true
 
 [dev-dependencies]
 lazy_static.workspace = true
+wasm-bindgen-test.workspace = true
