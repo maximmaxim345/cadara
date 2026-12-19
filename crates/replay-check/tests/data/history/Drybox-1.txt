@@ -1,0 +1,98 @@
+   0  +  0:00:00  local  Start session
+   1  +  0:00:00  local  Create Untitled 1  [Drybox Part A]
+   2  +  0:00:16  local  Rename to Drybox Part A  [Drybox Part A]
+   3  +  0:02:01  local  Create  [Drybox Part A]
+   4  +  0:03:09  local  Create  [Drybox Part A]
+   5  +  0:05:11  local  Create  [Drybox Part A]
+   6  +  0:05:29  local  Delete  [Drybox Part A]
+   7  +  0:06:38  local  Move dimension  [Drybox Part A]
+   8  +  0:06:57  local  Create  [Drybox Part A]
+   9  +  0:07:12  local  Set dimension  [Drybox Part A]
+  10  +  0:07:16  local  Delete  [Drybox Part A]
+  11  +  0:11:16  local  Create  [Drybox Part A]
+  12  +  0:11:43  local  Create  [Drybox Part A]
+  13  +  0:17:56  local  Create  [Drybox Part A]
+  14  +  0:18:05  local  Create  [Drybox Part A]
+  15  +  0:19:12  local  Set extent  [Drybox Part A]
+  16  +  0:21:00  local  Create  [Drybox Part A]
+  17  +  0:22:43  local  Create  [Drybox Part A]
+  18  +  0:23:50  local  Set distance  [Drybox Part A]
+  19  +  0:27:35  local  Create  [Drybox Part A]
+  20  +  0:31:58  local  Start session
+  21  +  0:32:40  local  Suppress  [Drybox Part A]
+  22  +  0:33:41  local  Start session
+  23  +  0:34:02  local  Set dimension  [Drybox Part A]  (undone)
+  24  +  0:34:12  local  Undo set dimension  [Drybox Part A]  reaches 23
+  25  +  0:34:28  local  Set dimension  [Drybox Part A]
+  26  +  0:34:51  local  Set dimension  [Drybox Part A]
+  27  +  0:35:31  local  Start session
+  28  +  0:35:59  local  Set dimension  [Drybox Part A]
+  29  +  0:36:33  local  Set dimension  [Drybox Part A]
+  30  +  1:07:15  local  Create  [Drybox Part A]
+  31  +  1:07:24  local  Unsuppress  [Drybox Part A]
+  32  +  1:07:44  local  Set extent  [Drybox Part A]
+  33  +  1:25:15  local  Create  [Drybox Part A]
+  34  +  1:25:46  local  Add constraint  [Drybox Part A]
+  35  +  1:26:03  local  Create  [Drybox Part A]
+  36  +  1:27:11  local  Create  [Drybox Part A]
+  37  +  1:27:37  local  Create  [Drybox Part A]
+  38  +  1:32:24  local  Create  [Drybox Part A]
+  39  +  1:34:52  local  Start session
+  40  +  1:42:41  local  Create  [Drybox Part A]
+  41  +  1:43:15  local  Create  [Drybox Part A]
+  42  +  1:44:31  local  Create  [Drybox Part A]
+  43  +  1:45:08  local  Create  [Drybox Part A]
+  44  +  1:46:37  local  Create  [Drybox Part A]
+  45  +  1:46:54  local  Create  [Drybox Part A]
+  46  +  1:48:30  local  Create  [Drybox Part A]
+  47  +  1:49:12  local  Create  [Drybox Part A]
+  48  +  1:50:02  local  Set extent  [Drybox Part A]
+  49  +  2:39:19  local  Create  [Drybox Part A]
+  50  +  2:39:49  local  Create  [Drybox Part A]
+  51  +  2:40:36  local  Start session
+  52  +  2:41:14  local  Start session
+  53  +  2:41:30  local  Set dimension  [Drybox Part A]
+  54  +  2:52:23  local  Start session
+  55  +  2:55:44  local  Set dimension  [Drybox Part A]
+  56  +  2:56:51  local  Set dimension  [Drybox Part A]
+  57  +  2:57:37  local  Set dimension  [Drybox Part A]
+  58  +  2:59:40  local  Create  [Drybox Part A]
+  59  +  3:00:09  local  Create  [Drybox Part A]
+  60  +  3:02:22  local  Create  [Drybox Part A]
+  61  +  3:04:21  local  Start session
+  62  +  3:04:39  local  Delete  [Drybox Part A]
+  63  +  3:05:11  local  Create  [Drybox Part A]
+  64  +  3:05:44  local  Create  [Drybox Part A]
+  65  +  3:06:11  local  Delete  [Drybox Part A]
+  66  +  3:08:54  local  Start session
+  67  +  3:09:11  local  Delete  [Drybox Part A]
+  68  +  3:10:03  local  Toggle visibility  [Drybox Part A]
+  69  +  3:10:17  local  Create  [Drybox Part A]
+  70  +  3:10:24  local  Toggle visibility  [Drybox Part A]
+  71  +  3:11:16  local  Create  [Drybox Part A]
+  72  +  3:12:03  local  Start session
+  73  +  3:12:21  local  Set extent  [Drybox Part A]
+  74  +  3:13:42  local  Start session
+  75  +  3:13:53  local  Move dimension  [Drybox Part A]
+  76  +  3:14:30  local  Start session
+  77  +  3:14:36  local  Set extent  [Drybox Part A]
+  78  +  4:24:32  local  Create  [Drybox Part A]
+  79  +  4:27:10  local  Project edge  [Drybox Part A]
+  80  +  4:30:21  local  Create  [Drybox Part A]
+  81  +  4:34:01  local  Create  [Drybox Part A]
+  82  +  4:34:17  local  Create  [Drybox Part A]
+  83  +  4:34:28  local  Delete  [Drybox Part A]
+  84  +  4:34:30  local  Delete  [Drybox Part A]
+  85  +  4:40:19  local  Create  [Drybox Part A]
+  86  +  4:40:38  local  Create  [Drybox Part A]
+  87  +  4:42:36  local  Create  [Drybox Part A]
+  88  +  4:43:55  local  Start session
+  89  +  4:44:36  local  Set dimension  [Drybox Part A]
+  90  +  4:45:14  local  Start session
+  91  +  4:45:42  local  Set dimension  [Drybox Part A]
+  92  +  4:46:28  local  Start session
+  93  +  4:48:26  local  Create  [Drybox Part A]
+  94  +  4:48:54  local  Create  [Drybox Part A]
+  95  +  4:50:42  local  Delete  [Drybox Part A]
+  96  +  4:50:59  local  Delete  [Drybox Part A]
+  97  +  4:51:49  local  Set target  [Drybox Part A]
