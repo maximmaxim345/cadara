@@ -43,8 +43,22 @@ impl Gpu {
     }
 
     fn for_backends(backends: wgpu::Backends) -> Option<Self> {
+        Self::configured(
+            backends,
+            wgpu::InstanceFlags::default(),
+            wgpu::MemoryHints::default(),
+        )
+    }
+
+    fn configured(
+        backends: wgpu::Backends,
+        instance_flags: wgpu::InstanceFlags,
+        memory_hints: wgpu::MemoryHints,
+    ) -> Option<Self> {
+        diagnostics::install_logger();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends,
+            flags: instance_flags,
             ..Default::default()
         });
         let Ok(adapter) =
@@ -53,6 +67,7 @@ impl Gpu {
             eprintln!("No headless graphics adapter is available.");
             return None;
         };
+        diagnostics::describe(&adapter, instance_flags, &memory_hints);
         let flags = adapter.get_downlevel_capabilities().flags;
         if backends != wgpu::Backends::GL
             && !flags.contains(wgpu::DownlevelFlags::SHADER_F16_IN_F32)
@@ -67,12 +82,18 @@ impl Gpu {
             eprintln!("The adapter lacks the compute limits required for tracing.");
             return None;
         }
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-            .expect("the adapter meets the requested limits");
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            memory_hints,
+            ..Default::default()
+        }))
+        .expect("the adapter meets the requested limits");
         // wgpu drops errors of a lost device, so the next mapped upload would only report an invalid buffer.
         device.set_device_lost_callback(|reason, message| {
             if reason != wgpu::DeviceLostReason::Destroyed {
-                panic!("The graphics device was lost: {message}");
+                panic!(
+                    "The graphics device was lost: {message}\nWhere it was lost:\n{}",
+                    std::backtrace::Backtrace::force_capture()
+                );
             }
         });
         Some(Self {
@@ -465,4 +486,77 @@ fn orbiting_a_polished_face_moves_the_reflection_with_the_camera() {
         moving.abs_diff(still) < moving.abs_diff(lit),
         "brightness went from {lit} to {moving} during the orbit and settled at {still}"
     );
+}
+
+#[test]
+fn the_apps_device_settings_trace_a_first_frame() {
+    // iced 0.14 creates its instance without validation and asks for memory usage over speed.
+    let Some(mut gpu) = Gpu::configured(
+        wgpu::Backends::PRIMARY,
+        wgpu::InstanceFlags::empty(),
+        wgpu::MemoryHints::MemoryUsage,
+    ) else {
+        return;
+    };
+    let part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    let status = gpu.prepare(&part);
+    eprintln!("With the app's device settings the first frame is {status:?}.");
+    assert!(matches!(status, RenderStatus::Tracing { .. }));
+    assert_eq!(gpu.pixels(&part).get_pixel(120, 80)[3], 255);
+}
+
+mod diagnostics {
+    use iced::wgpu;
+
+    struct Stderr;
+
+    impl log::Log for Stderr {
+        fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+            metadata.level() <= log::Level::Warn
+                || (metadata.target().starts_with("wgpu_hal")
+                    && metadata.level() <= log::Level::Info)
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            if self.enabled(record.metadata()) {
+                eprintln!("[{} {}] {}", record.level(), record.target(), record.args());
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    static LOGGER: Stderr = Stderr;
+
+    pub fn install_logger() {
+        if log::set_logger(&LOGGER).is_ok() {
+            log::set_max_level(log::LevelFilter::Info);
+        }
+    }
+
+    pub fn describe(
+        adapter: &wgpu::Adapter,
+        flags: wgpu::InstanceFlags,
+        hints: &wgpu::MemoryHints,
+    ) {
+        let limits = adapter.limits();
+        eprintln!("Adapter: {:?}", adapter.get_info());
+        eprintln!("Instance flags: {flags:?}, memory hints: {hints:?}");
+        eprintln!(
+            "Downlevel: {:?}",
+            adapter.get_downlevel_capabilities().flags
+        );
+        eprintln!("Features: {:?}", adapter.features());
+        eprintln!(
+            "Limits: buffer {}, storage binding {}, storage buffers {}, storage textures {}, \
+             invocations {}, workgroup storage {}, color bytes {}",
+            limits.max_buffer_size,
+            limits.max_storage_buffer_binding_size,
+            limits.max_storage_buffers_per_shader_stage,
+            limits.max_storage_textures_per_shader_stage,
+            limits.max_compute_invocations_per_workgroup,
+            limits.max_compute_workgroup_storage_size,
+            limits.max_color_attachment_bytes_per_sample,
+        );
+    }
 }

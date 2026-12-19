@@ -57,6 +57,19 @@ runs:
     - name: Run tests
       shell: bash
       run: cargo nextest run --workspace --all-features --run-ignored all --profile ci
+    - name: Rerun the ray tracing tests with the current WARP
+      if: always() && runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        (Get-Item C:\Windows\System32\d3d10warp.dll -ErrorAction SilentlyContinue).VersionInfo | Format-List FileName,FileVersion
+        $versions = (Invoke-RestMethod https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/index.json).versions
+        $version = $versions | Where-Object { $_ -notmatch '-' } | Select-Object -Last 1
+        Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$version/microsoft.direct3d.warp.$version.nupkg" -OutFile "$env:RUNNER_TEMP\warp.zip"
+        Expand-Archive "$env:RUNNER_TEMP\warp.zip" -DestinationPath "$env:RUNNER_TEMP\warp"
+        $dll = Get-ChildItem "$env:RUNNER_TEMP\warp" -Recurse -Filter d3d10warp.dll | Where-Object FullName -Match 'x64' | Select-Object -First 1
+        $dll.VersionInfo | Format-List FileName,FileVersion
+        Copy-Item $dll.FullName target\debug\deps\
+        cargo nextest run --workspace --all-features --profile ci --success-output immediate -E 'binary(ray_tracing)'
     - name: Run doc tests
       shell: bash
       run: cargo test --workspace --doc --all-features
