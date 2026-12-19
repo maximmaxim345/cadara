@@ -1,6 +1,6 @@
 use iced::wgpu::{self, util::DeviceExt};
 
-use crate::viewport::strokes::Stroke;
+use crate::viewport::overlay_layer::strokes::Stroke;
 
 /// Highlight and edge colors.
 const HOVER_COLOR: [f32; 4] = [0.35, 0.55, 0.85, 1.0];

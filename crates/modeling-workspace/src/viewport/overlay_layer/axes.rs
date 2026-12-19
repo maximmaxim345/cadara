@@ -3,8 +3,8 @@ use iced::wgpu;
 use crate::viewport::{
     axis_pick::{origin_axes, AxisCandidate},
     camera::Camera,
+    overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     state::{ModelingViewportState, PickMode, ShownAxis},
-    strokes::{Segment, Stroke, StrokeBuffer},
 };
 use modeling_module::operation::pattern::WorldAxis;
 

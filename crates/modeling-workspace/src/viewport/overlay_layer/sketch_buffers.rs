@@ -6,10 +6,9 @@ use super::{
     },
     planes::datum_buffers,
     sketch_overlay::{build_overlay_buffers, OverlayBuffers},
+    strokes::StrokeBuffer,
 };
-use crate::viewport::{
-    sketch_overlay::SketchDrawData, state::ModelingViewportState, strokes::StrokeBuffer,
-};
+use crate::viewport::{sketch_overlay::SketchDrawData, state::ModelingViewportState};
 
 /// The buffers of the sketch being edited, of the idle sketches and of the datum planes.
 #[derive(Debug, Default)]

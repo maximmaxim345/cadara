@@ -9,10 +9,11 @@ use std::collections::{HashMap, HashSet};
 use super::Vertex;
 use crate::viewport::{
     camera::{Camera, Projection, DEFAULT_VIEW_SIZE},
-    dimension_layout, ruler,
+    dimension_layout,
+    overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
+    ruler,
     sketch_mode::{tessellate_entity, PreviewLine},
     state::ModelingViewportState,
-    strokes::{Segment, Stroke, StrokeBuffer},
 };
 
 /// Dash and gap length of construction curves in logical pixels.

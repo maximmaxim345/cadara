@@ -1,7 +1,7 @@
 //! Lines wider than the one physical pixel line topologies rasterize at,
 //! expanded to screen-space quads in the vertex shader.
 
-use super::camera::Projection;
+use crate::viewport::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};
 
 /// How far strokes move toward the camera, in stroke-width pixels, so

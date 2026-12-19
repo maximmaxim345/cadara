@@ -3,9 +3,9 @@ use uuid::Uuid;
 
 use super::{sketch_overlay::CONSTRUCTION_DASH_PX, Vertex};
 use crate::viewport::{
+    overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
-    strokes::{Segment, Stroke, StrokeBuffer},
 };
 
 pub(super) fn idle_strokes(

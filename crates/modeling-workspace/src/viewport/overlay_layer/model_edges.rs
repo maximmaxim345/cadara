@@ -2,7 +2,7 @@ use std::sync::{Arc, OnceLock};
 
 use iced::wgpu;
 
-use crate::viewport::strokes::{Segment, Stroke, StrokeBuffer};
+use crate::viewport::overlay_layer::strokes::{Segment, Stroke, StrokeBuffer};
 use model_mesh::rich_mesh::{MeshPiece, RichMesh};
 
 /// The edges of each drawable piece of a mesh.
