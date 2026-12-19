@@ -3,8 +3,10 @@
 //! The surface renderer draws the [`scene::Scene`] of a frame. The overlay layer then draws
 //! over it in the same pass, testing against the depth the surface renderer wrote by the
 //! convention of [`scene::depth`]. Of the scene it reads the [`scene::View`] and the
-//! [`scene::Clip`] (an [`OverlayInput`]), and nothing of the renderer that drew the surface,
-//! so a second surface renderer slots in without changing an overlay. It shares code, not
+//! [`scene::Clip`] (an [`OverlayInput`]). Of the renderer that drew the surface it reads only
+//! whether a traced image shows, through the tab's
+//! [`Appearance`](super::appearance::Appearance) in the view state, to leave out the model's
+//! ordinary edges and the ground grid while Edges and grid is off. It shares code, not
 //! state, with the surface stage: the camera and section uniforms and the shader prelude both
 //! stages compile (`viewport/shader.wgsl`), so a change there reaches both.
 //!
