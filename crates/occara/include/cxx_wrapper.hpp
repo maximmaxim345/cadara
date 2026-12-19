@@ -5,6 +5,7 @@
 #include "shape.hpp"
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
@@ -519,6 +520,15 @@ inline bool Face_is_spline(const Face& f) {
     return f.is_spline();
 }
 
+inline bool Shape_meets(const Shape& a, const Shape& b) {
+    BRepAlgoAPI_Section section(a.shape, b.shape, false);
+    section.Approximation(false);
+    section.ComputePCurveOn1(false);
+    section.ComputePCurveOn2(false);
+    section.Build();
+    return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
+}
+
 inline bool Shape_self_intersects(const Shape& s) {
     BOPAlgo_ArgumentAnalyzer analyzer;
     analyzer.SetShape1(s.shape);
@@ -897,6 +907,14 @@ inline void ShellBuilder_set_offset(ShellBuilder& s, double offset) {
 
 inline void ShellBuilder_set_tolerance(ShellBuilder& s, double tolerance) {
     s.set_tolerance(tolerance);
+}
+
+inline void ShellBuilder_set_intersect_all(ShellBuilder& s, bool intersect_all) {
+    s.set_intersect_all(intersect_all);
+}
+
+inline void ShellBuilder_set_sharp_joins(ShellBuilder& s, bool sharp_joins) {
+    s.set_sharp_joins(sharp_joins);
 }
 
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {

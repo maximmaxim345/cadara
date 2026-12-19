@@ -775,6 +775,22 @@ impl Expression {
         Self::new(text, self.units)
     }
 
+    /// The expression of half the value.
+    #[must_use]
+    pub fn halved(&self) -> Self {
+        let single = !self.text.is_empty()
+            && self
+                .text
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+        let text = if single {
+            format!("{}/2", self.text)
+        } else {
+            format!("({})/2", self.text)
+        };
+        Self::new(text, self.units)
+    }
+
     /// The text with units written after its plain numbers, `None` when it does not evaluate.
     #[must_use]
     pub fn explicit(&self, unit: Option<Unit>, parameters: &[Parameter]) -> Option<String> {

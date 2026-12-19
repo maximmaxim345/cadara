@@ -199,7 +199,7 @@ impl Pass {
         );
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_bind_group(0, camera, &[]);
-        mesh.draw(&mut render_pass, None);
+        mesh.draw(&mut render_pass);
     }
 }
 

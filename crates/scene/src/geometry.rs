@@ -298,8 +298,9 @@ impl SourceMesh {
     /// Equal ids hold equal triangles. A placed part's source mesh keeps its id while its built
     /// model lives, wherever its occurrences are placed and whichever of them are shown, and so
     /// does a nested assembly's or one body's built natively. From the Web Worker these are the
-    /// occurrence's own run, whose id follows [`Occurrence::key`]. A Part's id can also change
-    /// while its model stays, as when a build slower than a frame starts.
+    /// occurrence's own run, whose id follows [`Occurrence::key`]. A Part's id stays while the
+    /// mesh cache keeps its model's mesh, also while a build slower than a frame runs, and
+    /// can change when its model is shown again after the cache let that mesh go.
     #[must_use]
     pub const fn id(&self) -> uuid::Uuid {
         self.id
