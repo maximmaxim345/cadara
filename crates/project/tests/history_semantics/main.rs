@@ -10,6 +10,7 @@ mod between;
 mod concurrency;
 mod conflicts;
 mod duplicate;
+mod fixed_ids;
 mod frozen;
 mod hostile;
 mod legacy;

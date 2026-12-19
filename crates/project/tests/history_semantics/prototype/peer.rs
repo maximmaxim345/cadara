@@ -1,6 +1,8 @@
 //! An in memory peer: it writes entries with what it had seen, and receives entries in any order.
 
-use super::entry::{Branch, Cut, Entry, Key, Op, Payload, Sid, Value, FORKS, LOCAL, MAIN};
+use super::entry::{
+    Branch, Cut, DataId, Entry, Key, Op, Payload, Sid, Value, FORKS, LOCAL, MAIN, PROJECT,
+};
 use super::log::{Log, State};
 use super::review::Item;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +31,8 @@ pub struct Stale;
 /// What one delivery did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Received {
+    /// The peers hold different project ids, so the connection passed nothing.
+    pub other_project: bool,
     pub exposed: usize,
     pub duplicates: usize,
     pub refused: usize,
@@ -46,6 +50,10 @@ pub struct Snapshot {
 #[derive(Clone)]
 pub struct Peer {
     pub name: String,
+    /// The id of the project this peer has open, as its file body holds it.
+    project: String,
+    /// The root a guest got from its host on joining, used until its history records one.
+    given_root: Option<String>,
     branch: Branch,
     /// The session of each branch this peer has written on since the project opened. Switching
     /// away parks it, switching back resumes it, closing the project ends them all.
@@ -64,11 +72,18 @@ pub struct Peer {
 }
 
 impl Peer {
-    /// A peer with nothing received yet: the project's creator, a device that opens a copy of its
-    /// empty file, or a guest.
+    /// A peer of the project `PROJECT` with nothing received yet.
     pub fn new(name: &str) -> Self {
+        Self::in_project(name, PROJECT)
+    }
+
+    /// A peer of the project `project` with nothing received yet: its creator, or a device that
+    /// opens a copy of its empty file.
+    pub fn in_project(name: &str, project: &str) -> Self {
         Self {
             name: name.to_string(),
+            project: project.to_string(),
+            given_root: None,
             branch: MAIN.to_string(),
             sessions: BTreeMap::new(),
             sessions_made: 0,
@@ -82,14 +97,42 @@ impl Peer {
         }
     }
 
-    /// A copy of the project file opened by `name`, with the same log, as a Finder copy, a
-    /// `.cadara` export imported elsewhere or a second device has it.
+    /// A guest joining `host`'s project: before it writes anything its local project takes the
+    /// host's project id and the root of the host's fixed ids, which differ when the host's
+    /// project is a copy made under a new id.
+    pub fn join(name: &str, host: &Self) -> Self {
+        let mut guest = Self::in_project(name, &host.project);
+        guest.given_root = Some(host.root());
+        guest
+    }
+
+    /// A copy of the project file opened by `name`, with the same log and the same project id,
+    /// as a Finder copy, a `.cadara` export imported elsewhere or a second device has it.
     pub fn copy_project(&self, name: &str) -> Self {
         let mut copy = self.clone();
         copy.name = name.to_string();
         copy.sessions.clear();
         copy.sessions_made = 0;
         copy
+    }
+
+    /// A copy of the project with the same log under the new project id `project`, as
+    /// `Project::as_new_project` makes the example, and Duplicate of a project and the local copy
+    /// of refused work would.
+    pub fn as_new_project(&self, name: &str, project: &str) -> Self {
+        let mut copy = self.copy_project(name);
+        copy.project = project.to_string();
+        copy
+    }
+
+    /// The root this peer derives fixed ids from: the one its history holds, else the one its
+    /// host gave it on joining, else its own project id. Its next session start records it.
+    pub fn root(&self) -> String {
+        self.log
+            .root()
+            .or(self.given_root.as_ref())
+            .cloned()
+            .unwrap_or_else(|| self.project.clone())
     }
 
     pub const fn log(&self) -> &Log {
@@ -171,6 +214,7 @@ impl Peer {
             format!("{}{}", self.name, self.sessions_made)
         };
         self.sessions.insert(self.branch.clone(), s.clone());
+        let root = (!self.legacy && self.log.root().is_none()).then(|| self.root());
         let user = if self.legacy {
             LOCAL.to_string()
         } else {
@@ -182,6 +226,7 @@ impl Peer {
             Payload::NewSession {
                 user,
                 branch: self.branch.clone(),
+                root,
             },
         );
         s
@@ -326,23 +371,57 @@ impl Peer {
         ))
     }
 
+    /// The fixed id of the project's material library.
+    pub fn library(&self) -> DataId {
+        Log::fixed_id(&self.root(), "material library", None)
+    }
+
+    /// The fixed id of the project's branch list.
+    pub fn branch_list(&self) -> DataId {
+        Log::fixed_id(&self.root(), "branch list", None)
+    }
+
+    /// The fixed id of the render setup of `doc`, which holds its saved views.
+    pub fn render_setup(&self, doc: &str) -> DataId {
+        Log::fixed_id(&self.root(), "render setup", Some(doc))
+    }
+
     /// Creates `branch` from the open branch and opens it: the first entry of the branch's
     /// session after its start is the fork, an import of the open branch at this peer's history,
-    /// in the scope `FORKS`, which no tab undoes.
+    /// in the scope `FORKS`, which no tab undoes. Then the branch's line in the branch list, in
+    /// the list's scope. Returns the key of the fork.
     pub fn fork(&mut self, branch: &str) -> Key {
         let parent = self.branch.clone();
         assert!(self.shows(&parent), "the open branch shows");
+        let list = self.branch_list();
+        let exists = self.state(&parent).data.contains_key(&list);
         let taken = self.heads();
         self.branch = branch.to_string();
         self.sessions.remove(branch);
-        self.write(
+        let fork = self.write(
             Some(FORKS),
             Payload::Merge {
-                from: parent,
+                from: parent.clone(),
                 into: branch.to_string(),
                 taken: Some(taken),
             },
-        )
+        );
+        let mut ops = Vec::new();
+        if !exists {
+            ops.push(Op::EnsureData {
+                id: list.clone(),
+                module: "branches".to_string(),
+                owner: None,
+                purpose: "branch list".to_string(),
+            });
+        }
+        ops.push(Op::Set {
+            data: list.clone(),
+            field: branch.to_string(),
+            value: Value::Text(parent),
+        });
+        self.change(Some(&list), ops);
+        fork
     }
 
     /// Writes user state: `field` of `data` for this peer's user.
@@ -373,12 +452,70 @@ impl Peer {
             .remove(field)
     }
 
-    /// Duplicates `source` of the open branch as `doc`, giving each owned data the id `<old>@<doc>`.
+    /// Assigns a built in material to `part`, adding the library and the definition first in an
+    /// entry of the library's scope. Returns the key of the assignment.
+    pub fn use_material(&mut self, part: &str, material: &str, density: i64) -> Key {
+        let lib = self.library();
+        let state = self.state(&self.branch.clone());
+        let field = format!("{material}.density");
+        let mut ops = Vec::new();
+        if !state.data.contains_key(&lib) {
+            ops.push(Op::EnsureData {
+                id: lib.clone(),
+                module: "materials".to_string(),
+                owner: None,
+                purpose: "material library".to_string(),
+            });
+        }
+        if state.value(&lib, &field).is_none() {
+            ops.push(Op::Set {
+                data: lib.clone(),
+                field,
+                value: Value::Num(density),
+            });
+        }
+        if !ops.is_empty() {
+            self.change(Some(&lib), ops);
+        }
+        self.set(part, "material", Value::Text(material.to_string()))
+    }
+
+    /// Saves the view `name` of `doc`, adding the document's render setup first if the open
+    /// branch lacks it, in an entry of the setup's scope. The view is an entry in the scope of
+    /// the document's primary data, which its tab undoes. Returns the key of the view.
+    pub fn save_view(&mut self, doc: &str, name: &str, value: Value) -> Key {
+        let setup = self.render_setup(doc);
+        let state = self.state(&self.branch.clone());
+        let primary = state.documents[doc].primary.clone();
+        if !state.data.contains_key(&setup) {
+            self.change(
+                Some(&setup),
+                vec![Op::EnsureData {
+                    id: setup.clone(),
+                    module: "render".to_string(),
+                    owner: Some(doc.to_string()),
+                    purpose: "render setup".to_string(),
+                }],
+            );
+        }
+        self.change(
+            Some(&primary),
+            vec![Op::Set {
+                data: setup,
+                field: name.to_string(),
+                value,
+            }],
+        )
+    }
+
+    /// Duplicates `source` of the open branch as `doc`, giving each data with a random id the id
+    /// `<old>@<doc>`. Data with an id fixed by its purpose takes the id derived for `doc`.
     pub fn duplicate(&mut self, source: &str, doc: &str, path: &str) -> Key {
         let state = self.state(&self.branch.clone());
         let map = state.documents[source]
             .data
             .iter()
+            .filter(|id| state.data.get(*id).is_none_or(|d| d.purpose.is_none()))
             .map(|id| (id.clone(), format!("{id}@{doc}")))
             .collect();
         let taken = self.heads();
@@ -624,19 +761,25 @@ impl Peer {
     }
 }
 
-/// Sends `from` what `to` lacks.
+/// Sends `from` what `to` lacks, once the connection found both on one project id.
 pub fn send(from: &Peer, to: &mut Peer) -> Received {
+    if from.project != to.project {
+        return Received {
+            other_project: true,
+            ..Received::default()
+        };
+    }
     let missing = from.missing_in(to);
     to.receive(&missing)
 }
 
-/// Every peer sends every other peer what it lacks, until nothing moves.
+/// Every peer sends every other peer of its project id what it lacks, until nothing moves.
 pub fn sync_all(peers: &mut [&mut Peer]) {
     loop {
         let mut moved = 0;
         for i in 0..peers.len() {
             for j in 0..peers.len() {
-                if i != j {
+                if i != j && peers[i].project == peers[j].project {
                     let missing = peers[i].missing_in(peers[j]);
                     moved += missing.len();
                     peers[j].receive(&missing);

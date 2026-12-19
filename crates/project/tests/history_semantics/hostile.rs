@@ -49,7 +49,7 @@ fn payload(rng: &mut Rng, pool: &[Key]) -> Payload {
         field: DEPTH.into(),
         value: Value::Num(99),
     };
-    match rng.below(12) {
+    match rng.below(13) {
         0 | 1 => Payload::Merge {
             from: branch(rng),
             into: branch(rng),
@@ -67,10 +67,10 @@ fn payload(rng: &mut Rng, pool: &[Key]) -> Payload {
             taken: keys(rng, pool),
             doc: "Copy".into(),
             path: "/Copy".into(),
-            map: if rng.chance(50) {
-                vec![(E1.into(), "e1@Copy".into())]
-            } else {
-                Vec::new()
+            map: match rng.below(3) {
+                0 => vec![(E1.into(), "e1@Copy".into())],
+                1 => vec![("P/Part/render setup".into(), "e1@Copy".into())],
+                _ => Vec::new(),
             },
         }]),
         4 => Payload::Changes(vec![Op::Resolve {
@@ -85,6 +85,7 @@ fn payload(rng: &mut Rng, pool: &[Key]) -> Payload {
         8 => Payload::NewSession {
             user: "H".into(),
             branch: branch(rng),
+            root: [None, Some("P".into()), Some("Q".into())][rng.below(3)].clone(),
         },
         9 => Payload::UserState(vec![set]),
         10 => Payload::Changes(vec![[
@@ -92,6 +93,12 @@ fn payload(rng: &mut Rng, pool: &[Key]) -> Payload {
             Op::DeleteDocument(PART.into()),
         ][rng.below(2)]
         .clone()]),
+        11 => Payload::Changes(vec![Op::EnsureData {
+            id: [E1, "P/project/branch list", "P/Part/render setup"][rng.below(3)].into(),
+            module: ["branches", "render", "modeling"][rng.below(3)].into(),
+            owner: [None, Some(PART.to_string())][rng.below(2)].clone(),
+            purpose: ["branch list", "render setup"][rng.below(2)].into(),
+        }]),
         _ => Payload::Changes(vec![Op::Set {
             data: E1.into(),
             field: DEPTH.into(),

@@ -162,7 +162,7 @@ fn one_peer_s_parked_and_resumed_sessions_land_the_same_in_every_delivery_order(
         .into_iter()
         .filter(|e| !a.log().closure(&base).contains(&e.key))
         .collect();
-    assert_eq!(written.len(), 6);
+    assert_eq!(written.len(), 7, "the fork writes the branch list line too");
     let want = {
         let mut c = c0.clone();
         c.receive(&written);
@@ -209,6 +209,7 @@ fn two_starts() -> (Peer, Vec<Entry>) {
         payload: Payload::NewSession {
             user: "S".into(),
             branch: branch.into(),
+            root: None,
         },
     };
     let edit = Entry {
@@ -257,6 +258,7 @@ fn a_restart_of_a_session_that_saw_its_first_start_declares_nothing() {
         payload: Payload::NewSession {
             user: "S".into(),
             branch: TALL.into(),
+            root: None,
         },
     };
     c.receive(&[restart]);

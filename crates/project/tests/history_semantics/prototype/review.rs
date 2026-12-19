@@ -90,12 +90,14 @@ impl Log {
         out
     }
 
-    /// The open review items of `branch` at `cut`, sorted. Data that no longer exists gets none.
+    /// The open review items of `branch` at `cut`, sorted. Data that no longer exists and
+    /// project wide data get none.
     pub fn items(&self, branch: &str, cut: &Cut) -> Vec<Item> {
         let state = self.state(branch, cut);
+        let wide = self.wide_ids(cut);
         let mut items = Vec::new();
         for ((data, field), writes) in self.writes(branch, cut) {
-            if !state.data.contains_key(&data) {
+            if !state.data.contains_key(&data) || wide.contains(&data) {
                 continue;
             }
             let n = writes.len();

@@ -29,6 +29,7 @@ pub struct Document {
 pub struct Data {
     pub module: String,
     pub owner: Option<DocId>,
+    pub purpose: Option<String>,
     pub fields: BTreeMap<String, Value>,
     /// The user state written to this data, in key order, each with the user who wrote it.
     pub user: Vec<(String, Op)>,
@@ -113,6 +114,8 @@ pub struct Log {
     by_session: BTreeMap<Sid, BTreeSet<u64>>,
     /// The merges into each branch.
     merges_into: BTreeMap<Branch, BTreeSet<Key>>,
+    /// The roots recorded, by the key of the session start recording each.
+    roots: BTreeMap<Key, String>,
     memo: RefCell<Memo>,
 }
 
@@ -123,8 +126,31 @@ impl Clone for Log {
             sessions: self.sessions.clone(),
             by_session: self.by_session.clone(),
             merges_into: self.merges_into.clone(),
+            roots: self.roots.clone(),
             memo: RefCell::default(),
         }
+    }
+}
+
+/// Modules whose data is project wide: every branch shows it, built from the entries of every
+/// branch.
+pub const WIDE_MODULES: &[&str] = &["branches"];
+
+/// The data a change writes to, for telling project wide data apart.
+const fn target(op: &Op) -> Option<&DataId> {
+    match op {
+        Op::CreateData { id, .. } | Op::EnsureData { id, .. } | Op::DeleteData(id) => Some(id),
+        Op::Set { data, .. }
+        | Op::Add { data, .. }
+        | Op::Record { data, .. }
+        | Op::Unset { data, .. }
+        | Op::Forget { data, .. }
+        | Op::Resolve { data, .. } => Some(data),
+        Op::Pin { pin, .. } => Some(pin),
+        Op::CreateDocument { .. }
+        | Op::DeleteDocument(_)
+        | Op::RenameDocument { .. }
+        | Op::Duplicate { .. } => None,
     }
 }
 
@@ -153,11 +179,14 @@ fn append(field: Option<&Value>, text: &str) -> Value {
 
 impl Log {
     pub fn insert(&mut self, entry: Entry) {
-        if let Payload::NewSession { user, branch } = &entry.payload {
+        if let Payload::NewSession { user, branch, root } = &entry.payload {
             self.sessions
                 .entry(entry.key.session.clone())
                 .or_default()
                 .insert(entry.key.clock, (user.clone(), branch.clone()));
+            if let Some(root) = root {
+                self.roots.insert(entry.key.clone(), root.clone());
+            }
         }
         if let Payload::Merge { into, .. } = &entry.payload {
             self.merges_into
@@ -265,6 +294,20 @@ impl Log {
     /// Whether `branch` is created among `reached`, entries `reached` gave.
     pub fn created_among(&self, branch: &str, reached: &BTreeSet<Key>) -> bool {
         self.created_where(branch, |k| reached.contains(k))
+    }
+
+    /// The root of the project's fixed ids: the root recorded by the sessions that found none
+    /// in their history, all equal in one project since entries pass only within one project id,
+    /// a copy under a new id keeps its log's root and a guest records the host's. The lowest
+    /// key's, so a log breaking that still gives one.
+    pub fn root(&self) -> Option<&String> {
+        self.roots.values().next()
+    }
+
+    /// The fixed id of the data serving `purpose` for `owner` (`None` for the project), derived
+    /// from the root, so every copy, branch and peer of one project agrees.
+    pub fn fixed_id(root: &str, purpose: &str, owner: Option<&str>) -> DataId {
+        format!("{root}/{}/{purpose}", owner.unwrap_or("project"))
     }
 
     pub fn branches(&self) -> BTreeSet<Branch> {
@@ -541,15 +584,49 @@ impl Log {
         keys
     }
 
-    /// What `branch` shows at the history `cut`.
+    /// The ids of project wide data created inside `cut`.
+    pub fn wide_ids(&self, cut: &Cut) -> BTreeSet<DataId> {
+        let mut out = BTreeSet::new();
+        for e in self.entries.values().filter(|e| cut.contains(&e.key)) {
+            if let Payload::Changes(ops) = &e.payload {
+                for op in ops {
+                    if let Op::EnsureData { id, module, .. } = op {
+                        if WIDE_MODULES.contains(&module.as_str()) {
+                            out.insert(id.clone());
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// What `branch` shows at the history `cut`. Project wide data is built from the active
+    /// entries and user state of every session in `cut`, wherever it is.
     pub fn state(&self, branch: &str, cut: &Cut) -> Rc<State> {
         let memo_key = (branch.to_string(), cut.clone());
         if let Some(s) = self.memo.borrow().state.get(&memo_key) {
             return Rc::clone(s);
         }
+        let wide = self.wide_ids(cut);
+        let is_wide = |op: &Op| target(op).is_some_and(|id| wide.contains(id));
         let mut state = State::default();
         for key in self.effective(branch, cut).iter() {
-            self.apply_entry(&mut state, key);
+            self.apply_entry(&mut state, key, |op| !is_wide(op));
+        }
+        if !wide.is_empty() {
+            for e in self.entries.values().filter(|e| cut.contains(&e.key)) {
+                let active = match e.payload {
+                    Payload::Changes(_) => self
+                        .walk(&e.key.session, cut.0[&e.key.session])
+                        .contains(&e.key.clock),
+                    Payload::UserState(_) => true,
+                    _ => false,
+                };
+                if active {
+                    self.apply_entry(&mut state, &e.key, is_wide);
+                }
+            }
         }
         let state = Rc::new(state);
         self.memo
@@ -559,16 +636,16 @@ impl Log {
         state
     }
 
-    fn apply_entry(&self, state: &mut State, key: &Key) {
+    fn apply_entry(&self, state: &mut State, key: &Key, keep: impl Fn(&Op) -> bool) {
         match &self.entries[key].payload {
             Payload::Changes(ops) => {
-                for op in ops {
+                for op in ops.iter().filter(|op| keep(op)) {
                     self.apply(state, key, op);
                 }
             }
             Payload::UserState(ops) => {
                 let user = self.user_of(&key.session).cloned().unwrap_or_default();
-                for op in ops {
+                for op in ops.iter().filter(|op| keep(op)) {
                     let data = match op {
                         Op::Set { data, .. }
                         | Op::Record { data, .. }
@@ -624,6 +701,39 @@ impl Log {
                     d.data.push(id.clone());
                 }
             }
+            Op::EnsureData {
+                id,
+                module,
+                owner,
+                purpose,
+            } => match state.data.get(id) {
+                Some(d)
+                    if d.module != *module
+                        || d.owner != *owner
+                        || d.purpose.as_ref() != Some(purpose) =>
+                {
+                    state
+                        .reports
+                        .push(format!("{key:?}: {id} exists as other data"));
+                }
+                Some(_) => {}
+                None => {
+                    state.data.insert(
+                        id.clone(),
+                        Data {
+                            module: module.clone(),
+                            owner: owner.clone(),
+                            purpose: Some(purpose.clone()),
+                            ..Data::default()
+                        },
+                    );
+                    if let Some(d) = owner.as_ref().and_then(|o| state.documents.get_mut(o)) {
+                        if !d.data.contains(id) {
+                            d.data.push(id.clone());
+                        }
+                    }
+                }
+            },
             Op::DeleteData(id) => {
                 state.data.remove(id);
                 for d in state.documents.values_mut() {
@@ -682,16 +792,40 @@ impl Log {
                         .push(format!("{key:?}: {source} is missing at the taken history"));
                     return;
                 };
-                let map: BTreeMap<&DataId, &DataId> = map.iter().map(|(a, b)| (a, b)).collect();
-                if src_doc.data.iter().any(|id| !map.contains_key(id)) {
-                    state
-                        .reports
-                        .push(format!("{key:?}: the copy of {source} is incomplete"));
-                    return;
+                // Data with an id fixed by its purpose and the source document takes the id
+                // derived for the copy as its owner, the rest the fresh id the writer chose.
+                let fixed = |id: &DataId| {
+                    let d = src.data.get(id)?;
+                    let purpose = d.purpose.as_ref()?;
+                    (d.owner.as_ref() == Some(source))
+                        .then(|| Some(Self::fixed_id(self.root()?, purpose, Some(doc))))
+                        .flatten()
+                };
+                let named: BTreeMap<&DataId, &DataId> = map.iter().map(|(a, b)| (a, b)).collect();
+                let mut ids: BTreeMap<DataId, DataId> = BTreeMap::new();
+                for id in &src_doc.data {
+                    let has_purpose = src.data.get(id).is_some_and(|d| d.purpose.is_some());
+                    let new = if has_purpose {
+                        fixed(id).filter(|_| !named.contains_key(id))
+                    } else {
+                        named.get(id).map(|n| (*n).clone())
+                    };
+                    match new {
+                        Some(n) => {
+                            ids.insert(id.clone(), n);
+                        }
+                        None => {
+                            state
+                                .reports
+                                .push(format!("{key:?}: the copy of {source} is incomplete"));
+                            return;
+                        }
+                    }
                 }
+                let map = ids;
                 let remap = |v: &Value| match v {
                     Value::Ref(id) => {
-                        Value::Ref(map.get(id).map_or_else(|| id.clone(), |n| (*n).clone()))
+                        Value::Ref(map.get(id).cloned().unwrap_or_else(|| id.clone()))
                     }
                     other => other.clone(),
                 };
@@ -704,6 +838,7 @@ impl Log {
                         Data {
                             module: d.module.clone(),
                             owner: Some(doc.clone()),
+                            purpose: d.purpose.clone(),
                             fields: d
                                 .fields
                                 .iter()
@@ -720,7 +855,8 @@ impl Log {
                         name: None,
                         primary: map
                             .get(&src_doc.primary)
-                            .map_or_else(|| src_doc.primary.clone(), |n| (*n).clone()),
+                            .cloned()
+                            .unwrap_or_else(|| src_doc.primary.clone()),
                         data: src_doc.data.iter().map(|id| map[id].clone()).collect(),
                     },
                 );
@@ -739,6 +875,7 @@ impl Log {
                             Data {
                                 module: d.module.clone(),
                                 owner: None,
+                                purpose: None,
                                 fields: d.fields.clone(),
                                 user: Vec::new(),
                             },

@@ -4,9 +4,9 @@
 //! still converge and lose nothing.
 
 use crate::prototype::entry::{DataId, Key};
-use crate::prototype::log::State;
+use crate::prototype::log::{Data, State, WIDE_MODULES};
 use crate::prototype::review::Item;
-use crate::prototype::{Choice, Entry, Op, Payload, Peer, Value};
+use crate::prototype::{Choice, Entry, Op, Payload, Peer, Value, MAIN};
 use crate::support::{Rng, DEPTH, E1, PART};
 use std::collections::BTreeMap;
 
@@ -72,11 +72,13 @@ enum Expect {
         data: DataId,
         fields: BTreeMap<String, Value>,
     },
+    /// The data serving `purpose` for `owner` is the one at `id`, and the write in it holds.
+    Fixed { id: DataId, write: Box<Self> },
     /// Nothing was written.
     Nothing,
 }
 
-const ACTIONS: usize = 9;
+const ACTIONS: usize = 12;
 
 /// Takes action `a` on `p` and returns what it must keep, or `None` when it does not apply.
 fn act(rng: &mut Rng, p: &mut Peer, a: usize, before: &[Item], tag: &str) -> Option<Expect> {
@@ -200,7 +202,7 @@ fn act(rng: &mut Rng, p: &mut Peer, a: usize, before: &[Item], tag: &str) -> Opt
             })
         }
         // A pin of the part on a branch it shows.
-        _ => {
+        8 => {
             let from = shown[rng.below(shown.len())].clone();
             let fields = p.state(&from).data.get(E1)?.fields.clone();
             let pin = format!("{tag} pin");
@@ -209,6 +211,60 @@ fn act(rng: &mut Rng, p: &mut Peer, a: usize, before: &[Item], tag: &str) -> Opt
                 branch: p.branch().to_string(),
                 data: pin,
                 fields,
+            })
+        }
+        // A material on the part, creating the library on first use.
+        9 => {
+            let branch = p.branch().to_string();
+            p.state(&branch).data.get(E1)?;
+            let key = p.use_material(E1, "PLA", 1240);
+            Some(Expect::Fixed {
+                id: p.library(),
+                write: Box::new(Expect::Write {
+                    branch,
+                    key,
+                    data: E1.to_string(),
+                    field: "material".to_string(),
+                    value: Value::Text("PLA".to_string()),
+                }),
+            })
+        }
+        // A view saved on a document of the open branch, a copy too, creating its render setup
+        // on first use.
+        10 => {
+            let branch = p.branch().to_string();
+            let docs: Vec<String> = p.state(&branch).documents.keys().cloned().collect();
+            let doc = docs.get(rng.below(docs.len().max(1)))?.clone();
+            let value = Value::Num(3);
+            let key = p.save_view(&doc, "top", value.clone());
+            let id = p.render_setup(&doc);
+            Some(Expect::Fixed {
+                id: id.clone(),
+                write: Box::new(Expect::Write {
+                    branch,
+                    key,
+                    data: id,
+                    field: "top".to_string(),
+                    value,
+                }),
+            })
+        }
+        // A guest joining this peer, writing before anything arrives.
+        _ => {
+            let mut guest = Peer::join("J", p);
+            guest.create_part("Joined", "ej");
+            let key = guest.use_material("ej", "PLA", 1240);
+            let id = guest.library();
+            *p = guest;
+            Some(Expect::Fixed {
+                id,
+                write: Box::new(Expect::Write {
+                    branch: MAIN.to_string(),
+                    key,
+                    data: "ej".to_string(),
+                    field: "material".to_string(),
+                    value: Value::Text("PLA".to_string()),
+                }),
             })
         }
     }
@@ -292,7 +348,11 @@ fn check(p: &Peer, expect: Expect, checks: &mut Checks) {
                 now.documents, shown.documents,
                 "{child} shows {source} as forked"
             );
-            assert_eq!(now.data, shown.data, "{child} shows {source} as forked");
+            assert_eq!(
+                own(&now.data),
+                own(&shown.data),
+                "{child} shows {source} as forked"
+            );
         }
         Expect::Import {
             branch,
@@ -322,7 +382,54 @@ fn check(p: &Peer, expect: Expect, checks: &mut Checks) {
                 "{data} keeps what its writer saw"
             );
         }
+        Expect::Fixed { id, write } => {
+            for branch in p.shown_branches() {
+                let state = p.state(&branch);
+                if let Some(d) = state.data.get(&id) {
+                    let purpose = d.purpose.as_deref();
+                    let serving: Vec<&DataId> = state
+                        .data
+                        .iter()
+                        .filter(|(_, e)| e.purpose.as_deref() == purpose && e.owner == d.owner)
+                        .map(|(k, _)| k)
+                        .collect();
+                    assert_eq!(
+                        serving,
+                        vec![&id],
+                        "one data serves {purpose:?} on {branch}"
+                    );
+                }
+            }
+            check(p, *write, checks);
+        }
         Expect::Nothing => {}
+    }
+}
+
+/// The branch list of `p` names only branches `p` shows, since a branch's line names its fork
+/// in `seen`.
+fn listed_branches_show(p: &Peer) {
+    if let Some(list) = p.state(MAIN).data.get(&p.branch_list()) {
+        for branch in list.fields.keys() {
+            assert!(p.shows(branch), "the list names {branch} before its fork");
+        }
+    }
+}
+
+/// Every branch `p` shows holds at most one data per purpose and owner.
+fn one_per_purpose(p: &Peer) {
+    for branch in p.shown_branches() {
+        let state = p.state(&branch);
+        let mut seen = std::collections::BTreeSet::new();
+        for d in state.data.values() {
+            if let Some(purpose) = &d.purpose {
+                assert!(
+                    seen.insert((purpose.clone(), d.owner.clone())),
+                    "two data serve {purpose} for {:?} on {branch}",
+                    d.owner
+                );
+            }
+        }
     }
 }
 
@@ -341,6 +448,7 @@ pub fn after_packet(t: &Peer, before: &[Item], rest: &[Entry], tag: &str, checks
     let mut rng = Rng::new(checks.rng.next());
     let rng = &mut rng;
     checks.states += 1;
+    listed_branches_show(t);
     for a in 0..ACTIONS {
         let mut p = t.clone();
         let Some(expect) = act(rng, &mut p, a, before, &format!("{tag}.{a}")) else {
@@ -358,6 +466,7 @@ pub fn after_packet(t: &Peer, before: &[Item], rest: &[Entry], tag: &str, checks
         all.extend(written);
         receive_shuffled(rng, &mut fresh, &all);
         assert_eq!(fresh.snapshot(), p.snapshot(), "what was written converges");
+        one_per_purpose(&p);
         check(&p, expect, checks);
     }
 }
@@ -376,4 +485,11 @@ pub fn union(peers: &[Peer]) -> Vec<Entry> {
         }
     }
     all.into_values().collect()
+}
+
+/// The data of a branch apart from project wide data, which every branch shows alike.
+fn own(data: &BTreeMap<DataId, Data>) -> BTreeMap<&DataId, &Data> {
+    data.iter()
+        .filter(|(_, d)| !WIDE_MODULES.contains(&d.module.as_str()))
+        .collect()
 }

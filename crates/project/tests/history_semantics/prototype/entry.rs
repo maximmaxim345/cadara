@@ -14,6 +14,9 @@ pub const MAIN: &str = "main";
 /// The scope of forks, which no tab undoes.
 pub const FORKS: &str = "forks";
 
+/// The project id the tests use unless a test makes a project of its own.
+pub const PROJECT: &str = "P";
+
 /// The user every entry of a build before user ids was written by, as `UserId::local` stores it.
 pub const LOCAL: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -62,6 +65,13 @@ pub enum Op {
         id: DataId,
         module: String,
         owner: Option<DocId>,
+    },
+    /// Creation of data with a fixed id: keeps what exists and joins the owner once.
+    EnsureData {
+        id: DataId,
+        module: String,
+        owner: Option<DocId>,
+        purpose: String,
     },
     DeleteData(DataId),
     Set {
@@ -120,9 +130,12 @@ pub enum Op {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payload {
+    /// `root` is the root of the project's fixed ids, recorded when the writer's history held
+    /// none.
     NewSession {
         user: String,
         branch: Branch,
+        root: Option<String>,
     },
     Changes(Vec<Op>),
     /// State of the writer's user: never undone, takes no undo slot, never competes. Its writes
