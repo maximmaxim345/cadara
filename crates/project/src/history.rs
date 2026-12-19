@@ -1,0 +1,595 @@
+//! What each entry of the log did and where a wall clock time falls in the log, see
+//! [`History`].
+
+use crate::branch::BranchId;
+use crate::checkpoint::CheckpointId;
+use crate::document::Document;
+use crate::module_data::{ModuleId, ModuleRegistry, ModuleRegistryEntry};
+use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::replay::Replay;
+use crate::snapshots::Line;
+use crate::user::{SessionId, UserId};
+use crate::{resolve, DataId, DocumentId, Project, ProjectViewError};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// The key of a log entry, which orders the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogKey {
+    /// The Lamport clock of the entry, compared first.
+    pub lamport: u64,
+    /// The session that wrote the entry, which orders entries of equal clocks.
+    pub session: SessionId,
+}
+
+/// The entries of a project's log in log order, described, made by [`Project::history`].
+///
+/// A position is the index of an entry in log order, the order of `(lamport, session)` keys
+/// that replay uses, and stands for the project right after that entry. Positions shift when
+/// an entry with a lower key arrives, keys never do.
+///
+/// One entry is one step of an undo history: an Undo or a Redo reaches exactly one `Changes`
+/// or `MergeBranch` entry of its session and scope.
+///
+/// Log order and the entries' clocks can disagree: two sessions working at the same time
+/// interleave in the log by their Lamport clocks, and a device's clock can be wrong. Each
+/// entry keeps its own clock in [`EntryDescription::time`], and only
+/// [`History::position_at`] reads the clocks of several entries.
+///
+/// A history is built whole and does not grow with the log. Its cost is one replay of the
+/// log per branch that applies the changes of documents and data and no transaction, plus a
+/// full such replay at each merge and at each Undo or Redo of a merge or of a change of
+/// documents or data.
+#[derive(Debug, Clone)]
+pub struct History {
+    entries: Vec<EntryDescription>,
+    /// The log in log order.
+    log: Vec<LogEntry>,
+    /// The latest wall clock of the entries up to each position, in milliseconds.
+    latest: Vec<u64>,
+}
+
+/// Error of [`Project::history`].
+#[derive(thiserror::Error, Debug)]
+pub enum HistoryError {
+    #[error("The module {0} is used, but not registered in the registry.")]
+    UnknownModule(ModuleId),
+}
+
+impl From<ProjectViewError> for HistoryError {
+    fn from(error: ProjectViewError) -> Self {
+        match error {
+            ProjectViewError::UnknownModule(module) => Self::UnknownModule(module),
+        }
+    }
+}
+
+/// One entry of the log as a history can show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryDescription {
+    pub key: LogKey,
+    /// The wall clock of the device that wrote the entry.
+    pub time: SystemTime,
+    /// `None` when the log lacks the session's `NewSession` entry.
+    pub user: Option<UserId>,
+    /// The branch of the session that wrote the entry, `None` like [`EntryDescription::user`].
+    pub branch: Option<BranchId>,
+    /// The data whose undo history holds the entry, `None` for the project's own.
+    pub scope: Option<DataId>,
+    pub kind: EntryKind,
+    /// What the entry did in the module's undo words, for an Undo or a Redo the entry it
+    /// reached.
+    pub label: String,
+    /// The data the entry changed, for an Undo or a Redo those of the entry it reached, none
+    /// for a merge.
+    ///
+    /// Creating, renaming, moving and deleting a document change its primary data, and
+    /// deleting it changes all its data.
+    pub data: BTreeSet<DataId>,
+    /// The documents holding [`EntryDescription::data`] right before or after the entry, or
+    /// named by its changes. For an Undo or a Redo whose data no document holds then, those
+    /// of the entry it reached.
+    pub documents: BTreeSet<DocumentId>,
+}
+
+/// What kind of entry an [`EntryDescription`] describes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryKind {
+    /// Changes that one Undo cancels together.
+    Edit {
+        changes: Vec<ChangeDescription>,
+        /// Whether an Undo cancels it at the end of the log.
+        undone: bool,
+    },
+    /// Per-user state such as the camera, outside every undo history.
+    UserState {
+        changes: Vec<ChangeDescription>,
+    },
+    /// The position of the entry it cancelled, `None` when there was nothing to undo.
+    Undo {
+        target: Option<usize>,
+    },
+    /// The position of the entry it reinstated, `None` when there was nothing to redo.
+    Redo {
+        target: Option<usize>,
+    },
+    Merge {
+        from: BranchId,
+        into: BranchId,
+        undone: bool,
+    },
+    NewSession,
+    Checkpoint(CheckpointId),
+}
+
+/// One change of an entry in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeDescription {
+    pub label: String,
+    /// The data it changed, the primary data for a change of a document.
+    pub data: Option<DataId>,
+    /// The document it changed or that holds its data.
+    pub document: Option<DocumentId>,
+}
+
+/// The documents of a project after a position.
+#[derive(Debug, Default, PartialEq)]
+struct Shape {
+    documents: HashMap<DocumentId, Document>,
+}
+
+impl Shape {
+    fn owner(&self, data: DataId) -> Option<DocumentId> {
+        self.documents
+            .iter()
+            .find(|(_, document)| document.data.contains(&data))
+            .map(|(id, _)| *id)
+    }
+
+    fn name(&self, document: DocumentId) -> Option<String> {
+        let path = self.documents.get(&document)?.path.as_ref()?;
+        Some(path.get_name().into_owned())
+    }
+}
+
+/// The replay [`shapes`] builds on, applying no transaction, with a snapshot line of its own:
+/// the light registry keeps the module ids a snapshot's fingerprint checks, so a view must
+/// never start from one of its snapshots. The only code here that reads [`Replay`].
+struct LightReplay(Replay, Line);
+
+impl LightReplay {
+    fn full(
+        prefix: &[LogEntry],
+        light: &ModuleRegistry,
+        viewer: UserId,
+        branch: BranchId,
+        mut line: Line,
+    ) -> Result<Self, ProjectViewError> {
+        let replay = Replay::full(prefix, light, viewer, branch, u64::MAX, &mut line)?;
+        Ok(Self(replay, line))
+    }
+
+    fn continues(&self, prefix: &[LogEntry], branch: BranchId, light: &ModuleRegistry) -> bool {
+        self.0.continues(prefix, branch, light)
+    }
+
+    /// Replays the entries `prefix` holds past this replay, also an Undo or a Redo that
+    /// [`LightReplay::continues`] refuses but that changes nothing this replay applies.
+    fn extend(
+        &mut self,
+        prefix: &[LogEntry],
+        light: &ModuleRegistry,
+        viewer: UserId,
+    ) -> Result<(), ProjectViewError> {
+        self.0.extend(prefix, light, viewer, &mut self.1)
+    }
+
+    fn shape(&self) -> Shape {
+        Shape {
+            documents: self.0.state.documents.clone(),
+        }
+    }
+}
+
+impl Project {
+    /// Describes every entry of the log, for the branch this project is on.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn history(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        let mut log: Vec<LogEntry> = self.log.clone();
+        log.sort_by_key(|entry| (entry.lamport, entry.session));
+        let sessions: HashMap<SessionId, (UserId, BranchId)> = log
+            .iter()
+            .filter_map(|entry| match entry.payload {
+                LogPayload::NewSession { user, branch } => Some((entry.session, (user, branch))),
+                _ => None,
+            })
+            .collect();
+        let branch_of = |session: SessionId| sessions.get(&session).map(|(_, branch)| *branch);
+        let (active, reached) = resolve_sessions(&log);
+        let branches = sessions.values().map(|(_, branch)| *branch);
+        let shapes = branch_shapes(
+            &log,
+            reg,
+            &reached,
+            self.user,
+            branches.chain([self.branch]),
+        )?;
+        let empty = Arc::new(Shape::default());
+        let mut entries: Vec<EntryDescription> = Vec::with_capacity(log.len());
+        for (position, entry) in log.iter().enumerate() {
+            let own = &shapes[&branch_of(entry.session).unwrap_or(self.branch)];
+            let before = position.checked_sub(1).map_or(&empty, |p| &own[p]);
+            let after = &own[position];
+            let described = |changes: &[Change]| {
+                changes
+                    .iter()
+                    .map(|change| describe(change, reg, before, after))
+                    .collect::<Vec<_>>()
+            };
+            let undone = !active.contains(&position);
+            let target = reached.get(&position).copied();
+            let kind = match &entry.payload {
+                LogPayload::Changes(changes) => EntryKind::Edit {
+                    changes: described(changes),
+                    undone,
+                },
+                LogPayload::UserState(changes) => EntryKind::UserState {
+                    changes: described(changes),
+                },
+                LogPayload::Undo => EntryKind::Undo { target },
+                LogPayload::Redo => EntryKind::Redo { target },
+                LogPayload::MergeBranch { from, into } => EntryKind::Merge {
+                    from: *from,
+                    into: *into,
+                    undone,
+                },
+                LogPayload::NewSession { .. } => EntryKind::NewSession,
+                LogPayload::Checkpoint(id) => EntryKind::Checkpoint(*id),
+            };
+            let (label, data, documents) =
+                summarize_entry(&kind, &entry.payload, &entries, before, after);
+            let session = sessions.get(&entry.session);
+            entries.push(EntryDescription {
+                key: LogKey {
+                    lamport: entry.lamport,
+                    session: entry.session,
+                },
+                time: UNIX_EPOCH + Duration::from_millis(entry.wall_clock),
+                user: session.map(|(user, _)| *user),
+                branch: session.map(|(_, branch)| *branch),
+                scope: entry.scope,
+                kind,
+                label,
+                data,
+                documents,
+            });
+        }
+        let latest = log
+            .iter()
+            .scan(0, |latest: &mut u64, entry| {
+                *latest = (*latest).max(entry.wall_clock);
+                Some(*latest)
+            })
+            .collect();
+        Ok(History {
+            entries,
+            log,
+            latest,
+        })
+    }
+}
+
+impl History {
+    /// Every entry of the log, in log order.
+    #[must_use]
+    pub fn entries(&self) -> &[EntryDescription] {
+        &self.entries
+    }
+
+    /// The entry at `position`, `None` past the end of the log.
+    #[must_use]
+    pub fn entry(&self, position: usize) -> Option<&EntryDescription> {
+        self.entries.get(position)
+    }
+
+    /// The changes of the entry at `position`, the kind [`Project::history_changes_in`] gives
+    /// an Undo tip for the next Undo.
+    #[must_use]
+    pub fn changes(&self, position: usize) -> &[Change] {
+        match self.log.get(position).map(|entry| &entry.payload) {
+            Some(LogPayload::Changes(changes) | LogPayload::UserState(changes)) => changes,
+            _ => &[],
+        }
+    }
+
+    /// The position of the entry with `key`.
+    #[must_use]
+    pub fn position_of(&self, key: LogKey) -> Option<usize> {
+        self.entries
+            .binary_search_by_key(&key, |entry| entry.key)
+            .ok()
+    }
+
+    /// The last position of the longest run of entries from the start of the log of which none
+    /// was made after `time` by its own clock, `None` before the first entry and before 1970.
+    ///
+    /// The state there holds no entry made after `time` by its own clock, so an entry from a
+    /// clock that ran behind can be in it though it was made later. It can lack entries made
+    /// before `time` that the log orders after one made later: work of another session at the
+    /// same time, or anything after an entry from a clock that ran ahead. Equal clocks keep
+    /// log order, and a later time never maps to an earlier position. The history row there
+    /// is named by the full key of its entry, `entry(position).key`, never by its Lamport
+    /// clock alone, which entries of other sessions can share.
+    #[must_use]
+    pub fn position_at(&self, time: SystemTime) -> Option<usize> {
+        let since = time.duration_since(UNIX_EPOCH).ok()?;
+        let millis = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
+        self.latest
+            .partition_point(|&latest| latest <= millis)
+            .checked_sub(1)
+    }
+}
+
+/// The shapes of [`shapes`] for each of `branches`.
+fn branch_shapes(
+    log: &[LogEntry],
+    reg: &ModuleRegistry,
+    reached: &HashMap<usize, usize>,
+    viewer: UserId,
+    branches: impl Iterator<Item = BranchId>,
+) -> Result<HashMap<BranchId, Vec<Arc<Shape>>>, ProjectViewError> {
+    let mut light = reg.clone();
+    for entry in light.0.values_mut() {
+        entry.apply_data_transaction = |_, _| Ok(());
+        entry.apply_user_data_transaction = |_, _| Ok(());
+    }
+    let mut out = HashMap::new();
+    for branch in branches {
+        if let std::collections::hash_map::Entry::Vacant(vacant) = out.entry(branch) {
+            vacant.insert(shapes(log, &light, reached, viewer, branch)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The shape after each position of `log`, sorted, replayed for `viewer` on `branch` through
+/// `light`, the registry applying no transaction.
+fn shapes(
+    log: &[LogEntry],
+    light: &ModuleRegistry,
+    reached: &HashMap<usize, usize>,
+    viewer: UserId,
+    branch: BranchId,
+) -> Result<Vec<Arc<Shape>>, ProjectViewError> {
+    let mut shapes = Vec::with_capacity(log.len());
+    let mut replay: Option<LightReplay> = None;
+    let mut shape = Arc::new(Shape::default());
+    for position in 0..log.len() {
+        let prefix = &log[..=position];
+        let entry = &log[position];
+        let steps_light = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo)
+            && reached.get(&position).is_none_or(|&target| {
+                matches!(log[target].payload, LogPayload::Changes(_)) && !reshapes(&log[target])
+            });
+        match replay.as_mut() {
+            Some(replay) if steps_light || replay.continues(prefix, branch, light) => {
+                replay.extend(prefix, light, viewer)?;
+                if reshapes(entry) {
+                    shape = Arc::new(replay.shape());
+                }
+            }
+            _ => {
+                let line = replay.take().map_or_else(Line::default, |replay| replay.1);
+                let full = LightReplay::full(prefix, light, viewer, branch, line)?;
+                shape = Arc::new(full.shape());
+                replay = Some(full);
+            }
+        }
+        shapes.push(Arc::clone(&shape));
+    }
+    Ok(shapes)
+}
+
+/// Whether `entry` can change which documents exist and which data they hold.
+fn reshapes(entry: &LogEntry) -> bool {
+    let LogPayload::Changes(changes) = &entry.payload else {
+        return false;
+    };
+    changes.iter().any(|change| {
+        !matches!(
+            change,
+            Change::Transaction { .. } | Change::UserTransaction { .. } | Change::AddAttachment(_)
+        )
+    })
+}
+
+/// The positions of `log`, sorted, whose `Changes` or `MergeBranch` is active at its end, and
+/// the position each Undo and Redo reached.
+fn resolve_sessions(log: &[LogEntry]) -> (BTreeSet<usize>, HashMap<usize, usize>) {
+    let mut by_session: HashMap<SessionId, Vec<usize>> = HashMap::new();
+    for (position, entry) in log.iter().enumerate() {
+        by_session.entry(entry.session).or_default().push(position);
+    }
+    let mut active = BTreeSet::new();
+    let mut reached = HashMap::new();
+    for positions in by_session.values() {
+        let entries: Vec<&LogEntry> = positions.iter().map(|&p| &log[p]).collect();
+        let (session_active, session_reached) = resolve::per_session_reached(&entries);
+        active.extend(session_active.into_iter().map(|i| positions[i]));
+        reached.extend(
+            session_reached
+                .into_iter()
+                .map(|(from, to)| (positions[from], positions[to])),
+        );
+    }
+    (active, reached)
+}
+
+fn describe(
+    change: &Change,
+    reg: &ModuleRegistry,
+    before: &Shape,
+    after: &Shape,
+) -> ChangeDescription {
+    let owner = |data: DataId| after.owner(data).or_else(|| before.owner(data));
+    let name = |document: DocumentId| {
+        after
+            .name(document)
+            .or_else(|| before.name(document))
+            .unwrap_or_else(|| "Untitled".into())
+    };
+    let named = |module, name: &dyn Fn(&ModuleRegistryEntry) -> Option<String>| {
+        reg.0
+            .get(module)
+            .and_then(name)
+            .filter(|name| !name.is_empty())
+    };
+    let (label, data, document) = match change {
+        Change::CreateDocument { id, path, primary } => (
+            format!("Create {}", path.get_name()),
+            Some(*primary),
+            Some(*id),
+        ),
+        Change::DeleteDocument(id) => (
+            format!("Delete {}", name(*id)),
+            before.documents.get(id).map(|d| d.primary),
+            Some(*id),
+        ),
+        Change::RenameDocument { id, new_name } => (
+            format!("Rename to {new_name}"),
+            before.documents.get(id).map(|d| d.primary),
+            Some(*id),
+        ),
+        Change::MoveDocument { id, .. } => (
+            format!("Move {}", name(*id)),
+            before.documents.get(id).map(|d| d.primary),
+            Some(*id),
+        ),
+        Change::CreateFolder(path) => (format!("Create folder {}", path.get_name()), None, None),
+        Change::DeleteFolder(path) => (format!("Delete folder {}", path.get_name()), None, None),
+        Change::MoveFolder { old_path, .. } => {
+            (format!("Move folder {}", old_path.get_name()), None, None)
+        }
+        Change::CreateData { id, .. } => ("Create data".into(), Some(*id), owner(*id)),
+        Change::DeleteData(id) => ("Delete data".into(), Some(*id), owner(*id)),
+        Change::MoveData { id, .. } => ("Move data".into(), Some(*id), owner(*id)),
+        Change::Transaction { id, args } => (
+            named(&args.module, &|entry| (entry.history_name)(args))
+                .unwrap_or_else(|| "Edit".into()),
+            Some(*id),
+            owner(*id),
+        ),
+        Change::UserTransaction { id, args } => (
+            named(&args.module, &|entry| (entry.user_history_name)(args))
+                .unwrap_or_else(|| "Edit view".into()),
+            Some(*id),
+            owner(*id),
+        ),
+        Change::AddAttachment(_) => ("Add attachment".into(), None, None),
+    };
+    ChangeDescription {
+        label,
+        data,
+        document,
+    }
+}
+
+/// The label, data and documents of an entry of `kind`, after the descriptions of the entries
+/// before it.
+fn summarize_entry(
+    kind: &EntryKind,
+    payload: &LogPayload,
+    entries: &[EntryDescription],
+    before: &Shape,
+    after: &Shape,
+) -> (String, BTreeSet<DataId>, BTreeSet<DocumentId>) {
+    let target = match kind {
+        EntryKind::Undo { target } | EntryKind::Redo { target } => *target,
+        _ => None,
+    };
+    match (kind, target) {
+        (EntryKind::Undo { .. } | EntryKind::Redo { .. }, Some(target)) => {
+            let reached = &entries[target];
+            let verb = if matches!(kind, EntryKind::Undo { .. }) {
+                "Undo"
+            } else {
+                "Redo"
+            };
+            let documents: BTreeSet<DocumentId> = reached
+                .data
+                .iter()
+                .filter_map(|d| after.owner(*d).or_else(|| before.owner(*d)))
+                .collect();
+            (
+                format!("{verb} {}", lowercase_first(&reached.label)),
+                reached.data.clone(),
+                if documents.is_empty() {
+                    reached.documents.clone()
+                } else {
+                    documents
+                },
+            )
+        }
+        _ => summarize(kind, payload, before, after),
+    }
+}
+
+/// The label, data and documents of an entry other than an Undo or a Redo that reached one.
+fn summarize(
+    kind: &EntryKind,
+    payload: &LogPayload,
+    before: &Shape,
+    after: &Shape,
+) -> (String, BTreeSet<DataId>, BTreeSet<DocumentId>) {
+    let changes = match kind {
+        EntryKind::Edit { changes, .. } | EntryKind::UserState { changes } => changes.as_slice(),
+        EntryKind::Undo { .. } => return ("Undo".into(), BTreeSet::new(), BTreeSet::new()),
+        EntryKind::Redo { .. } => return ("Redo".into(), BTreeSet::new(), BTreeSet::new()),
+        EntryKind::Merge { .. } => return ("Merge".into(), BTreeSet::new(), BTreeSet::new()),
+        EntryKind::NewSession => return ("Start session".into(), BTreeSet::new(), BTreeSet::new()),
+        EntryKind::Checkpoint(_) => return ("Checkpoint".into(), BTreeSet::new(), BTreeSet::new()),
+    };
+    let (LogPayload::Changes(raw) | LogPayload::UserState(raw)) = payload else {
+        unreachable!("an edit or user state holds changes");
+    };
+    let mut data: BTreeSet<DataId> = changes.iter().filter_map(|c| c.data).collect();
+    for change in raw {
+        if let Change::DeleteDocument(id) = change {
+            data.extend(before.documents.get(id).into_iter().flat_map(|d| &d.data));
+        }
+    }
+    let documents = changes
+        .iter()
+        .filter_map(|c| c.document)
+        .chain(
+            data.iter()
+                .filter_map(|d| after.owner(*d).or_else(|| before.owner(*d))),
+        )
+        .collect();
+    let rank = |change: &Change| match change {
+        Change::CreateDocument { .. }
+        | Change::DeleteDocument(_)
+        | Change::RenameDocument { .. }
+        | Change::MoveDocument { .. } => 0,
+        Change::Transaction { .. } | Change::UserTransaction { .. } => 1,
+        Change::CreateFolder(_) | Change::DeleteFolder(_) | Change::MoveFolder { .. } => 2,
+        Change::CreateData { .. } | Change::DeleteData(_) | Change::MoveData { .. } => 3,
+        Change::AddAttachment(_) => 4,
+    };
+    let label = raw
+        .iter()
+        .zip(changes)
+        .min_by_key(|(change, _)| rank(change))
+        .map_or_else(String::new, |(_, described)| described.label.clone());
+    (label, data, documents)
+}
+
+fn lowercase_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
