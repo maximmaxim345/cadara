@@ -518,3 +518,56 @@ fn a_finger_held_on_a_datum_at_phone_size_draws_a_box() {
     );
     assert_ne!(counts(&state), (0, 0), "{:?}", state.tools.pick_list);
 }
+
+/// The screen box around the part of the slab up to `corner`, `margin` px outside it.
+fn around_part(view: &View, corner: Vec3, margin: f32) -> (iced::Point, iced::Point) {
+    let points: Vec<iced::Point> = (0..8)
+        .map(|i| {
+            view.screen(corner * Vec3::new((i & 1) as f32, ((i >> 1) & 1) as f32, (i >> 2) as f32))
+        })
+        .collect();
+    let min = points
+        .iter()
+        .fold(iced::Point::new(f32::MAX, f32::MAX), |m, p| {
+            iced::Point::new(m.x.min(p.x), m.y.min(p.y))
+        });
+    let max = points
+        .iter()
+        .fold(iced::Point::new(f32::MIN, f32::MIN), |m, p| {
+            iced::Point::new(m.x.max(p.x), m.y.max(p.y))
+        });
+    (
+        iced::Point::new(min.x - margin, min.y - margin),
+        iced::Point::new(max.x + margin, max.y + margin),
+    )
+}
+
+#[test]
+fn a_box_around_what_sections_keep_takes_the_faces_left_in_view() {
+    use modeling_module::section_view::{SectionPlane, SectionView};
+    let view = View::new();
+    let section = |plane, offset| SectionView {
+        id: Uuid::new_v4(),
+        name: String::new(),
+        plane: SectionPlane::World(plane),
+        offset,
+        eye: view.camera.pos.to_array(),
+        flip: false,
+        shown: true,
+    };
+    // The cut hides the side facing +X, the top shows a cap once the XY section cuts too.
+    for (sections, kept, faces) in [
+        (vec![section(Plane::YZ, 0.5)], Vec3::new(0.5, 1.0, 0.3), 2),
+        (
+            vec![section(Plane::YZ, 0.5), section(Plane::XY, 0.15)],
+            Vec3::new(0.5, 1.0, 0.15),
+            1,
+        ),
+    ] {
+        let mut state = view.state();
+        state.inbox.sections = sections;
+        let (from, to) = around_part(&view, kept, 10.0);
+        let state = view.run(state, &held_drag(from, to));
+        assert_eq!(counts(&state).0, faces, "faces taken with {kept} kept");
+    }
+}

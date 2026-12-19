@@ -92,7 +92,7 @@ fn meeting_line(a: &ClipPlane, b: &ClipPlane, section: &[[Vec3; 2]]) -> Vec<[Vec
 }
 
 /// The part of `segment` every one of `planes` keeps.
-fn clipped<'a>(
+pub(super) fn clipped<'a>(
     [a, b]: [Vec3; 2],
     planes: impl Iterator<Item = &'a ClipPlane>,
 ) -> Option<[Vec3; 2]> {

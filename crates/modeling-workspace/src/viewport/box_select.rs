@@ -18,6 +18,7 @@ use super::camera::Camera;
 use super::gesture::BOX_HOLD;
 use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
+use super::section::clipped;
 use super::shared::Shared;
 use super::sketch_mode::{tessellate_entity, SketchPick};
 use super::sketch_picks::VisibleSketch;
@@ -371,7 +372,7 @@ enum Target {
 #[derive(Debug, Clone)]
 struct Item {
     target: Target,
-    /// The screen box around every point of it, `None` when a point lies behind the camera.
+    /// The screen box around every point of it the sections keep, `None` when one lies behind the camera.
     span: Option<(Vec2, Vec2)>,
     /// Its points the view shows, by which a crossing box takes it.
     shown: Vec<Vec2>,
@@ -696,8 +697,13 @@ fn model_items(
         } else {
             continue;
         };
-        let points: Vec<Vec3> = face_triangles(mesh, face).flatten().collect();
-        let span = span_of(view, points.iter().copied());
+        let points: Vec<Vec3> = face_triangles(mesh, face)
+            .flat_map(|triangle| kept(triangle, clip))
+            .collect();
+        if points.is_empty() {
+            continue;
+        }
+        let span = span_of(view, points.into_iter());
         item.span = match (item.faces.is_empty(), item.span, span) {
             (true, _, span) => span,
             (false, Some((lo, hi)), Some((l, h))) => Some((lo.min(l), hi.max(h))),
@@ -715,7 +721,13 @@ fn model_items(
         .filter(|e| e.name.tag != NameTag::Inserted)
     {
         let mut item = Item::new(Target::Pick(edge_pick(edge)));
-        item.span = span_of(view, edge.polyline.iter().copied());
+        item.span = span_of(
+            view,
+            edge.polyline
+                .windows(2)
+                .filter_map(|pair| clipped([pair[0], pair[1]], clip.planes().iter()))
+                .flatten(),
+        );
         let bounds_face = |face: u32| {
             mesh.faces
                 .get(face as usize)
@@ -839,6 +851,27 @@ fn outline(
 fn lift(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) -> Vec3 {
     let at = frame.lift(p);
     Vec3::new(at.x() as f32, at.y() as f32, at.z() as f32)
+}
+
+/// The corners of the part of `triangle` that every plane of `clip` keeps.
+fn kept(triangle: [Vec3; 3], clip: Clip) -> Vec<Vec3> {
+    let mut polygon = triangle.to_vec();
+    for plane in clip.planes() {
+        let side = |p: Vec3| plane.normal.dot(p) - plane.distance;
+        let mut next = Vec::with_capacity(polygon.len() + 1);
+        for (i, &p) in polygon.iter().enumerate() {
+            let q = polygon[(i + 1) % polygon.len()];
+            let (dp, dq) = (side(p), side(q));
+            if dp <= 0.0 {
+                next.push(p);
+            }
+            if (dp <= 0.0) != (dq <= 0.0) {
+                next.push(p.lerp(q, dp / (dp - dq)));
+            }
+        }
+        polygon = next;
+    }
+    polygon
 }
 
 /// The screen box around `points`, `None` when one lies outside the depth range.
