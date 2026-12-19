@@ -1,7 +1,7 @@
 use module::{DataSection, Module};
 use project::{
-    BranchId, ChangeBuilder, DataId, DataReferences, EntryKind, History, ModuleRegistry, Project,
-    UserId,
+    BranchId, ChangeBuilder, DataId, DataReferences, EntryKind, History, Mark, ModuleRegistry,
+    Project, Relation, UserId,
 };
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -69,9 +69,50 @@ impl DataReferences for HistoryTestModule {
     }
 }
 
+/// A module whose data reads nothing, so an Undo of its edit leaves who reads whom alone.
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+struct PlainTestModule {}
+
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+struct Plain {
+    num: i32,
+}
+
+impl DataSection for Plain {
+    type Args = i32;
+
+    fn apply(&mut self, num: i32) {
+        self.num = num;
+    }
+
+    fn undo_history_name(num: &i32) -> String {
+        format!("Set plain to {num}")
+    }
+}
+
+impl Module for PlainTestModule {
+    type PersistentData = Plain;
+    type PersistentUserData = Plain;
+    type SessionData = Plain;
+    type SharedData = Plain;
+
+    fn name() -> String {
+        "Plain test".into()
+    }
+
+    fn uuid() -> Uuid {
+        uuid::uuid!("8a61c0da-ecff-44f2-a678-a59a416246e6")
+    }
+
+    fn version() -> u32 {
+        1
+    }
+}
+
 fn registry() -> ModuleRegistry {
     let mut reg = ModuleRegistry::new();
     reg.register_references::<HistoryTestModule>();
+    reg.register::<PlainTestModule>();
     reg
 }
 
@@ -135,6 +176,26 @@ fn labels(history: &History) -> Vec<&str> {
         .entries()
         .iter()
         .map(|entry| entry.label.as_str())
+        .collect()
+}
+
+fn marks(history: &History, root: DataId) -> Vec<(usize, Relation)> {
+    history
+        .marks(root)
+        .into_iter()
+        .map(
+            |Mark {
+                 position, relation, ..
+             }| (position, relation),
+        )
+        .collect()
+}
+
+fn marks_via(history: &History, root: DataId) -> Vec<(usize, Relation, Option<usize>)> {
+    history
+        .marks(root)
+        .into_iter()
+        .map(|mark| (mark.position, mark.relation, mark.via))
         .collect()
 }
 
@@ -549,5 +610,705 @@ fn an_undone_rename_gives_the_document_its_name_back() {
     assert_eq!(
         labels(&history)[2..],
         ["Rename to Bracket", "Undo rename to Bracket", "Delete Part"]
+    );
+}
+
+#[test]
+fn undone_edits_and_their_undos_and_redos_are_marks() {
+    let (mut project, reg, part) = edited(2);
+    edit(&mut project, &reg, &[(part, Edit::Set(1))]);
+    edit(&mut project, &reg, &[(part, Edit::Set(2))]);
+    project.undo_in(part);
+    project.undo_in(part);
+    project.redo_in(part);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks(&history, part),
+        (1..7).map(|p| (p, Relation::Direct)).collect::<Vec<_>>(),
+        "undone entries and the Undos and Redos stay in the history"
+    );
+}
+
+#[test]
+fn a_grouped_edit_and_its_undo_mark_each_data_it_changed() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["A", "B"]);
+    edit(
+        &mut project,
+        &reg,
+        &[(data[0], Edit::Set(1)), (data[1], Edit::Set(2))],
+    );
+    project.undo_in(data[0]);
+    let history = project.history(&reg).unwrap();
+    for root in &data {
+        assert_eq!(
+            marks(&history, *root),
+            [
+                (1, Relation::Direct),
+                (2, Relation::Direct),
+                (3, Relation::Direct)
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_data_beside_the_primary_is_marked_with_its_document_only_when_deleted() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Assembly"]);
+    let view = project.create_view(&reg).unwrap();
+    let document = view.owner_of(data[0]).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let inline = *view
+        .open_document(document)
+        .unwrap()
+        .create_data::<HistoryTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_document(document)
+        .unwrap()
+        .rename(&mut cb, "Table");
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_document(document).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        labels(&history)[1..],
+        [
+            "Create Assembly",
+            "Create data",
+            "Rename to Table",
+            "Delete Table"
+        ]
+    );
+    assert!(
+        history.entry(2).unwrap().documents.contains(&document),
+        "the new data is in its document right after its creation"
+    );
+    assert!(history.entry(3).unwrap().documents.contains(&document));
+    assert_eq!(
+        marks(&history, inline),
+        [(2, Relation::Direct), (4, Relation::Direct)],
+        "renaming the document changes its primary data only"
+    );
+    assert_eq!(
+        marks(&history, data[0]),
+        [
+            (1, Relation::Direct),
+            (3, Relation::Direct),
+            (4, Relation::Direct)
+        ],
+        "creating other data in the document leaves the primary data alone"
+    );
+}
+
+#[test]
+fn a_component_counts_only_while_in_use() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
+    edit(&mut project, &reg, &[(table, Edit::Drop(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(3))]);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        labels(&history)[2..],
+        ["Set to 1", "Insert", "Set to 2", "Remove", "Set to 3"]
+    );
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (3, Relation::Direct),
+            (4, Relation::Component),
+            (5, Relation::Direct),
+        ],
+        "edits of the leg before its insertion and after its removal are left out"
+    );
+    assert_eq!(
+        marks(&history, leg),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (4, Relation::Direct),
+            (6, Relation::Direct),
+        ]
+    );
+}
+
+#[test]
+fn a_component_edit_counts_when_in_use_before_or_after_it() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    edit(
+        &mut project,
+        &reg,
+        &[(leg, Edit::Set(1)), (table, Edit::Drop(leg))],
+    );
+    edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
+    project.undo_in(leg);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    project.undo_in(table);
+    project.undo_in(leg);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        labels(&history)[4..],
+        [
+            "Set to 2",
+            "Undo set to 2",
+            "Insert",
+            "Undo insert",
+            "Undo set to 1"
+        ]
+    );
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (3, Relation::Direct),
+            (6, Relation::Direct),
+            (7, Relation::Direct),
+            (8, Relation::Direct),
+        ],
+        "the edit and the Undo of the leg while it is out are left out"
+    );
+}
+
+#[test]
+fn an_undo_of_a_component_edit_counts_while_in_use() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    project.undo_in(leg);
+    project.redo_in(leg);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (3, Relation::Component),
+            (4, Relation::Component),
+            (5, Relation::Component),
+        ]
+    );
+}
+
+#[test]
+fn undoing_an_insertion_ends_the_use_and_redoing_it_starts_it_again() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    project.undo_in(table);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    project.redo_in(table);
+    edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (3, Relation::Direct),
+            (5, Relation::Direct),
+            (6, Relation::Component),
+        ]
+    );
+}
+
+#[test]
+fn nested_components_count_once_per_edit() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Room", "Table", "Leg"]);
+    let (room, table, leg) = (data[0], data[1], data[2]);
+    edit(&mut project, &reg, &[(room, Edit::Read(table))]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    edit(&mut project, &reg, &[(room, Edit::Read(leg))]);
+    edit(
+        &mut project,
+        &reg,
+        &[(leg, Edit::Set(2)), (table, Edit::Set(1))],
+    );
+    edit(&mut project, &reg, &[(table, Edit::Drop(leg))]);
+    edit(&mut project, &reg, &[(room, Edit::Drop(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(3))]);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks(&history, room),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (3, Relation::Component),
+            (4, Relation::Component),
+            (5, Relation::Direct),
+            (6, Relation::Component),
+            (7, Relation::Component),
+            (8, Relation::Direct),
+        ],
+        "the leg counts two deep, and once for an edit reaching it twice"
+    );
+}
+
+#[test]
+fn deleting_a_component_in_use_counts() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let document = view.owner_of(leg).unwrap();
+    view.open_document(document).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let history = project.history(&reg).unwrap();
+    let deleted = history.entry(3).unwrap();
+    assert_eq!(deleted.label, "Delete Leg");
+    assert_eq!(deleted.documents, [document].into_iter().collect());
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (2, Relation::Direct),
+            (3, Relation::Component),
+        ]
+    );
+}
+
+#[test]
+fn an_edit_of_another_branch_shows_with_the_merge_that_brought_it() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        labels(&history),
+        [
+            "Start session",
+            "Create Part",
+            "Start session",
+            "Merge",
+            "Set to 1",
+            "Start session",
+            "Merge"
+        ]
+    );
+    assert!(matches!(
+        history.entry(6).unwrap().kind,
+        EntryKind::Merge { .. }
+    ));
+    let brought = history.brought(6);
+    assert_eq!(brought, [4]);
+    assert_eq!(
+        marks_via(&history, data[0]),
+        [
+            (1, Relation::Direct, None),
+            (4, Relation::Direct, Some(6)),
+            (6, Relation::Direct, None),
+        ],
+        "the merge into the side branch is left out"
+    );
+}
+
+#[test]
+fn a_branch_shows_the_entries_before_its_fork_through_its_first_merge() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
+    project.switch_branch(main);
+    edit(&mut project, &reg, &[(leg, Edit::Set(3))]);
+    project.switch_branch(side);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks_via(&history, table),
+        [
+            (1, Relation::Direct, Some(5)),
+            (2, Relation::Direct, Some(5)),
+            (3, Relation::Component, Some(5)),
+            (5, Relation::Direct, None),
+            (6, Relation::Component, None),
+        ],
+        "the fork's merge brought the table's own edits, and main's later edit stays out"
+    );
+    assert_eq!(history.entry(8).unwrap().label, "Set to 3");
+    let set = history.entry(3).unwrap();
+    assert_eq!(set.documents.len(), 1, "described on its own branch");
+}
+
+#[test]
+fn a_merge_that_brought_nothing_used_is_another_mark() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part", "Other"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[1], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        marks_via(&history, data[0]),
+        [(1, Relation::Direct, None), (6, Relation::Other, None)]
+    );
+    assert_eq!(
+        marks_via(&history, data[1]),
+        [
+            (1, Relation::Direct, None),
+            (4, Relation::Direct, Some(6)),
+            (6, Relation::Direct, None),
+        ]
+    );
+}
+
+#[test]
+fn an_undo_and_redo_of_a_merge_count_like_the_merge() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part", "Other"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    project.undo();
+    project.redo();
+    let history = project.history(&reg).unwrap();
+    assert_eq!(labels(&history)[6..], ["Merge", "Undo merge", "Redo merge"]);
+    assert_eq!(
+        marks(&history, data[0]),
+        [
+            (1, Relation::Direct),
+            (4, Relation::Direct),
+            (6, Relation::Direct),
+            (7, Relation::Direct),
+            (8, Relation::Direct),
+        ]
+    );
+    assert_eq!(
+        marks(&history, data[1]),
+        [
+            (1, Relation::Direct),
+            (6, Relation::Other),
+            (7, Relation::Other),
+            (8, Relation::Other),
+        ]
+    );
+}
+
+#[test]
+fn an_undo_on_another_branch_of_a_brought_edit_counts_where_it_lands() {
+    let reg = registry();
+    let (mut a, data) = documents(&reg, &["Part"]);
+    let main = a.current_branch();
+    let side = BranchId::new();
+    let mut b = a.fork_replica(UserId::new());
+    b.switch_branch(side);
+    b.merge_branch(main, side);
+    edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
+    a.merge_remote(&b, &reg).unwrap();
+    a.merge_branch(side, main);
+    b.merge_remote(&a, &reg).unwrap();
+    b.undo_in(data[0]);
+    a.merge_remote(&b, &reg).unwrap();
+    edit(&mut a, &reg, &[(data[0], Edit::Set(2))]);
+    let history = a.history(&reg).unwrap();
+    let at = |label: &str| labels(&history).iter().position(|l| *l == label).unwrap();
+    let (set, undo, later) = (at("Set to 1"), at("Undo set to 1"), at("Set to 2"));
+    let merge = history
+        .entries()
+        .iter()
+        .position(|e| matches!(e.kind, EntryKind::Merge { into, .. } if into == main))
+        .unwrap();
+    assert!(set < merge && merge < undo && undo < later);
+    assert_eq!(
+        marks_via(&history, data[0]),
+        [
+            (1, Relation::Direct, None),
+            (set, Relation::Direct, Some(merge)),
+            (merge, Relation::Direct, None),
+            (undo, Relation::Direct, None),
+            (later, Relation::Direct, None),
+        ],
+        "the side's Undo takes the merged edit out of main where it lands"
+    );
+}
+
+#[test]
+fn undoing_a_merge_takes_out_the_reads_it_brought() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    project.undo();
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(labels(&history)[6..], ["Merge", "Undo merge", "Set to 1"]);
+    assert_eq!(
+        marks_via(&history, table),
+        [
+            (1, Relation::Direct, None),
+            (4, Relation::Direct, Some(6)),
+            (6, Relation::Direct, None),
+            (7, Relation::Direct, None),
+        ],
+        "the leg is no longer read on main after the Undo of the merge"
+    );
+}
+
+#[test]
+fn an_undo_of_an_edit_without_references_keeps_who_reads_whom() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Table", "Leg"]);
+    let (table, leg) = (data[0], data[1]);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let plain = view
+        .create_document::<PlainTestModule>(&mut cb, "/Note".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_data_by_id::<PlainTestModule>(plain)
+        .unwrap()
+        .apply_persistent(1, &mut cb);
+    project.apply_changes_in(cb, plain, &reg).unwrap();
+    project.undo_in(plain);
+    edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(
+        labels(&history)[4..],
+        ["Set plain to 1", "Undo set plain to 1", "Set to 1"]
+    );
+    assert!(matches!(
+        history.entry(5).unwrap().kind,
+        EntryKind::Undo { target: Some(4) }
+    ));
+    assert_eq!(
+        marks(&history, table),
+        [
+            (1, Relation::Direct),
+            (3, Relation::Direct),
+            (6, Relation::Component),
+        ]
+    );
+}
+
+#[test]
+fn a_merge_brings_only_the_edits_in_effect_then() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
+    project.undo_in(data[0]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(labels(&history)[4..6], ["Set to 1", "Set to 2"]);
+    assert!(matches!(
+        history.entry(8).unwrap().kind,
+        EntryKind::Merge { .. }
+    ));
+    let brought = history.brought(8);
+    assert_eq!(brought, [4], "the undone edit stays on the side");
+}
+
+#[test]
+fn an_edit_shows_through_the_merge_still_in_effect() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    project.undo();
+    project.merge_branch(side, main);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(labels(&history)[6..], ["Merge", "Undo merge", "Merge"]);
+    assert_eq!(
+        marks_via(&history, data[0]),
+        [
+            (1, Relation::Direct, None),
+            (4, Relation::Direct, Some(8)),
+            (6, Relation::Direct, None),
+            (7, Relation::Direct, None),
+            (8, Relation::Direct, None),
+        ]
+    );
+}
+
+#[test]
+fn marks_on_another_branch_are_those_of_that_branch() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
+    project.switch_branch(side);
+    let on_side = project.history(&reg).unwrap();
+    project.switch_branch(main);
+    let on_main = project.history(&reg).unwrap();
+    assert_eq!(on_side.marks_on(data[0], main), on_main.marks(data[0]));
+    assert_eq!(on_main.marks_on(data[0], side), on_side.marks(data[0]));
+    assert_ne!(on_main.marks(data[0]), on_side.marks(data[0]));
+}
+
+#[test]
+fn a_merge_written_on_another_branch_is_not_counted_yet() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.merge_branch(side, main);
+    let history = project.history(&reg).unwrap();
+    assert_eq!(labels(&history)[4..], ["Set to 1", "Merge"]);
+    assert_eq!(
+        marks_via(&history.clone(), data[0]).len(),
+        3,
+        "on the side: the creation through the first merge, that merge and the edit"
+    );
+    assert_eq!(
+        history.marks_on(data[0], main),
+        [Mark {
+            position: 1,
+            relation: Relation::Direct,
+            via: None
+        }],
+        "the merge into main came from a side session, see `History::marks_on`"
+    );
+}
+
+#[test]
+fn user_state_and_sessions_are_not_marks() {
+    let (mut project, reg, part) = edited(2);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_data_by_id::<HistoryTestModule>(part)
+        .unwrap()
+        .apply_persistent_user(Edit::Set(5), &mut cb);
+    project.apply_user_state(cb, &reg).unwrap();
+    let history = project.history(&reg).unwrap();
+    assert!(matches!(
+        history.entry(2).unwrap().kind,
+        EntryKind::UserState { .. }
+    ));
+    assert_eq!(history.entry(2).unwrap().label, "Set to 5");
+    assert_eq!(marks(&history, part), [(1, Relation::Direct)]);
+}
+
+#[test]
+fn an_undo_on_another_branch_after_main_undid_the_merge_is_not_a_mark() {
+    let reg = registry();
+    let (mut a, data) = documents(&reg, &["Part"]);
+    let main = a.current_branch();
+    let side = BranchId::new();
+    let mut b = a.fork_replica(UserId::new());
+    b.switch_branch(side);
+    b.merge_branch(main, side);
+    edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
+    a.merge_remote(&b, &reg).unwrap();
+    a.merge_branch(side, main);
+    a.undo();
+    b.merge_remote(&a, &reg).unwrap();
+    b.undo_in(data[0]);
+    a.merge_remote(&b, &reg).unwrap();
+    let history = a.history(&reg).unwrap();
+    let undo = labels(&history)
+        .iter()
+        .position(|l| *l == "Undo set to 1")
+        .unwrap();
+    let undo_merge = labels(&history)
+        .iter()
+        .position(|l| *l == "Undo merge")
+        .unwrap();
+    assert!(undo_merge < undo);
+    assert!(
+        marks(&history, data[0]).iter().all(|(p, _)| *p != undo),
+        "main took the merge back before the side's Undo, which changes only the side"
+    );
+}
+
+#[test]
+fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
+    let reg = registry();
+    let (mut a, data) = documents(&reg, &["Part"]);
+    let main = a.current_branch();
+    let side = BranchId::new();
+    let mut b = a.fork_replica(UserId::new());
+    b.switch_branch(side);
+    b.merge_branch(main, side);
+    edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
+    b.undo_in(data[0]);
+    a.merge_remote(&b, &reg).unwrap();
+    a.merge_branch(side, main);
+    b.merge_remote(&a, &reg).unwrap();
+    b.redo_in(data[0]);
+    a.merge_remote(&b, &reg).unwrap();
+    let history = a.history(&reg).unwrap();
+    let at = |label: &str| labels(&history).iter().position(|l| *l == label).unwrap();
+    let merge = history
+        .entries()
+        .iter()
+        .position(|e| matches!(e.kind, EntryKind::Merge { into, .. } if into == main))
+        .unwrap();
+    assert!(
+        history.brought(merge).is_empty(),
+        "the edit was undone then"
+    );
+    assert_eq!(
+        marks(&history, data[0]),
+        [
+            (1, Relation::Direct),
+            (merge, Relation::Other),
+            (at("Redo set to 1"), Relation::Direct),
+        ],
+        "the side's Redo brings the edit to main at once"
     );
 }

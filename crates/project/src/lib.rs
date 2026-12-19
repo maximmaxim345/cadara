@@ -214,7 +214,9 @@ pub use document::Path;
 pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
-pub use history::{ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey};
+pub use history::{
+    ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
+};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
