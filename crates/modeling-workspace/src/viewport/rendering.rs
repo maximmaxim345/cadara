@@ -146,6 +146,7 @@ struct RenderPipeline {
     pending: tracer::Pending,
     can_trace: bool,
     traced_this_frame: bool,
+    prepared_this_frame: bool,
     format: wgpu::TextureFormat,
     overlays: OverlayLayer,
     depth_texture: wgpu::Texture,
@@ -169,9 +170,13 @@ impl shader::Pipeline for RenderPipeline {
 
     fn trim(&mut self) {
         // iced also trims on the Projects page, which has no viewport to
-        // ask us to release the scene, worker and full-size history images.
+        // ask us to release the scene, worker and full-size history images,
+        // or the view state the sketch buffers were built from.
         if !std::mem::take(&mut self.traced_this_frame) {
             self.release_tracer();
+        }
+        if !std::mem::take(&mut self.prepared_this_frame) {
+            self.overlays.release_sketch();
         }
     }
 }
@@ -196,6 +201,7 @@ impl RenderPipeline {
             pending: tracer::Pending::default(),
             can_trace: tracer::supported(device),
             traced_this_frame: false,
+            prepared_this_frame: false,
             format,
             overlays: OverlayLayer::new(device, format),
             depth_texture,
@@ -247,6 +253,7 @@ impl RenderPipeline {
         }
         let input = OverlayInput::of(&primitive.scene, &primitive.overlays);
         self.overlays.update(device, queue, input, &frame);
+        self.prepared_this_frame = true;
     }
 
     fn render(

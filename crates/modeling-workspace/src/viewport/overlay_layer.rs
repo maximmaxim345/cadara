@@ -15,6 +15,7 @@ use crate::viewport::{
     navigation::view_cube::cube_camera,
     overlays::{EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
+    sketch_memo::SketchMemo,
     state::PickMode,
     strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer},
 };
@@ -32,6 +33,7 @@ mod model_faces;
 mod pipelines;
 mod planes;
 mod reference_images;
+mod sketch_buffers;
 mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
@@ -43,9 +45,7 @@ use colors::Colors;
 pub use colors::AXIS_COLORS;
 use ghosts::GhostBuffers;
 use grid::grid_lines;
-use idle_sketches::{
-    idle_pick_strokes, idle_region_fills, idle_strokes, idle_through_strokes, Fill, RegionFills,
-};
+use idle_sketches::Fill;
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
 use model_edges::ModelEdges;
@@ -54,9 +54,10 @@ use pipelines::{
     color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
     create_ghost_pipeline, OverlayDepth,
 };
-use planes::{datum_buffers, PlanePickBuffers};
+use planes::PlanePickBuffers;
 use reference_images::ImageRenderer;
-use sketch_overlay::{build_overlay_buffers, OverlayBuffers};
+use sketch_buffers::{sketch_buffers, SketchBuffers};
+use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
@@ -131,13 +132,7 @@ pub(super) struct OverlayLayer {
     removed_ghost: Option<GhostBuffers>,
     /// What overlapping parts share, as the Interference tool found it.
     interference_ghost: Option<GhostBuffers>,
-    idle_lines: Option<StrokeBuffer>,
-    /// Curves of idle sketches drawn through the model.
-    idle_through: Option<StrokeBuffer>,
-    /// Hovered and picked regions of idle sketches, and those of the selected sketch.
-    idle_region_fills: Option<RegionFills>,
-    /// Hovered and picked curves and points of idle sketches.
-    idle_picks: Option<StrokeBuffer>,
+    sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
@@ -146,12 +141,8 @@ pub(super) struct OverlayLayer {
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
     images: ImageRenderer,
-    /// Datum quads: triangle-list fill and line-list outline buffers.
-    datum_fill: Option<(wgpu::Buffer, u32)>,
-    datum_outline: Option<(wgpu::Buffer, u32)>,
     /// Pickable plane quads while choosing a sketch plane.
     plane_pick: PlanePickBuffers,
-    overlay: Option<OverlayBuffers>,
     /// The edges of the shown mesh's model.
     edges: Option<ModelEdges>,
     /// The edges of the meshes shown before, oldest first, for undo and tab switches.
@@ -348,7 +339,6 @@ impl OverlayLayer {
             added_ghost: None,
             removed_ghost: None,
             interference_ghost: None,
-            overlay: None,
             edges: None,
             kept_edges: Vec::new(),
             faces: None,
@@ -357,17 +347,12 @@ impl OverlayLayer {
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
-            idle_lines: None,
-            idle_through: None,
-            idle_region_fills: None,
-            idle_picks: None,
+            sketch: SketchMemo::default(),
             snap_markers: None,
             axes: None,
             calibration_marks: None,
             strokes,
             images,
-            datum_fill: None,
-            datum_outline: None,
             plane_pick: PlanePickBuffers::default(),
             edge_highlights: None,
             highlights_through: false,
@@ -377,6 +362,12 @@ impl OverlayLayer {
             cut_edges: None,
             cut_edges_for: None,
         }
+    }
+
+    /// Drops the sketch buffers and the view state they were built from, which holds the last
+    /// shown model.
+    pub(super) fn release_sketch(&mut self) {
+        self.sketch.clear();
     }
 
     #[expect(
@@ -575,23 +566,13 @@ impl OverlayLayer {
             });
         }
 
-        // Sketch overlay buffers: small data, rebuilt every frame while in
-        // sketch mode.
-        // ponytail: per-frame buffer rebuild, cache by sketch content and
-        // selection if slow
-        self.overlay = content.sketch.sketch.as_ref().map(|active| {
-            let active = active.with_model(&content.state.model_refs());
-            build_overlay_buffers(device, &active, &content.state, &camera, bounds)
-        });
-
-        // Idle sketch curves and datum quads, rebuilt per frame.
-        // ponytail: cache by content if slow
-        let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
-        self.idle_lines = idle_strokes(device, &content.sketch, world_per_px);
-        self.idle_through =
-            idle_through_strokes(device, &content.sketch, &content.state, world_per_px);
-        self.idle_region_fills = idle_region_fills(device, &content.sketch, &content.state);
-        self.idle_picks = idle_pick_strokes(device, &content.sketch, &content.state, world_per_px);
+        self.sketch.update(
+            device,
+            &content.sketch,
+            &content.state,
+            bounds,
+            sketch_buffers,
+        );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
@@ -602,7 +583,6 @@ impl OverlayLayer {
             content.state.inbox.picked_image.as_ref(),
             &content.state.inbox.retained_images,
         );
-        (self.datum_fill, self.datum_outline) = datum_buffers(device, &content.sketch.datum_planes);
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
         let highlights = Highlights::of(content);
@@ -639,6 +619,7 @@ impl OverlayLayer {
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
     #[allow(clippy::too_many_lines)]
     pub(super) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        let sketch = self.sketch.value();
         // An empty model produces zero-size buffers whose slices panic.
         let mesh_drawable = self.edges.as_ref().is_some_and(ModelEdges::drawable);
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
@@ -663,7 +644,7 @@ impl OverlayLayer {
             self.draw_faces(render_pass, &self.previewed_faces);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
-            if self.overlay.is_none() {
+            if sketch.overlay.is_none() {
                 render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
                 self.draw_faces(render_pass, &self.hovered_faces);
             }
@@ -690,7 +671,7 @@ impl OverlayLayer {
             if let Some(highlights) = self
                 .edge_highlights
                 .as_ref()
-                .filter(|_| self.overlay.is_none())
+                .filter(|_| sketch.overlay.is_none())
             {
                 let depths: &[StrokeDepth] = if self.highlights_through {
                     &[StrokeDepth::Hidden, StrokeDepth::Tested]
@@ -723,14 +704,14 @@ impl OverlayLayer {
         }
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
-        if self.overlay.is_none() {
+        if sketch.overlay.is_none() {
             self.draw_images(render_pass);
             self.draw_ghosts(render_pass);
         }
 
         // Finished sketches and datum planes stay visible while modeling.
-        if self.overlay.is_none() {
-            if let Some(through) = &self.idle_through {
+        if sketch.overlay.is_none() {
+            if let Some(through) = &sketch.idle_through {
                 self.strokes.draw(
                     render_pass,
                     through,
@@ -740,7 +721,7 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
-            if let Some(idle_lines) = &self.idle_lines {
+            if let Some(idle_lines) = &sketch.idle_lines {
                 self.strokes.draw(
                     render_pass,
                     idle_lines,
@@ -750,7 +731,7 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
-            if let Some((buffer, ranges)) = &self.idle_region_fills {
+            if let Some((buffer, ranges)) = &sketch.idle_region_fills {
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
                 for (pipeline, through_only) in [
                     (&self.hidden_fill_pipeline, true),
@@ -769,7 +750,7 @@ impl OverlayLayer {
                     }
                 }
             }
-            if let Some(picks) = &self.idle_picks {
+            if let Some(picks) = &sketch.idle_picks {
                 self.strokes.draw(
                     render_pass,
                     picks,
@@ -804,13 +785,13 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
-            if let Some((buffer, count)) = &self.datum_fill {
+            if let Some((buffer, count)) = &sketch.datum_fill {
                 render_pass.set_pipeline(&self.translucent_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
                 render_pass.set_bind_group(1, &self.colors.datum_fill.bind_group, &[]);
                 render_pass.draw(0..*count, 0..1);
             }
-            if let Some((buffer, count)) = &self.datum_outline {
+            if let Some((buffer, count)) = &sketch.datum_outline {
                 render_pass.set_pipeline(&self.edge_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
                 render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
@@ -838,7 +819,7 @@ impl OverlayLayer {
         }
 
         // Sketch overlay: dim the model, shade regions, draw the sketch.
-        if let Some(overlay) = &self.overlay {
+        if let Some(overlay) = &sketch.overlay {
             self.draw_overlay(render_pass, overlay, mesh_drawable);
         }
 

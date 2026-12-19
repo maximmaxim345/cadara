@@ -215,7 +215,7 @@ pub fn run(
     geometry: &SceneGeometry,
     mesh: &std::sync::Arc<RichMesh>,
     before_draft: &Option<std::sync::Arc<RichMesh>>,
-    sketch: &SketchDrawData,
+    sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
@@ -233,7 +233,7 @@ pub fn run(
             state: state.clone(),
             mesh: std::sync::Arc::clone(mesh),
             before_draft: before_draft.clone(),
-            sketch: (*sketch).clone(),
+            sketch: std::sync::Arc::clone(sketch),
             images: (*images).clone(),
         },
     })

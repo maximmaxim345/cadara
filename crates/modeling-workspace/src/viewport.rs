@@ -35,6 +35,7 @@ pub mod selection_handle;
 pub mod shared;
 pub mod sketch_follow;
 mod sketch_input;
+pub mod sketch_memo;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
@@ -211,8 +212,20 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             render_node.input_before_draft(),
         )
         .expect("just created the nodes");
+    let shared_sketch_node = graph
+        .add_node(
+            sketch_overlay::SharedSketchNode,
+            "shared_sketch".to_string(),
+        )
+        .unwrap();
     graph
-        .connect(sketch_overlay_node.output(), render_node.input_sketch())
+        .connect(
+            sketch_overlay_node.output(),
+            shared_sketch_node.input_sketch(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(shared_sketch_node.output(), render_node.input_sketch())
         .expect("just created the nodes");
     graph
         .connect(meshing_node.output(), sketch_overlay_node.input_mesh())

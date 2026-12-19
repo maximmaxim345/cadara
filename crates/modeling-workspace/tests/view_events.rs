@@ -308,7 +308,10 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
     let mesh = Arc::new(rich_mesh(
         &shown.view.model.as_ref().expect("the plate built").0,
     ));
-    let (sketch, images) = (SketchDrawData::default(), ImageDrawData::default());
+    let (sketch, images) = (
+        Arc::new(SketchDrawData::default()),
+        ImageDrawData::default(),
+    );
     let geometry = SceneGeometryNode {}.run(&mesh);
     let render = allocated(|| RenderNode {}.run(&shown, &geometry, &mesh, &None, &sketch, &images));
     [hover, read, frame, render]

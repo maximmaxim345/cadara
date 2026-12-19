@@ -1,6 +1,9 @@
 //! CPU ray picking over a [`RichMesh`]: pure math, no GPU readback, so it
 //! behaves identically on native and WASM.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use super::camera::Camera;
 use glam::Vec3;
 use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
@@ -126,7 +129,7 @@ pub fn pick_within(
         radius / STRIP_EDGE_SHARE,
     );
     let face_hit = face_hit(mesh, &probe.ray, clip);
-    let near = near_edges(mesh, camera, cursor, bounds, clip, radius);
+    let near = near_edges_of(&probe.with_reach(radius), radius);
     let width = face_hit
         .as_ref()
         .and_then(|face| strip_width(&probe, face, &near, radius));
@@ -205,8 +208,16 @@ pub fn near_edges(
     clip: Clip,
     radius: f32,
 ) -> Vec<NearEdge> {
-    let probe = Probe::new(mesh, camera, cursor, bounds, clip, radius);
-    let mut near: Vec<NearEdge> = mesh
+    near_edges_of(
+        &Probe::new(mesh, camera, cursor, bounds, clip, radius),
+        radius,
+    )
+}
+
+/// [`near_edges`] of `probe`'s cursor.
+fn near_edges_of(probe: &Probe, radius: f32) -> Vec<NearEdge> {
+    let mut near: Vec<NearEdge> = probe
+        .mesh
         .edges
         .iter()
         .filter_map(|edge| probe.nearest(edge, radius))
@@ -236,7 +247,10 @@ struct Probe<'a> {
     /// Logical pixels from the cursor within which `visible` checks only `blockers`.
     reach: f32,
     /// The triangles that can hide a point within `reach` of the cursor.
-    blockers: std::cell::OnceCell<Vec<[Vec3; 3]>>,
+    blockers: OnceCell<Vec<[Vec3; 3]>>,
+    /// Where each vertex of the mesh lies on screen, shared with the probes
+    /// made by [`Probe::with_reach`].
+    screen: Rc<OnceCell<Vec<Option<glam::Vec2>>>>,
 }
 
 impl<'a> Probe<'a> {
@@ -256,8 +270,37 @@ impl<'a> Probe<'a> {
             cursor: glam::Vec2::new(cursor.x, cursor.y),
             clip,
             reach,
-            blockers: std::cell::OnceCell::new(),
+            blockers: OnceCell::new(),
+            screen: Rc::default(),
         }
+    }
+
+    /// This probe with another `reach`, sharing its projected vertices.
+    fn with_reach(&self, reach: f32) -> Self {
+        Self {
+            mesh: self.mesh,
+            ray: self.ray,
+            view_proj: self.view_proj,
+            bounds: self.bounds,
+            cursor: self.cursor,
+            clip: self.clip,
+            reach,
+            blockers: OnceCell::new(),
+            screen: Rc::clone(&self.screen),
+        }
+    }
+
+    /// Where each vertex of the mesh lies on screen, `None` where
+    /// [`Probe::to_pixels`] gives none.
+    fn screen(&self) -> &[Option<glam::Vec2>] {
+        self.screen.get_or_init(|| {
+            self.mesh
+                .mesh
+                .vertices
+                .iter()
+                .map(|v| self.to_pixels(*v))
+                .collect()
+        })
     }
 
     /// The triangles whose screen box comes within `reach` of the cursor, or
@@ -269,13 +312,7 @@ impl<'a> Probe<'a> {
         self.blockers.get_or_init(|| {
             let reach = self.reach + BLOCKER_MARGIN_PX;
             let (low, high) = (self.cursor - reach, self.cursor + reach);
-            let screen: Vec<Option<glam::Vec2>> = self
-                .mesh
-                .mesh
-                .vertices
-                .iter()
-                .map(|v| self.to_pixels(*v))
-                .collect();
+            let screen = self.screen();
             let mut blockers = Vec::new();
             for face in &self.mesh.faces {
                 for triangle in self.mesh.mesh.indices[face.start..face.start + face.count]
