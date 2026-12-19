@@ -580,9 +580,13 @@ impl PartWorkspace {
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
                 }
-                if !self.complete_typing(cx) {
-                    return self.next_number(cx);
+                if self.complete_typing(cx) {
+                    return iced::Task::none();
                 }
+                if self.params.typing == Some(Field::SketchOffset) {
+                    return self.commit_sketch_offset(cx);
+                }
+                return self.next_number(cx);
             }
             NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
             NumberMessage::Submit => return self.submit_number(cx),
@@ -609,6 +613,10 @@ impl PartWorkspace {
                             .is_some_and(|(v, _)| *v == value) =>
                     {
                         self.fillet_typing = None;
+                    }
+                    Field::SketchOffset if self.params.typing == Some(field) => {
+                        self.params.typing = None;
+                        self.apply_sketch_offset(cx);
                     }
                     _ => {}
                 }

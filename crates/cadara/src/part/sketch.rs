@@ -641,7 +641,7 @@ impl PartWorkspace {
     ) -> iced::Task<Message> {
         match message {
             SketchMessage::ToggleConstruction => self.toggle_construction(cx),
-            SketchMessage::CommitSketchOffset => self.commit_sketch_offset(cx),
+            SketchMessage::CommitSketchOffset => return self.commit_sketch_offset(cx),
             SketchMessage::ConvertRuler => return self.convert_ruler(cx),
             SketchMessage::DeleteLostProjections(entities) => {
                 if let Some((step_id, sketch)) = Self::active_sketch(&cx.read()) {

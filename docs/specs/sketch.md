@@ -70,7 +70,10 @@ for every plane the sketch sits on: an origin
 plane, a datum plane or a flat face. Positive moves the sketch along the
 plane's normal (out of the solid for a face). It takes expressions and
 parameters like every number field, and is stored as `SketchPlane::Offset`
-around the plane. The offset belongs to the sketch, not to
+around the plane. Enter and Tab keep a text that evaluates and leave the
+field, so the next keys are shortcuts again, and a click elsewhere keeps it
+too, so the sketch moves before Finish. Esc puts back the text the field
+showed before typing. The offset belongs to the sketch, not to
 the picked plane: picking another plane keeps it, and a face plane keeps it
 when a rebuild moves the face. Setting it is one step of the sketch's own
 undo history. It has no drag handle, since sketch mode looks straight onto
