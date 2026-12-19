@@ -1464,6 +1464,23 @@ const fn copy_verb(pattern: &SketchPattern) -> &'static str {
     }
 }
 
+/// Why the pattern takes no curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
+fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
+    if sketch.pattern_copy(id).is_some() {
+        return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
+    }
+    if let Some((polygon, _)) = sketch
+        .polygon_of(id)
+        .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
+    {
+        return Some(format!(
+            "{} can't be copied. Take control of it in its dialog first.",
+            crate::part::sketch_polygons::polygon_name(sketch, polygon)
+        ));
+    }
+    (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
+}
+
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
 /// A refused line of the right kind carries the reason to show.
 fn taken_pick(
@@ -1474,22 +1491,8 @@ fn taken_pick(
 ) -> Result<SketchPick, Option<String>> {
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
-            if sketch.pattern_copy(target).is_some() {
-                return Err(Some(
-                    "A pattern's copies can't be copied again. Pick the curves they copy.".into(),
-                ));
-            }
-            if let Some((polygon, _)) = sketch
-                .polygon_of(target)
-                .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
-            {
-                return Err(Some(format!(
-                    "{} can't be copied. Take control of it in its dialog first.",
-                    crate::part::sketch_polygons::polygon_name(sketch, polygon)
-                )));
-            }
-            if sketch.is_projected(target) && !pattern.can_copy(sketch, target) {
-                return Err(Some(projected_refusal(pattern)));
+            if let Some(reason) = curve_refusal(sketch, pattern, target) {
+                return Err(Some(reason));
             }
             pattern.can_copy(sketch, target)
         }
