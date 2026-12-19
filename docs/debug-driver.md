@@ -93,8 +93,9 @@ those lines drawn):
   (`debug dump accept: blocked=Some("Pick the face or plane to extrude up
   to.")`, `Some("")` for a number field whose text it does not take,
   `None` when Accept works).
-- `wait [S]`: wait until no build runs, the view draws its mesh and the
-  camera stands still, at most S seconds (10 without S), then log how long
+- `wait [S]`: wait until no build runs, the view draws its mesh, the
+  camera stands still and a ray traced view stopped refining, at most S
+  seconds (10 without S), then log how long
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
@@ -173,6 +174,12 @@ shot taken while a build hangs misses notices that last less than 5 s.
 `wait S` waits the same way with its own limit. `where` and mouse lines
 at `sketch` coordinates also wait like `shot`, and for the camera to stand
 still, so they aim through the camera the view ends on.
+Lines at `sketch` coordinates also wait until the view knows the plane of
+the sketch being edited. All of them wait for the view to draw two frames
+after the lines before them, since what those start, such as a preview
+build, only shows from the view's next frame on (`debug: shot waited 5.00
+s, still running: the view drawing the lines before it`). On the Projects
+page, where no view draws, they skip that.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
@@ -320,8 +327,9 @@ changes its fallback finish. `msg studio:<on|off>` switches the floor and
 backdrop. `msg guides:<on|off>` switches ordinary edges and the ground grid.
 `dump` reports the choices and renderer status, including the backend,
 physical viewport size, stationary frames and whether the view is refining.
-`wait` waits for model builds. To capture a settled still, wait for
-`refining: false` in the renderer line before sending `shot`.
+`wait` waits for model builds and for the view to stop refining, so `wait`
+before `shot` captures a settled still. Traced pictures differ between the
+Metal and the compute backend, so compare them only within one backend.
 
 In a native build with the debug driver, `CADARA_FORCE_COMPUTE=1` bypasses
 Metal ray queries. `CADARA_SAMPLES=N` sets the stationary frame limit.
@@ -347,7 +355,8 @@ its moves over ticks with `tick`. Measure a release build with the driver
 (`cargo build --release -p cadara --features debug-driver`): a debug build
 spends about twice as long or more in every stage. Builds without the
 driver have none of this code, and while no measurement runs each timed
-stage costs one atomic load.
+stage costs one atomic load and each frame one atomic add, which counts
+the frames drawn for the waits of the driver (see General).
 
 The report holds, in this order: the build and whether it is a debug or
 release build, the document on screen and its kind, how many frames and
