@@ -5,12 +5,15 @@
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
+use modeling_module::topo::name::{NameTag, SubshapeKind};
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::SelectedPick;
 
 /// Opens a sketch on the XY plane and draws a 40 x 25 mm rectangle from the origin.
 fn draw_rectangle(part: &mut WorkspaceHarness) {
@@ -1041,4 +1044,72 @@ fn a_datum_and_an_edge_selected_leave_the_extrude_extent_alone() {
         "{:?}",
         drafted_extent(&part)
     );
+}
+
+/// The one face or edge selected in the view.
+fn only_selected(part: &WorkspaceHarness) -> SelectedPick {
+    let state = part.view_state();
+    let picks: Vec<&SelectedPick> = state.view.selected.iter().collect();
+    match picks[..] {
+        [pick] => pick.clone(),
+        _ => panic!("expected one pick, got {picks:?}"),
+    }
+}
+
+/// A point of the round a 3 mm fillet makes of the front top edge of a box `height` mm tall.
+fn on_the_round(height: f64) -> [f64; 3] {
+    let inset = 3.0 * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+    [20.0, inset, height - inset]
+}
+
+#[test]
+fn a_fillet_seeded_from_a_selected_edge_keeps_the_name_of_its_round_after_a_rebuild() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world([20.0, 0.0, 10.0]);
+    let edge = only_selected(&part);
+    assert_eq!(edge.kind, SubshapeKind::Edge);
+
+    part.msg("add:fillet");
+    let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
+        panic!("a Fillet dialog");
+    };
+    let FilletTarget::Edges(seeded) = &fillet.target else {
+        panic!("the fillet takes edges, not {:?}", fillet.target);
+    };
+    assert_eq!(seeded, &[edge.reference()]);
+    let fillet_id = draft(&part).expect("a dialog is open").item.id;
+    part.msg("value:3");
+    part.msg("accept");
+    part.msg("escape");
+    part.click_world(on_the_round(10.0));
+    let round = only_selected(&part);
+    assert_eq!(
+        (round.kind, round.name.step, &round.name.tag),
+        (SubshapeKind::Face, fillet_id, &NameTag::FilletFace)
+    );
+    assert_eq!(round.name.parents, [edge.name]);
+
+    part.msg("edit:1");
+    part.msg("value:15");
+    part.msg("accept");
+    let model = model_cache::ModelCache::new(modules::kinds())
+        .built(part.view(), part.data())
+        .expect("the part builds");
+    assert!(model.errors.is_empty(), "{:?}", model.errors);
+    let rounded_off = 40.0 * 9.0 * (1.0 - std::f64::consts::FRAC_PI_4);
+    let volume = model.shape.volume();
+    assert!(
+        (volume - (40.0 * 25.0 * 15.0 - rounded_off)).abs() < 1e-3,
+        "volume {volume}"
+    );
+    part.msg("escape");
+    part.click_world(on_the_round(15.0));
+    assert_eq!(only_selected(&part).name, round.name);
 }
