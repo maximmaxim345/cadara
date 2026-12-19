@@ -213,6 +213,12 @@ workspace = false
 command = "bash"
 args = ["ci/check-inline-tests.sh"]
 
+[tasks.shots]
+description = "Convert, compare or take debug driver shots, see docs/debug-driver.md"
+workspace = false
+command = "cargo"
+args = ["run", "--quiet", "--release", "-p", "shots", "--", "${@}"]
+
 [tasks.spell-check]
 workspace = false
 command = "typos"
@@ -513,7 +519,8 @@ fn main() {
     println!("  spell-check       - Check for typos in codebase");
     println!("  verify-doc-tests  - Verify documentation examples");
     println!("  verify-formatting - Check code formatting");
-    println!("  deny              - Check dependencies compliance\n");
+    println!("  deny              - Check dependencies compliance");
+    println!("  shots             - Convert, compare or take debug driver shots\n");
 
     println!("{}", "WASM Operations:".bold().magenta());
     println!("  build-wasm-dev     - Build WASM target (development)");

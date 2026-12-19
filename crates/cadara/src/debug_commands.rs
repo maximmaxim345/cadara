@@ -55,9 +55,11 @@ fn line_wait(line: &str) -> Option<LineWait> {
             refined: true,
             sketch: false,
         }),
-        "move" | "press" | "release" | "rpress" | "rrelease" | "click" => {
-            (words.next() == Some("sketch")).then(|| builds(true, true))
-        }
+        "move" | "press" | "release" | "rpress" | "rrelease" | "click" => match words.next() {
+            Some("sketch") => Some(builds(true, true)),
+            Some("world") => Some(builds(true, false)),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -134,6 +136,7 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
+    /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
     /// a ray traced view refining and the plane of the sketch being edited.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
@@ -156,6 +159,10 @@ impl App {
         }
         if crate::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        let on_projects = self.active_tab != crate::home::ActiveTab::Document;
+        if on_projects && self.page_thumbnails_rendering() {
+            running.push("thumbnails of the Projects page".into());
         }
         let Some(tab) = self.tab() else {
             return running;
@@ -245,11 +252,14 @@ impl App {
                 let words: Vec<&str> = parts.collect();
                 match self.debug_pointer_target(&words) {
                     Ok(Some((at, exact))) => {
-                        if let (Some(point), Some(place)) = (exact, self.debug_unreachable(at)) {
+                        let named = match (exact, words.as_slice()) {
+                            (Some(point), _) => Some(format!("sketch ({}, {})", point.x, point.y)),
+                            (None, ["world", x, y, z]) => Some(format!("world ({x}, {y}, {z})")),
+                            _ => None,
+                        };
+                        if let (Some(named), Some(place)) = (named, self.debug_unreachable(at)) {
                             log::error!(
-                                "debug {command}: sketch ({}, {}) at {:.2} {:.2} lies {place}",
-                                point.x,
-                                point.y,
+                                "debug {command}: {named} at {:.2} {:.2} lies {place}",
                                 at.x,
                                 at.y
                             );
@@ -262,7 +272,7 @@ impl App {
                     }
                     Ok(None) if command != "move" => {}
                     Ok(None) => {
-                        log::error!("debug move: name a point as X Y or sketch X Y");
+                        log::error!("debug move: name a point as X Y, sketch X Y or world X Y Z");
                         return iced::Task::none();
                     }
                     Err(e) => {
@@ -441,9 +451,12 @@ impl App {
             Some("shot") => {
                 if let Some(path) = parts.next() {
                     let path = path.to_string();
+                    let info = self.debug_shot_info();
                     return iced::window::latest()
                         .and_then(iced::window::screenshot)
-                        .map(move |shot| Message::DebugWriteShot(shot, path.clone()));
+                        .map(move |shot| {
+                            Message::DebugWriteShot(shot, path.clone(), info.clone())
+                        });
                 }
             }
             Some("resize") => {
@@ -511,8 +524,9 @@ impl App {
         iced::Task::none()
     }
 
-    /// The window point that `X Y` (window pixels) or `sketch X Y` (mm in the active sketch) names,
-    /// with the exact sketch point for the latter, `None` for no words.
+    /// The window point that `X Y` (window pixels), `sketch X Y` (mm in the active sketch) or
+    /// `world X Y Z` (mm in the model) names, with the exact sketch point for a sketch point,
+    /// `None` for no words.
     fn debug_pointer_target(
         &self,
         words: &[&str],
@@ -529,8 +543,12 @@ impl App {
                 let at = self.debug_on_screen(self.debug_sketch_point(point)?)?;
                 Ok(Some((at, Some(point))))
             }
+            ["world", x, y, z] => {
+                let world = [debug_number(x)?, debug_number(y)?, debug_number(z)?];
+                Ok(Some((self.debug_on_screen(world)?, None)))
+            }
             _ => Err(format!(
-                "expected X Y or sketch X Y, got {:?}",
+                "expected X Y, sketch X Y or world X Y Z, got {:?}",
                 words.join(" ")
             )),
         }
@@ -813,6 +831,28 @@ impl App {
                 format!("{} ({kind})", self.tab_name(tab))
             },
         )
+    }
+
+    /// What a shot of the window shows: the build and the renderer of the tab on screen.
+    fn debug_shot_info(&self) -> shots::Info {
+        let status = (self.active_tab == crate::home::ActiveTab::Document)
+            .then(|| self.tab())
+            .flatten()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .map(|state| state.view.appearance.status());
+        let (renderer, refining) = match status {
+            Some(RenderStatus::Tracing {
+                backend, refining, ..
+            }) => (Some(format!("ray tracer ({backend})")), Some(refining)),
+            Some(_) => (Some("rasterizer".into()), None),
+            None => (None, None),
+        };
+        shots::Info {
+            scale: None,
+            renderer,
+            refining,
+            build: Some(crate::BUILD_ID.into()),
+        }
     }
 
     /// Starts a frame timing measurement, or stops it and writes its report to `path`.
