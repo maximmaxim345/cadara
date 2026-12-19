@@ -61,7 +61,7 @@ done
 # renderer's items; this also covers comments, shaders, the code both share and the other way.
 viewport=crates/modeling-workspace/src/viewport
 overlay=("$viewport/overlays.rs" "$viewport/overlay_layer.rs" "$viewport/overlay_layer")
-surface=("$viewport/rendering/surface.rs"
+surface=("$viewport/rendering/surface.rs" "$viewport/rendering/normals.rs" "$viewport/rendering/normals.wgsl"
          "$viewport/rendering/rasterizer.rs" "$viewport/rendering/rasterizer"
          "$viewport/rendering/tracer.rs" "$viewport/rendering/tracer")
 shared=("$viewport/rendering/gpu.rs" "$viewport/shader.wgsl")

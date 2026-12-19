@@ -1,0 +1,175 @@
+# States worth shooting for a change to what the view draws, on the models
+# drawing-models.txt saved. Every run starts from a copy of that projects
+# folder, so the models keep their ids and a run of one build matches
+# another (docs/debug-driver.md, Picture comparison):
+#
+#   cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
+#   cargo make shots run --app target/debug/cadara --projects /tmp/shots/models/driver/projects --out /tmp/shots/tip crates/shots/scripts/drawing-states.txt
+#
+# Blank lines end a command file, so the lines between two blank lines
+# reach the app at once. `{out}` is the folder of the run.
+
+resize 1400 900
+wait
+
+# The plate in the Part workspace, its top face selected and its front face hovered.
+# The project list puts the project opened last first, here the models.
+msg openproject:0
+wait
+msg opendoc:0
+wait
+msg view:iso
+msg fit
+wait
+click world 0 0 8
+tick 3
+move world 0 -25 4
+tick 3
+shot {out}/01-part-hover-select.png
+
+# The front top edge hovered.
+msg escape
+move world 0 -25 8
+tick 3
+shot {out}/02-edge-hover.png
+
+# The plate's sketch edited, its dimension shown and the glyph of its right edge hovered.
+msg edit:0
+wait
+tick 3
+move sketch 40 0
+tick 3
+shot {out}/03-sketch-dimension.png
+
+msg cancel
+wait
+tick 3
+msg escape
+tick 3
+
+# A sketch on the top face over the body, a rectangle drawn on it.
+click world 0 0 8
+tick 3
+msg add:sketch
+wait
+tick 3
+msg tool:rect
+tick 3
+click sketch -30 -15
+tick
+click sketch -10 -5
+tick 3
+shot {out}/04-sketch-over-body.png
+
+msg cancel
+wait
+tick 3
+msg escape
+tick 3
+
+# The Fillet preview of the front top edge.
+msg add:fillet
+wait
+tick 3
+click world 0 -25 8
+tick 3
+msg value:3
+wait
+shot {out}/05-fillet-preview.png
+
+msg cancel
+wait
+tick 3
+
+# A Section along YZ through the middle, the top face across the cut selected.
+msg section:yz
+wait
+tick 3
+msg value:offset=0
+wait
+tick 3
+click world -20 0 8
+tick 3
+shot {out}/06-section-selection.png
+
+msg section:cancel
+tick 3
+msg escape
+wait
+tick 3
+
+# A datum plane 20 mm above XY, the pointer on the ground below the panels.
+msg add:datum
+wait
+tick 3
+msg plane:xy
+tick 3
+msg value:offset=20
+wait
+msg accept
+wait
+tick 3
+move 100 800
+tick 3
+shot {out}/07-datum-plane.png
+
+# A phone sized window.
+resize 390 844
+wait
+tick 5
+shot {out}/08-phone.png
+
+resize 1400 900
+wait
+tick 5
+
+# The ray traced view once it stopped refining.
+msg renderer:ray
+wait 30
+shot {out}/09-ray-traced.png
+
+msg renderer:modeling
+tick 3
+
+# The first Assembly, a joint between a hole of each plate in its dialog.
+msg opendoc:1
+wait
+msg view:iso
+msg fit
+wait
+msg add:joint
+wait
+tick 3
+click world 29 10 8
+tick 5
+click world 79 10 8
+tick 5
+shot {out}/10-assembly-joint.png
+
+msg cancel
+wait
+tick 3
+
+# The second Assembly with its interference check run on both plates.
+msg opendoc:2
+wait
+msg view:iso
+msg fit
+wait
+click world -20 0 8
+tick 3
+click world 60 0 8
+tick 3
+msg interference
+wait
+tick 3
+shot {out}/11-interference.png
+
+# The Projects page with the thumbnails of the example project, now listed second.
+msg tab:0
+wait
+msg nav:1
+wait
+msg openproject:1
+wait
+shot {out}/12-projects-page.png

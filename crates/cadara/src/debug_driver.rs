@@ -25,8 +25,12 @@ pub struct DebugDriver {
     pub fingers: std::collections::HashMap<u64, iced::Point>,
     /// When the next line started waiting for background builds to land.
     pub build_wait: Option<iced::time::Instant>,
+    /// How many frames the view had drawn when the next line started waiting.
+    pub wait_frames: Option<u64>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
+    /// Ticks the pending lines still wait after a `tick` line.
+    pub skip_ticks: u32,
 }
 
 impl DebugDriver {
@@ -42,7 +46,9 @@ impl DebugDriver {
             ui: UiInjector::default(),
             fingers: std::collections::HashMap::new(),
             build_wait: None,
+            wait_frames: None,
             landing: false,
+            skip_ticks: 0,
         })
     }
 
@@ -128,13 +134,32 @@ pub fn aim(viewport: &viewport::Viewport, at: iced::Point, exact: Option<Point2D
         });
 }
 
-/// Writes a screenshot as raw RGBA with a tiny dimensions header.
-pub fn write_raw_screenshot(shot: &iced::window::Screenshot, path: &str) {
-    let mut out = Vec::with_capacity(shot.rgba.len() + 8);
-    out.extend_from_slice(&shot.size.width.to_le_bytes());
-    out.extend_from_slice(&shot.size.height.to_le_bytes());
-    out.extend_from_slice(&shot.rgba);
-    if let Err(e) = std::fs::write(path, out) {
+/// Writes a screenshot as a PNG recording `info` and its scale when `path` ends in `.png`,
+/// else as raw RGBA with a tiny dimensions header.
+pub fn write_screenshot(shot: &iced::window::Screenshot, path: &str, info: shots::Info) {
+    let written = if std::path::Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        shots::Shot {
+            width: shot.size.width,
+            height: shot.size.height,
+            rgba: shot.rgba.to_vec(),
+            info: shots::Info {
+                scale: Some(shot.scale_factor),
+                ..info
+            },
+        }
+        .write_png(std::path::Path::new(path))
+        .map_err(|e| e.to_string())
+    } else {
+        let mut out = Vec::with_capacity(shot.rgba.len() + 8);
+        out.extend_from_slice(&shot.size.width.to_le_bytes());
+        out.extend_from_slice(&shot.size.height.to_le_bytes());
+        out.extend_from_slice(&shot.rgba);
+        std::fs::write(path, out).map_err(|e| e.to_string())
+    };
+    if let Err(e) = written {
         log::error!("debug screenshot write failed: {e}");
     }
 }

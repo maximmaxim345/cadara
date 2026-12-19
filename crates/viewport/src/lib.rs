@@ -52,7 +52,17 @@ use iced::widget::shader;
 use project::ProjectView;
 use std::sync::{Arc, Mutex};
 
+#[cfg(debug_driver)]
+pub mod frame_timing;
 mod pipeline;
+
+/// Times `stage` until the end of the scope, where the debug driver is compiled.
+macro_rules! time_stage {
+    ($stage:ident) => {
+        #[cfg(debug_driver)]
+        let _span = frame_timing::Span::start(frame_timing::Stage::$stage);
+    };
+}
 
 /// Object-safe rendering primitive produced by scene graph render nodes.
 ///
@@ -215,6 +225,7 @@ impl Viewport {
             self.bounds(),
             iced::advanced::mouse::Cursor::Available(cursor),
         );
+        time_stage!(Update);
         self.pipeline
             .update(
                 &mut self.state.state.lock().unwrap(),
@@ -245,6 +256,7 @@ impl Viewport {
             cursor,
             now,
         };
+        time_stage!(Update);
         self.pipeline
             .update(
                 &mut self.state.state.lock().unwrap(),
@@ -323,6 +335,7 @@ impl ShaderPrimitive {
     fn primitive(&self) -> &dyn ErasedPrimitive {
         self.primitive
             .get_or_init(|| {
+                time_stage!(Scene);
                 self.pipeline
                     .compute_primitive(
                         &mut self.state.state.lock().unwrap(),
@@ -377,7 +390,15 @@ impl shader::Primitive for ShaderPrimitive {
         bounds: &iced::Rectangle,
         viewport: &shader::Viewport,
     ) {
-        self.primitive().prepare(
+        #[cfg(debug_driver)]
+        frame_timing::begin_frame(|| frame_timing::Target {
+            window: [viewport.physical_width(), viewport.physical_height()],
+            scale_factor: viewport.scale_factor(),
+            bounds: *bounds,
+        });
+        let primitive = self.primitive();
+        time_stage!(Prepare);
+        primitive.prepare(
             device,
             queue,
             pipeline.format,
@@ -394,7 +415,8 @@ impl shader::Primitive for ShaderPrimitive {
         target: &wgpu::TextureView,
         clip_bounds: &iced::Rectangle<u32>,
     ) {
-        self.primitive()
-            .render(encoder, &pipeline.storage, target, clip_bounds);
+        let primitive = self.primitive();
+        time_stage!(Render);
+        primitive.render(encoder, &pipeline.storage, target, clip_bounds);
     }
 }

@@ -949,7 +949,15 @@ impl PartWorkspace {
 
     /// Takes typed text of a pattern number field, previewing it when it evaluates.
     pub(crate) fn pattern_number_input(&self, cx: &mut Cx<'_>, value: PatternValue, text: String) {
-        let parsed = self.parse_field(&cx.read(), Field::SketchPattern(value), &text);
+        // Text the field refuses applies nothing, so the value goes back to the one typing started from.
+        let parsed = self
+            .parse_field(&cx.read(), Field::SketchPattern(value), &text)
+            .or_else(|| {
+                self.pattern_edit
+                    .as_ref()
+                    .filter(|edit| edit.value == value)
+                    .and_then(|edit| value.get(&edit.kind))
+            });
         Self::change_pattern(cx, |edit| {
             edit.texts.insert(value, text);
             if let Some(shown) = parsed {

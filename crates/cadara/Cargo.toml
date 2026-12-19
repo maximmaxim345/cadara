@@ -53,6 +53,7 @@ tracing-subscriber.workspace = true
 iced_runtime.workspace = true             # The test harness drives widget trees headless
 rfd.workspace = true
 trash.workspace = true
+shots.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true

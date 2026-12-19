@@ -1078,8 +1078,8 @@ fn sketch_on_a_moved_top() -> PersistentData {
         .expect("the cube has a top");
     let mut pick = built.names.reference(&top, &built.shape).unwrap();
     assert_eq!(pick.adjacency.len(), 4, "the sides touch the top");
-    // The name of a recreated step is gone, only the neighbors and the fingerprint are left.
-    pick.name.step = Uuid::from_u128(999);
+    // A name its step no longer gives, only the neighbors and the fingerprint are left.
+    pick.name.parents.push(pick.name.clone());
     let mut on_top = rect_sketch(SketchPlane::World(Plane::XY), 300, (0.2, 0.2), (0.4, 0.4));
     on_top.plane = SketchPlane::Face {
         reference: Box::new(pick),

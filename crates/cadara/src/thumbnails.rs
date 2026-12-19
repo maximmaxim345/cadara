@@ -449,6 +449,20 @@ impl App {
         self.thumbnails.submit(Job { view, cache, data });
     }
 
+    /// Whether a thumbnail of a document of the page's project is being rendered.
+    #[cfg(debug_driver)]
+    pub(crate) fn page_thumbnails_rendering(&self) -> bool {
+        let Some(view) = self
+            .home_view
+            .project_path()
+            .and_then(|path| self.project_view_of(path))
+        else {
+            return false;
+        };
+        view.documents()
+            .any(|d| self.thumbnails.running.contains(&d.primary()))
+    }
+
     /// Renders every document of the page's project that has no thumbnail yet.
     pub(crate) fn refresh_missing_thumbnails(&mut self) {
         if let Some(path) = self.home_view.project_path().map(PathBuf::from) {

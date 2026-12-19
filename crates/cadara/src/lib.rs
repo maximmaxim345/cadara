@@ -227,7 +227,7 @@ enum Message {
     Undo,
     Redo,
     #[cfg(debug_driver)]
-    DebugWriteShot(iced::window::Screenshot, String),
+    DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
 
 impl App {
@@ -321,6 +321,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let task = self.handle(message);
+        // The frames drawn after this update show what it left on screen.
+        #[cfg(debug_driver)]
+        viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
@@ -447,8 +450,8 @@ impl App {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
             #[cfg(debug_driver)]
-            Message::DebugWriteShot(shot, path) => {
-                debug_driver::write_raw_screenshot(&shot, &path);
+            Message::DebugWriteShot(shot, path, info) => {
+                debug_driver::write_screenshot(&shot, &path, info);
             }
         }
         iced::Task::none()
