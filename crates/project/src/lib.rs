@@ -186,6 +186,7 @@ mod replay;
 mod replica;
 mod resolve;
 mod saved;
+mod snapshots;
 mod tracked;
 mod user;
 
@@ -417,6 +418,8 @@ pub struct Project {
     history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
     /// The replay of the last view of the whole log, without session and shared data.
     replay: std::sync::Mutex<Option<replay::Replay>>,
+    /// Replay snapshots, which views at any position start from (`snapshots.rs`).
+    snapshots: std::sync::Mutex<snapshots::Snapshots>,
 }
 
 impl Default for Project {
@@ -433,6 +436,7 @@ impl Default for Project {
             uuid: uuid::Uuid::new_v4(),
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
+            snapshots: std::sync::Mutex::default(),
         }
     }
 }
@@ -490,7 +494,9 @@ impl Project {
     /// further gated by the per-op branch visibility check.
     ///
     /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
-    /// when they can't change what it replayed.
+    /// when they can't change what it replayed. Otherwise it replays from the newest snapshot,
+    /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
+    /// start would have applied up to it, so the view always equals a replay from the start.
     ///
     /// # Errors
     /// Returns an error if a required module is not found in the registry.
@@ -509,13 +515,22 @@ impl Project {
         } else {
             None
         };
+        let mut line = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take(branch, self.user, reg);
         let replay = match cached {
             Some(mut replay) if replay.continues(&self.log, branch, reg) => {
-                replay.extend(&self.log, reg, self.user)?;
+                replay.extend(&self.log, reg, self.user, &mut line)?;
                 replay
             }
-            _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of)?,
+            _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of, &mut line)?,
         };
+        self.snapshots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(branch, self.user, line);
         let (mut data, documents, folders) = if latest {
             let state = replay.state.to_view();
             *self
@@ -605,6 +620,7 @@ impl Project {
             uuid: self.uuid,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
+            snapshots: std::sync::Mutex::default(),
         }
     }
 

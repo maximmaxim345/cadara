@@ -5,6 +5,7 @@ use crate::branch::BranchId;
 use crate::document::Document;
 use crate::module_data::{self, ModuleId, ModuleRegistry};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::snapshots::{Key, Line, Trail};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
 use log::error;
@@ -68,18 +69,21 @@ pub struct Replay {
     merges: HashMap<BranchId, Vec<(BranchId, u64)>>,
     /// The modules of the registry, sorted.
     modules: Vec<ModuleId>,
+    /// What this replay applied.
+    trail: Trail,
 }
 
 impl Replay {
-    /// Replays the entries of `log` up to `as_of` that `branch` sees, for the user `viewer`.
+    /// Replays the entries of `log` up to `as_of` that `branch` sees, for the user `viewer`,
+    /// starting from the newest snapshot of `line` it can, and offering it snapshots on the way.
     pub fn full(
         log: &[LogEntry],
         reg: &ModuleRegistry,
         viewer: UserId,
         branch: BranchId,
         as_of: u64,
+        line: &mut Line,
     ) -> Result<Self, ProjectViewError> {
-        let mut state = State::default();
         let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
         let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
 
@@ -110,36 +114,64 @@ impl Replay {
             .collect();
         let merges_idx = resolve::live_merges_index(&live_merges);
 
-        // Third pass: walk in global order, apply active+visible Changes and all visible UserState.
-        for entry in &ordered {
-            let active = active_key.contains(&(entry.lamport, entry.session));
-            if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
-                if !active && matches!(entry.payload, LogPayload::Changes(_)) {
-                    continue;
-                }
-                let op_branch = match session_branch.get(&entry.session) {
-                    Some(b) => *b,
-                    None => continue,
+        // Third pass: active+visible Changes and all visible UserState apply.
+        let keys: Vec<Key> = ordered.iter().map(|e| (e.lamport, e.session)).collect();
+        let applies: Vec<bool> = ordered
+            .iter()
+            .zip(&keys)
+            .map(|(entry, key)| {
+                let applies = match &entry.payload {
+                    LogPayload::Changes(_) => active_key.contains(key),
+                    LogPayload::UserState(_) => true,
+                    _ => false,
                 };
-                if !resolve::op_is_visible(entry.lamport, op_branch, branch, as_of, &merges_idx) {
-                    continue;
-                }
+                applies
+                    && session_branch.get(&entry.session).is_some_and(|op_branch| {
+                        resolve::op_is_visible(
+                            entry.lamport,
+                            *op_branch,
+                            branch,
+                            as_of,
+                            &merges_idx,
+                        )
+                    })
+            })
+            .collect();
+
+        // Walk them in global order from the newest snapshot this walk can start from.
+        if as_of != u64::MAX {
+            line.viewed(ordered.len());
+        }
+        let (start, mut state, mut trail) = line.base(&keys, &applies);
+        for (index, entry) in ordered.iter().enumerate().skip(start) {
+            if let (true, LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
+                (applies[index], &entry.payload)
+            {
+                trail.push(keys[index]);
                 for change in changes {
                     apply_change(change, &mut state, &sessions, viewer, entry.session, reg)?;
                 }
             }
+            // The entries up to `as_of` come first in key order, so this is also the number of
+            // entries of the whole log at or below this one.
+            let count = index + 1;
+            if line.keeps(count, log.len()) {
+                line.offer(keys[index], count, trail.fingerprint(), &state);
+            }
         }
+        line.thin(log.len());
 
         Ok(Self {
             state,
             branch,
             len: log.len(),
-            last: ordered.last().map(|e| (e.lamport, e.session)),
+            last: keys.last().copied(),
             sessions,
             session_branch,
             seen: ordered.iter().map(|e| e.session).collect(),
             merges: merges_idx,
             modules: modules(reg),
+            trail,
         })
     }
 
@@ -175,34 +207,36 @@ impl Replay {
         true
     }
 
-    /// Replays the entries `log` holds past this replay, which [`Replay::continues`] accepts.
+    /// Replays the entries `log` holds past this replay, which [`Replay::continues`] accepts,
+    /// offering `line` snapshots on the way.
     pub fn extend(
         &mut self,
         log: &[LogEntry],
         reg: &ModuleRegistry,
         viewer: UserId,
+        line: &mut Line,
     ) -> Result<(), ProjectViewError> {
-        for entry in &log[self.len..] {
-            self.last = Some((entry.lamport, entry.session));
+        for (index, entry) in log.iter().enumerate().skip(self.len) {
+            let key = (entry.lamport, entry.session);
+            self.last = Some(key);
             self.seen.insert(entry.session);
             match &entry.payload {
                 LogPayload::NewSession { user, branch } => {
                     self.sessions.insert(entry.session, *user);
                     self.session_branch.insert(entry.session, *branch);
                 }
-                LogPayload::Changes(changes) | LogPayload::UserState(changes) => {
-                    let Some(&op_branch) = self.session_branch.get(&entry.session) else {
-                        continue;
-                    };
-                    if !resolve::op_is_visible(
-                        entry.lamport,
-                        op_branch,
-                        self.branch,
-                        u64::MAX,
-                        &self.merges,
-                    ) {
-                        continue;
-                    }
+                LogPayload::Changes(changes) | LogPayload::UserState(changes)
+                    if self.session_branch.get(&entry.session).is_some_and(|b| {
+                        resolve::op_is_visible(
+                            entry.lamport,
+                            *b,
+                            self.branch,
+                            u64::MAX,
+                            &self.merges,
+                        )
+                    }) =>
+                {
+                    self.trail.push(key);
                     for change in changes {
                         apply_change(
                             change,
@@ -216,13 +250,19 @@ impl Replay {
                 }
                 _ => {}
             }
+            let count = index + 1;
+            if line.keeps(count, log.len()) {
+                line.offer(key, count, self.trail.fingerprint(), &self.state);
+            }
         }
         self.len = log.len();
+        line.thin(log.len());
         Ok(())
     }
 }
 
-fn modules(reg: &ModuleRegistry) -> Vec<ModuleId> {
+/// The modules of `reg`, sorted.
+pub fn modules(reg: &ModuleRegistry) -> Vec<ModuleId> {
     let mut modules: Vec<ModuleId> = reg.0.keys().copied().collect();
     modules.sort_unstable();
     modules
