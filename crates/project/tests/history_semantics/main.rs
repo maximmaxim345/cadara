@@ -5,3 +5,14 @@
 mod minimal_test_module;
 mod prototype;
 mod support;
+
+mod between;
+mod concurrency;
+mod conflicts;
+mod duplicate;
+mod frozen;
+mod hostile;
+mod legacy;
+mod random;
+mod sessions;
+mod user_state;
