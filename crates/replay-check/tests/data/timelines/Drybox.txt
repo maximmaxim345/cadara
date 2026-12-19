@@ -1,0 +1,45 @@
+Drybox Part A (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:16  local  ● Rename to Drybox Part A
+     3  +  0:02:01  local  ● Create
+     4  +  0:03:09  local  ● Create
+     5  +  0:05:11  local  ● Create
+     6  +  0:05:29  local  ● Delete
+     7  +  0:06:38  local  ● Move dimension
+     8  +  0:06:57  local  ● Create
+     9  +  0:07:12  local  ● Set dimension
+    10  +  0:07:16  local  ● Delete
+    11  +  0:11:16  local  ● Create
+    12  +  0:11:43  local  ● Create
+    13  +  0:17:56  local  ● Create
+    14  +  0:18:05  local  ● Create
+    15  +  0:19:12  local  ● Set extent
+    16  +  0:21:00  local  ● Create
+    17  +  0:22:43  local  ● Create
+    18  +  0:23:50  local  ● Set distance
+    19  +  0:27:35  local  ● Create
+    21  +  0:32:40  local  ● Suppress
+    23  +  0:34:02  local  ● Set dimension  (undone)
+    24  +  0:34:12  local  ● Undo set dimension
+    25  +  0:34:28  local  ● Set dimension
+    26  +  0:34:51  local  ● Set dimension
+    28  +  0:35:59  local  ● Set dimension
+    29  +  0:36:33  local  ● Set dimension
+    30  +  1:07:15  local  ● Create
+    31  +  1:07:24  local  ● Unsuppress
+    32  +  1:07:44  local  ● Set extent
+    33  +  1:25:15  local  ● Create
+    34  +  1:25:46  local  ● Add constraint
+    35  +  1:26:03  local  ● Create
+    36  +  1:27:11  local  ● Create
+    37  +  1:27:37  local  ● Create
+    38  +  1:32:24  local  ● Create
+    40  +  1:42:41  local  ● Create
+    41  +  1:43:15  local  ● Create
+    42  +  1:44:31  local  ● Create
+    43  +  1:45:08  local  ● Create
+    44  +  1:46:37  local  ● Create
+    45  +  1:46:54  local  ● Create
+    46  +  1:48:30  local  ● Create
+    47  +  1:49:12  local  ● Create
+    48  +  1:50:02  local  ● Set extent

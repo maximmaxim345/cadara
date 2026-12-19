@@ -1,14 +1,19 @@
 //! The history of each baseline project of `crates/cadara/tests/data/baselines` describes
-//! its entries as recorded natively in `data/history/<name>.txt`, on every platform and on the
-//! web.
+//! its entries as recorded natively in `data/history/<name>.txt`, and shows for each document
+//! the timeline recorded in `data/timelines/<name>.txt`, on every platform and on the web.
 //!
-//! A line is an entry in log order: its position, the time since the first entry by the
-//! entry's own clock, the user, the label, the documents holding what it changed, whether it
-//! is undone, and the position an Undo or a Redo reached. A native run with `CADARA_RECORD=1`
+//! A line of `history` is an entry in log order: its position, the time since the first
+//! entry by the entry's own clock, the user, the label, the documents holding what it
+//! changed, whether it is undone, and the position an Undo or a Redo reached. A line of
+//! `timelines` is a mark: its position and time, the user, a filled dot for a direct change,
+//! a hollow one for a component's and a diamond for a merge that brought neither, the label,
+//! the documents of a component's change (`inline` for data beside the document's primary
+//! data), whether it is undone, and the merge that brought it from another branch. A native
+//! run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test history`) writes the records
 //! and then fails, so a recording run never passes.
 
-use project::{EntryKind, History, ModuleRegistry, Project, ProjectView};
+use project::{EntryKind, History, ModuleRegistry, Project, ProjectView, Relation};
 use std::fmt::Write;
 use std::io::Read;
 use std::time::UNIX_EPOCH;
@@ -84,7 +89,69 @@ fn entries(history: &History, view: &ProjectView) -> String {
     out
 }
 
-fn check(name: &str, archive: &[u8], recorded: &str) {
+/// Each document's marks, one per line.
+fn timelines(history: &History, view: &ProjectView) -> String {
+    let start = history.entries().first().map_or(0, |e| millis(e.time));
+    let mut documents: Vec<_> = view.documents().collect();
+    documents.sort_by_key(|d| (d.name().into_owned(), d.id));
+    let assembly = project::ModuleId::from_module::<assembly_module::AssemblyModule>();
+    let mut out = String::new();
+    for document in documents {
+        let kind = if view.module_of(document.primary()) == Some(assembly) {
+            "Assembly"
+        } else {
+            "Part"
+        };
+        writeln!(out, "{} ({kind})", document.name()).expect("writes to a string");
+        for mark in history.marks(document.primary()) {
+            let entry = history.entry(mark.position).expect("marks are positions");
+            let since = millis(entry.time).saturating_sub(start) / 1000;
+            let dot = match mark.relation {
+                Relation::Direct => '●',
+                Relation::Component => '○',
+                Relation::Other => '◇',
+            };
+            let undone = match entry.kind {
+                EntryKind::Edit { undone: true, .. } | EntryKind::Merge { undone: true, .. } => {
+                    "  (undone)"
+                }
+                _ => "",
+            };
+            let user = if entry.user == Some(project::UserId::local()) {
+                "local"
+            } else {
+                "other"
+            };
+            let names: Vec<String> = entry
+                .documents
+                .iter()
+                .filter_map(|d| match view.open_document(*d) {
+                    _ if *d == document.id => Some("inline".to_owned()),
+                    found => found.map(|d| d.name().into_owned()),
+                })
+                .collect();
+            let source = if names.is_empty() || mark.relation == Relation::Direct {
+                String::new()
+            } else {
+                format!("  [{}]", names.join(", "))
+            };
+            let via = mark.via.map_or_else(String::new, |m| format!("  via {m}"));
+            writeln!(
+                out,
+                "  {:>4}  +{:>3}:{:02}:{:02}  {user}  {dot} {}{source}{undone}{via}",
+                mark.position,
+                since / 3600,
+                since / 60 % 60,
+                since % 60,
+                entry.label,
+            )
+            .expect("writes to a string");
+        }
+    }
+    out
+}
+
+fn check(name: &str, archive: &[u8], recorded: &str, timeline: &str) {
     let reg = modules::registry();
     let project = load(archive, &reg);
     let history = project.history(&reg).expect("the baseline replays");
@@ -106,18 +173,22 @@ fn check(name: &str, archive: &[u8], recorded: &str) {
         assert!(entries[..end].iter().all(|e| e.time <= entry.time));
     }
     let now = entries(&history, &view);
+    let marks = timelines(&history, &view);
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var_os("CADARA_RECORD").is_some_and(|v| v == "1") {
-        let path = format!(
-            "{}/tests/data/history/{name}.txt",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::write(path, now).expect("the record is writable");
+        for (dir, text) in [("history", &now), ("timelines", &marks)] {
+            let path = format!("{}/tests/data/{dir}/{name}.txt", env!("CARGO_MANIFEST_DIR"));
+            std::fs::write(path, text).expect("the record is writable");
+        }
         panic!("Wrote {name}.txt, run again without CADARA_RECORD to check it.");
     }
     assert_eq!(
         now, recorded,
         "{name} describes its history differently than recorded"
+    );
+    assert_eq!(
+        marks, timeline,
+        "{name} shows its timelines differently than recorded"
     );
 }
 
@@ -137,6 +208,12 @@ macro_rules! baselines {
                     include_str!(concat!(
                         env!("CARGO_MANIFEST_DIR"),
                         "/tests/data/history/",
+                        $name,
+                        ".txt"
+                    )),
+                    include_str!(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/tests/data/timelines/",
                         $name,
                         ".txt"
                     )),
