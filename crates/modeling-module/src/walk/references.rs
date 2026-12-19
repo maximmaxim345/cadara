@@ -196,12 +196,15 @@ pub(super) fn choose_regions(
                 }
                 continue;
             }
-            // A removed copy is gone, never repaired onto the region that now covers its probe.
+            // A removed copy is gone, never repaired onto the region that now covers its probe, unless it was a side of a copied polygon.
             let lost = r
                 .key
                 .boundary
                 .iter()
-                .any(|k| sketch.entities.iter().all(|(id, _)| *id != k.entity));
+                .any(|k| sketch.entities.iter().all(|(id, _)| *id != k.entity))
+                && sketch
+                    .following_polygon(&r.key, regions.iter().map(|reg| &reg.key))
+                    .is_none();
             if lost {
                 // An instance a followed pattern no longer makes: the rest of its family covers it.
                 let dropped = follows
