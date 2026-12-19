@@ -91,8 +91,9 @@ build on attachments too.
   kept, a corrupt one is replaced. In the browser file writes reach
   `IndexedDB` only once every blob written before them is stored, so a
   failed blob keeps the last saved project file and is retried.
-- Export: `Name.cadara` is always a zip (deflate) holding `project.json`
-  and `attachments/<hash>`, also for a project without attachments, so
+- Export: `Name.cadara` is always a zip holding `project.log` (stored, it
+  is deflated already) and `attachments/<hash>` (deflated), also for a
+  project without attachments, so
   export has one format. STEP text compresses well, and the archive opens
   with any zip tool. Import accepts that zip, or a plain project file copied
   out of a projects root, and stores its blobs. In the browser, Export
