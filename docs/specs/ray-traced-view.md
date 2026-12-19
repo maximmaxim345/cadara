@@ -7,6 +7,11 @@ the camera or keep editing as usual. Once the view holds still, reflections
 and soft shadows get cleaner over the next frames. Refinement stops on its
 own. Choose **Modeling** to return to the ordinary shaded view.
 
+While the view shows no faces, as in an empty Assembly, with every part
+hidden or while the first step of a Part is edited, Modeling stays visible
+and the menu says there is nothing to trace. Tracing starts once a face
+shows.
+
 ## What changes in the view
 
 - **Studio floor** starts on. A neutral backdrop and a floor under the
