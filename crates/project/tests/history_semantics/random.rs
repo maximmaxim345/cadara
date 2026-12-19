@@ -163,7 +163,7 @@ fn old_start(rng: &mut Rng) -> Vec<Peer> {
 
 /// Peers of a project whose log was still empty when it was copied: A created it, B is a copy of
 /// the file, C joined before the first edit. Each writes its first entries before they meet,
-/// some of them creating branches.
+/// some of them using the library and creating branches.
 fn empty_start(rng: &mut Rng) -> Vec<Peer> {
     let a = Peer::new("A");
     let b = a.copy_project("B");
@@ -174,14 +174,46 @@ fn empty_start(rng: &mut Rng) -> Vec<Peer> {
         if i > 0 && rng.chance(50) {
             p.create_part(&format!("{PART}{i}"), &format!("{E1}{i}"));
         }
+        let part = if i == 0 {
+            E1.to_string()
+        } else {
+            format!("{E1}{i}")
+        };
+        if rng.chance(60) && p.state(MAIN).data.contains_key(&part) {
+            let (m, d) = [("Steel", 7850), ("PLA", 1240)][rng.below(2)];
+            p.use_material(&part, m, d);
+        }
         if rng.chance(60) {
             open(p, BRANCHES[1 + rng.below(BRANCHES.len() - 1)]);
         }
         if rng.chance(30) {
-            p.user_state(E1, "camera", Value::Num(1));
+            let list = p.branch_list();
+            p.user_state(&list, "open branch", Value::Text(p.branch().to_string()));
         }
     }
     peers
+}
+
+/// A copy of a project under the new id Q, made after its log recorded the root, with two guests
+/// joining it: one writes before receiving anything, one after part of the copy's entries.
+fn copy_with_guests(rng: &mut Rng) -> Vec<Peer> {
+    let (mut a, _, _) = three_peers();
+    if rng.chance(50) {
+        a.use_material(E1, "Steel", 7850);
+    }
+    let host = a.as_new_project("Q", "Q");
+    let mut early = Peer::join("G", &host);
+    early.create_part("Plate", "eg");
+    early.use_material("eg", "PLA", 1240);
+    if rng.chance(50) {
+        early.save_view("Plate", "top", Value::Num(1));
+    }
+    let mut late = Peer::join("H", &host);
+    let mut entries = host.entries();
+    rng.shuffle(&mut entries);
+    entries.retain(|_| !rng.chance(30));
+    late.receive(&entries);
+    vec![host, early, late]
 }
 
 /// Entries a faulty writer could send: a clock below its history, an entry naming it, and a
@@ -386,7 +418,22 @@ fn step(
                     .expect("an item of the open branch as it shows now");
             }
         }
-        16 => peers[i].reopen(),
+        16 => match rng.below(4) {
+            0 | 1 => peers[i].reopen(),
+            2 => {
+                let (m, d) = [("Steel", 7850), ("PLA", 1240)][rng.below(2)];
+                if peers[i].state(&branch).data.contains_key(E1) {
+                    peers[i].use_material(E1, m, d);
+                }
+            }
+            _ => {
+                let docs: Vec<String> = peers[i].state(&branch).documents.keys().cloned().collect();
+                if !docs.is_empty() {
+                    let doc = docs[rng.below(docs.len())].clone();
+                    peers[i].save_view(&doc, ["top", "front"][rng.below(2)], Value::Num(n as i64));
+                }
+            }
+        },
         17 => {
             if peers[i].state(&branch).documents.contains_key(PART) {
                 let doc = format!("copy{n}");
@@ -511,9 +558,14 @@ fn run(seed: u64, counts: &mut Counts, between: &mut Option<Checks>) {
     } else if start < 7 {
         *counts.entry("empty logs copied").or_default() += 1;
         empty_start(&mut rng)
-    } else {
+    } else if start < 9 {
         let (a, b, c) = three_peers();
         vec![a, b, c]
+    } else {
+        *counts
+            .entry("copies under a new id with guests")
+            .or_default() += 1;
+        copy_with_guests(&mut rng)
     };
     let mut reviews = vec![None, None, None];
     let mut shown_list = Vec::new();
@@ -616,7 +668,67 @@ fn run(seed: u64, counts: &mut Counts, between: &mut Option<Checks>) {
             }
         }
     }
+    one_root(a, counts);
     count(log, counts);
+}
+
+/// Every branch shows one library and one branch list, which names every branch a session was
+/// opened on.
+fn one_root(p: &Peer, counts: &mut Counts) {
+    let list = p.branch_list();
+    let mut on = std::collections::BTreeSet::new();
+    for e in p.log().entries() {
+        if let Payload::NewSession { branch, .. } = &e.payload {
+            if branch != MAIN {
+                on.insert(branch.clone());
+            }
+        }
+    }
+    for b in p.shown_branches() {
+        let state = p.state(&b);
+        for (purpose, module) in [
+            ("material library", "materials"),
+            ("branch list", "branches"),
+        ] {
+            let n = state
+                .data
+                .values()
+                .filter(|d| d.purpose.as_deref() == Some(purpose) || d.module == module)
+                .count();
+            assert!(n <= 1, "{n} data serving {purpose} on {b}");
+        }
+        for doc in state.documents.keys() {
+            let setups: Vec<&String> = state
+                .data
+                .iter()
+                .filter(|(_, d)| {
+                    d.purpose.as_deref() == Some("render setup") && d.owner.as_ref() == Some(doc)
+                })
+                .map(|(id, _)| id)
+                .collect();
+            assert!(setups.len() <= 1, "{setups:?} serve {doc} on {b}");
+            if !setups.is_empty() {
+                assert_eq!(setups, vec![&p.render_setup(doc)], "{doc} on {b}");
+                *counts.entry("render setups checked").or_default() += 1;
+            }
+        }
+        if !on.is_empty() {
+            let named: std::collections::BTreeSet<String> =
+                state.data[&list].fields.keys().cloned().collect();
+            assert!(on.is_subset(&named), "{on:?} not all in {named:?} on {b}");
+        }
+    }
+    if !on.is_empty() {
+        *counts.entry("branches checked in the list").or_default() += 1;
+    }
+    let roots = p
+        .log()
+        .entries()
+        .filter(|e| matches!(e.payload, Payload::NewSession { root: Some(_), .. }))
+        .count();
+    if roots > 1 {
+        *counts.entry("roots recorded apart").or_default() += 1;
+    }
 }
 
 fn run_seeds(default: u64, between: bool) {
@@ -678,6 +790,10 @@ fn run_seeds(default: u64, between: bool) {
             ("pins and copies checked", 60),
             ("empty logs copied", 20),
             ("forged entries", 30),
+            ("roots recorded apart", 20),
+            ("branches checked in the list", 60),
+            ("render setups checked", 30),
+            ("copies under a new id with guests", 8),
         ];
         for (k, percent) in floors {
             let got = seeds_with.get(k).copied().unwrap_or(0) * 100 / seeds.len();
