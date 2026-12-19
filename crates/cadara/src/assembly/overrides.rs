@@ -216,14 +216,7 @@ impl AssemblyWorkspace {
         let overridden = overridden(part, &instance.overrides);
         let scope = overridden.scoped(&outer);
         let units = part.units();
-        // The failure line shares the heading's slot, so the fields keep their places and their focus.
-        let heading = column![text("Parameters").size(icara::theme::TEXT_SMALL)]
-            .push(
-                self.override_failure(cx, instance)
-                    .map(|failure| icara::status_block(vec![icara::StatusLine::error(failure)])),
-            )
-            .spacing(4);
-        let mut fields = column![heading].spacing(4);
+        let mut fields = column![text("Parameters").size(icara::theme::TEXT_SMALL)].spacing(4);
         for parameter in part.parameters().iter() {
             let id = parameter.id;
             let stored = instance.overrides.get(&id);
