@@ -352,7 +352,7 @@ impl AssemblyWorkspace {
             DraftMessage::Accept => self.accept_draft(cx),
             DraftMessage::Cancel => self.cancel_keeping(cx),
             DraftMessage::Number(number, text) => {
-                self.typed_number = Some(number);
+                self.note_typing(&cx.read(), number);
                 self.type_number(cx, number, text);
             }
             DraftMessage::Suggest(number, suggestion) => {

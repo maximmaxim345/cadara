@@ -666,3 +666,48 @@ fn esc_in_the_joint_offset_box_puts_the_offset_back_and_keeps_its_undo_step() {
         dump_line(&assembly, "debug dump assembly:")
     );
 }
+
+#[test]
+fn a_refused_value_in_the_joint_offset_box_previews_the_offset_from_before_typing() {
+    let mut assembly = joint();
+    type_into_offset_arrow_box(&mut assembly, "5q");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+}
+
+/// Clicks the Joint dialog's Offset field, empties it and types `text`.
+fn type_into_offset_field(assembly: &mut WorkspaceHarness, text: &str) {
+    let field = assembly
+        .ui_field("assembly-number-Offset")
+        .expect("the Joint dialog shows its Offset field");
+    assembly.ui_click(field.center());
+    assembly.ui_key("Backspace");
+    assembly.ui_type(text);
+}
+
+#[test]
+fn a_refused_value_in_the_joint_offset_field_previews_the_offset_from_before_typing() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "5q");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+    let reading = dump_line(&assembly, "debug dump offset box:");
+    assert!(
+        reading.contains(", 0.0))"),
+        "the box reads the kept offset: {reading}"
+    );
+}
+
+#[test]
+fn a_refused_value_typed_again_into_the_joint_offset_field_previews_the_kept_offset() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "5q");
+    assembly.ui_key("Tab");
+
+    type_into_offset_field(&mut assembly, "8x");
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+    assembly.ui_key("Escape");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+}
+

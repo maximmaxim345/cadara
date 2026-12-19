@@ -341,17 +341,23 @@ pub const fn axis_color(index: usize) -> iced::Color {
 impl AssemblyWorkspace {
     /// The text a number field shows: what was typed, else the draft's expression or value.
     pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
-        self.numbers.get(&number).cloned().unwrap_or_else(|| {
-            Self::draft(cx).map_or_default(|d| {
-                number.expression(&d.draft.item).map_or_else(
-                    || {
-                        number.get(&d.draft.item).map_or_default(|v| {
-                            crate::ui::numbers::value_text(UNITS, number.unit(), v)
-                        })
-                    },
-                    |e| e.text.clone(),
-                )
-            })
+        self.numbers
+            .get(&number)
+            .cloned()
+            .unwrap_or_else(|| Self::held_text(cx, number))
+    }
+
+    /// The text of what the draft holds for `number`, its expression or its value.
+    fn held_text(cx: &ViewCx<'_>, number: Number) -> String {
+        Self::draft(cx).map_or_default(|d| {
+            number.expression(&d.draft.item).map_or_else(
+                || {
+                    number
+                        .get(&d.draft.item)
+                        .map_or_default(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
+                },
+                |e| e.text.clone(),
+            )
         })
     }
 
@@ -391,6 +397,7 @@ impl AssemblyWorkspace {
         }
         self.numbers.insert(number, text);
         let Some(typed) = typed else {
+            self.put_back_typed(cx, batch, number);
             return;
         };
         if holds(&item, number, typed, expression.as_ref()) {
@@ -417,6 +424,42 @@ impl AssemblyWorkspace {
             }
         }
         self.edit_draft(cx, Some(batch), edits);
+    }
+
+    /// Notes typing into `number`, keeping the text of what the draft holds when typing into it starts.
+    pub(crate) fn note_typing(&mut self, cx: &ViewCx<'_>, number: Number) {
+        if self.typed_number != Some(number) {
+            self.typed_from = Some(Self::held_text(cx, number));
+        }
+        self.typed_number = Some(number);
+    }
+
+    /// Text `number` refuses applies nothing, so the draft gets back the value it held when typing started, in `batch`.
+    fn put_back_typed(&mut self, cx: &mut Cx<'_>, batch: Batch, number: Number) {
+        let Some(original) = self
+            .typed_from
+            .clone()
+            .filter(|_| self.typed_number == Some(number))
+        else {
+            return;
+        };
+        let takes = Self::draft(&cx.read()).is_some_and(|d| {
+            value(
+                &d.draft.item,
+                number,
+                &original,
+                Self::assembly(&cx.read()).parameters(),
+            )
+            .is_ok()
+        });
+        if !takes {
+            return;
+        }
+        let refused = self.numbers.get(&number).cloned();
+        self.type_number_in(cx, batch, number, original);
+        if let Some(refused) = refused {
+            self.numbers.insert(number, refused);
+        }
     }
 
     /// Applies, as one undo step, the typed text of the open dialog's numbers that their fields
@@ -614,7 +657,7 @@ impl AssemblyWorkspace {
             _ => text,
         };
         self.focused_number = Some(number);
-        self.typed_number = Some(number);
+        self.note_typing(&cx.read(), number);
         self.type_number(cx, number, text);
         cx.request(workspace::Request::ShowDialogInputs);
         let id = field_id(number);
