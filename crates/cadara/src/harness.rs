@@ -581,6 +581,23 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Moves the pointer to the window point `at` and presses the left button there, like
+    /// `uimove X Y` then `uipress`.
+    pub fn ui_press(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
+        self.ui_event(&iced::Event::Mouse(Event::ButtonPressed(Button::Left)));
+        self.settle();
+    }
+
+    /// Lets go of the left button where the pointer is, like `uirelease`.
+    pub fn ui_release(&mut self) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        )));
+        self.settle();
+    }
+
     /// Drags from the window point `from` to `to` through the workspace's layers and dialog in
     /// steps, like `uimove`, `uipress`, `uimove` lines and `uirelease` split over frames.
     pub fn ui_drag(&mut self, from: iced::Point, to: iced::Point) {
@@ -658,6 +675,31 @@ impl WorkspaceHarness {
     /// The bounds of every text field on the page, in the order the page holds them.
     pub fn ui_fields(&mut self) -> Vec<iced::Rectangle> {
         self.find_fields(None)
+    }
+
+    /// The text of every text field on the page, in the order the page holds them.
+    pub fn ui_field_texts(&mut self) -> Vec<String> {
+        struct Read(Vec<String>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.0.push(state.text().to_owned());
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
     }
 
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
