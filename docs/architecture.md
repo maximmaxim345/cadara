@@ -1863,29 +1863,51 @@ modeling view's `RenderNode` builds every frame and hands the renderer in
 A renderer draws every occurrence's source mesh (or its run of the world
 mesh), each body in its slot of `Scene::materials`, clipped by
 `Scene::clip` with caps, seen through `Scene::view` at its own aspect, and
-restarts accumulated work when `Scene::revision` changes. To keep modeling
+starts accumulated work over when what it draws changes. `Scene::revision`
+fingerprints the world mesh, materials, clip and view for that, but nothing
+reads it yet: the tracer compares the world mesh id (`Geometry::id`), the
+materials, the clip, the view and viewport and its own finish and studio,
+which a `Scene` leaves out (`tracer.rs`, `tracer/rays.rs`). To keep modeling
 working it writes a `scene::depth::DepthImage` of the visible surface by
 the convention of `scene::depth`, which the overlay layer draws against.
 In the modeling view a renderer implements `Surface`
-(`viewport/rendering/surface.rs`). `RenderPipeline::update` prepares
-resources, including any earlier queue submissions. `Surface::encode`
+(`viewport/rendering/surface.rs`) to draw. `Surface` has no update: each
+renderer has its own, which `RenderPipeline::update` calls by name,
+`Rasterizer::update` with the scene and the frame and `Tracer::update` also
+with the rasterizer and the tab's `Appearance`. The tracer submits its
+queue work there. `Surface::encode`
 runs any extra passes on the drawing encoder. `Surface::draw` draws into
 the pass the overlay layer draws in next, with the depth cleared to 1.
 The contract in `Surface` specifies the color format, `Depth32Float`, one
 sample, the viewport offset, the background and how close the depth must
 come to the rasterizer's for tints and lines to show without speckles.
 The tracer requests another frame with `appearance::refine` while it
-needs one. The overlay layer
-reads of the surface stage only that depth, of the scene only
-`Scene::view` and `Scene::clip` (`OverlayInput`, `viewport/overlays.rs`),
-and the view state's camera for what a `View` leaves out, so it draws over
-any surface stage unchanged. The overlay layer lives outside `rendering`,
+needs one.
+The tracer is built on the rasterizer, not beside it. The rasterizer
+updates every frame, also while the tracer draws, and draws while the
+tracer prepares or cannot trace the view. The tracer's visibility pass
+uses the rasterizer's pipeline layout (`Rasterizer::visibility_pipeline`),
+mesh buffers with their shading normals (`Rasterizer::draw_visible`) and
+`FrontDepth` caps (through the rasterizer's `Surface::encode`), and one
+module glued from `viewport/shader.wgsl`, `rendering/normals.wgsl`,
+`rasterizer/faces.wgsl` and `tracer/visible.wgsl` (`tracer/passes.rs`). A change to those buffers or to
+`FaceVertexOutput` therefore reaches the tracer. A further renderer is
+another field of `RenderPipeline`, a choice in `Appearance` and a branch in
+`RenderPipeline::update` and `render`.
+The overlay layer reads of the surface stage that depth and, through the
+view state's `Appearance`, the status the tracer writes there: in a traced
+view with Edges and grid off it leaves out the model's ordinary edges and
+the ground grid (`Appearance::show_guides`, `overlay_layer.rs`). Of the
+scene it reads only `Scene::view` and `Scene::clip` (`OverlayInput`,
+`viewport/overlays.rs`), and the view state's camera for what a `View`
+leaves out. The overlay layer lives outside `rendering`,
 so Rust privacy keeps it from naming the rasterizer, `Surface` and their
 buffers. `RenderPipeline` (`rendering.rs`) is the one place both meet, and
 hands the overlay layer only an `OverlayInput`, the frame and the pass.
 `ci/check-layers.sh` also fails when either renderer names the overlay
 layer, or the code both share (`rendering/gpu.rs`, `viewport/shader.wgsl`)
-names either side, which privacy cannot catch. On screen the render output is still an `ErasedPrimitive`
+names either side, which privacy cannot catch. It does not see the read of
+the tracer's status, which goes through `appearance`. On screen the render output is still an `ErasedPrimitive`
 (`crates/viewport/src/lib.rs`) that iced's shader widget prepares and draws
 with wgpu (`ShaderPrimitive`).
 
