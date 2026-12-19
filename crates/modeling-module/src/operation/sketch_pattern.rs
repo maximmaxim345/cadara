@@ -588,7 +588,7 @@ impl Sketch {
     }
 
     /// Lets each offset holding every side of polygon `id` with `before` sides hold all `after` of them, on the side its first side has.
-    pub(crate) fn offset_polygon_sides(&mut self, id: Uuid, before: u32, after: u32) {
+    pub(crate) fn follow_polygon_sides(&mut self, id: Uuid, before: u32, after: u32) {
         let side = |k| polygon_part(id, PolygonPart::Side(k));
         let old: Vec<Uuid> = (0..before).map(side).collect();
         let new: Vec<Uuid> = (0..after).map(side).collect();

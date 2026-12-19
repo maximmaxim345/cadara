@@ -262,7 +262,7 @@ impl Sketch {
             return;
         };
         if before.sides != polygon.sides {
-            self.offset_polygon_sides(id, before.sides, polygon.sides);
+            self.follow_polygon_sides(id, before.sides, polygon.sides);
         }
         let generated: HashSet<Uuid> = polygon.parts(id).into_iter().map(|(i, _)| i).collect();
         let dead: HashSet<Uuid> = before
