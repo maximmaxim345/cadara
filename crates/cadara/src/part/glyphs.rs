@@ -352,11 +352,7 @@ impl PartWorkspace {
             if !visible {
                 continue;
             }
-            let names: Vec<String> = pattern
-                .sources
-                .iter()
-                .map(|s| element_name(sketch, SketchPick::Entity(*s)))
-                .collect();
+            let names = crate::part::sketch_patterns::source_names(sketch, pattern);
             let layout = match &pattern.kind {
                 PatternKind::Mirror { .. } => String::new(),
                 PatternKind::Linear { first, second } => second.as_ref().map_or_else(

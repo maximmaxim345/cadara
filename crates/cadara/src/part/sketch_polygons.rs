@@ -5,6 +5,7 @@ use workspace::Read;
 
 use crate::part::numbers::Field;
 use modeling_module::operation::sketch::{Sketch, SketchChange};
+use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::{PolygonFit, PolygonPart, DEFAULT_SIDES};
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::session_data::{PolygonDraft, SessionChange, SketchTool};
@@ -122,14 +123,18 @@ impl PartWorkspace {
         }
     }
 
-    pub(crate) fn update_sketch_polygon(&self, cx: &mut Cx<'_>, message: PolygonMessage) {
+    pub(crate) fn update_sketch_polygon(&mut self, cx: &mut Cx<'_>, message: PolygonMessage) {
         match message {
             PolygonMessage::Edit(id) => Self::edit_polygon(cx, id),
             PolygonMessage::Fit(fit) => Self::change_polygon(cx, |edit| edit.polygon.fit = fit),
             PolygonMessage::TakeControl => self.take_control(cx),
             PolygonMessage::Accept => {
                 if self.polygon_blocker(&cx.read()).is_none() {
+                    let dropped = Self::polygon_pattern_drops(&cx.read());
                     Self::close_polygon_dialog(cx);
+                    if !dropped.is_empty() {
+                        self.notify(dropped.join(" "));
+                    }
                 }
             }
             PolygonMessage::Cancel => {
@@ -279,31 +284,78 @@ impl PartWorkspace {
             .then_some("This would over define the sketch.")
     }
 
-    /// What the dialog's side count takes away with the sides and corners it drops, `None` when nothing.
-    fn polygon_drops(cx: &ViewCx<'_>) -> Option<String> {
+    /// The sketch the open polygon dialog started from, while its preview changed it.
+    fn polygon_opened<'v>(cx: &ViewCx<'v>) -> Option<(&'v PolygonDraft, &'v Sketch)> {
         let edit = Self::polygon_draft(cx)?;
         edit.preview_from?;
         let opened = Self::draft(cx)?.history.get(edit.history)?;
-        let ModelingOperation::Sketch(opened) = &opened.snapshot.operation else {
-            return None;
+        match &opened.snapshot.operation {
+            ModelingOperation::Sketch(opened) => Some((edit, opened)),
+            _ => None,
+        }
+    }
+
+    /// The patterns the dialog's side count removes with the line, direction or center it drops, one sentence each.
+    fn polygon_pattern_drops(cx: &ViewCx<'_>) -> Vec<String> {
+        let (Some((edit, opened)), Some((_, now))) =
+            (Self::polygon_opened(cx), Self::active_sketch(cx))
+        else {
+            return Vec::new();
         };
+        let gone = |line: Uuid| now.entity(line).is_none();
+        opened
+            .patterns
+            .iter()
+            .filter(|(id, _)| now.pattern(*id).is_none())
+            .map(|(id, pattern)| {
+                let name = crate::part::sketch_patterns::pattern_name(opened, *id, &pattern.kind);
+                let what = match &pattern.kind {
+                    PatternKind::Mirror { axis } if gone(*axis) => Some("mirror line is a side"),
+                    PatternKind::Linear { first, .. } if gone(first.direction) => {
+                        Some("direction is a side")
+                    }
+                    PatternKind::Linear {
+                        second: Some(row), ..
+                    } if gone(row.direction) => Some("second direction is a side"),
+                    PatternKind::Circular { center, .. }
+                        if now.point_position(*center).is_none() =>
+                    {
+                        Some("center is a corner")
+                    }
+                    _ => None,
+                };
+                let sides = edit.polygon.sides;
+                what.map_or_else(
+                    || format!("{sides} sides removes {name} with the sides it drops."),
+                    |what| format!("{sides} sides removes {name}, whose {what} it drops."),
+                )
+            })
+            .collect()
+    }
+
+    /// What the dialog's side count takes away with the sides and corners it drops, `None` when nothing.
+    fn polygon_drops(cx: &ViewCx<'_>) -> Option<String> {
+        let (edit, opened) = Self::polygon_opened(cx)?;
         let (step, now) = Self::active_sketch(cx)?;
+        let mut lines = Self::polygon_pattern_drops(cx);
         let mut names: Vec<String> = opened
             .constraints
             .iter()
             .filter(|(id, _)| now.constraints.iter().all(|(i, _)| i != id))
             .map(|(id, _)| Self::conflict_name(cx, step, opened, *id))
             .collect();
-        let last = names.pop()?;
-        let names = if names.is_empty() {
-            last
-        } else {
-            format!("{} and {last}", names.join(", "))
-        };
-        Some(format!(
-            "{} sides removes {names} with the sides it drops.",
-            edit.polygon.sides
-        ))
+        if let Some(last) = names.pop() {
+            let names = if names.is_empty() {
+                last
+            } else {
+                format!("{} and {last}", names.join(", "))
+            };
+            lines.push(format!(
+                "{} sides removes {names} with the sides it drops.",
+                edit.polygon.sides
+            ));
+        }
+        (!lines.is_empty()).then(|| lines.join(" "))
     }
 
     /// Remembers what Sides held before typing into it, unless typing into it already started.
@@ -443,11 +495,12 @@ impl PartWorkspace {
             .collect();
         let dialog = Self::polygon_draft(cx).map(|e| {
             format!(
-                "dialog sides={} fit={:?} text={:?} blocker={:?}",
+                "dialog sides={} fit={:?} text={:?} blocker={:?} drops={:?}",
                 e.polygon.sides,
                 e.polygon.fit,
                 e.sides_text,
-                self.polygon_blocker(cx)
+                self.polygon_blocker(cx),
+                Self::polygon_drops(cx)
             )
         });
         format!(

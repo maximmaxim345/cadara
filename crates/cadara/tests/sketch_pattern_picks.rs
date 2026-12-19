@@ -1,10 +1,9 @@
-//! Picks the sketch pattern dialog refuses say why: a polygon clicked into Curves, its region
-//! and its sides selected before the dialog opens.
+//! A polygon picked into the Curves of a sketch pattern dialog goes in whole, as one polygon:
+//! clicked on a side or inside, in a region it bounds, selected before the dialog opens or in a
+//! box.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-
-const REFUSED: &str = "Polygon 1 can't be copied.";
 
 /// A Part sketching a hexagon of 20 mm radius on the origin and a line beside it, in Select.
 fn hexagon() -> WorkspaceHarness {
@@ -21,61 +20,66 @@ fn hexagon() -> WorkspaceHarness {
     part
 }
 
-/// The `debug dump patterns:` line, with the open dialog's field and curve count.
+/// The `debug dump patterns:` line, with the open dialog's field, curve count and the names
+/// its Curves field counts, its quotes unescaped.
 fn patterns(part: &WorkspaceHarness) -> String {
     part.dump()
         .into_iter()
         .find(|line| line.starts_with("debug dump patterns:"))
         .expect("dump lists the patterns")
+        .replace("\\\"", "\"")
 }
 
-fn notice(part: &WorkspaceHarness) -> String {
-    part.notice().unwrap_or_default()
-}
+/// The six sides and the circle of the hexagon.
+const WHOLE: &str = "sources=7 ";
+/// The hexagon named once in the Curves field.
+const NAMED: &str = r#"curves=["Polygon 1"]"#;
 
 #[test]
-fn a_click_inside_a_polygon_says_why_its_region_is_not_copied() {
+fn a_click_inside_a_polygon_takes_the_whole_polygon() {
     for kind in ["mirror", "linear", "circular"] {
         let mut part = hexagon();
         part.msg(&format!("spattern:{kind}"));
         part.click_sketch(-5.0, 5.0);
+        let dump = patterns(&part);
         assert!(
-            patterns(&part).contains("sources=0"),
-            "{kind}: {}",
-            patterns(&part)
+            dump.contains(WHOLE) && dump.contains(NAMED),
+            "{kind}: {dump}"
         );
-        assert!(
-            notice(&part).starts_with(REFUSED),
-            "{kind}: {:?}",
-            part.notice()
-        );
+        assert_eq!(part.notice(), None, "{kind}");
     }
 }
 
 #[test]
-fn a_click_on_a_polygon_side_says_why_it_is_not_copied() {
+fn a_click_on_a_polygon_side_takes_the_whole_polygon_and_a_second_drops_it() {
     let mut part = hexagon();
     part.msg("spattern:mirror");
     part.click_sketch(0.0, 17.32);
-    assert!(patterns(&part).contains("sources=0"), "{}", patterns(&part));
-    assert!(notice(&part).starts_with(REFUSED), "{:?}", part.notice());
-}
+    let dump = patterns(&part);
+    assert!(dump.contains(WHOLE) && dump.contains(NAMED), "{dump}");
+    assert_eq!(part.notice(), None);
 
-#[test]
-fn a_selected_polygon_side_says_why_the_pattern_leaves_it_out() {
-    let mut part = hexagon();
-    part.click_sketch(0.0, 17.32);
-    part.msg("spattern:mirror");
+    part.wait(600);
+    part.click_sketch(0.0, -17.32);
     assert!(
-        patterns(&part).contains("field=Some(Curves) sources=0"),
+        patterns(&part).contains("sources=0 "),
         "{}",
         patterns(&part)
     );
-    assert!(notice(&part).starts_with(REFUSED), "{:?}", part.notice());
 }
 
 #[test]
-fn a_box_around_a_polygon_and_a_line_takes_the_line_and_says_why() {
+fn a_selected_polygon_side_seeds_the_whole_polygon() {
+    let mut part = hexagon();
+    part.click_sketch(0.0, 17.32);
+    part.msg("spattern:mirror");
+    let dump = patterns(&part);
+    assert!(dump.contains(WHOLE) && dump.contains(NAMED), "{dump}");
+    assert_eq!(part.notice(), None);
+}
+
+#[test]
+fn a_box_around_a_polygon_and_a_line_takes_both() {
     let mut part = hexagon();
     let from = part.sketch_on_screen(-30.0, -30.0);
     let to = part.sketch_on_screen(40.0, 30.0);
@@ -89,12 +93,16 @@ fn a_box_around_a_polygon_and_a_line_takes_the_line_and_says_why() {
     part.wait(30);
     part.release();
     part.msg("spattern:linear");
-    assert!(patterns(&part).contains("sources=1"), "{}", patterns(&part));
-    assert!(notice(&part).starts_with(REFUSED), "{:?}", part.notice());
+    let dump = patterns(&part);
+    assert!(
+        dump.contains("sources=8 ") && dump.contains(r#"curves=["Polygon 1", "Line 7"]"#),
+        "{dump}"
+    );
+    assert_eq!(part.notice(), None);
 }
 
 #[test]
-fn a_region_around_a_polygon_takes_its_other_curves_and_says_why_the_sides_stay_out() {
+fn a_region_around_a_polygon_takes_its_other_curves_and_the_whole_polygon() {
     let mut part = hexagon();
     part.msg("tool:rect");
     part.click_sketch(-25.0, -25.0);
@@ -102,10 +110,12 @@ fn a_region_around_a_polygon_takes_its_other_curves_and_says_why_the_sides_stay_
     part.msg("tool:select");
     part.msg("spattern:circular");
     part.click_sketch(-22.0, 22.0);
-    assert!(patterns(&part).contains("sources=4"), "{}", patterns(&part));
+    let dump = patterns(&part);
     assert!(
-        notice(&part).starts_with("Polygon 1 can't be copied, so its sides were left out."),
-        "{:?}",
-        part.notice()
+        dump.contains("sources=11 ")
+            && dump.contains(r#""Polygon 1""#)
+            && dump.matches("\"Line ").count() == 4,
+        "{dump}"
     );
+    assert_eq!(part.notice(), None);
 }
