@@ -1,7 +1,7 @@
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
-use crate::step_error::{PatternError, StepWarning};
+use crate::step_error::{PatternError, StepNote, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
@@ -28,6 +28,8 @@ struct BodyMeasure {
 struct InstanceFit {
     cuts_fully: bool,
     touches: bool,
+    /// Whether every copy of the instance lands on its original, so it adds nothing.
+    lands: bool,
 }
 
 /// Whether a pattern copy lands on its original, as a mirror through the feature does.
@@ -107,7 +109,9 @@ impl WalkState<'_> {
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
+        let mut landed = Vec::new();
         for (index, transformation) in (1..).zip(&transforms) {
+            let mut lands = true;
             for source in &sources {
                 let op = source.transform_op(transformation);
                 let Ok(copy) = op.shape() else {
@@ -117,6 +121,7 @@ impl WalkState<'_> {
                 if same_solid(&copy, source) {
                     continue;
                 }
+                lands = false;
                 let names = self.instance_names(step, index, source, &op);
                 let placed = if new_body {
                     self.add_bodies(step, copy, names)
@@ -128,7 +133,11 @@ impl WalkState<'_> {
                     return;
                 }
             }
+            if lands {
+                landed.push((index + 1).to_string());
+            }
         }
+        self.note_landed(step, p, &landed, transforms.len());
     }
 
     /// Names the faces, edges and vertices `op` moved out of `source` as copy `index` of their source names.
@@ -244,11 +253,12 @@ impl WalkState<'_> {
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
-        let (mut short_cuts, mut loose_joins) = (Vec::new(), Vec::new());
+        let (mut short_cuts, mut loose_joins, mut landed) = (Vec::new(), Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
-            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas) else {
+            let Some(short) = self.cut_pattern_copies(step, &transforms, &deltas, &mut landed)
+            else {
                 return;
             };
             short_cuts = short;
@@ -266,8 +276,12 @@ impl WalkState<'_> {
                 if !fit.touches {
                     loose_joins.push((index + 1).to_string());
                 }
+                if fit.lands {
+                    landed.push((index + 1).to_string());
+                }
             }
         }
+        self.note_landed(step, p, &landed, transforms.len());
         let plural = |list: &[String]| list.len() > 1;
         if !short_cuts.is_empty() {
             let verb = if plural(&short_cuts) { "cut" } else { "cuts" };
@@ -281,6 +295,22 @@ impl WalkState<'_> {
             };
             self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
         }
+    }
+
+    /// Notes the `landed` instances, of `copies`, that land on their original.
+    fn note_landed(&mut self, step: Uuid, p: &Pattern, landed: &[String], copies: usize) {
+        let message = match landed {
+            [] => return,
+            [_] if copies == 1 && matches!(p, Pattern::Mirror { .. }) => {
+                "The mirrored copy lands on the original, so this adds nothing.".to_owned()
+            }
+            _ if landed.len() == copies => {
+                "Every copy lands on the original, so this adds nothing.".to_owned()
+            }
+            [only] => format!("Instance {only} lands on the original."),
+            several => format!("Instances {} land on the original.", several.join(", ")),
+        };
+        self.notes.push(StepNote { step, message });
     }
 
     fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
@@ -298,12 +328,14 @@ impl WalkState<'_> {
     }
 
     /// Cuts every copy of a pattern that only removes material in one boolean,
-    /// returning the instances that cut less than the original, `None` when a kernel call failed.
+    /// returning the instances that cut less than the original and adding those landing on it to
+    /// `landed`, `None` when a kernel call failed.
     fn cut_pattern_copies(
         &mut self,
         step: Uuid,
         transforms: &[geom::Transformation],
         deltas: &PatternDeltas,
+        landed: &mut Vec<String>,
     ) -> Option<Vec<String>> {
         let (mut indices, mut copies, mut names) =
             (Vec::new(), Vec::new(), NameRegistry::default());
@@ -314,6 +346,7 @@ impl WalkState<'_> {
                 return None;
             };
             if coincides(&copy, &deltas.sub) {
+                landed.push((index + 1).to_string());
                 continue;
             }
             names.merge(self.instance_names(step, index, &deltas.sub, &op));
@@ -362,6 +395,7 @@ impl WalkState<'_> {
         let mut fit = InstanceFit {
             cuts_fully: true,
             touches: true,
+            lands: true,
         };
         for (delta, subtract) in [(&deltas.add, false), (&deltas.sub, true)] {
             if body_is_empty(delta) {
@@ -375,6 +409,7 @@ impl WalkState<'_> {
             if coincides(&copy, delta) {
                 continue;
             }
+            fit.lands = false;
             let names = self.instance_names(step, index, delta, &op);
             if subtract {
                 if body_is_empty(&self.body) {
