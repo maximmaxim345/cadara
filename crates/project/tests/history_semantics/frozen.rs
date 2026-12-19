@@ -2,6 +2,7 @@
 
 use crate::prototype::{send, sync_all, Peer, MAIN};
 use crate::support::{assert_converged, depth, depth_on_main, three_peers, DEPTH, E1};
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const DETAIL: &str = "detail";
 const REVIEW: &str = "review";
@@ -21,7 +22,7 @@ fn width(peer: &Peer, branch: &str) -> Option<i64> {
     peer.num(branch, E1, WIDTH)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_late_lower_key_stays_out_of_an_accepted_merge_a_fork_and_a_pin() {
     let (mut a, mut b, mut c) = with_detail();
     c.switch(DETAIL);
@@ -77,7 +78,7 @@ fn a_late_lower_key_stays_out_of_an_accepted_merge_a_fork_and_a_pin() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_source_undo_after_a_merge_changes_the_source_alone_until_taken() {
     let (mut a, mut b, mut c) = with_detail();
     a.set_num(E1, DEPTH, 8);
@@ -107,7 +108,7 @@ fn a_source_undo_after_a_merge_changes_the_source_alone_until_taken() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn undoing_a_merge_removes_the_import_and_redo_restores_its_inputs() {
     let (mut a, mut b, mut c) = with_detail();
     a.set_num(E1, DEPTH, 8);
@@ -127,7 +128,7 @@ fn undoing_a_merge_removes_the_import_and_redo_restores_its_inputs() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn accepting_an_old_review_takes_only_the_reviewed_inputs() {
     let (mut a, mut b, mut c) = with_detail();
     a.set_num(E1, DEPTH, 8);
@@ -155,7 +156,7 @@ fn nested() -> (Peer, Peer, Peer) {
     (a, b, c)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_nested_merge_undone_on_its_branch_reaches_main_on_refresh() {
     let (mut a, mut b, mut c) = nested();
     assert_eq!(depth_on_main(&b), Some(8));
@@ -178,7 +179,7 @@ fn a_nested_merge_undone_on_its_branch_reaches_main_on_refresh() {
     assert_eq!(depth_on_main(&c), Some(5));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_direct_import_survives_withdrawing_a_nested_route() {
     let (mut a, mut b, mut c) = nested();
     b.merge(DETAIL);
@@ -190,7 +191,7 @@ fn a_direct_import_survives_withdrawing_a_nested_route() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn one_edit_taken_twice_follows_the_furthest_position_of_its_session() {
     let (mut a, mut b, mut c) = nested();
     b.merge(DETAIL);
@@ -213,7 +214,7 @@ fn one_edit_taken_twice_follows_the_furthest_position_of_its_session() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_additive_edit_taken_by_two_routes_applies_once() {
     let (mut a, mut b, mut c) = with_detail();
     a.add(E1, "count", 3);
@@ -229,7 +230,7 @@ fn an_additive_edit_taken_by_two_routes_applies_once() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_fork_merged_back_cannot_revive_an_undo_on_its_parent() {
     let (mut a, mut b, mut c) = three_peers();
     b.set_num(E1, DEPTH, 8);
@@ -252,7 +253,7 @@ fn a_fork_merged_back_cannot_revive_an_undo_on_its_parent() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn concurrent_imports_of_one_source_converge_in_either_order() {
     let (mut a, mut b, mut c) = with_detail();
     a.set_num(E1, DEPTH, 8);
@@ -282,7 +283,7 @@ fn concurrent_imports_of_one_source_converge_in_either_order() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_import_written_without_the_earlier_one_does_not_replace_it() {
     let (mut a, mut b, mut c) = with_detail();
     let k8 = a.set_num(E1, DEPTH, 8);
@@ -310,7 +311,7 @@ fn an_import_written_without_the_earlier_one_does_not_replace_it() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_late_entry_moves_history_rows_but_not_a_pin() {
     let (mut a, mut b, mut c) = three_peers();
     c.tick_to(12);
@@ -336,7 +337,7 @@ fn a_late_entry_moves_history_rows_but_not_a_pin() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_withdrawn_nested_import_counts_when_it_arrives_by_another_route() {
     let (mut a, mut b, mut c) = nested();
     c.undo(None);
@@ -360,7 +361,7 @@ fn a_withdrawn_nested_import_counts_when_it_arrives_by_another_route() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn redoing_an_import_follows_the_furthest_position_a_later_refresh_took() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(X);
@@ -399,7 +400,7 @@ fn redoing_an_import_follows_the_furthest_position_a_later_refresh_took() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_import_from_a_review_opened_before_an_earlier_import_does_not_drop_it() {
     let (mut a, mut b, mut c) = with_detail();
     a.set_num(E1, DEPTH, 8);

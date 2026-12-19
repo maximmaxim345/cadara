@@ -2,6 +2,7 @@
 
 use crate::prototype::{send, sync_all, Op, Peer, Value, MAIN};
 use crate::support::{assert_converged, depth_on_main, three_peers, DEPTH, E1, PART};
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const COPY: &str = "Part2";
 const E1_COPY: &str = "e1@Part2";
@@ -10,7 +11,7 @@ fn copy_depth(peer: &Peer) -> Option<i64> {
     peer.num(MAIN, E1_COPY, DEPTH)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_stays_through_source_undo_a_late_lower_key_and_deletion() {
     let (mut a, mut b, mut c) = three_peers();
     let late = c.set_num(E1, "width", 30);
@@ -46,7 +47,7 @@ fn a_copy_stays_through_source_undo_a_late_lower_key_and_deletion() {
     assert_eq!(copy_depth(&reopened), Some(8));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_of_a_copy_reaches_an_earlier_revision_and_outlives_its_source() {
     let (mut a, mut b, mut c) = three_peers();
     b.set_num(E1, DEPTH, 8);
@@ -71,7 +72,7 @@ fn a_copy_of_a_copy_reaches_an_earlier_revision_and_outlives_its_source() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_received_twice_is_one_copy_and_two_peers_make_two() {
     let (mut a, mut b, mut c) = three_peers();
     let dup = a.duplicate(PART, COPY, "/Part (2)");
@@ -92,7 +93,7 @@ fn a_copy_received_twice_is_one_copy_and_two_peers_make_two() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn undo_and_redo_of_a_copy_keep_its_ids() {
     let (mut a, _, _) = three_peers();
     a.set_num(E1, DEPTH, 8);
@@ -105,7 +106,7 @@ fn undo_and_redo_of_a_copy_keep_its_ids() {
     assert_eq!(a.state(MAIN), before);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_made_from_an_imported_source_keeps_it_after_the_imports_are_undone() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork("detail");
@@ -131,7 +132,7 @@ fn a_copy_made_from_an_imported_source_keeps_it_after_the_imports_are_undone() {
     assert_eq!(reversed.snapshot(), s);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_remaps_its_own_references_and_keeps_outside_ones() {
     let (mut a, _, _) = three_peers();
     a.change(
@@ -168,7 +169,7 @@ fn a_copy_remaps_its_own_references_and_keeps_outside_ones() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_incomplete_copy_creates_nothing() {
     let (mut a, _, _) = three_peers();
     let taken = a.heads();
@@ -188,7 +189,7 @@ fn an_incomplete_copy_creates_nothing() {
     assert_eq!(state.reports.len(), 1);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_waits_for_the_history_it_took() {
     let (mut a, _, mut c) = three_peers();
     let k8 = a.set_num(E1, DEPTH, 8);

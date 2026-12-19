@@ -7,7 +7,8 @@ merge happens on its own and the user keeps working with unresolved items
 source (10.2C). Section 13 lists the rules the drafts of that day settle,
 and everything under "Open points" is a proposal. The rules run on three
 in memory peers in a prototype written for the tests
-(`crates/project/tests/history_semantics/`). The stored form of the new
+(`crates/project/tests/history_semantics/`), natively and on the web
+(`cargo make test-wasm`). The stored form of the new
 fields waits for the owner's approval after those tests pass (step 21).
 
 Scope: which entries a branch shows at a point of its history, what a new

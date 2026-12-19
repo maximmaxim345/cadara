@@ -4,6 +4,7 @@
 use crate::prototype::entry::LOCAL;
 use crate::prototype::{send, sync_all, Op, Peer, Value, MAIN};
 use crate::support::{assert_converged, depth_on_main, three_peers, DEPTH, E1, PART};
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const CAMERA: &str = "camera";
 const DETAIL: &str = "detail";
@@ -12,7 +13,7 @@ fn camera(n: i64) -> Value {
     Value::Num(n)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn user_state_takes_no_undo_slot_clears_no_redo_and_never_competes() {
     let (mut a, mut b, mut c) = three_peers();
     let deeper = || {
@@ -46,7 +47,7 @@ fn user_state_takes_no_undo_slot_clears_no_redo_and_never_competes() {
     assert!(c.items(MAIN).is_empty(), "user state never competes");
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_import_brings_the_user_state_its_history_took() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(DETAIL);
@@ -120,7 +121,7 @@ fn upgraded() -> (Peer, Peer) {
     (a, b)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn user_state_an_old_build_wrote_is_a_baseline_for_every_viewer() {
     let (mut a, mut b) = upgraded();
     for viewer in ["A", "B"] {
@@ -144,7 +145,7 @@ fn user_state_an_old_build_wrote_is_a_baseline_for_every_viewer() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_first_new_hide_keeps_the_parts_an_old_build_hid() {
     let (mut a, mut b) = upgraded();
     a.user_ops(vec![hide("q")]);
@@ -153,7 +154,7 @@ fn a_first_new_hide_keeps_the_parts_an_old_build_hid() {
     assert_eq!(hidden(&b, "B"), text("p"));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn what_an_old_build_hid_or_set_can_be_undone_by_each_user() {
     let (mut a, mut b) = upgraded();
     a.user_ops(vec![

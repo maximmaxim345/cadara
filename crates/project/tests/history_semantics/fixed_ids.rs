@@ -4,6 +4,7 @@
 use crate::prototype::log::State;
 use crate::prototype::{send, sync_all, Op, Payload, Peer, Value, MAIN};
 use crate::support::{assert_converged, three_peers, DEPTH, E1, PART};
+use wasm_bindgen_test::wasm_bindgen_test;
 
 const PART_B: &str = "Bracket";
 const E2: &str = "e2";
@@ -28,7 +29,7 @@ fn two_parts() -> (Peer, Peer, Peer) {
     (a, b, c)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn first_use_on_two_peers_gives_one_library_with_both_definitions() {
     let (mut a, mut b, mut c) = two_parts();
     let steel = a.use_material(E1, "Steel", 7850);
@@ -72,7 +73,7 @@ fn first_use_on_two_peers_gives_one_library_with_both_definitions() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn one_built_in_material_on_two_peers_is_one_definition() {
     let (mut a, mut b, mut c) = two_parts();
     a.use_material(E1, "PLA", 1240);
@@ -98,7 +99,7 @@ fn one_built_in_material_on_two_peers_is_one_definition() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn creating_data_at_a_fixed_id_keeps_its_contents_and_refuses_another_kind() {
     let (mut a, mut b, mut c) = two_parts();
     a.use_material(E1, "Steel", 7850);
@@ -130,7 +131,7 @@ fn creating_data_at_a_fixed_id_keeps_its_contents_and_refuses_another_kind() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_of_a_project_keeps_its_library() {
     let (mut a, _, _) = two_parts();
     a.use_material(E1, "Steel", 7850);
@@ -143,7 +144,7 @@ fn a_copy_of_a_project_keeps_its_library() {
     assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_using_a_library_first_on_a_branch_forked_before_it_keeps_one_library() {
     let (mut a, mut b, mut c) = two_parts();
     a.fork(DETAIL);
@@ -175,7 +176,7 @@ fn branch_names(peer: &Peer, branch: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn the_branch_list_shows_every_branch_on_every_branch() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(DETAIL);
@@ -196,7 +197,7 @@ fn the_branch_list_shows_every_branch_on_every_branch() {
     assert!(c.items(MAIN).is_empty());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn the_fork_is_outside_the_undo_of_its_branch() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(DETAIL);
@@ -214,7 +215,7 @@ fn the_fork_is_outside_the_undo_of_its_branch() {
     assert_eq!(branch_names(&c, MAIN).len(), 1);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn the_open_branch_is_user_state_of_each_user_on_every_branch() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork(DETAIL);
@@ -264,7 +265,7 @@ fn roots(p: &Peer) -> std::collections::BTreeSet<String> {
 /// An old file on three devices, each continued by an old build apart and upgraded apart, using
 /// a material and creating a branch, and a guest with nothing: every order of first deliveries
 /// before a full exchange ends with one root and one library.
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_old_file_on_three_devices_and_a_guest_share_one_root_in_every_order() {
     let mut base = Peer::new("O");
     base.legacy = true;
@@ -314,7 +315,7 @@ fn assert_one_library_and_one_list(peers: &[&Peer], branches: &[&str]) {
     assert_eq!(state.number(&lib, "PLA.density"), Some(1240));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn copies_of_an_empty_project_share_one_library_and_one_branch_list() {
     // The app saves a new project with an empty log. B is a copy of that file, C joins before
     // the first edit: each starts its own first entry.
@@ -350,7 +351,7 @@ fn copies_of_an_empty_project_share_one_library_and_one_branch_list() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn old_copies_of_an_empty_project_continued_apart_share_one_root() {
     let mut a = Peer::new("A");
     a.legacy = true;
@@ -376,7 +377,7 @@ fn old_copies_of_an_empty_project_continued_apart_share_one_root() {
     assert_one_library_and_one_list(&[&a, &b, &c], &[DETAIL, REVIEW]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_copy_under_a_new_project_id_keeps_the_root_its_log_holds() {
     let (mut a, _, _) = two_parts();
     a.use_material(E1, "Steel", 7850);
@@ -403,7 +404,7 @@ fn a_copy_under_a_new_project_id_keeps_the_root_its_log_holds() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn two_examples_from_one_bundled_log_get_their_own_roots() {
     let mut bundle = Peer::new("bundle");
     bundle.legacy = true;
@@ -425,7 +426,7 @@ fn two_examples_from_one_bundled_log_get_their_own_roots() {
     );
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn entries_pass_only_between_peers_of_one_project_id() {
     // D is a copy of A's empty project under the new id Q, as the example is made.
     let a0 = Peer::in_project("A", "P");
@@ -449,7 +450,7 @@ fn entries_pass_only_between_peers_of_one_project_id() {
     assert_ne!(d.library(), a.library(), "Q is another project");
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_guest_takes_the_hosts_project_id_before_writing() {
     let mut host = Peer::in_project("H", "P");
     let mut guest = Peer::join("G", &host);

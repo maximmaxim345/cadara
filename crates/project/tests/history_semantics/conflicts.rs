@@ -3,6 +3,7 @@
 use crate::prototype::review::Item;
 use crate::prototype::{sync_all, Choice, Key, Op, Peer, Value, MAIN};
 use crate::support::{assert_converged, depth_on_main, three_peers, DEPTH, E1, PART};
+use wasm_bindgen_test::wasm_bindgen_test;
 
 /// A sets 8 mm and B 12 mm without seeing each other, every peer holding both.
 fn competing() -> (Peer, Peer, Peer, Key, Key) {
@@ -21,7 +22,7 @@ fn only_item(peer: &Peer) -> Item {
     items[0].clone()
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn identical_concurrent_inputs_stay_in_history_without_review() {
     let (mut a, mut b, mut c) = three_peers();
     let ka = a.set_num(E1, DEPTH, 8);
@@ -41,7 +42,7 @@ fn identical_concurrent_inputs_stay_in_history_without_review() {
     assert!(c.items(MAIN).is_empty());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_expression_and_a_literal_of_equal_value_still_compete() {
     let (mut a, mut b, mut c) = three_peers();
     a.set_num(E1, "w", 8);
@@ -53,7 +54,7 @@ fn an_expression_and_a_literal_of_equal_value_still_compete() {
     assert_eq!(only_item(&c).alternatives.len(), 2);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_later_ordinary_edit_does_not_close_the_review() {
     let (mut a, mut b, mut c, k8, k12) = competing();
     c.set_num(E1, DEPTH, 10);
@@ -68,7 +69,7 @@ fn a_later_ordinary_edit_does_not_close_the_review() {
     assert_eq!(item.current, Some(Value::Num(10)));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn keeping_the_current_value_is_an_explicit_choice_that_undoes() {
     let (mut a, mut b, mut c, _, _) = competing();
     let item = only_item(&c);
@@ -88,7 +89,7 @@ fn keeping_the_current_value_is_an_explicit_choice_that_undoes() {
     assert!(c.items(MAIN).is_empty());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn choosing_the_other_value_changes_it_in_one_undoable_unit() {
     let (mut a, mut b, mut c, k8, _) = competing();
     let item = only_item(&b);
@@ -103,7 +104,7 @@ fn choosing_the_other_value_changes_it_in_one_undoable_unit() {
     assert_eq!(b.items(MAIN), vec![item]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn choosing_a_new_value_settles_the_item() {
     let (_, mut b, _, _, _) = competing();
     let item = only_item(&b);
@@ -112,7 +113,7 @@ fn choosing_a_new_value_settles_the_item() {
     assert!(b.items(MAIN).is_empty());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_older_choice_does_not_dismiss_a_write_it_had_not_seen() {
     let (mut a, mut b, c0) = three_peers();
     a.set_num(E1, DEPTH, 8);
@@ -130,7 +131,7 @@ fn an_older_choice_does_not_dismiss_a_write_it_had_not_seen() {
     assert_eq!(open.current, Some(Value::Num(15)));
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn two_choices_of_different_values_compete() {
     let (mut a, mut b, mut c, k8, k12) = competing();
     let item = only_item(&a);
@@ -148,7 +149,7 @@ fn two_choices_of_different_values_compete() {
     assert!(c.items(MAIN).is_empty(), "two equal choices agree");
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn undoing_one_side_drops_the_item_and_redo_brings_it_back() {
     let (mut a, mut b, mut c, _, _) = competing();
     a.undo(Some(E1));
@@ -160,7 +161,7 @@ fn undoing_one_side_drops_the_item_and_redo_brings_it_back() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn one_line_of_edits_offers_only_its_latest_value() {
     let (mut a, mut b, mut c) = three_peers();
     a.set_num(E1, DEPTH, 6);
@@ -172,7 +173,7 @@ fn one_line_of_edits_offers_only_its_latest_value() {
     assert_eq!(only_item(&c).keys, want, "A's 6 mm is not an alternative");
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn competing_writes_to_deleted_data_open_no_item() {
     let (mut a, mut b, mut c, _, _) = competing();
     c.change(None, vec![Op::DeleteDocument(PART.into())]);
@@ -184,7 +185,7 @@ fn competing_writes_to_deleted_data_open_no_item() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_choice_settles_a_pair_only_when_it_names_both_writes() {
     let (mut a, mut b, mut c) = three_peers();
     a.tick_to(10);
@@ -209,7 +210,7 @@ fn a_choice_settles_a_pair_only_when_it_names_both_writes() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn two_writes_of_one_session_compete_when_one_was_undone_while_the_other_was_written() {
     let (mut a, _, _) = three_peers();
     let k8 = a.set_num(E1, DEPTH, 8);
@@ -227,7 +228,7 @@ fn two_writes_of_one_session_compete_when_one_was_undone_while_the_other_was_wri
     assert_eq!(only_item(&a).keys, vec![k8, k12]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn three_writes_list_each_alternative_also_equal_values() {
     let (mut a, mut b, mut c) = three_peers();
     let ka = a.set_num(E1, DEPTH, 8);
@@ -245,7 +246,7 @@ fn three_writes_list_each_alternative_also_equal_values() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_choice_outlives_withdrawing_the_import_it_settled() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork("detail");

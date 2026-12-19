@@ -5,6 +5,7 @@ use crate::prototype::{send, sync_all, Entry, Key, Op, Payload, Peer, Value, MAI
 use crate::support::{
     assert_converged, depth_on_main, packetings, permutations, pick, three_peers, DEPTH, E1, PART,
 };
+use wasm_bindgen_test::wasm_bindgen_test;
 
 fn item(writes: &[(&Key, i64)], current: i64) -> Item {
     Item {
@@ -23,7 +24,7 @@ fn pick_both(a: &Peer, b: &Peer, ka: &Key, kb: &Key) -> Vec<Entry> {
     vec![a.entry(ka), b.entry(kb)]
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_edit_made_after_seeing_another_wins_without_review_in_every_order() {
     let (mut a, mut b, c0) = three_peers();
     a.tick_to(10);
@@ -55,7 +56,7 @@ fn an_edit_made_after_seeing_another_wins_without_review_in_every_order() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn edits_made_without_seeing_each_other_take_the_higher_key_and_list_both() {
     let (mut a, mut b, c0) = three_peers();
     a.tick_to(10);
@@ -83,7 +84,7 @@ fn edits_made_without_seeing_each_other_take_the_higher_key_and_list_both() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn swapped_keys_give_the_other_value_with_the_same_review() {
     let (mut a, mut b, mut c) = three_peers();
     a.tick_to(14);
@@ -96,7 +97,7 @@ fn swapped_keys_give_the_other_value_with_the_same_review() {
     assert_eq!(c.items(MAIN), vec![item(&[(&k12, 12), (&k8, 8)], 8)]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn equal_clocks_compare_by_session() {
     let (mut a, mut b, mut c) = three_peers();
     a.tick_to(10);
@@ -125,7 +126,7 @@ fn chained_work() -> (Peer, Peer, Peer, Vec<Entry>) {
     (a, b, c, all)
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn packet_boundaries_and_their_order_do_not_change_the_result() {
     let (mut a, mut b, c0, all) = chained_work();
     let mut c = c0.clone();
@@ -149,7 +150,7 @@ fn packet_boundaries_and_their_order_do_not_change_the_result() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn duplicated_and_dropped_packets_converge_and_receiving_writes_nothing() {
     let (mut a, mut b, c0, all) = chained_work();
     let mut c = c0.clone();
@@ -180,7 +181,7 @@ fn duplicated_and_dropped_packets_converge_and_receiving_writes_nothing() {
     assert_converged(&[&a, &b, &c]);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn other_content_at_a_known_key_is_refused() {
     let (mut a, _, mut c) = three_peers();
     let k8 = a.set_num(E1, DEPTH, 8);
@@ -218,7 +219,7 @@ fn set_depth(key: Key, seen: Vec<Key>, n: i64) -> Entry {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn an_entry_with_a_clock_not_above_its_history_is_refused_alone() {
     let (mut a, mut b, mut c) = three_peers();
     a.tick_to(10);
@@ -247,7 +248,7 @@ fn an_entry_with_a_clock_not_above_its_history_is_refused_alone() {
     assert_eq!(c.receive(&[self_named]).refused, 1);
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn entries_naming_each_other_are_refused_on_every_peer() {
     let (_, mut b, mut c) = three_peers();
     let x = set_depth(Key::new(50, "X"), vec![Key::new(51, "Y")], 8);
@@ -262,7 +263,7 @@ fn entries_naming_each_other_are_refused_on_every_peer() {
     assert_eq!(b.snapshot(), c.snapshot());
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_taken_outside_the_writers_history_is_refused() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork("detail");
@@ -318,7 +319,7 @@ fn a_taken_outside_the_writers_history_is_refused() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_refused_entry_is_kept_reported_once_and_not_sent_again() {
     let (mut a, _, mut c) = three_peers();
     a.tick_to(10);
@@ -362,7 +363,7 @@ fn a_refused_entry_is_kept_reported_once_and_not_sent_again() {
     }
 }
 
-#[test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_branch_stored_on_disk_is_not_seen_until_merged() {
     let (mut a, mut b, mut c) = three_peers();
     a.fork("tall");
