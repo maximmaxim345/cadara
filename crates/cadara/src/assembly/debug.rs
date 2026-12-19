@@ -394,7 +394,9 @@ impl AssemblyWorkspace {
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,
             Self::draft(cx).map(|d| (d.draft.item.id(), d.draft.preview, d.draft.history.len())),
-            self.picker.as_ref().map(|p| p.selected),
+            self.picker
+                .as_ref()
+                .map(|p| (p.selected, p.filter.as_str())),
             Self::session(cx).hidden,
         ));
         if Self::draft(cx).is_some() {
