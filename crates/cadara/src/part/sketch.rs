@@ -311,9 +311,8 @@ impl PartWorkspace {
         changes: Vec<SketchChange>,
         keep_shape: bool,
     ) -> Option<Collapse> {
-        let Some(ModelingOperation::Sketch(sketch)) =
-            Self::step(&cx.read(), step_id).map(|s| s.operation)
-        else {
+        let step = Self::step(&cx.read(), step_id)?;
+        let ModelingOperation::Sketch(sketch) = &step.operation else {
             return None;
         };
         if changes.is_empty() {
@@ -323,10 +322,11 @@ impl PartWorkspace {
         let walked = walked
             .as_ref()
             .map(|(built_from, walked)| (built_from, walked));
-        let changes = match sketch_commit::solve_edit(&sketch, walked, changes, keep_shape) {
+        let changes = match sketch_commit::solve_edit(sketch, walked, changes, keep_shape) {
             Ok(changes) => changes,
             Err(EditError::Collapses(collapse)) => return Some(collapse),
         };
+        let halved = step.halved_by(&changes);
         let to_draft = Self::drafting(&cx.read(), step_id);
         Self::commit(cx, |data, cb| {
             if to_draft {
@@ -340,6 +340,18 @@ impl PartWorkspace {
                     ModelingTransaction::Edit {
                         step_id,
                         change: ModelingChange::Sketch(change),
+                    },
+                );
+            }
+            for (input, expression) in halved {
+                crate::part::draft::record_edit(
+                    data,
+                    cb,
+                    to_draft,
+                    ModelingTransaction::SetExpression {
+                        step_id,
+                        input,
+                        expression: Some(expression),
                     },
                 );
             }
