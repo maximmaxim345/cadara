@@ -104,7 +104,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
-    density: layout::Density,
+    /// The window's logical size inside its safe area, zero until the window reports it.
+    window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
     safe_area: iced::Padding,
     /// The side panels show, as the left column or an open drawer.
@@ -245,6 +246,7 @@ impl App {
         });
         let (library_state, state_reset) = ui::library::open_state(&root);
         let preview_guards = ui::recovery::PreviewGuards::default();
+        icara::density::start(library_state.touch_density);
         let mut app = Self {
             project,
             project_view,
@@ -275,7 +277,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            density: layout::Density::default(),
+            window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
             sheet: layout::Sheet::default(),
@@ -287,7 +289,6 @@ impl App {
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
-        app.set_density(|d| d.forced = library_state.touch_density);
         if let Some(reset) = state_reset {
             app.report_file_error(reset.to_string());
         }
@@ -337,7 +338,7 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
-            Message::Touched => self.set_density(|d| d.touched = true),
+            Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
             Message::CloseDrawer => self.panels_shown = false,
             Message::Gallery(gallery) => {

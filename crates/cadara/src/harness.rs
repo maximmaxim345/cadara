@@ -4,7 +4,8 @@
 //! it through the shell's own dispatch: the debug driver's `msg` names and
 //! `dump` lines, and pointer events through the view like `click sketch X Y`.
 //! Its `ui_*` lines lay the workspace's layers and dialog out headless and
-//! replay presses and keys into them like the window.
+//! replay presses and keys into them like the window, and [`ShellHarness`]
+//! holds the shell itself for its own state like touch density.
 
 use crate::layout::{Page, SizeClass};
 use crate::part::PartSession;
@@ -663,6 +664,121 @@ impl WorkspaceHarness {
 }
 
 impl Drop for WorkspaceHarness {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The shell without a window, over a projects folder of its own.
+///
+/// Touch density is process wide, and starting a shell points `CADARA_PROJECTS_DIR` at its
+/// folder, so tests that start one run one at a time: in a process each, as nextest runs them,
+/// or holding a lock.
+pub struct ShellHarness {
+    root: PathBuf,
+    app: crate::App,
+}
+
+impl ShellHarness {
+    /// Starts the shell on a fresh projects folder, like the app on its first launch.
+    ///
+    /// # Panics
+    /// Panics when the temporary folder cannot be created.
+    #[must_use]
+    pub fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("the temporary folder is writable");
+        std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        Self {
+            root,
+            app: crate::App::new(),
+        }
+    }
+
+    /// Quits the shell and starts it again on the same projects folder.
+    pub fn restart(&mut self) {
+        self.app = crate::App::new();
+    }
+
+    /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
+    pub fn event(&mut self, event: &iced::Event) {
+        if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {
+            let _ = self.app.update(message);
+        }
+        self.frame();
+    }
+
+    /// Draws a frame of the tab on screen, like the window after every message.
+    fn frame(&self) {
+        use iced::widget::shader::Program;
+        let Some(tab) = self.app.tab() else {
+            return;
+        };
+        let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ));
+        tab.viewport.program(()).update(
+            &mut (),
+            &frame,
+            iced::Rectangle::with_size(self.app.window),
+            iced::mouse::Cursor::Unavailable,
+        );
+    }
+
+    /// Lays the shell out in a window of `width` by `height`.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.event(&iced::Event::Window(iced::window::Event::Resized(
+            iced::Size::new(width, height),
+        )));
+    }
+
+    /// Runs `msg density:on` or `msg density:off`.
+    pub fn density(&mut self, on: bool) {
+        self.app.force_touch_density(on);
+        if !on {
+            icara::density::set_touched(false);
+        }
+    }
+
+    /// Whether the shell builds its widgets at touch density.
+    #[must_use]
+    pub fn touch_density(&self) -> bool {
+        icara::density::touch()
+    }
+
+    /// Runs the debug driver's `msg NAME`, dropping the tasks it returns, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the shell has no message of that name.
+    pub fn msg(&mut self, name: &str) {
+        let message = self
+            .app
+            .debug_message(name)
+            .unwrap_or_else(|| panic!("the shell has no message `{name}`"));
+        let _ = self.app.update(message);
+        self.frame();
+    }
+
+    /// Whether the view of the tab on screen picks and grabs at touch density, `None` without
+    /// a tab.
+    #[must_use]
+    pub fn view_touch_density(&self) -> Option<bool> {
+        self.app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|state| state.inbox.touch_density)
+    }
+}
+
+impl Default for ShellHarness {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for ShellHarness {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }

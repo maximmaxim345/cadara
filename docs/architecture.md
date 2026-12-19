@@ -943,6 +943,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   the input into them, pass on what no widget takes like the shell, and
   run the messages and widget operations of the tasks they return, and
   `ui_field` and `ui_fields` find text fields' bounds (`value_boxes.rs`).
+  `ShellHarness` holds the shell itself (`App`) for its own state, such as
+  touch density, and draws a frame of the tab on screen after each
+  message. Touch density is process wide, so its tests run one at a time
+  (`touch_density.rs`).
 
 ### 3.10 `icara` (`crates/icara`)
 
@@ -950,14 +954,17 @@ Widgets and theme, depending only on iced. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
-`finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). Touch density is
-a process wide `AtomicBool` (`density.rs`, `set_touch`). `value_box.rs`
-(`ValueBox`) is the value box beside a drag handle, reading its number or
-typing it, which every handle's box and a sketch tool's drawn size of one
-number use. The Width x Height of a rectangle too small for its own pills
-keeps its own pill (`part/draw_size.rs` `joined_size_layer`), which shows
-both numbers and types into one of them. `pointer.rs` and
-`system_keyboard.rs` keep thread locals. Few tests cover it.
+`finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `density.rs`
+holds what decides touch density, the only place that does: a finger
+touched the window this session, the user's setting, a Compact or Phone
+window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read
+`touch` while they are built. `value_box.rs` (`ValueBox`) is the value
+box beside a drag handle, reading its number or typing it, which every
+handle's box and a sketch tool's drawn size of one number use. The Width
+x Height of a rectangle too small for its own pills keeps its own pill
+(`part/draw_size.rs` `joined_size_layer`), which shows both numbers and
+types into one of them. `pointer.rs` and `system_keyboard.rs` keep
+thread locals. Few tests cover it.
 
 ### 3.11 `occara` and `opencascade-sys`
 
@@ -1358,14 +1365,14 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    threads live (`builds::exit`). Unproven at runtime.
 10. **Duplicated mechanisms.** (maintainer) Two background traits
     (`model_cache::Background`, `computegraph::Spawn`), both implemented by
-    `builds::native::Threads`. Touch density held in five places kept in
-    step by hand (`icara::density`'s static, the `TOUCHED` and `FORCED`
-    statics in `crates/cadara/src/layout.rs`, `App::density`,
-    `Inbox::touch_density`, synced in `refresh.rs`
-    `sync_touch_density`). Typing into a value box keeps where it started
-    and puts it back on Esc in one way per kind of number, each tied to its
-    draft's undo (`NumberEdit` in `part/value_box.rs`, `PatternEdit` in
-    `part/sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
+    `builds::native::Threads`. The view state keeps a copy of touch density
+    for picking, handles and dimension spots (`Inbox::touch_density`), set
+    from `icara::density` in `refresh.rs` `sync_touch_density`, since the
+    viewport's nodes rerun only when their state changes. Typing into a
+    value box keeps where it started and puts it back on Esc in one way per
+    kind of number, each tied to its draft's undo (`NumberEdit` in `part/value_box.rs`,
+    `PatternEdit` in `part/sketch_patterns.rs`,
+    `AssemblyWorkspace::offset_box`).
 11. **The shell's structure.** (maintainer) The shell knows both
     workspaces by name: `WorkspaceState` and `Kind` (`workspaces.rs`),
     `App::part_session` and `App::assembly_shared`, and Part or Assembly
@@ -1391,7 +1398,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     worker), `transfer::label`'s `static LABELS`, which leaks each distinct
     label once (`crates/modeling-module/src/transfer.rs`), the raw pointer
     thread local `MODULE_REGISTRY` (`crates/project/src/module_data.rs`),
-    `native_pinch::PINCHES`, the `layout.rs` statics, the wake channel of
+    `native_pinch::PINCHES`, the touch density statics of
+    `icara::density`, the wake channel of
     `builds.rs`, the worker thread locals of `worker.rs`, and the
     `static mut`s of `wasm-libc`.
 15. **Large files.** (maintainer) Some files hold several concepts, such as

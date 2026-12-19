@@ -271,7 +271,7 @@ impl Analysis {
                 )
             })
             .unwrap_or_default();
-        let touch_forced = crate::layout::touch_forced();
+        let touch_forced = icara::density::forced();
         let view = |name, view| menu_item(name, Some(AnalysisMessage::SetView(view)));
         let scroll = |name: &str, input| {
             menu_item(name, Some(AnalysisMessage::SetScrollInput(input)))

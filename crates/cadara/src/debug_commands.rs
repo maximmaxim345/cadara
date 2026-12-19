@@ -420,7 +420,7 @@ impl App {
                 } else if let Some(density) = name.strip_prefix("density:") {
                     self.force_touch_density(density == "on");
                     if density == "off" {
-                        self.forget_touch();
+                        icara::density::set_touched(false);
                     }
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);

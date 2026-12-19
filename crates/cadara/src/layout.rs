@@ -3,7 +3,6 @@
 
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A window shorter than this counts as one size class smaller.
 const SHORT_WINDOW: f32 = 560.0;
@@ -357,33 +356,6 @@ impl Page {
     }
 }
 
-/// How the shell decides touch density.
-#[derive(Debug, Clone, Default)]
-pub struct Density {
-    /// The window's logical size, zero until the window reports it.
-    pub window: iced::Size,
-    /// A finger touched the window this session.
-    pub touched: bool,
-    /// The user's setting forces touch density.
-    pub forced: bool,
-}
-
-impl Density {
-    pub fn touch(&self) -> bool {
-        self.forced
-            || self.touched
-            || (self.window.width > 0.0 && SizeClass::of(self.window) <= SizeClass::Compact)
-    }
-}
-
-static TOUCHED: AtomicBool = AtomicBool::new(false);
-static FORCED: AtomicBool = AtomicBool::new(false);
-
-/// Whether the touch density setting is on, for the menus showing it.
-pub fn touch_forced() -> bool {
-    FORCED.load(Ordering::Relaxed)
-}
-
 /// The shell's message for the end of the first touch of the session and for window sizes.
 ///
 /// Touch density waits for the finger to lift, so the first tap lands on the control it
@@ -392,7 +364,7 @@ pub fn layout_event(event: &iced::Event) -> Option<Message> {
     use iced::touch::Event::{FingerLifted, FingerLost};
     match event {
         iced::Event::Touch(FingerLifted { .. } | FingerLost { .. })
-            if !TOUCHED.swap(true, Ordering::Relaxed) =>
+            if !icara::density::touched() =>
         {
             Some(Message::Touched)
         }
@@ -406,7 +378,7 @@ pub fn layout_event(event: &iced::Event) -> Option<Message> {
 impl App {
     /// The layout of the pages at the window's size.
     pub(crate) fn page(&self) -> Page {
-        let window = self.density.window;
+        let window = self.window;
         Page {
             class: SizeClass::of(window),
             landscape: window.width > window.height,
@@ -451,7 +423,7 @@ impl App {
     #[cfg(debug_driver)]
     pub(crate) fn set_safe_area(&mut self, safe_area: iced::Padding) {
         let old = self.safe_area;
-        let window = self.density.window;
+        let window = self.window;
         self.safe_area = safe_area;
         self.resize_window(iced::Size::new(
             window.width + old.left + old.right,
@@ -482,8 +454,11 @@ impl App {
             (size.width - safe.left - safe.right).max(0.0),
             (size.height - safe.top - safe.bottom).max(0.0),
         );
-        let was_small = (self.density.window != iced::Size::ZERO).then(|| self.page().small());
-        self.set_density(|d| d.window = size);
+        let was_small = (self.window != iced::Size::ZERO).then(|| self.page().small());
+        self.window = size;
+        icara::density::set_small_window(
+            size.width > 0.0 && SizeClass::of(size) <= SizeClass::Compact,
+        );
         let small = self.page().small();
         if was_small != Some(small) {
             self.panels_shown = !small;
@@ -491,31 +466,18 @@ impl App {
         }
     }
 
-    pub(crate) fn set_density(&mut self, change: impl FnOnce(&mut Density)) {
-        change(&mut self.density);
-        FORCED.store(self.density.forced, Ordering::Relaxed);
-        icara::density::set_touch(self.density.touch());
-    }
-
     /// Turns the touch density setting on or off and saves it.
     pub(crate) fn force_touch_density(&mut self, forced: bool) {
-        self.set_density(|d| d.forced = forced);
+        icara::density::set_forced(forced);
         let root = crate::ui::library::projects_root();
         if let Err(e) = crate::ui::library::set_touch_density(&root, forced) {
             self.report_file_error(format!("Saving the touch density setting failed. {e}"));
         }
     }
 
-    /// Forgets the touch of this session, as if no finger touched the window yet.
-    #[cfg(debug_driver)]
-    pub(crate) fn forget_touch(&mut self) {
-        TOUCHED.store(false, Ordering::Relaxed);
-        self.set_density(|d| d.touched = false);
-    }
-
     #[cfg(debug_driver)]
     pub(crate) fn debug_dump_layout(&self) {
-        let window = self.density.window;
+        let window = self.window;
         let orientation = if window.width > window.height {
             "landscape"
         } else {
@@ -562,7 +524,7 @@ impl App {
             SizeClass::of(window).label(),
             window.width,
             window.height,
-            if self.density.touch() { "on" } else { "off" },
+            if icara::density::touch() { "on" } else { "off" },
         );
     }
 }
