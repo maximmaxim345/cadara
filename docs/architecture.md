@@ -384,6 +384,18 @@ the file format.
   changes through each module's `DataSection::apply`. `Replay::extend`
   replays only appended entries when `Replay::continues` says they cannot
   change what was replayed, which excludes Undo and Redo (section 2).
+- `Project::history` (`history.rs`) describes every entry in log order:
+  key, its own wall clock, user, branch, undo scope, kind, a label from the
+  module's `undo_history_name` or the structural change, the data and
+  documents it touched, whether it is undone and which entry an Undo or a
+  Redo reached (`resolve::per_session_reached`). An entry is described on
+  the branch of its session. `position_at` maps a time to the longest run
+  of entries made no later, whose last entry's key names the history row.
+  It replays the log once per branch applying only changes of documents
+  and data (`LightReplay`, the only reader of `Replay`), again in full at
+  a merge and at an Undo or Redo of a merge or of a document or data
+  change. It is built whole and not cached, and nothing in the app calls
+  it yet (section 5).
 - `ChangeBuilder` records changes against a view and is applied with
   `apply_changes` (project scope), `apply_changes_in` (one data's undo
   history) or `apply_user_state` (no undo, `UserState` payload).
@@ -1410,7 +1422,14 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    The other dialogs keep theirs in `part/` and `assembly/`.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening, saving and every undo or redo cost more the older
-   a project is, whatever its size.
+   a project is, whatever its size. `Project::history` is built whole, and
+   each Undo or Redo of a document or data change or a merge replays the
+   log again, so its cost grows with such Undos times the log's length. A
+   timeline that follows the log as entries land needs to keep its light
+   replay and shapes, extend them with entries `Replay::continues` accepts,
+   and replay an Undo from a snapshot below the entry it reached, on a
+   snapshot line of its own, since the light replay leaves out
+   transactions.
 4. **The view state is written from both sides.** (maintainer)
    `ModelingViewportState` (`crates/modeling-workspace/src/viewport/state.rs`)
    is split into view, tools, inbox and outbox (section 3.7), but the

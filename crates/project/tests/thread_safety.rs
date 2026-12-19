@@ -28,6 +28,8 @@ fn test_send_sync() {
     assert_send_sync::<LogPayload>();
     assert_send_sync::<Change>();
     assert_send_sync::<BranchId>();
+    assert_send_sync::<History>();
+    assert_send_sync::<HistoryError>();
     assert_send_sync::<SessionId>();
     assert_send_sync::<CheckpointId>();
 
