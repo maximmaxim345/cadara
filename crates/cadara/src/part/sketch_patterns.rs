@@ -359,6 +359,9 @@ impl PartWorkspace {
             picks.retain(|id| *id != axis);
             pattern.kind = PatternKind::Mirror { axis };
         }
+        let refused = picks
+            .iter()
+            .find_map(|id| curve_refusal(&sketch, &pattern, *id));
         pattern.sources = picks
             .into_iter()
             .filter(|id| pattern.can_copy(&sketch, *id))
@@ -374,6 +377,9 @@ impl PartWorkspace {
             }
         };
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, layouts, Some(field));
+        if let Some(reason) = refused {
+            self.notify(reason);
+        }
     }
 
     pub(super) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
@@ -641,23 +647,35 @@ impl PartWorkspace {
             });
             if added {
                 if let Some(edit) = Self::pattern_draft(&cx.read()) {
+                    let polygon = boundary.iter().find_map(|key| {
+                        curve_refusal(&sketch, &edit.pattern, key.entity)
+                            .and_then(|_| sketch.polygon_of(key.entity))
+                    });
                     let left = edit
                         .pattern
                         .region_left_out(&sketch, &profile, &boundary)
                         .len();
-                    if left > 0 {
+                    if let Some((polygon, _)) = polygon {
+                        self.notify(polygon_left_out(&sketch, polygon));
+                    } else if left > 0 {
                         self.notify(projected_left_out(&edit.pattern, left));
                     }
                 }
             }
             if !toggled {
-                if let Some(edit) = Self::pattern_draft(&cx.read()).filter(|edit| {
-                    edit.pattern
-                        .region_curves(&sketch, &profile, &boundary)
-                        .is_empty()
-                        && boundary.iter().any(|key| sketch.is_projected(key.entity))
-                }) {
-                    self.notify(projected_refusal(&edit.pattern));
+                if let Some(reason) = Self::pattern_draft(&cx.read())
+                    .filter(|edit| {
+                        edit.pattern
+                            .region_curves(&sketch, &profile, &boundary)
+                            .is_empty()
+                    })
+                    .and_then(|edit| {
+                        boundary
+                            .iter()
+                            .find_map(|key| curve_refusal(&sketch, &edit.pattern, key.entity))
+                    })
+                {
+                    self.notify(reason);
                 }
                 self.blink_prompt();
             }
@@ -764,6 +782,10 @@ impl PartWorkspace {
                 std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
+        let refused = selected.iter().find_map(|pick| match pick {
+            SketchPick::Entity(id) => curve_refusal(&sketch, &pattern, *id),
+            SketchPick::Point(_) => None,
+        });
         for pick in selected {
             if let SketchPick::Entity(id) = pick {
                 if pattern.can_copy(&sketch, id) && !pattern.sources.contains(&id) {
@@ -776,6 +798,9 @@ impl PartWorkspace {
         }
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
+        if let Some(reason) = refused {
+            self.notify(reason);
+        }
     }
 
     /// Shows the dialog's curves and references in the view. Runs after every message.
@@ -1464,6 +1489,31 @@ const fn copy_verb(pattern: &SketchPattern) -> &'static str {
     }
 }
 
+/// Why the pattern takes no curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
+fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
+    if sketch.pattern_copy(id).is_some() {
+        return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
+    }
+    if let Some((polygon, _)) = sketch
+        .polygon_of(id)
+        .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
+    {
+        return Some(format!(
+            "{} can't be copied. Take control of it in its dialog first.",
+            crate::part::sketch_polygons::polygon_name(sketch, polygon)
+        ));
+    }
+    (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
+}
+
+/// That a region pick passed over the sides of a polygon, and what to do instead.
+fn polygon_left_out(sketch: &Sketch, polygon: Uuid) -> String {
+    format!(
+        "{} can't be copied, so its sides were left out. Take control of it in its dialog first.",
+        crate::part::sketch_polygons::polygon_name(sketch, polygon)
+    )
+}
+
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
 /// A refused line of the right kind carries the reason to show.
 fn taken_pick(
@@ -1474,22 +1524,8 @@ fn taken_pick(
 ) -> Result<SketchPick, Option<String>> {
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
-            if sketch.pattern_copy(target).is_some() {
-                return Err(Some(
-                    "A pattern's copies can't be copied again. Pick the curves they copy.".into(),
-                ));
-            }
-            if let Some((polygon, _)) = sketch
-                .polygon_of(target)
-                .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
-            {
-                return Err(Some(format!(
-                    "{} can't be copied. Take control of it in its dialog first.",
-                    crate::part::sketch_polygons::polygon_name(sketch, polygon)
-                )));
-            }
-            if sketch.is_projected(target) && !pattern.can_copy(sketch, target) {
-                return Err(Some(projected_refusal(pattern)));
+            if let Some(reason) = curve_refusal(sketch, pattern, target) {
+                return Err(Some(reason));
             }
             pattern.can_copy(sketch, target)
         }
