@@ -182,7 +182,7 @@ pub enum PatternKind {
     own copy, and Take control keeps a polygon's ids.
   - An offset holding every side of a polygon holds every side after its
     side count changes, the new sides on the side of side 0
-    (`Sketch::offset_polygon_sides`). One holding some of its sides loses
+    (`Sketch::follow_polygon_sides`). One holding some of its sides loses
     the copies of removed sides and leaves new ones out. Moving the polygon
     (its center, corner 0 or circle) places the copies again.
 - Copies use the pattern ids: `copy_id(offset, source, 1)` for each curve

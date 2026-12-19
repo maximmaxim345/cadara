@@ -86,8 +86,9 @@ Afterwards:
   Double-click it and Take control to trim them.").
 - Steps reading the sketch follow a side count change: a picked region
   bounded by one polygon's sides stays picked under the same polygon
-  (`Sketch::following_polygon`), so an extrude grows or loses faces with
-  the sides and never warns. A fillet or chamfer on an edge of a corner
+  (`Sketch::following_polygon`), also inside a Mirror, Linear or Circular
+  copy of it, so an extrude grows or loses faces with the sides and never
+  warns. A fillet or chamfer on an edge of a corner
   that remains keeps it. One on a corner that went away warns that the pick
   was repaired from its position, with Pick again, and never builds on a
   wrong edge silently.
@@ -201,12 +202,8 @@ like the pattern dialog.
 ## Out of scope
 
 - A parameter or expression as the side count.
-- Polygons as pattern sources, and patterns or mirrors of polygons. The
-  sides refuse to be picked as a pattern's curves, except by an Offset
-  (`docs/specs/sketch-offset.md`), with a notice naming the polygon and
-  saying to take control of it, also for a click inside it, a region
-  around it and a selection made before the pattern dialog opens
-  (`docs/specs/sketch-patterns.md` section 4).
+- A Polygon dialog for the copies of a polygon. They follow the
+  original and edit through it or the pattern.
 - Moving the center to another point from the dialog.
 - A constraint glyph plate for the polygon (its sides show it).
 
@@ -230,6 +227,9 @@ like the pattern dialog.
    through (0, 10) and its circle radius is 10.
 7. Saving and reopening keeps the polygon and its ids (`dump` before and
    after).
+8. A hexagon mirrored, patterned or turned about a point copies as a
+   hexagon that follows a side count change of the original
+   (`docs/specs/sketch-patterns.md` criterion 11).
 
 ## Decisions
 
@@ -248,14 +248,7 @@ Open for review:
 7. Take control stores plain changes after `BreakPolygon`, so the saved
    meaning of `BreakPolygon` stays as small as possible.
 8. A side count change keeps the polygon's size and turns it.
-9. A pattern refuses polygon sides as curves with a notice, instead of
-   copying the polygon.
-
-## Open points
-
-- Mirror, Linear and Circular copying a polygon. Proposal: the sides,
-  corners and circle of a polygon picked as curves become copies that
-  follow it, so a mirrored hexagon stays regular and follows a side count
-  change, and the polygon keeps its dialog. Alternative: keep refusing
-  until Take control, as now, which turns the polygon into plain lines
-  before it can be copied.
+9. Mirror, Linear and Circular copy a polygon picked as curves as its
+   sides, corners, circle and center, so the copy stays regular and
+   follows a side count change, and the polygon keeps its dialog
+   (owner, 2026-12-19), instead of refusing until Take control.

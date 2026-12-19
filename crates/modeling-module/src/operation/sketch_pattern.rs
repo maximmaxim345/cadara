@@ -254,7 +254,7 @@ pub struct PatternRegion {
 
 const COPY_SALT: u128 = 0x3c6e_f372_fe94_f82b_a54f_f53a_5f1d_36f1;
 
-const fn copy_base(pattern: Uuid, source: Uuid) -> u128 {
+pub(crate) const fn copy_base(pattern: Uuid, source: Uuid) -> u128 {
     pattern.as_u128() ^ source.as_u128().rotate_left(64) ^ COPY_SALT
 }
 
@@ -416,8 +416,24 @@ impl SketchPattern {
             SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
         ) && !entity.points().iter().any(projected)
             && sketch.pattern_copy(id).is_none()
-            && (matches!(self.kind, PatternKind::Offset { .. }) || sketch.polygon_of(id).is_none())
             && !self.kind.references().contains(&id)
+    }
+
+    /// The curves a pick of `id` adds or removes: a side or the circle of a polygon stands for its sides and circle, except in an offset, which copies chains.
+    #[must_use]
+    pub fn copy_set(&self, sketch: &Sketch, id: Uuid) -> Vec<Uuid> {
+        let polygon = sketch
+            .polygon_of(id)
+            .filter(|(_, part)| matches!(part, PolygonPart::Side(_) | PolygonPart::Circle))
+            .filter(|_| !matches!(self.kind, PatternKind::Offset { .. }));
+        match polygon {
+            Some((polygon, _)) => sketch
+                .polygon_curves(polygon)
+                .into_iter()
+                .filter(|c| self.can_copy(sketch, *c))
+                .collect(),
+            None => vec![id],
+        }
     }
 
     /// The curves bounding a region with `boundary` that the pattern may copy, each once, a drawn curve on a projected one standing for it.
@@ -438,8 +454,10 @@ impl SketchPattern {
                     .into_iter()
                     .find(|c| self.can_copy(sketch, *c))
             };
-            if let Some(curve) = curve.filter(|c| !curves.contains(c)) {
-                curves.push(curve);
+            for curve in curve.map_or_default(|c| self.copy_set(sketch, c)) {
+                if !curves.contains(&curve) {
+                    curves.push(curve);
+                }
             }
         }
         curves
@@ -587,16 +605,21 @@ impl Sketch {
         }
     }
 
-    /// Lets each offset holding every side of polygon `id` with `before` sides hold all `after` of them, on the side its first side has.
-    pub(crate) fn offset_polygon_sides(&mut self, id: Uuid, before: u32, after: u32) {
+    /// Lets each pattern holding every side of polygon `id` with `before` sides, besides a side it mirrors about or runs along, hold all `after` of them, an offset on the side its first side has.
+    pub(crate) fn follow_polygon_sides(&mut self, id: Uuid, before: u32, after: u32) {
         let side = |k| polygon_part(id, PolygonPart::Side(k));
-        let old: Vec<Uuid> = (0..before).map(side).collect();
-        let new: Vec<Uuid> = (0..after).map(side).collect();
         for (_, pattern) in &mut self.patterns {
-            let PatternKind::Offset { right, .. } = &mut pattern.kind else {
-                continue;
-            };
-            if !old.iter().all(|s| pattern.sources.contains(s)) {
+            // A side the pattern mirrors about or runs along is no curve it copies.
+            let references = pattern.kind.references();
+            let old: Vec<Uuid> = (0..before)
+                .map(side)
+                .filter(|s| !references.contains(s))
+                .collect();
+            let new: Vec<Uuid> = (0..after)
+                .map(side)
+                .filter(|s| !references.contains(s))
+                .collect();
+            if old.is_empty() || !old.iter().all(|s| pattern.sources.contains(s)) {
                 continue;
             }
             let at = pattern
@@ -604,12 +627,14 @@ impl Sketch {
                 .iter()
                 .position(|s| old.contains(s))
                 .unwrap_or(pattern.sources.len());
-            let flipped = right.contains(&old[0]);
             pattern.sources.retain(|s| !old.contains(s));
             pattern.sources.splice(at..at, new.iter().copied());
-            right.retain(|s| !old.contains(s));
-            if flipped {
-                right.extend(new.iter().copied());
+            if let PatternKind::Offset { right, .. } = &mut pattern.kind {
+                let flipped = right.contains(&old[0]);
+                right.retain(|s| !old.contains(s));
+                if flipped {
+                    right.extend(new.iter().copied());
+                }
             }
         }
     }

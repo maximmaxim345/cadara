@@ -819,7 +819,8 @@ sets Fit and `msg polycontrol` presses Take control. `msg accept` and
 `msg cancel` close the dialog first. `dump` logs every polygon with its
 center, sides and fit, the side count of the next one (`next_sides`,
 remembered per user) and the open
-dialog's values and what blocks Accept (`debug dump polygons:`).
+dialog's values, what blocks Accept and the warning of what its side
+count removes (`drops`) (`debug dump polygons:`).
 
 Offsets: `msg spattern:offset` presses Offset and opens its dialog (Curves
 picks while nothing was selected before). A click on a curve picks its

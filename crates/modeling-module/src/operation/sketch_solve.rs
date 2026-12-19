@@ -92,6 +92,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         points.insert(*id, handle);
     }
 
+    // Corners come before each pattern copying them, and once more after for polygons centered on the last one's copies.
     translate_pattern_points(sketch, &mut sys, &mut points);
     translate_polygon_corners(sketch, &mut sys, &mut points);
     translate_offset_points(sketch, &mut sys, &mut points);
@@ -268,6 +269,8 @@ fn translate_pattern_points(
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
     for (pattern_id, pattern) in &sketch.patterns {
+        // A polygon centered on an earlier pattern's copy gets its corners once that copy has a handle.
+        translate_polygon_corners(sketch, sys, points);
         let sources = pattern.source_points(sketch);
         let copy = |source: Uuid, index: u32| copy_id(*pattern_id, source, index);
         match &pattern.kind {
@@ -368,7 +371,7 @@ fn translate_offset_points(
     }
 }
 
-/// Adds the corners after the first of every polygon as corner 0 turned about the center.
+/// Adds the corners after the first of every polygon not placed yet as corner 0 turned about the center.
 fn translate_polygon_corners(
     sketch: &Sketch,
     sys: &mut System,
@@ -376,6 +379,9 @@ fn translate_polygon_corners(
 ) {
     for (id, polygon) in &sketch.polygons {
         let first = polygon_part(*id, PolygonPart::Corner(0));
+        if points.contains_key(&polygon_part(*id, PolygonPart::Corner(1))) {
+            continue;
+        }
         let (Some(&center), Some(&base)) = (points.get(&polygon.center), points.get(&first)) else {
             continue;
         };

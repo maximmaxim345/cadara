@@ -362,10 +362,16 @@ impl PartWorkspace {
         let refused = picks
             .iter()
             .find_map(|id| curve_refusal(&sketch, &pattern, *id));
-        pattern.sources = picks
-            .into_iter()
-            .filter(|id| pattern.can_copy(&sketch, *id))
-            .collect();
+        for pick in &picks {
+            if !pattern.can_copy(&sketch, *pick) {
+                continue;
+            }
+            for curve in pattern.copy_set(&sketch, *pick) {
+                if !pattern.sources.contains(&curve) {
+                    pattern.sources.push(curve);
+                }
+            }
+        }
         let field = if pattern.sources.is_empty() || axis.is_some() {
             PatternField::Curves
         } else {
@@ -647,17 +653,11 @@ impl PartWorkspace {
             });
             if added {
                 if let Some(edit) = Self::pattern_draft(&cx.read()) {
-                    let polygon = boundary.iter().find_map(|key| {
-                        curve_refusal(&sketch, &edit.pattern, key.entity)
-                            .and_then(|_| sketch.polygon_of(key.entity))
-                    });
                     let left = edit
                         .pattern
                         .region_left_out(&sketch, &profile, &boundary)
                         .len();
-                    if let Some((polygon, _)) = polygon {
-                        self.notify(polygon_left_out(&sketch, polygon));
-                    } else if left > 0 {
+                    if left > 0 {
                         self.notify(projected_left_out(&edit.pattern, left));
                     }
                 }
@@ -722,12 +722,17 @@ impl PartWorkspace {
                     }
                 }
                 (PatternField::Curves, SketchPick::Entity(id)) => {
-                    if let Some(at) = edit.pattern.sources.iter().position(|s| *s == id) {
+                    let set = edit.pattern.copy_set(&sketch, id);
+                    if set.iter().all(|c| edit.pattern.sources.contains(c)) {
                         if !boxed {
-                            edit.pattern.sources.remove(at);
+                            edit.pattern.sources.retain(|s| !set.contains(s));
                         }
                     } else {
-                        edit.pattern.sources.push(id);
+                        for curve in set {
+                            if !edit.pattern.sources.contains(&curve) {
+                                edit.pattern.sources.push(curve);
+                            }
+                        }
                     }
                 }
                 (_, SketchPick::Entity(id) | SketchPick::Point(id)) => {
@@ -1312,12 +1317,13 @@ impl PartWorkspace {
             .collect();
         let dialog = Self::pattern_draft(cx).map(|e| {
             format!(
-                "dialog={:?} existing={} field={:?} sources={} blocker={:?}",
+                "dialog={:?} existing={} field={:?} sources={} blocker={:?} curves={:?}",
                 type_of(&e.pattern.kind),
                 e.existing,
                 self.pattern_field,
                 e.pattern.sources.len(),
-                self.pattern_blocker(cx)
+                self.pattern_blocker(cx),
+                source_names(&sketch, &e.pattern)
             )
         });
         format!("patterns=[{}] {dialog:?}", patterns.join("; "))
@@ -1359,14 +1365,14 @@ fn pick_field<'a>(
     field: PatternField,
 ) -> iced::Element<'a, Message> {
     let summary = match field {
-        PatternField::Curves => match edit.pattern.sources.len() {
-            0 => None,
-            1 => Some(crate::part::glyphs::element_name(
-                sketch,
-                SketchPick::Entity(edit.pattern.sources[0]),
-            )),
-            n => Some(format!("{n} selected")),
-        },
+        PatternField::Curves => {
+            let mut names = source_names(sketch, &edit.pattern);
+            match names.len() {
+                0 => None,
+                1 => names.pop(),
+                n => Some(format!("{n} selected")),
+            }
+        }
         _ => reference(&edit.pattern.kind, field)
             .filter(|id| !id.is_nil())
             .map(|id| {
@@ -1489,29 +1495,36 @@ const fn copy_verb(pattern: &SketchPattern) -> &'static str {
     }
 }
 
+/// The names of a pattern's curves, a polygon it copies whole named once as the polygon.
+pub fn source_names(sketch: &Sketch, pattern: &SketchPattern) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut polygons: Vec<Uuid> = Vec::new();
+    for source in &pattern.sources {
+        let whole = sketch.polygon_of(*source).map(|(p, _)| p).filter(|_| {
+            let set = pattern.copy_set(sketch, *source);
+            set.len() > 1 && set.iter().all(|c| pattern.sources.contains(c))
+        });
+        match whole {
+            Some(polygon) if polygons.contains(&polygon) => {}
+            Some(polygon) => {
+                polygons.push(polygon);
+                names.push(crate::part::sketch_polygons::polygon_name(sketch, polygon));
+            }
+            None => names.push(crate::part::glyphs::element_name(
+                sketch,
+                SketchPick::Entity(*source),
+            )),
+        }
+    }
+    names
+}
+
 /// Why the pattern takes no curve `id` as a curve to copy, `None` when it takes it or has no reason to give.
 fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    if let Some((polygon, _)) = sketch
-        .polygon_of(id)
-        .filter(|_| !matches!(pattern.kind, PatternKind::Offset { .. }))
-    {
-        return Some(format!(
-            "{} can't be copied. Take control of it in its dialog first.",
-            crate::part::sketch_polygons::polygon_name(sketch, polygon)
-        ));
-    }
     (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
-}
-
-/// That a region pick passed over the sides of a polygon, and what to do instead.
-fn polygon_left_out(sketch: &Sketch, polygon: Uuid) -> String {
-    format!(
-        "{} can't be copied, so its sides were left out. Take control of it in its dialog first.",
-        crate::part::sketch_polygons::polygon_name(sketch, polygon)
-    )
 }
 
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.

@@ -1,6 +1,7 @@
 //! Regular sketch polygons that own their sides, corners and construction circle.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
+use super::sketch_pattern::{copy_base, PatternKind};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -168,6 +169,17 @@ impl Sketch {
         })
     }
 
+    /// The sides and the circle of polygon `id`, which a pattern copies together.
+    #[must_use]
+    pub fn polygon_curves(&self, id: Uuid) -> Vec<Uuid> {
+        self.polygon(id).map_or_else(Vec::new, |polygon| {
+            (0..polygon.sides)
+                .map(|k| polygon_part(id, PolygonPart::Side(k)))
+                .chain([polygon_part(id, PolygonPart::Circle)])
+                .collect()
+        })
+    }
+
     /// The corners after the first of every polygon, which follow corner 0 and never move on their own.
     #[must_use]
     pub fn turned_corners(&self) -> HashSet<Uuid> {
@@ -262,7 +274,7 @@ impl Sketch {
             return;
         };
         if before.sides != polygon.sides {
-            self.offset_polygon_sides(id, before.sides, polygon.sides);
+            self.follow_polygon_sides(id, before.sides, polygon.sides);
         }
         let generated: HashSet<Uuid> = polygon.parts(id).into_iter().map(|(i, _)| i).collect();
         let dead: HashSet<Uuid> = before
@@ -366,32 +378,45 @@ impl Sketch {
         changes
     }
 
-    /// The polygon `id` is a side of, at any side count it had.
-    fn side_owner(&self, id: Uuid) -> Option<Uuid> {
+    /// The polygon `id` is a side of, at any side count it had, with the pattern and instance when `id` is a Mirror, Linear or Circular copy of such a side.
+    fn side_owner(&self, id: Uuid) -> Option<SideOwner> {
+        let is_side =
+            |index: u128| matches!(PolygonPart::from_index(index), Some(PolygonPart::Side(_)));
         self.polygons.iter().find_map(|(polygon, _)| {
-            matches!(
-                PolygonPart::from_index(id.as_u128() ^ part_base(*polygon)),
-                Some(PolygonPart::Side(_))
-            )
-            .then_some(*polygon)
+            let base = part_base(*polygon);
+            if is_side(id.as_u128() ^ base) {
+                return Some((*polygon, None));
+            }
+            // Offsets copy chains, and read their copies as plain curves as they always did.
+            self.patterns
+                .iter()
+                .filter(|(_, p)| !matches!(p.kind, PatternKind::Offset { .. }))
+                .find_map(|(pattern, _)| {
+                    // A copy id holds the part index of its source in its high half and the instance in its low half.
+                    let rest = id.as_u128() ^ copy_base(*pattern, Uuid::from_u128(base));
+                    let index = u32::try_from(rest & u128::from(u64::MAX))
+                        .ok()
+                        .filter(|index| *index != 0)?;
+                    is_side(rest >> 64).then_some((*polygon, Some((*pattern, index))))
+                })
         })
     }
 
-    /// `boundary` with each polygon's sides standing for the polygon, so it reads alike at every side count, `None` when it runs along no polygon.
+    /// `boundary` with each polygon's sides, or a copy's, standing for the polygon, so it reads alike at every side count, `None` when it runs along no polygon.
     fn outline(&self, boundary: &[CurveFragmentKey]) -> Option<Vec<Piece>> {
         let mut along = false;
         let mut pieces: Vec<Piece> = boundary
             .iter()
             .map(|key| {
-                if let Some(polygon) = self.side_owner(key.entity) {
+                if let Some(owner) = self.side_owner(key.entity) {
                     along = true;
-                    return Piece::Polygon(polygon);
+                    return Piece::Polygon(owner);
                 }
                 match key.start {
                     FragmentStart::Cut { by, nth } => self
                         .side_owner(by)
-                        .map_or(Piece::Fragment(key.entity, Some((by, nth))), |polygon| {
-                            Piece::CutByPolygon(key.entity, polygon)
+                        .map_or(Piece::Fragment(key.entity, Some((by, nth))), |owner| {
+                            Piece::CutByPolygon(key.entity, owner)
                         }),
                     FragmentStart::Own => Piece::Fragment(key.entity, None),
                 }
@@ -418,11 +443,14 @@ impl Sketch {
     }
 }
 
+/// A polygon, and the pattern and instance when it is a copy of the polygon.
+type SideOwner = (Uuid, Option<(Uuid, u32)>);
+
 /// A piece of a region's boundary, with polygon sides read as their polygon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Piece {
-    Polygon(Uuid),
-    CutByPolygon(Uuid, Uuid),
+    Polygon(SideOwner),
+    CutByPolygon(Uuid, SideOwner),
     Fragment(Uuid, Option<(Uuid, u32)>),
 }
 
