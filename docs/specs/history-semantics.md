@@ -1,4 +1,4 @@
-# History semantics: what a writer had seen, sessions, frozen history and the review
+# History semantics: what a writer had seen, sessions, frozen history, the review and fixed ids
 
 Status: rules for step 16a of the foundations plan. Nothing here is built
 in the app or in the saved format. The owner decided on 2026-12-18 that a
@@ -10,15 +10,14 @@ in memory peers in a prototype written for the tests
 (`crates/project/tests/history_semantics/`), natively and on the web
 (`cargo make test-wasm`). The stored form of the new
 fields waits for the owner's approval after those tests pass (step 21).
-Data with a fixed id, the branch list and the rest of creating a branch
-wait for a review of their own.
 
 Scope: which entries a branch shows at a point of its history, what a new
 entry records about the history its writer had, what a session is, what
 a merge, a fork, a pin and a duplicate take and keep, which differences
 between two writers need a review and how a choice settles them, Undo
-and Redo inside all of this, user state, and what a peer can do between
-two packets of a delivery. What the user sees of it (the history
+and Redo inside all of this, user state, data with a fixed id created on
+first use, the branch list, and what a peer can do between two packets of
+a delivery. What the user sees of it (the history
 timeline, the branch list, the merge review) is in the specs of steps
 17, 24 and 25. Repairs of the cases that end differently by key order
 today (a constraint on a deleted point, two documents with one path, a
@@ -27,8 +26,9 @@ document in a deleted folder) belong to step 22.
 Builds on: the project log and its compatibility promise
 (`saved-format.md` sections 2, 3, 6 and 11), branches as they exist
 (`saved-format.md`, "Branches and history"), sessions across branch
-switches (`branches.md` section 8, step 24) and Duplicate
-(`projects.md`).
+switches (`branches.md` section 8, step 24), the material library
+(`materials.md`, The library) and Duplicate (`projects.md`, and
+`duplicate.md` section 6.3 for the render setup of a copy).
 
 ## Today
 
@@ -51,11 +51,18 @@ Read at ff8cdea23.
   (`reset_session`, `crates/cadara/src/project_io.rs:264`), so no session
   goes on after a load or in two copies. The 16 baseline projects and the
   two user test files of 2026-11-30 hold exactly that.
+- The app saves a new project with an empty log
+  (`crates/cadara/src/home.rs:670`). A copy of the file, an export and
+  import and a second device keep the project id of the file body. Only
+  the example gets a new project id, with the entries of the bundled log
+  (`as_new_project`, `crates/cadara/src/ui/example.rs:47`).
 - `switch_branch` starts a new session (`crates/project/src/lib.rs:744`),
   so each switch ends the session of the branch left.
 - `merge_remote` joins two logs as a set union by key and assumes equal
-  content at equal keys (`crates/project/src/merge.rs:35`). It raises the
-  clock and does not start a new session, so a session that goes on
+  content at equal keys (`crates/project/src/merge.rs:35`). It refuses a
+  log of another project id (`MergeError::DifferentProject`,
+  `crates/project/src/merge.rs:26`). It raises the clock and does not
+  start a new session, so a session that goes on
   after it skips clocks (Open work).
 - Undo and Redo are walked per session and scope over the whole log
   before any branch is considered (`crates/project/src/resolve.rs:48`,
@@ -72,6 +79,9 @@ Read at ff8cdea23.
 - No entry records what its writer had seen, so two edits made one after
   the other cannot be told from two made at the same time, and no
   conflict is recorded.
+- `CreateData` takes a random id, and creating data again replaces it and
+  joins its document again (`apply_change`,
+  `crates/project/src/replay.rs:282`).
 
 ## 1. Terms
 
@@ -102,6 +112,9 @@ Read at ff8cdea23.
   (section 5).
 - Route: one way a session reaches a branch, either directly (the session
   is on the branch) or through an import, possibly nested.
+- Project wide data: data of a module that declares it project wide, such
+  as the branch list. Every branch shows it the same (section 14).
+- Root: the project id fixed ids are derived from (section 14).
 
 ## 2. What an entry records
 
@@ -115,6 +128,9 @@ Read at ff8cdea23.
   history of that head. An old entry has no `seen`, and its history is
   its own session before it. A missing `seen` and an empty list are
   different: the first entry of a new project has an empty list.
+- A `NewSession` whose writer's history holds no root records `root`:
+  the root its host gave a guest on joining, else the project id of the
+  writer's project (section 14).
 - The clock of a new entry is above every clock in its history. Receiving
   checks it (section 3).
 - An import also records `taken`: the heads of the source history the
@@ -128,6 +144,12 @@ Read at ff8cdea23.
 
 ## 3. Receiving entries
 
+- Entries pass only between peers holding the same project id, checked
+  once per connection, and once per file when two copies of a file are
+  joined, as `merge_remote` checks today. A connection between two ids
+  passes nothing. A guest's local project takes the host's project id and
+  the host's root before it writes anything, so a guest of a copy made
+  under a new id derives the fixed ids its host does (section 14).
 - Refused on arrival: an entry with other content at a key the peer
   holds (in its log, waiting aside or refused), and an entry whose clock
   is not above every head in its `seen`, which also catches an entry
@@ -263,7 +285,9 @@ What follows from these rules:
 - Creating a branch writes the fork, an import of the parent into the new
   branch taking the writer's whole history, as the first entry of the new
   branch's session after its start, in the scope `forks`, which no tab
-  undoes. The branch starts at that history and grows on its own.
+  undoes. Then the branch's line in the branch list (section 14), in the
+  list's scope, which no tab undoes either. The branch starts at that
+  history and grows on its own.
 - A branch other than Main shows once an import into it is exposed: its
   fork, or a later import whose writer held the fork. A branch of old
   entries shows once a session on it is exposed. Only a shown branch can
@@ -320,7 +344,7 @@ and the value the field shows now. The data, the field, the kind (a
 field write) and these keys identify it. Every peer holding the same
 entries derives the same items, in the same order. Competing writes to
 data that no longer exists open no item (open point 9), and undoing the
-deletion brings the item back.
+deletion brings the item back. Project wide data gets no items.
 
 A later ordinary edit does not close an item, even one made after seeing
 both sides (1.2A). It changes the value, and the item shows the original
@@ -361,7 +385,8 @@ items.
 
 - Undo stays per session and scope (plan decision 23). An import is one
   unit in the project scope of the session that wrote it, a fork is in
-  the scope `forks` (section 5).
+  the scope `forks` and the branch's line in the branch list's scope
+  (section 5).
 - A session resumed after a switch keeps its walk: Undo and Redo on a
   branch reach what was written on it before the switch, in their order,
   and never a change of another branch, since each branch has its own
@@ -372,11 +397,13 @@ items.
 - What an Undo reaches is decided by the walk of its own session, so it
   never touches another session's entries. On a branch that imports the
   session, it counts once the import's history includes it (section 4).
-- A choice undoes with its value. User state is never undone.
+- A choice undoes with its value. Undoing the first use of data created
+  on first use leaves the data (section 14). User state is never undone.
 
 ## 8. User state
 
-User state (the camera, sections, shown and hidden steps and parts) is
+User state (the camera, sections, shown and hidden steps and parts, the
+open branch) is
 per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
@@ -395,7 +422,8 @@ per user and outside every undo history, as today
 - It applies wherever a route covers it, whatever the walk: on its own
   branch, and on a branch that imports it through the history the import
   took, as today's visibility does (open point 6)
-  (`an_import_brings_the_user_state_its_history_took`).
+  (`an_import_brings_the_user_state_its_history_took`). User state of
+  project wide data shows on every branch.
 - It never competes: two user state writes to one field apply in key
   order and open no item.
 - The user state seeded on a duplicate (10.3A) is written beside the
@@ -407,16 +435,23 @@ Duplicate is one change, `Duplicate { source, branch, taken, document,
 path, map }`, written in the project scope of the session (10.2C):
 
 - `taken`: the heads of the writer's history when duplicating. `map`:
-  for every data the source document holds, the fresh id of its copy,
-  chosen once by the writer. `document` and `path` are the copy's fresh
-  document id and its path.
+  for every data with a random id the source document holds, the fresh
+  id of its copy, chosen once by the writer. `document` and `path` are
+  the copy's fresh document id and its path.
+- Data with an id fixed by its purpose and the source document as its
+  owner, such as the render setup, is not in `map`: its copy takes the id
+  fixed for the same purpose with the copy as its owner (section 14),
+  the id every peer derives when it first uses that data of the copy. So
+  a view saved on the copy later, also offline and on another peer,
+  lands in the one render setup the copy holds (`duplicate.md` section
+  6.3).
 - Applying it reads the source document on `branch` at the history of
-  `taken`. When the source is missing there, or `map` lacks one of its
-  data, nothing is created and the change is reported. Otherwise each
-  data is copied under its new id, owned by the new document, a reference
-  to a data of the copy is remapped to the copy and any other reference
-  is kept, and the document is created with the mapped primary and the
-  data in their order.
+  `taken`. When the source is missing there, `map` lacks one of its data
+  with a random id or names one with a fixed id, nothing is created and
+  the change is reported. Otherwise each data is copied under its new
+  id, owned by the new document, a reference to a data of the copy is
+  remapped to the copy and any other reference is kept, and the document
+  is created with the mapped primary and the data in their order.
 - The copy never follows the live source: a later source Undo, a deleted
   source, an entry arriving later with a lower clock and an import of the
   source undone later all leave it as it was.
@@ -479,18 +514,24 @@ has arrived:
 - Keep writes the value the field showed when the user chose, or is
   stale and writes nothing (section 6).
 - A copy and a pin keep the fields their writer saw.
+- Data with a fixed id is one data per purpose and owner on every shown
+  branch, at the id derived for it (section 14): the library a material
+  creates, the render setup a saved view creates, also on a copy, and
+  the library of a guest that joined the peer and wrote before anything
+  arrived. After every packet the branch list names only shown branches.
 
 `every_action_between_packets_converges_and_loses_nothing` checks this
 on the random histories of section 12, on 60 seeds: after every packet
 of every delivery they make, it takes each action on a copy of the
 receiving peer (a write on the open branch and on another shown branch,
 a child of each, an import, Keep in a review opened before the packet and
-in one opened after it, a duplicate and a pin), delivers everything the
-peers hold to that copy in a random order and in random packets, and
-compares. That is 704 peer states and 4298 actions, 23 of them stale
-choices, and 19 entries that imports took from their source without
-showing them, as the second rule above says. The run takes about 30
-seconds natively.
+in one opened after it, a duplicate, a pin, a material, a saved view on a
+document or a copy, and a guest joining the peer and using a material
+before anything arrives), delivers everything the peers hold to that copy
+in a random order and in random packets, and compares. That is 758 peer
+states and 6371 actions, 27 of them stale choices, and 23 entries that
+imports took from their source without showing them, as the import rule
+above says. The run takes about 45 seconds natively.
 
 These hold for entries written by the rules. Entries of a faulty writer
 that start one session twice, or that add an entry inside the past of a
@@ -720,18 +761,87 @@ Main. The tests named are in `crates/project/tests/history_semantics/`.
     refusals and waiting entries
     (`a_taken_naming_a_key_in_a_gap_of_a_session_is_refused_in_either_order`,
     `hostile_entries_never_panic_and_end_the_same_in_every_order`).
+36. First use on two peers. A assigns Steel, B assigns PLA, both offline
+    without a library. C receives B first. All end with one library, two
+    definitions and both assignments. Undoing A's assignment leaves both
+    definitions and B's assignment
+    (`first_use_on_two_peers_gives_one_library_with_both_definitions`).
+37. PLA on both sides: one library, one PLA, no item. Two different
+    densities compete. Creating the library again keeps it, creating it
+    as other data is refused. A copy of the project keeps using its
+    library, also when it first uses it on a branch forked before the
+    library existed and merges that branch back
+    (`one_built_in_material_on_two_peers_is_one_definition`,
+    `creating_data_at_a_fixed_id_keeps_its_contents_and_refuses_another_kind`,
+    `a_copy_of_a_project_keeps_its_library`,
+    `a_copy_using_a_library_first_on_a_branch_forked_before_it_keeps_one_library`).
+38. Branches. A creates Detail and B creates Review offline: Main, Detail
+    and Review each show one list with both. A's next project Undo on
+    Detail after undoing its edit leaves Detail as forked. A's open branch
+    is Detail and B's is Main on every branch, after A's Undo too
+    (`the_branch_list_shows_every_branch_on_every_branch`,
+    `the_fork_is_outside_the_undo_of_its_branch`,
+    `the_open_branch_is_user_state_of_each_user_on_every_branch`).
+39. An empty project copied. A creates the project, which is saved with
+    an empty log. B opens a copy of the file and C joins before the first
+    edit. A uses Steel and creates Detail, B uses PLA and creates Review,
+    C moves its camera, each before they meet: three first entries, each
+    recording the project id. After they meet every peer shows one
+    library with Steel and PLA and one branch list with Detail and Review,
+    on every branch. Two copies of an empty file an old build edited apart
+    end the same once upgraded, and so does an old file on three devices,
+    each edited apart, upgraded apart, using a material and creating a
+    branch, with a guest, in every order of first deliveries
+    (`copies_of_an_empty_project_share_one_library_and_one_branch_list`,
+    `old_copies_of_an_empty_project_continued_apart_share_one_root`,
+    `an_old_file_on_three_devices_and_a_guest_share_one_root_in_every_order`).
+40. New project ids. A copy under the new id Q of a project whose log
+    records P keeps using P's library, also on a branch it forks. A copy
+    made under a new id while the log was still empty records its own id.
+    D, a copy of A's empty project under Q, uses PLA while A uses Steel. C,
+    a peer of P, connecting to D gets nothing, then gets A's entries and
+    uses ABS: one library with Steel and ABS. A guest joining a host takes
+    the host's id, moves its camera and uses PLA before the first entry
+    arrives: one library
+    (`a_copy_under_a_new_project_id_keeps_the_root_its_log_holds`,
+    `entries_pass_only_between_peers_of_one_project_id`,
+    `a_guest_takes_the_hosts_project_id_before_writing`).
+41. Examples. Two users' examples made from the bundled old log get their
+    own libraries. A copy of one user's example keeps that example's
+    (`two_examples_from_one_bundled_log_get_their_own_roots`).
+42. A guest of a copy. A's project records the root P and holds Steel in
+    its library. Its copy under the new id Q is the host H. G joins H,
+    and before anything arrives G creates a part and uses PLA, and H uses
+    ABS: G's first entry records P, and after they meet one library holds
+    Steel, PLA and ABS
+    (`a_guest_joining_a_copy_under_a_new_id_uses_the_hosts_library`).
+43. The render setup of a copy. A saves the view front on Part and
+    duplicates Part: the copy holds one render setup, at the id fixed for
+    the copy, with front. A saves top and B saves side on the copy
+    offline: A writes only the view, and every peer ends with that one
+    setup holding all three views. A copy made before its source had a
+    render setup gets one on its first view, also when A and B save their
+    first views on the copy offline, and its tab's Undo takes back the
+    view and keeps the setup. A duplicate whose map names the source's
+    render setup, or lacks a data with a random id, creates nothing and
+    is reported
+    (`a_duplicate_s_render_setup_takes_the_id_derived_for_the_copy`,
+    `the_first_views_of_a_copy_on_two_peers_offline_make_one_render_setup`,
+    `a_duplicate_mapping_fixed_id_data_is_incomplete`).
 
 `random_histories_converge_in_every_delivery_order` runs 200 seeds and
 `random_histories_converge_on_a_thousand_seeds` (ignored, run by `cargo
 make verify-all`) 1000. Four in ten seeds start from a file an old build
 wrote, with copies edited apart by old builds and upgraded peers that
 received part of it, three in ten from an empty project copied and
-joined, each peer writing its first entries and branches before they
-meet. Each seed then writes 60 random actions on three peers (edits,
+joined, each peer writing its first entries, materials and branches
+before they meet, and one in ten from a copy under a new project id with
+two guests, one using a material and saving a view before anything
+arrives. Each seed then writes 60 random actions on three peers (edits,
 expressions, additive edits, Undo and Redo in both scopes, branch
 switches that park and resume sessions, forks, closing and reopening the
 project, imports with old reviews, choices on any shown branch,
-duplicates, pins, user state) with random deliveries
+duplicates, pins, materials, saved views, user state) with random deliveries
 that shuffle, split, duplicate and drop entries. A second generator mixes
 in two sequences: an edit imported by one route, undone at its source and
 brought by a nested route to the same branch, and two peers choosing for
@@ -742,11 +852,15 @@ its history. Every peer then holds the same entries, view, items and
 history and reports the same refusals once each, a fourth peer receiving
 everything in another order too, every pin and copy still effective
 shows its source as its writer saw it when writing, every history row
-holds what its entries had seen. The run
+holds what its entries had seen, and every shown branch shows one
+library, one branch list naming every branch a session was opened on and
+one render setup per document, at its derived id. The run
 prints how often it drew imports, imports taking a nested import, routes
 of one session disagreeing (1.3A), choices and choices made apart, old
 entries and old entries waiting for their session, empty projects
-copied, forged entries, user state and the pins and copies checked, and
+copied, copies under a new id with guests, roots recorded apart, forged
+entries, user state, the pins and copies, the branch lists and the
+render setups checked, and
 fails when one falls below its share of the seeds. A failure prints its
 seed. Section 11 runs every action between the packets of these
 deliveries.
@@ -779,7 +893,9 @@ settle these, beyond the owner's decisions:
   an old review accepted late would need.
 - A duplicate whose map misses a data of the source creates nothing and
   is reported (`duplicate.md`: "Reject an incomplete owned-data copy
-  atomically").
+  atomically"). Data with an id fixed by its owner takes the id fixed for
+  the copy, so the map holds only data with random ids (`duplicate.md`
+  section 6.3).
 - An import counts for the branch it names as `into`, whichever branch
   its writer's session is on, as `MergeBranch` does today. The host
   checks the destination of a merge (`plan-foundations.md`, decision on
@@ -797,13 +913,92 @@ settle these, beyond the owner's decisions:
   (`plan-foundations.md`, step 29: "clock bounds"; `history.md`: "Every
   nested edge points to earlier captured inputs").
 
+## 14. Data created on first use and the branch list
+
+Data that belongs to a purpose and not to an edit (the material library,
+the branch list, a document's render setup) has a fixed id.
+
+- The fixed id is derived from the root of the project, the purpose and
+  the owner, so all writers derive the same id without looking in a view
+  first (open point 11). Data with a fixed id exists in no file today, so
+  no old id has to be found.
+- The root is recorded once by each session that finds none: its
+  `NewSession` records the project id of the writer's project when the
+  writer's history holds no `NewSession` recording one. A guest records
+  the root its host gave it on joining instead (section 3), so a guest
+  of a copy made under a new id records the root that copy's log holds.
+  The root of a history is the id its recording entries hold.
+- Every recording entry a peer can hold holds the same id, since entries
+  pass only within one project id (section 3). A new project is saved
+  with an empty log, and its copies, its exports, its second devices and
+  a guest joining before the first edit each record the id they share.
+  Copies of a file an old build wrote, edited apart by old builds and
+  upgraded apart, record the same id too. Should a log hold two ids,
+  which breaks that rule, the lowest recording entry by key decides, the
+  same on every peer in every order of arrival
+  (`a_log_holding_two_roots_derives_from_the_lowest_in_every_order`).
+- A copy under a new project id (the example, the local copy of refused
+  work, `as_new_project`) keeps the root its log holds, so its fixed ids
+  still name the data it holds, and never exchanges entries with its
+  source (section 3). Made from a log that holds no root yet (an empty
+  or old log), it records its own id. So every user's example, made from
+  the bundled old log, has its own root, and a copy of one user's example
+  shares that example's. Once the bundled log is saved again by a build
+  with these fields it holds a root, and every user's example shares it,
+  which is harmless for projects that never exchange entries.
+- Duplicate (section 9) copies a document inside the same project, so
+  the copy shares the project's root. Data with a fixed id owned by the
+  source, such as its render setup, is copied to the id fixed for the
+  same purpose with the copy as its owner, never to an id the map names.
+  That is the id every peer derives when it first uses the copy's data
+  of that purpose, so the copy holds one render setup however many peers
+  save a view on it, also offline (`duplicate.md` section 6.3).
+- Copying between projects is deferred. When it comes it finds data with
+  a fixed id by its purpose and owner, not by its id, and anything that
+  holds several projects (a host, a server, a cache across the library)
+  keys data by project id and data id.
+- Creating it is a change `EnsureData { id, module, owner, purpose }`.
+  When the data exists with the same module, owner and purpose, the
+  change does nothing and keeps what it holds. When it exists as other
+  data, the change is refused and reported. Otherwise it creates the
+  data empty and joins it to its owner once.
+- A document's render setup holds its saved views. Saving a view on a
+  document whose render setup the branch lacks creates it first, in the
+  setup's scope, and the view is an entry in the scope of the document's
+  primary data, which its tab undoes.
+- The creation and the first content that every peer agrees on (a built
+  in material with its built in values) are their own entry in the scope
+  of the created data, which no tab undoes. The use (the assignment) is a
+  separate entry in the scope of the using data. Undoing the use leaves
+  the data and its content.
+- Two peers creating the same data offline end with one data holding
+  both sides' content. Identical content written by both is two
+  identical writes, and different values of one field compete like any
+  field (section 6).
+- `CreateData` keeps today's behavior for random ids.
+
+The branch list is project wide data (open point 13):
+
+- Its module declares its data project wide. Every branch shows the same
+  project wide data, built from the active entries and the user state of
+  every session in `H`, whatever its branch, in key order. Writes to it
+  on a branch's own route are not applied a second time.
+- Creating a branch adds a line, the branch's name with its parent, in
+  the branch list's scope, after the fork (section 5, open point 12). The
+  line names the fork in its `seen`, so a list never names a branch its
+  peer does not show yet. Two peers creating branches offline end with
+  one list holding both.
+- The branch a user has open is that user's state of the branch list, so
+  every branch shows each user's open branch, and it is never undone.
+
 ## Open points
 
 Each gives the question, the options with what each stores, and the pick
 the prototype follows. 1 to 5 shape the stored bytes, 6 to 10 store
 nothing and change only how entries replay, so they can be settled later
 but before step 21 ships, since no rule may change the replay of a log
-written before it.
+written before it. 11 to 13 belong to data with a fixed id and the
+branch list and shape the stored bytes too.
 
 1. Old entries proven complete. A peer must know it holds every old entry
    before the one a new entry names, but old entries name nothing. Every
@@ -895,6 +1090,40 @@ written before it.
       next refresh. Stores nothing, and needs per route positions for
       redone imports, so one edit could count on one route and not on
       another.
+11. The root of fixed ids. Data such as the material library gets an id
+    every peer derives on its own, from something all copies of a project
+    share. A new project is saved with an empty log, so copies made before
+    the first edit share no entry, only the project id.
+    - A (pick): each session that finds no root in its history records the
+      project id in its `NewSession`, and entries pass only between peers
+      of one project id, checked per connection, a guest taking the host's
+      id and root first (section 3). Stores one project id on those
+      session starts, in practice once per device that starts on an empty
+      or old log.
+    - B: creating a project writes a first entry at once, and the root is
+      that entry's key. Stores one more entry per new project, and still
+      needs A's rule for empty files and old files copied before their
+      first edit, which have two first entries.
+    - C: a random lineage id written once into the log. Stores one id, and
+      copies of an empty log write two different ones.
+12. Undoing the creation of a branch. A branch starts with a fork, an
+    import of its parent, and Undo on the new branch walks the entries of
+    its session.
+    - A (pick): the fork is in the scope `forks` and the branch's line,
+      written after it, in the branch list's scope, neither undone by a
+      tab, and removing a branch is its own action (step 26). Stores the
+      scope on two entries.
+    - B: the fork in the project scope, an Undo of it deleting the branch.
+      Stores the same, and needs a rule for a branch others edited.
+13. The branch list and the open branch. Every branch shows the list of
+    branches, and each user has one branch open.
+    - A (pick): project wide data with a fixed id, a line per branch in an
+      ordinary entry, and the open branch as user state on it. Stores
+      `EnsureData`, one `Set` per branch and one user state entry per
+      switch.
+    - B: a payload of its own for creating a branch, read by every view,
+      and the open branch in a field of the file body. Stores a new
+      payload and a body field, which differs per device.
 
 ## Open work
 
