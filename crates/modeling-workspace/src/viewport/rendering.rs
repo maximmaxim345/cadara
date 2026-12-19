@@ -251,7 +251,17 @@ impl RenderPipeline {
             });
             tracer.update(device, queue, scene, &frame, &self.rasterizer, appearance);
         } else {
-            self.release_tracer();
+            // On the portable backend a switch back to the traced view of the same
+            // geometry then traces at once.
+            if self
+                .tracer
+                .as_mut()
+                .is_some_and(|tracer| tracer.suspend(&scene.geometry))
+            {
+                self.traced_this_frame = true;
+            } else {
+                self.release_tracer();
+            }
             appearance.set_status(RenderStatus::Modeling);
         }
         let input = OverlayInput::of(&primitive.scene, &primitive.overlays);

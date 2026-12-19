@@ -1234,9 +1234,12 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   full-resolution average. A variance estimate lets quiet pixels skip
   samples. The spatial filter reads the average without changing it.
   Changes to geometry, materials, clipping, the studio or viewport discard
-  history. Returning to Modeling releases the tracer. The pipeline also
-  releases it in `trim` after a frame without a viewport, for example on
-  the Projects page.
+  history. Returning to Modeling releases the frame images, and on the
+  portable backend keeps the prepared scene while the modeling view shows
+  the same geometry, so a switch back skips the BVH build. Metal, which
+  builds its scene within the first frame, and other geometry release the
+  tracer. The pipeline also releases it in `trim` after a frame without a
+  viewport, for example on the Projects page.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
   the `f32` positions, normals and face spans of a placed source mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
