@@ -25,9 +25,15 @@ pub fn per_session_active_set(entries: &[&LogEntry]) -> BTreeSet<usize> {
     per_session_walk(entries).0
 }
 
+/// The active set of [`per_session_active_set`], and the entry each `Undo` and `Redo` reached by its index.
+pub fn per_session_reached(entries: &[&LogEntry]) -> (BTreeSet<usize>, HashMap<usize, usize>) {
+    let (active, _, reached) = per_session_walk(entries);
+    (active, reached)
+}
+
 /// The entries an `Undo` and a `Redo` of each scope after `entries` would reach.
 pub fn per_session_history(entries: &[&LogEntry]) -> ScopeHistory {
-    let (active, redo_bufs) = per_session_walk(entries);
+    let (active, redo_bufs, _) = per_session_walk(entries);
     ScopeHistory {
         undo: active.iter().map(|&i| (entries[i].scope, i)).collect(),
         redo: redo_bufs
@@ -44,12 +50,19 @@ pub struct ScopeHistory {
     pub redo: HashMap<Option<DataId>, usize>,
 }
 
-/// The active set of [`per_session_active_set`] and the redo buffer of each scope.
+/// The active set of [`per_session_active_set`], the redo buffer of each scope and the entry each
+/// `Undo` and `Redo` reached.
+#[allow(clippy::type_complexity)]
 fn per_session_walk(
     entries: &[&LogEntry],
-) -> (BTreeSet<usize>, HashMap<Option<DataId>, Vec<usize>>) {
+) -> (
+    BTreeSet<usize>,
+    HashMap<Option<DataId>, Vec<usize>>,
+    HashMap<usize, usize>,
+) {
     let mut active: BTreeSet<usize> = BTreeSet::new();
     let mut redo_bufs: HashMap<Option<DataId>, Vec<usize>> = HashMap::new();
+    let mut reached: HashMap<usize, usize> = HashMap::new();
 
     for (i, entry) in entries.iter().enumerate() {
         match entry.payload {
@@ -65,11 +78,13 @@ fn per_session_walk(
                 {
                     active.remove(&j);
                     redo_bufs.entry(entry.scope).or_default().push(j);
+                    reached.insert(i, j);
                 }
             }
             LogPayload::Redo => {
                 if let Some(j) = redo_bufs.get_mut(&entry.scope).and_then(Vec::pop) {
                     active.insert(j);
+                    reached.insert(i, j);
                 }
             }
             LogPayload::NewSession { .. }
@@ -78,7 +93,7 @@ fn per_session_walk(
         }
     }
 
-    (active, redo_bufs)
+    (active, redo_bufs, reached)
 }
 
 /// Returns true if op `(op_lamport, op_branch)` is visible from `view_branch`

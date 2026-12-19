@@ -465,6 +465,10 @@ pub struct ModuleRegistryEntry {
     ) -> Result<(), ModuleRegistryError>,
     /// The data the persistent data reads, `None` for modules registered without references.
     pub(crate) references: Option<crate::references::ReferencesFn>,
+    /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentData`].
+    pub(crate) history_name: fn(&ErasedDataTransactionArgs) -> Option<String>,
+    /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentUserData`].
+    pub(crate) user_history_name: fn(&ErasedUserDataTransactionArgs) -> Option<String>,
 }
 
 thread_local! {
@@ -682,6 +686,14 @@ impl ModuleRegistry {
                     Ok(())
                 },
                 references,
+                history_name: |args| {
+                    args.downcast_ref::<M>()
+                        .map(|args| M::PersistentData::undo_history_name(&args.0))
+                },
+                user_history_name: |args| {
+                    args.downcast_ref::<M>()
+                        .map(|args| M::PersistentUserData::undo_history_name(&args.0))
+                },
             },
         );
     }

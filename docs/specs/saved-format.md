@@ -516,9 +516,15 @@ message:
   branch starts with a `MergeBranch` from its parent. The checked out branch
   (`branch` in the header) is per user and moves out of the shared file when
   branches land.
-- Time travel by date maps a date to the last lamport whose `wall_clock` is
-  not later and views at that lamport. Clocks of peers can disagree, which is
-  fine for display.
+- Time travel by date maps a date to the longest run of entries from the
+  start of the log, in key order, of which none has a `wall_clock` after
+  the date (`History::position_at`). The history row there is the full key
+  `(lamport, session)` of the run's last entry, never its lamport alone,
+  which entries of other sessions can share. Clocks of peers can disagree,
+  which is fine for display: an entry from a clock that ran ahead holds back
+  the entries after it, and one from a clock that ran behind can show before
+  the time it was made. No view at a full key exists yet,
+  `create_view_at(branch, lamport)` cuts by lamport.
 - Change descriptions ("Extrude 1 depth 5 to 8") are computed from the
   transaction and the views before and after, never stored. Migrated args
   then describe themselves in the current wording. Nothing to build.
