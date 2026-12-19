@@ -669,7 +669,8 @@ motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
 and `msg offsetbox` clicks the value box at its tip, which then takes typing
 (`dump` logs the box's center, the offset it shows and whether it is typed
-into).
+into, and the window point the arrow drags from: `debug dump offset arrow:
+grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into

@@ -466,6 +466,12 @@ impl AssemblyWorkspace {
         } else {
             typed
         };
+        let text = (number == Number::Offset)
+            .then(|| Self::dragged_offset(cx))
+            .flatten()
+            .map_or(text, |offset| {
+                crate::ui::numbers::value_text(UNITS, number.unit(), offset)
+            });
         let note = (error.is_none() && number.bound().is_some() && is_expression(&text))
             .then(|| evaluate(number, &text, Self::assembly(cx).parameters()).ok())
             .flatten()

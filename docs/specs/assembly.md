@@ -214,9 +214,11 @@ Rules:
   says "moves", and that part is outlined in `ACCENT`.
 - A value box beside the Offset arrow's tip (`assembly/offset_box.rs`,
   `AssemblyWorkspace::offset_handle`) reads the Offset with its sign, live
-  while the arrow drags, and takes typing like a step's value box: a click
-  opens it, a digit typed while Offset takes typing types into it, Enter or
-  a press outside keeps the value, Esc puts it back. It keeps clear of the
+  while the arrow drags, as the dialog's Offset field does, and takes
+  typing like a step's value box: a click opens it, a digit typed while
+  Offset takes typing types into it, Enter or a press outside keeps the
+  value, Esc puts it back. A drag of the arrow replaces what the Offset
+  field holds typed, also text it refuses. It keeps clear of the
   panels framing counts and the floating buttons (`view_frame::box_covers`),
   on the arrow's other side or the nearest clear spot, and takes the
   arrow's side clear of the moved part when one is.
