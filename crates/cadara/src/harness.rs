@@ -83,6 +83,33 @@ pub struct WorkspaceHarness {
     /// When the next event happens, stepped by [`Self::wait`] and by frames that end a camera move.
     now: iced::time::Instant,
     ui: Ui,
+    /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
+    held: Option<Arc<HeldWork>>,
+}
+
+/// Work of the view's background outputs, held until the harness lands it.
+#[derive(Default)]
+struct HeldWork(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+
+impl std::fmt::Debug for HeldWork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HeldWork")
+    }
+}
+
+impl computegraph::Spawn for HeldWork {
+    fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
+        self.0.lock().expect("no held work panics").push(work);
+    }
+}
+
+impl HeldWork {
+    fn land(&self) {
+        let held = std::mem::take(&mut *self.0.lock().expect("no held work panics"));
+        for work in held {
+            work();
+        }
+    }
 }
 
 /// The widget tree of the workspace's layers and dialog between events.
@@ -286,6 +313,7 @@ impl WorkspaceHarness {
             thumbnails: HashMap::new(),
             layout,
             measured: None,
+            held: None,
             ui: Ui {
                 cache: Some(iced_runtime::user_interface::Cache::default()),
                 renderer: Some(
@@ -836,6 +864,16 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Lays the page out like the window after a frame, so widgets that went away lose their state.
+    fn lay_out(&mut self) {
+        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
+        let cache = self.ui.cache.take().expect("the cache is back");
+        let cache = iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer)
+            .into_cache();
+        self.ui.cache = Some(cache);
+        self.ui.renderer = Some(renderer);
+    }
+
     /// Applies `operation` to the widgets of the page.
     fn operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = self.ui.renderer.take().expect("the renderer is back");
@@ -848,6 +886,15 @@ impl WorkspaceHarness {
         };
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+    }
+
+    /// Makes every later mesh land a frame after its model, like a mesh made away from the drawing thread.
+    pub fn lag_meshes(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.viewport
+            .state
+            .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
+        self.held = Some(held);
     }
 
     /// Lets `ms` milliseconds pass before the next event.
@@ -1012,6 +1059,14 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        if let Some(held) = self.held.clone() {
+            // The window lays the page out again after the frame drawn while the mesh lags.
+            self.measure_dialog();
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
+            self.event(&frame, self.cursor());
+            self.lay_out();
+            held.land();
+        }
         for _ in 0..SETTLE_FRAMES {
             self.measure_dialog();
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
