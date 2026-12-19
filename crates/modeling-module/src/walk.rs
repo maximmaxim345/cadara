@@ -195,6 +195,9 @@ impl PersistentData {
         let mut links = cache.map_or_else(Vec::new, |cache| {
             cache.resume(&mut state, &planned, &recorder)
         });
+        state
+            .names
+            .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[links.len()..] {
             match planned.role {
                 Role::Apply => {
@@ -449,6 +452,7 @@ impl<'a> WalkState<'a> {
     }
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
+        self.names.repair_only(None);
         let bodies = self.bodies.bodies();
         let origins = self.bodies.origins();
         let hidden: BTreeSet<&crate::body::BodyId> = hidden

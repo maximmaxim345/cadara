@@ -5,6 +5,7 @@
 #include "shape.hpp"
 #include "step.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
@@ -517,6 +518,15 @@ inline bool Shape_is_closed_solid(const Shape& s) {
 
 inline bool Face_is_spline(const Face& f) {
     return f.is_spline();
+}
+
+inline bool Shape_meets(const Shape& a, const Shape& b) {
+    BRepAlgoAPI_Section section(a.shape, b.shape, false);
+    section.Approximation(false);
+    section.ComputePCurveOn1(false);
+    section.ComputePCurveOn2(false);
+    section.Build();
+    return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
 }
 
 inline bool Shape_self_intersects(const Shape& s) {
