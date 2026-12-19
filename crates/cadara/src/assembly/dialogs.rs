@@ -462,6 +462,18 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Esc in the dialog field of `number` puts back what the draft held when typing into it started.
+    pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>, number: Number) {
+        if self.typed_number != Some(number) {
+            return;
+        }
+        if let Some(original) = self.typed_from.take() {
+            self.type_number(cx, number, original);
+        }
+        self.typed_number = None;
+        self.params.typing = None;
+    }
+
     /// Applies, as one undo step, the typed text of the open dialog's numbers that their fields
     /// take and the draft doesn't hold yet, until none is left.
     pub(crate) fn apply_typed_numbers(&mut self, cx: &mut Cx<'_>) {
@@ -533,6 +545,7 @@ impl AssemblyWorkspace {
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
             .on_focus(Message::Draft(DraftMessage::NumberFocused(number)))
             .on_blur(Message::Draft(DraftMessage::NumberBlurred(number)))
+            .on_escape(Message::Draft(DraftMessage::CancelTyping(number)))
             .on_submit(Message::Draft(DraftMessage::Submit))
             .ready(
                 self.focused_number.is_none()

@@ -711,3 +711,13 @@ fn a_refused_value_typed_again_into_the_joint_offset_field_previews_the_kept_off
     assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
 }
 
+#[test]
+fn esc_in_the_joint_offset_field_puts_the_offset_back() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "7");
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 7.0]");
+
+    assembly.ui_key("Escape");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+}
