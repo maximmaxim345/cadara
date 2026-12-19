@@ -371,6 +371,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
+- `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
@@ -379,6 +380,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `export.md`: STEP, STL and 3MF export of Parts and Assemblies
 - `framing.md`: when the camera frames the scene on its own, and the free area
+- `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
