@@ -370,6 +370,12 @@ impl Shape {
         logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
     }
 
+    /// Whether the shape and `other` meet in a point or a curve, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn meets(&self, other: &Self) -> bool {
+        logged(ffi::Shape_meets(&self.0, &other.0)).unwrap_or(false)
+    }
+
     /// Minimum and maximum corner of the box around the shape, `None` for an empty shape.
     #[must_use]
     pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
