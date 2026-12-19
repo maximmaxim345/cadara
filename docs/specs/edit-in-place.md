@@ -15,7 +15,10 @@ Builds on: Part and Assembly documents, inline parts and tabs
 (`assembly.md` section 11), drafts, Esc, Undo and previews (`steps.md`),
 kept drafts and the recovery file (`saved-format.md` section 7), the
 Parameters panel (`design-panel.md`), the suggestion bar and screen sizes
-(`ux-core.md` sections 3 and 5).
+(`ux-core.md` sections 3 and 5), builds in the model cache
+(`background-rebuild.md`), stable names and repaired picks (`naming.md`),
+Undo per session (`history-semantics.md`), History (`history.md`) and
+branches (`branches.md`).
 
 Decided by the owner on 2026-12-18: 7.1A ("Add Edit in place to the menu
 and selection actions. Keep double-click opening the source tab."), 7.2A
@@ -23,7 +26,9 @@ and selection actions. Keep double-click opening the source tab."), 7.2A
 it.") and 7.3A ("Keep the draft and return to the committed assembly.").
 Decided in the approved plan (decision 45): the user edits the source
 part, previewed under each placement's overrides, and a part references
-nothing outside itself.
+nothing outside itself. Decided by the owner in the review of this spec:
+a part has one draft, shared by its own tab and every placement it is
+edited at (section 4).
 
 A sentence ending in "(open point N)" states the proposal of that open
 point, which is not decided yet.
@@ -71,9 +76,11 @@ point, which is not decided yet.
   panels, the same as in its own tab.
 - The view draws the edited placement as the Part's tab draws the part,
   where the placement sits in the assembly, with this placement's
-  overrides in effect. The rest of the assembly draws dimmed around it.
-  Every other placement of the same part draws dimmed too, previewing the
-  open draft under its own overrides (section 3).
+  overrides in effect: with a draft open on an early step, only up to
+  that step, as in the part's own tab. The rest of the assembly draws
+  dimmed around it. Every other placement of the same part draws dimmed
+  too, with the draft's whole result under its own overrides (section
+  3.1).
 - The edited placement is hidden from the assembly's own drawing while in
   place, so it never shows twice. This hide lives in the tab's session,
   never in the user's saved hidden parts, so parts hidden in the assembly
@@ -82,6 +89,11 @@ point, which is not decided yet.
 - Picks land in the part's own coordinates: a sketch on a face of Leg 2,
   a hole's position and a datum's offset read as they do in Leg's own
   tab, wherever and however turned Leg 2 sits.
+- A pick names its face, edge or vertex in Leg 2's build, which can hold
+  faces the source can't build: with Leg 2 overriding a pattern count
+  from 2 to 4, a face of the fourth copy exists only there. The source
+  check of section 3.1 resolves the pick in the source too, and the
+  dialog says what it found there before Accept (section 3.2).
 - Steps pick only on the edited part. The dimmed parts are there to see,
   and no step can pick, project or reference them, since a part
   references nothing outside itself (Measure: open point 9).
@@ -93,16 +105,6 @@ point, which is not decided yet.
 - Editing in place changes the source part (7.2A). A value typed into a
   step, a sketch or the Parameters panel is the part's own and holds in
   its own tab and at every placement that doesn't override it.
-- In the Parameters panel each row shows the source's expression and
-  value with its unit, the field that edits it. Under it the row names
-  the placements in this assembly that override the parameter, with
-  their value, an expression shown as `assembly.md` section 11 shows it
-  ("Leg 2 uses `width * 2` = 160 mm"), and which placements follow the
-  source ("Leg 1, Leg 3 and Leg 4 follow this value", or "All 4
-  placements follow this value" when none overrides it). The edited
-  placement is named first when it overrides the parameter. This shows
-  for every parameter, also when the edited placement itself follows the
-  source.
 - Changing the source keeps every override. With Leg placed four times
   and Leg 2 overriding `length` with 820 mm, changing `length` from 680
   to 740 mm previews 740 mm on Leg 1, 3 and 4 and keeps 820 mm on Leg 2,
@@ -110,17 +112,98 @@ point, which is not decided yet.
   changes all four.
 - To change one placement only, the Assembly's `Parameters` row action
   stays the way (`assembly.md` section 11), after Back.
-- While a draft is open, every placement of the part previews it under
-  its own values, so joints solve and fail on the previewed geometry
-  and an error badge shows on a placement the draft breaks. Exports and
-  thumbnails keep the committed model.
+- Exports and thumbnails keep the committed model while a draft is open.
+
+### 3.1 What the draft builds
+
+- While a draft is open in place, the part is built as if the draft were
+  accepted: the draft's step in place of the committed one, or inserted
+  where it goes, and every step after it built again, to the part's end.
+  Editing Leg's first sketch in place still gives every leg its Extrude,
+  so the joints keep the solids they attach to.
+- That build is made once with the source's own values, the source
+  check, and once for each distinct set of overrides among the part's
+  placements in this assembly. Placements whose overrides change nothing
+  share the source check's build, and placements with equal overrides
+  share one, as the model cache keys overridden builds today
+  (`assembly.md` section 11, Builds). With Leg 2 overriding `length` and
+  Leg 1, 3 and 4 overriding nothing, Leg builds twice to its end.
+- The joints solve on those results, every placement as the draft would
+  leave it. The edited placement draws only up to the draft's step
+  (section 2), and sits where the joints place its whole result (open
+  point 4).
+- What it costs: for every change of the draft the build reads (a typed
+  value, a pick, a handle drag), one build to the end per distinct set of
+  overrides plus the source check, besides the edited placement's own
+  build up to the draft. Only the last walk of a part keeps its steps for
+  the next one (`background-rebuild.md`, Left out), so an overridden
+  build replays the part from its first step each time.
+- These builds run like an assembly's sources: natively on their own
+  threads, on the web in the Web Worker (section 6). Each placement keeps
+  its last result until its new one lands, and the joints solve again
+  once every result they need has landed, the assembly showing its last
+  solve meanwhile (`background-rebuild.md`).
+- An error badge shows on each placement whose result fails, with the
+  reason as its tip, as for a failed override (`assembly.md` section 11).
+
+### 3.2 What the dialog says before Accept
+
+The dialog's status block (`steps.md`) shows the edited placement's own
+errors and warnings as the part's own tab would (open point 2). Under
+them it shows what the other builds of section 3.1 found that the edited
+placement's build did not, before Accept:
+
+- An error the source check has: the step's usual error after "With
+  Leg's own values:". Leg 2 overrides a pattern count from 2 to 4 and a
+  new sketch sits on a face of the fourth copy, which the source can't
+  build: "With Leg's own values: The face this step uses is no longer in
+  the model. Pick another plane or face.", with Pick again.
+- A pick the source check repaired (`naming.md` section 10): "With Leg's
+  own values: a pick was repaired, check it.", with Pick again. Hovering
+  the line, or a tap on touch, draws Leg with its own values at Leg 2's
+  place with the repaired face hovered, until the pointer leaves or the
+  next tap. Looks right is not offered there, since it would store the
+  source's face for every placement. Leg's own tab shows the repair as
+  it shows any.
+- A placement whose result fails: "With Leg 4's values: Fillet 1
+  fails.", with the reason, as its badge's tip says it.
+
+Pick again picks on the edited placement again. None of these lines
+greys Accept: after Accept the source's errors show in Leg's own tab and
+the placements' badges stay, as for any committed step.
+
+### 3.3 The Parameters panel
+
+- Each row shows the source's expression and its value with the unit, in
+  the field that edits it, like any number field ("= 68 mm" for an
+  expression).
+- Under the field the row lists the placements in this assembly by the
+  value the parameter takes there, the edited placement first, marked
+  "(this one)", each with its value and unit:
+  - A placement that overrides the parameter shows its override: "Leg
+    2 (this one) uses 820 mm", an expression with its value as
+    `assembly.md` section 11 shows it ("uses `height * 2` = 900 mm").
+  - A placement whose value differs only because it overrides a
+    parameter this one reads names that parameter. With `width = length
+    / 10` = 68 mm in the source and Leg 2 overriding `length` with 820
+    mm: "Leg 2 (this one): 82 mm, from its `length`".
+  - The placements that take the source's value are listed together:
+    "Leg 1, Leg 3 and Leg 4: 68 mm", or "All 4 placements: 68 mm" when
+    every placement does.
+- So the row of `width` while Leg 2 is edited reads the field
+  `length / 10` with "= 68 mm" (the source's), then "Leg 2 (this one):
+  82 mm, from its `length`" and "Leg 1, Leg 3 and Leg 4: 68 mm", and the
+  view draws Leg 2 82 mm wide.
+- The values are those of the open draft. A value is never shown as the
+  source's at a placement where it differs.
 
 ## 4. Drafts, Accept and Undo
 
-- A part has one draft, wherever it is edited: in place and in its own
-  tab it is the same draft, with the same dialog, values and draft
-  history. Opening the part's tab while editing in place shows that
-  draft there too.
+- A part has one draft, wherever it is edited (decided in the review):
+  in place at any of its placements and in its own tab it is the same
+  draft, with the same dialog, values and draft history. Opening the
+  part's tab while editing in place shows that draft there too, and no
+  second draft of the part is ever made.
 - Accept (Finish for a sketch) writes one ordinary change of the source
   part, undone like any other in its history, from in place or its own
   tab. Cancel puts back the committed source.
@@ -143,14 +226,47 @@ point, which is not decided yet.
   the part's tab, shows the draft and its dialog again.
 - Esc keeps its ladder in place (`steps.md`, Esc) and never leaves
   editing in place on its own (open point 6).
-- When the edited placement goes away while in place (deleted in another
-  tab, undone, a merge), the tab goes back to the assembly with "Leg 2 was
-  removed, so editing in place ended.", and an open draft stays with the
-  source part.
 - Switching to another tab and back returns to editing in place.
   Closing the tab or the app keeps the open draft like any other
   (`projects.md`, Document tabs), and the Assembly opens again outside
   editing in place.
+
+### 5.1 A placement removed, or the part deleted
+
+Removing one placement leaves the part and its draft. Deleting the part
+takes the draft with it.
+
+- When Leg 2 is removed while it is edited in place (its Delete in
+  another tab of the Table, an Undo of its insert, a merge), the tab goes
+  back to the assembly with "Leg 2 was removed, so editing in place
+  ended.". An open draft stays with Leg as a kept draft, and editing in
+  place at another placement or Leg's own tab takes it up again. An
+  inline part whose last placement goes stays in the assembly unplaced
+  (`document-kinds.md` section 3), its draft with it.
+- Deleting the part removes the source that holds the draft: Delete of
+  the inline Leg on the project page, which takes every placement and
+  the joints on them (`document-kinds.md` section 3), Delete of a placed
+  Leg document, or an Undo or a merge that takes the part away.
+  - When the part has an open draft, the delete confirm says so after
+    what goes with it: "Delete Leg? Leg 1, Leg 2, Leg 3, Leg 4 and
+    Revolute 1 go with it. Its unfinished edit goes too."
+  - A tab editing it in place goes back to the assembly with "Leg was
+    deleted, so editing in place ended. Its unfinished edit comes back
+    if the deletion is undone."
+  - Undo of the deletion by whoever made it (Ctrl/Cmd+Z on the project
+    page, where deleting is undone) brings back Leg with its placements
+    and joints, and its open draft with them while the project has
+    stayed open on this device (a tab of it or its page): the draft
+    lives in the session of the device that opened it, which keeps it
+    for the data until the project closes.
+  - The recovery file keeps only drafts of data the project holds
+    (`saved-format.md` section 7), so once the project closes after the
+    deletion that draft is gone, and so is the Undo, which belongs to
+    the session that deleted (`history-semantics.md` section 7). Leg's
+    accepted steps stay in the project's history: Table's History shows
+    the assembly with Leg as it was before the deletion (`history.md`),
+    and `Branch from here` (`branches.md`) goes on from there. The
+    unfinished edit was never accepted, so no history holds it.
 
 ## 6. Screen sizes, touch and the web
 
@@ -172,13 +288,15 @@ point, which is not decided yet.
 
 Each check uses a Table with Leg placed four times, Leg 1 grounded, Leg 2
 turned 90 degrees, joined to the top by a revolute joint and overriding
-`length` with 820 mm, and passes when the stated result holds.
+`length` with 820 mm. Leg's `length` is 680 mm and its `width` reads
+`length / 10`. Each passes when the stated result holds.
 
 1. `Edit in place` on Leg 2: the view shows Leg 2 at its placement and
    the rest dimmed, the title box reads `‹ Back to Table`, Leg, "Leg 2 in
-   Table", and the Parameters row of `length` names Leg 2 with 820 mm
-   and Leg 1, Leg 3 and Leg 4 as following.
-2. The same on Leg 1: the row names Leg 2 with 820 mm as overriding.
+   Table", and the Parameters row of `length` reads "Leg 2 (this one)
+   uses 820 mm" and "Leg 1, Leg 3 and Leg 4: 680 mm".
+2. The same on Leg 1: the row of `length` reads "Leg 1 (this one), Leg 3
+   and Leg 4: 680 mm" and "Leg 2 uses 820 mm".
 3. A sketch on an end face of Leg 2: its points read in Leg's
    coordinates, equal to the same sketch made in Leg's own tab.
 4. `length` changed to 740 mm in a draft: Leg 1, 3 and 4 preview 740 mm,
@@ -195,16 +313,48 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
    editing in place, the draft comes back under Leg.
 9. An override that makes a step of Leg fail: the failure shows for Leg
    2 only, the other placements build.
-10. Leg 2 deleted in another tab while in place: the tab goes back with
-    the notice, the draft stays under Leg.
+10. Leg 2 deleted in another tab of the Table while in place: the tab
+    goes back with "Leg 2 was removed, so editing in place ended.", the
+    draft stays under Leg, and `Edit in place` on Leg 3 shows it.
 11. The same with an inline part, "Leg (in Table)".
+12. Leg's first sketch opened in place on Leg 2 and a dimension of it
+    changed: Leg 1, 3 and 4 draw with their Extrude and every step after
+    it, Leg 2 draws up to the sketch, the joint solves on the whole
+    results, and Leg 2 sits where that solve places it. `dump` lists two
+    builds to the end, one with Leg's own values and one with Leg 2's
+    `length`.
+13. The row of `width` while Leg 2 is edited: the field reads `length /
+    10` with "= 68 mm", under it "Leg 2 (this one): 82 mm, from its
+    `length`" and "Leg 1, Leg 3 and Leg 4: 68 mm", and Measure on Leg 2's
+    width in the view gives 82 mm.
+14. Leg with a pattern of 2 copies, its count a parameter Leg 2
+    overrides with 4, and a new sketch made in place on a face of the
+    fourth copy: before Accept the status block shows "With Leg's own
+    values: The face this step uses is no longer in the model. Pick
+    another plane or face." with Pick again, Accept is available, and
+    after Accept Leg 2 builds the sketch while Leg's own tab shows the
+    step's error. A pick the source repairs instead shows "With Leg's
+    own values: a pick was repaired, check it." with Pick again and no
+    Looks right.
+15. Leg 3 overriding a fillet size that fails with the draft's values:
+    the status block shows "With Leg 3's values: Fillet 1 fails." with
+    the reason, and Leg 3's row has the error badge.
+16. The inline Leg deleted on the project page while its draft is open
+    in place: the confirm ends with "Its unfinished edit goes too.", the
+    Table's tab goes back with "Leg was deleted, so editing in place
+    ended. Its unfinished edit comes back if the deletion is undone.",
+    and Ctrl/Cmd+Z on the project page brings back Leg, its four
+    placements, the joint and the draft. The same deletion, the project
+    closed and opened again: no kept draft of Leg remains.
 
 ## 8. Debug driver
 
 In an Assembly tab `msg partinplace:<n>` edits the n-th instance in place,
 counting instances from 0 as `msg partopen:<n>` does, and `msg
 backtohost` goes back. `dump` names the instance edited in place, the
-override each placement previews with, the Parameters notes of the
+override each placement previews with, the builds to the end the open
+draft runs (Leg's own values and each set of overrides) with their
+errors, the status lines of section 3.2, the Parameters notes of the
 edited part and whether a kept draft waits under the source.
 
 ## Left to the implementation
@@ -217,7 +367,9 @@ rebuilds while a value is typed.
 
 Editing a placed assembly in place, references from a part into other
 parts of its assembly (a later contract of its own), editing several
-parts at once, and an override of one placement typed in place.
+parts at once, an override of one placement typed in place, and reusing
+the steps before the draft in the builds of section 3.1 that have
+overrides.
 
 ## Changes to other specs
 
@@ -244,12 +396,16 @@ needs. None blocks step 55, the two plugin chains in one viewport.
    placement's build, with "Leg builds with its own values." in the
    step's status. Alternative: the Design tree shows the source's own
    build, and only the view and the Parts row show the placement's error.
-3. A step dialog's number that reads an overridden parameter. Blocks step
-   56. Proposal: the field shows the source's value, which it edits, with
-   "Leg 2 uses 820 mm" under it, while the view draws 820 mm.
-   Alternative: the field shows the placement's 820 mm and is greyed.
-4. The edited placement while a joint re-solves on the previewed
-   geometry. Blocks step 56. Proposal: it moves with its joint, the
+3. A step dialog's number that reads a parameter whose value differs at
+   the edited placement, by its override or through one. Blocks step 56.
+   Proposal: the field shows the source's expression and value, which it
+   edits, with the edited placement's value under it in the words of the
+   Parameters row (section 3.3): "Leg 2 (this one) uses 820 mm", or
+   "Leg 2 (this one): 82 mm, from its `length`", while the view draws
+   Leg 2's value. Alternative: the field shows the placement's value and
+   is greyed.
+4. The edited placement while a joint re-solves on the whole results of
+   section 3.1. Blocks step 56. Proposal: it moves with its joint, the
    camera stays. Alternative: it stays put while in place and the joint
    shows its error until Accept.
 5. A placement hidden in the assembly. Proposal: `Edit in place` is
