@@ -19,6 +19,9 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   name (`SketchChange::SetConstraint`), else they go and a notice names the user ones
   ("Trim removed Distance 12 mm", `sketch_edit::dropped`), in the same undo
   step.
+- A circle's diameter dimension stays on the arc as its radius, so an
+  expression is halved in the same undo step (`pipe+2*wall` becomes
+  `(pipe+2*wall)/2`, `Step::halved_by`) and the arc keeps the circle's size.
 - A trimmed line whose removed end held its direction keeps it as
   Horizontal or Vertical, when that takes freedom
   (`sketch_solve::taking_freedom`).
