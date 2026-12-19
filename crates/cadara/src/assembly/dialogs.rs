@@ -550,15 +550,17 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// The numbers of the open dialog that take a value.
+    /// The numbers of the open dialog that take a value, none in the Parameters dialog, which shows none.
     fn live_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
-        Self::draft(cx).map_or_default(|draft| {
-            Number::of(&draft.draft.item)
-                .iter()
-                .copied()
-                .filter(|n| self.idle_reason(cx, *n).is_none())
-                .collect()
-        })
+        Self::draft(cx)
+            .filter(|d| !d.parameters_only)
+            .map_or_default(|draft| {
+                Number::of(&draft.draft.item)
+                    .iter()
+                    .copied()
+                    .filter(|n| self.idle_reason(cx, *n).is_none())
+                    .collect()
+            })
     }
 
     /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
@@ -663,15 +665,18 @@ impl AssemblyWorkspace {
             }))
         });
         Some(
-            icara::Dialog::new(title, body).hint(below).actions(
-                ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
-                (
-                    "Accept",
-                    blocker
-                        .is_none()
-                        .then_some(Message::Draft(DraftMessage::Accept)),
-                ),
-            ),
+            icara::Dialog::new(title, body)
+                .hint(below)
+                .actions(
+                    ("Cancel", Some(Message::Draft(DraftMessage::Cancel))),
+                    (
+                        "Accept",
+                        blocker
+                            .is_none()
+                            .then_some(Message::Draft(DraftMessage::Accept)),
+                    ),
+                )
+                .hold(&(draft.draft.item.id(), draft.parameters_only)),
         )
     }
 
@@ -680,11 +685,13 @@ impl AssemblyWorkspace {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
             let status = Self::tool(cx).status(&built);
-            // The Parameters group says why overrides leave the part empty.
-            let overridden_empty = match &draft.draft.item {
-                DraftItem::Instance(instance) => self.override_failure(cx, instance).is_some(),
-                DraftItem::Joint(_) => false,
+            // Why the overrides fail the part, in place of the bare "builds nothing".
+            let failure = match &draft.draft.item {
+                DraftItem::Instance(instance) => self.override_failure(cx, instance),
+                DraftItem::Joint(_) => None,
             };
+            let overridden_empty = failure.is_some();
+            lines.extend(failure.map(icara::StatusLine::error));
             for error in status.instance_errors.into_iter().filter(|e| {
                 !(overridden_empty && **e == assembly_module::build::SourceError::Empty)
             }) {

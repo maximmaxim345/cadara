@@ -698,7 +698,8 @@ Extrude flow B, tool first:
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add
-  points to Subtract and a Distance cut to Flip and Subtract.
+  points to Subtract and a Distance cut to Flip, then Subtract, since the
+  flipped depth adds.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
