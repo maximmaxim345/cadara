@@ -12,6 +12,10 @@
 //! 1e-4. It leaves out what the kernel builds differently by platform: the
 //! plane normal and curve numbers of a fingerprint, the centroid of an edge's
 //! fingerprint and whether an edge is smooth.
+//!
+//! Shading normals are not recorded. Each vertex's is checked to be a unit
+//! vector, or zero where its surface has none, on the outer side of every
+//! triangle it belongs to.
 
 mod common;
 
@@ -371,6 +375,37 @@ fn record_of_placed(mesh: &RichMesh) -> (Value, Value) {
     (exact, json!({ "instances": meshed_instances }))
 }
 
+/// Checks that every shading normal of `mesh` is a unit vector or zero and lies on the outer side
+/// of each triangle of its vertex.
+fn assert_normals_face_out(name: &str, mesh: &RichMesh) {
+    assert_eq!(
+        mesh.normals.len(),
+        mesh.mesh.vertices.len(),
+        "{name}: a normal per vertex"
+    );
+    for triangle in mesh.mesh.indices.as_chunks::<3>().0 {
+        let [a, b, c] = triangle.map(|i| mesh.mesh.vertices[i as usize]);
+        let facet = (b - a).cross(c - a);
+        // Rounding decides the side of a triangle without area.
+        let facet = (facet.length() > 1e-9).then(|| facet.normalize());
+        for &vertex in triangle {
+            let normal = mesh.normals[vertex as usize];
+            if normal == glam::Vec3::ZERO {
+                continue;
+            }
+            assert!(
+                (normal.length() - 1.0).abs() < 1e-5,
+                "{name}: the normal of vertex {vertex} has length {}",
+                normal.length()
+            );
+            assert!(
+                facet.is_none_or(|facet| normal.dot(facet) > 0.0),
+                "{name}: the normal of vertex {vertex} faces into a triangle of it"
+            );
+        }
+    }
+}
+
 /// Checks that the pieces of `mesh` follow one another over all of its vertices, triangles
 /// and edges, each triangle within its piece's vertices and each face within one piece.
 fn assert_pieces_tile(name: &str, mesh: &RichMesh) {
@@ -459,6 +494,7 @@ fn record_of(file: &str, assemblies_only: bool) -> (Value, Value) {
                 .mesh(&SharedModel(Arc::clone(shown.model()), true));
             assert_sent_unchanged(&name, &mesh);
             assert_pieces_tile(&name, &mesh);
+            assert_normals_face_out(&name, &mesh);
             let (e, m) = if placing {
                 record_of_placed(&mesh)
             } else {

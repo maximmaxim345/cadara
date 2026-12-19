@@ -266,9 +266,20 @@ void ShellBuilder::set_tolerance(double tolerance) {
   this->tolerance = tolerance;
 }
 
+void ShellBuilder::set_intersect_all(bool intersect_all) {
+  this->intersect_all = intersect_all;
+}
+
+void ShellBuilder::set_sharp_joins(bool sharp_joins) {
+  this->sharp_joins = sharp_joins;
+}
+
 Shape ShellBuilder::build() {
   maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
-  maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance);
+  maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance,
+                              BRepOffset_Skin, intersect_all, false,
+                              sharp_joins ? GeomAbs_Intersection
+                                          : GeomAbs_Arc);
   return built_shape(*maker);
 }
 

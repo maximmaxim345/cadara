@@ -83,6 +83,8 @@ struct ShellBuilder {
   NCollection_List<TopoDS_Shape> faces_to_remove = NCollection_List<TopoDS_Shape>();
   double tolerance = 1.e-3;
   double offset = 0.0;
+  bool intersect_all = false;
+  bool sharp_joins = false;
   // Kept after build() so history queries can run against it.
   std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
 
@@ -92,6 +94,8 @@ struct ShellBuilder {
   void add_face_to_remove(const Face &face);
   void set_offset(double offset);
   void set_tolerance(double tolerance);
+  void set_intersect_all(bool intersect_all);
+  void set_sharp_joins(bool sharp_joins);
   Shape build();
 };
 

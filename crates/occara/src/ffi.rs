@@ -511,6 +511,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShellBuilder_set_tolerance(shell_builder: Pin<&mut ShellBuilder>, tolerance: f64);
         #[namespace = "occara::shape"]
+        fn ShellBuilder_set_intersect_all(
+            shell_builder: Pin<&mut ShellBuilder>,
+            intersect_all: bool,
+        );
+        #[namespace = "occara::shape"]
+        fn ShellBuilder_set_sharp_joins(shell_builder: Pin<&mut ShellBuilder>, sharp_joins: bool);
+        #[namespace = "occara::shape"]
         fn ShellBuilder_build(shell_builder: Pin<&mut ShellBuilder>) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_modified(
@@ -586,6 +593,8 @@ pub mod ffi {
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_meets(a: &Shape, b: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_bounding_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]

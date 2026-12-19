@@ -7,6 +7,7 @@ use super::overlay_layer::OverlayLayer;
 use super::overlays::{OverlayContent, OverlayInput};
 
 pub(super) mod gpu;
+mod normals;
 mod rasterizer;
 mod surface;
 mod tracer;

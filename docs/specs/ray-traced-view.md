@@ -32,12 +32,15 @@ exported geometry alone.
 
 ## Editing and availability
 
-The camera, projection, clipping and visible triangles are the same in
-both views. Orbiting under the model reveals its underside. The floor
+The camera, projection, clipping, visible triangles and the surface
+normals that shade them are the same in both views. Orbiting under the
+model reveals its underside. The floor
 never hides a face, enters a selection, provides a snap or changes Fit.
 A click on a shadow behaves like a click on empty space. The regular
 modeling view stays usable while new geometry is prepared. A model change
-must never leave the old model's lighting on a new mesh.
+must never leave the old model's lighting on a new mesh. While an edit
+builds, the traced image of the model on screen stays and keeps refining.
+It changes once the new model lands.
 
 Ray tracing needs a compatible compute device using Metal, Vulkan or
 Direct3D 12 on desktop, or WebGPU in the browser. OpenGL and WebGL keep
@@ -45,4 +48,7 @@ the modeling view.
 When the device lacks support, the View menu disables Ray traced. If a
 view exceeds the device's limits, Modeling stays visible and the menu
 explains that the view is too large to trace. Reducing the view size or
-hiding parts can bring the traced image back.
+hiding parts can bring the traced image back. When the device on the
+desktop has no memory left for the traced view, Modeling stays visible
+with the same note, and resizing the window or choosing Ray traced again
+tries once more.

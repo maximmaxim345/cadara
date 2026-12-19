@@ -1,11 +1,16 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::loft::Loft;
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{
+    BuiltModel, Create, ModelingTransaction, PersistentData, Step,
+};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -457,4 +462,201 @@ fn shell_refuses_walls_outside_a_curved_wall_the_kernel_builds_inside_out() {
     );
     assert_eq!(errors, [WalkError::Shell(ShellError::SmoothOpening)]);
     assert_eq!(after, before);
+}
+
+/// A body extruded 10 from `sketch`, its top opened by a shell `thickness` thick.
+fn shelled_top(sketch: Sketch, thickness: f64) -> BuiltModel {
+    let mut pd = extruded(sketch);
+    let face = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -thickness,
+            faces: vec![face],
+        }),
+    );
+    pd.build()
+}
+
+/// `sketch` extruded 10 up.
+fn extruded(sketch: Sketch) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 10.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        }),
+    );
+    pd
+}
+
+/// A half disc of radius 20 below the X axis, an arc and the line closing it.
+fn half_disc() -> Sketch {
+    let point = |id: u128, x: f64, y: f64| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![
+            point(10, 0.0, 0.0),
+            point(11, -20.0, 0.0),
+            point(12, 20.0, 0.0),
+        ],
+        entities: vec![
+            (
+                Uuid::from_u128(20),
+                SketchEntity::Arc {
+                    center: Uuid::from_u128(10),
+                    start: Uuid::from_u128(11),
+                    end: Uuid::from_u128(12),
+                },
+            ),
+            (
+                Uuid::from_u128(21),
+                SketchEntity::Line {
+                    start: Uuid::from_u128(12),
+                    end: Uuid::from_u128(11),
+                },
+            ),
+        ],
+        ..rect_sketch(SketchPlane::World(Plane::XY), 0, (0.0, 0.0), (1.0, 1.0))
+    }
+}
+
+#[test]
+fn shell_hollows_a_body_whose_side_is_one_arc_and_one_line() {
+    for wall in [0.4f64, 0.5, 1.0, 2.0] {
+        let built = shelled_top(half_disc(), wall);
+        assert!(built.errors.is_empty(), "{wall}: {:?}", built.errors);
+        // The inside is the disc of radius 20 - wall cut wall below its diameter, wall above the bottom.
+        let r = 20.0 - wall;
+        let inner =
+            (r * r * (wall / r).acos() - wall * r.mul_add(r, -wall * wall).sqrt()) * (10.0 - wall);
+        let outer = std::f64::consts::PI * 200.0 * 10.0;
+        let volume = built.shape.volume();
+        assert!(
+            (volume - (outer - inner)).abs() < 1e-6 * outer,
+            "{wall}: {volume} against {}",
+            outer - inner
+        );
+        assert_eq!(built.shape.faces().count(), 7, "{wall}");
+    }
+}
+
+#[test]
+fn shell_hollows_a_lofted_cone() {
+    let circle = |plane: SketchPlane, base: u128, radius: f64| Sketch {
+        plane,
+        points: vec![(
+            Uuid::from_u128(base),
+            SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(base + 1),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(base),
+                radius,
+            },
+        )],
+        ..rect_sketch(SketchPlane::World(Plane::XY), 0, (0.0, 0.0), (1.0, 1.0))
+    };
+    let xy = SketchPlane::World(Plane::XY);
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Sketch(circle(xy.clone(), 10, 20.0)),
+    );
+    let top = SketchPlane::Offset {
+        base: Box::new(xy),
+        distance: 10.0,
+    };
+    add(&mut pd, 2, ModelingOperation::Sketch(circle(top, 20, 10.0)));
+    add(
+        &mut pd,
+        3,
+        ModelingOperation::Loft(Loft {
+            sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+            mode: ExtrudeMode::Add,
+            centerline: CurveChain::default(),
+        }),
+    );
+    let lofted = pd.build();
+    let solid = lofted.shape.volume();
+    let face = lofted
+        .shape
+        .faces()
+        .find(|f| f.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6))
+        .expect("the cone has a top");
+    let face = lofted
+        .names
+        .reference(&Shape::from_face(&face), &lofted.shape)
+        .expect("the top is named");
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -0.5,
+            faces: vec![face],
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume = built.shape.volume();
+    assert!(volume > 0.0 && volume < solid / 4.0, "{volume} of {solid}");
+    assert_eq!(built.shape.faces().count(), 5);
+}
+
+#[test]
+fn a_handle_drag_tries_the_other_joins_only_on_release() {
+    let pd = extruded(half_disc());
+    let face = top_cap_ref(&pd.build());
+    let session = |handle_drag| SessionData {
+        handle_drag,
+        draft: Some(Draft {
+            item: Step {
+                id: Uuid::from_u128(SHELL),
+                name: String::new(),
+                operation: ModelingOperation::Shell(Shell {
+                    thickness: -0.5,
+                    faces: vec![face.clone()],
+                }),
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+            },
+            origin: DraftOrigin::New(None),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
+    };
+    let errors = |handle_drag| -> Vec<WalkError> {
+        pd.build_session(&session(handle_drag))
+            .errors
+            .into_iter()
+            .map(|e| e.error)
+            .collect()
+    };
+    assert_eq!(errors(true), [WalkError::Shell(ShellError::Kernel)]);
+    assert_eq!(errors(false), []);
 }

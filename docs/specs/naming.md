@@ -270,7 +270,9 @@ touch the subshape (share a vertex), itself excluded. `PickableFace` and
 so no site stores `adjacency: vec![]`. Inserted parts store
 the source document's names, like the name itself.
 
-When the name resolves to nothing, `resolve_all` repairs in this order:
+When the name resolves to nothing, `resolve_all` repairs in this order,
+but only while the step that made the name is part of the walk: a name of
+a suppressed or deleted step is lost (`NameRegistry::repair_only`).
 1. Candidates of the same kind and `GeometryKey` variant, facing the same
    way (plane normals within the repair angle, axes parallel), scored by how
    many stored neighbors touch them. Keep the top score if it is more than

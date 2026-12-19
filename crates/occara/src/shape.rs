@@ -370,6 +370,12 @@ impl Shape {
         logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
     }
 
+    /// Whether the shape and `other` meet in a point or a curve, `false` when the kernel cannot tell.
+    #[must_use]
+    pub fn meets(&self, other: &Self) -> bool {
+        logged(ffi::Shape_meets(&self.0, &other.0)).unwrap_or(false)
+    }
+
     /// Minimum and maximum corner of the box around the shape, `None` for an empty shape.
     #[must_use]
     pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
@@ -1290,6 +1296,18 @@ impl ShellBuilder {
 
     pub fn offset(&mut self, offset: f64) -> &mut Self {
         ffi::ShellBuilder_set_offset(self.0.pin_mut(), offset);
+        self
+    }
+
+    /// Intersects every offset face with every other, not only with its neighbors.
+    pub fn intersect_all(&mut self, intersect_all: bool) -> &mut Self {
+        ffi::ShellBuilder_set_intersect_all(self.0.pin_mut(), intersect_all);
+        self
+    }
+
+    /// Joins offset faces where they part by extending them to a sharp edge instead of by an arc.
+    pub fn sharp_joins(&mut self, sharp_joins: bool) -> &mut Self {
+        ffi::ShellBuilder_set_sharp_joins(self.0.pin_mut(), sharp_joins);
         self
     }
 
