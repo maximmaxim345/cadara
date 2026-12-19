@@ -140,6 +140,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   text says what to try.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
+- A fillet or chamfer whose new faces (not the faces it trims) meet a
+  face of their solid they share no corner with, as one larger than a
+  thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
+  edges, so the body crosses itself. Try a smaller distance." (a fillet
+  says radius). A handle drag checks it on release.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and

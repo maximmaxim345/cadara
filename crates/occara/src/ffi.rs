@@ -587,6 +587,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_meets(a: &Shape, b: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_bounding_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_enclosing_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;

@@ -9,6 +9,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
+use std::collections::HashSet;
 use uuid::Uuid;
 use web_time::Duration;
 
@@ -133,6 +134,18 @@ impl EdgeFeature {
         })
     }
 
+    /// The warning of a feature that cut through a face behind its edges.
+    const fn crossing_warning(self) -> &'static str {
+        match self {
+            Self::Fillet { .. } => {
+                "The fillet cuts through a face behind its edges, so the body crosses itself. Try a smaller radius."
+            }
+            Self::Chamfer { .. } => {
+                "The chamfer cuts through a face behind its edges, so the body crosses itself. Try a smaller distance."
+            }
+        }
+    }
+
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
         self.builder(body, edges)
             .is_some_and(|mut builder| builder.build(body).is_some())
@@ -156,6 +169,64 @@ fn made_faces_mesh(body: &Shape, result: &Shape) -> bool {
             .ok()
             .and_then(|copy| copy.mesh_mapped(crate::VIEW_DEFLECTION).ok())
             .is_some_and(|mesh| mesh.face_spans().iter().all(|span| span.count > 0))
+}
+
+/// Whether a face the feature made from `chosen` or their corners meets a face of its solid in `result` it shares no corner with.
+/// A sound solid's faces meet only where they share an edge or corner, so such a meeting means the solid crosses itself.
+/// The faces the feature only trimmed are left out: they shrink, so they cross nothing they did not before.
+fn made_faces_cross(chosen: &[Edge], history: &dyn ShapeHistory, result: &Shape) -> bool {
+    let mut sources: Vec<Shape> = chosen.iter().map(Shape::from_edge).collect();
+    for edge in chosen {
+        sources.extend(
+            Shape::from_edge(edge)
+                .vertices()
+                .map(|v| Shape::from_vertex(&v)),
+        );
+    }
+    let made: Vec<Shape> = sources
+        .iter()
+        .flat_map(|sub| history.generated(sub))
+        .filter(|made| made.as_face().is_some())
+        .collect();
+    result.solids().iter().any(|solid| {
+        let faces: Vec<Shape> = solid.faces().map(|f| Shape::from_face(&f)).collect();
+        let made: Vec<&Shape> = made
+            .iter()
+            .filter(|m| faces.iter().any(|f| f.is_same(m)))
+            .collect();
+        let corners: HashSet<u64> = made
+            .iter()
+            .flat_map(|face| {
+                face.vertices()
+                    .map(|v| Shape::from_vertex(&v).identity_hash())
+            })
+            .collect();
+        let apart: Vec<(&Shape, BoundingBox)> = faces
+            .iter()
+            .filter(|face| {
+                face.vertices()
+                    .all(|v| !corners.contains(&Shape::from_vertex(&v).identity_hash()))
+            })
+            .filter_map(|face| face.enclosing_box().map(|b| (face, b)))
+            .collect();
+        // The section is costly, so only faces whose boxes come close are cut.
+        made.iter()
+            .filter_map(|face| face.enclosing_box().map(|b| (*face, b)))
+            .any(|(face, around)| {
+                apart
+                    .iter()
+                    .any(|(other, other_box)| boxes_touch(&around, other_box) && face.meets(other))
+            })
+    })
+}
+
+/// Minimum and maximum corner of a box around a shape.
+type BoundingBox = ([f64; 3], [f64; 3]);
+
+/// Whether two boxes overlap or touch, with room for the kernel's tolerance.
+fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
+    const ROOM: f64 = 1e-6;
+    (0..3).all(|i| a.0[i] <= b.1[i] + ROOM && b.0[i] <= a.1[i] + ROOM)
 }
 
 enum EdgeBuilder {
@@ -301,6 +372,42 @@ impl WalkState<'_> {
         });
     }
 
+    /// Warns of picked edges the feature left as they are and of a result crossing itself.
+    fn warn_of_result(
+        &mut self,
+        step: Uuid,
+        chosen: &[Edge],
+        feature: EdgeFeature,
+        history: &dyn ShapeHistory,
+        result: &Shape,
+    ) {
+        let smooth = chosen
+            .iter()
+            .filter(|e| self.body.is_smooth_edge(e))
+            .count();
+        if smooth > 0 {
+            self.warnings.push(StepWarning {
+                step,
+                message: if smooth == 1 {
+                    "1 picked edge joins its faces smoothly and stays as it is.".into()
+                } else {
+                    format!("{smooth} picked edges join their faces smoothly and stay as they are.")
+                },
+                accept: None,
+                pick_again: Some(feature.smooth_edge_error()),
+            });
+        }
+        // A handle drag rebuilds every frame, so the check waits for its release.
+        if !self.handle_drag && made_faces_cross(chosen, history, result) {
+            self.warnings.push(StepWarning {
+                step,
+                message: feature.crossing_warning().into(),
+                accept: None,
+                pick_again: None,
+            });
+        }
+    }
+
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
     /// `picks` holds the place in the pick list of each chosen edge.
     fn apply_edge_feature(
@@ -343,22 +450,7 @@ impl WalkState<'_> {
         }
         let result = built.expect("a failed build returned above");
         let history = builder.into_history();
-        let smooth = chosen
-            .iter()
-            .filter(|e| self.body.is_smooth_edge(e))
-            .count();
-        if smooth > 0 {
-            self.warnings.push(StepWarning {
-                step,
-                message: if smooth == 1 {
-                    "1 picked edge joins its faces smoothly and stays as it is.".into()
-                } else {
-                    format!("{smooth} picked edges join their faces smoothly and stay as they are.")
-                },
-                accept: None,
-                pick_again: Some(feature.smooth_edge_error()),
-            });
-        }
+        self.warn_of_result(step, chosen, feature, &*history, &result);
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()
