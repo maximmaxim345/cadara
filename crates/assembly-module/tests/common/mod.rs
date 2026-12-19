@@ -13,8 +13,11 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
+use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
 use modeling_module::ModelingModule;
 use module::DataSection;
+use nalgebra::Point3;
 use occara::shape::Shape;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -346,4 +349,41 @@ pub fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
     for (a, e) in actual.iter().zip(expected) {
         assert!((a - e).abs() < 1e-6, "{actual:?} != {expected:?}");
     }
+}
+
+pub fn reference(source: &BuiltModel, sub: &Shape) -> TopoRef {
+    TopoRef {
+        name: source.names.name_of(sub).unwrap().clone(),
+        selector: RefSelector::Single,
+        fingerprint: NameRegistry::fingerprint(sub),
+        adjacency: vec![],
+    }
+}
+
+/// The source's planar face whose center lies at `center`.
+pub fn face_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
+    let face = source
+        .shape
+        .faces()
+        .map(|f| Shape::from_face(&f))
+        .find(|f| {
+            let c = f.as_face().unwrap().centroid().unwrap();
+            (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
+        })
+        .expect("the source has a face there");
+    reference(source, &face)
+}
+
+/// The source's edge whose center of mass lies at `center`.
+pub fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
+    let edge = source
+        .shape
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .find(|e| {
+            let c = e.as_edge().unwrap().centroid().unwrap();
+            (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
+        })
+        .expect("the source has an edge there");
+    reference(source, &edge)
 }

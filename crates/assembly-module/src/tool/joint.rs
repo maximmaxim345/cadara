@@ -1,0 +1,346 @@
+//! The Joint dialog without UI: its snap inputs, its motion axis and its default name, the
+//! snaps it refuses and what blocks its Accept.
+
+use crate::assembly::{Assembly, AssemblyTransaction};
+use crate::build::BuiltAssembly;
+use crate::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use crate::number::axis_index;
+use crate::tool::ItemTool;
+use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::snap::SnapGeometry;
+use uuid::Uuid;
+
+/// What the Joint dialog keeps beside its draft between actions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JointDialog {
+    /// The user chose the motion axis, which no longer follows the second snap.
+    pub axis_chosen: bool,
+}
+
+/// Why the Joint dialog refuses a picked snap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapRefusal {
+    /// The other snap is on the instance `instance` too.
+    SamePart { instance: Uuid },
+}
+
+impl SnapRefusal {
+    /// The notice saying why, `name` naming the instance as the view does.
+    #[must_use]
+    pub fn message(self, name: &str) -> String {
+        match self {
+            Self::SamePart { .. } => {
+                format!("Both snaps would be on {name}. Pick this one on another part.")
+            }
+        }
+    }
+}
+
+/// What blocks Accept of a joint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JointBlocker {
+    FirstSnap,
+    SecondSnap,
+    /// Both snaps are on one instance.
+    SamePart,
+    /// The build could not join the parts, which the dialog's status names.
+    Failed,
+}
+
+impl JointBlocker {
+    /// The line under the dialog naming the pick it needs, empty when the status names the error.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::FirstSnap => "Click a snap on the first part.",
+            Self::SecondSnap => "Click a snap on the part to join it to.",
+            Self::SamePart => "Pick a snap on another part.",
+            Self::Failed => "",
+        }
+    }
+}
+
+/// A snap input of the Joint dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapField {
+    First,
+    Second,
+}
+
+impl SnapField {
+    /// The field of a joint's snap at `index`, 0 for the first.
+    #[must_use]
+    pub const fn at(index: usize) -> Self {
+        if index == 0 {
+            Self::First
+        } else {
+            Self::Second
+        }
+    }
+
+    /// What the Joints row and the Joint dialog say when the build found this snap by its position.
+    #[must_use]
+    pub fn found_by_position(self) -> String {
+        format!("{} was found by its position, check it.", self.label())
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::First => "Snap 1",
+            Self::Second => "Snap 2",
+        }
+    }
+
+    #[must_use]
+    pub const fn prompt(self) -> &'static str {
+        match self {
+            Self::First => "Click a face, edge or circle on the first part.",
+            Self::Second => "Click a face, edge or circle on the part to join it to.",
+        }
+    }
+
+    #[must_use]
+    pub fn snap(self, joint: &Joint) -> Option<&Snap> {
+        match self {
+            Self::First => joint.first.as_deref(),
+            Self::Second => joint.second.as_deref(),
+        }
+    }
+
+    /// The change putting `snap` into this field.
+    #[must_use]
+    pub fn change(self, snap: Option<Snap>) -> JointChange {
+        let snap = snap.map(Box::new);
+        match self {
+            Self::First => JointChange::SetFirst(snap),
+            Self::Second => JointChange::SetSecond(snap),
+        }
+    }
+
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::First => Self::Second,
+            Self::Second => Self::First,
+        }
+    }
+}
+
+/// The joint axis a snap gets unless the user chose one: along an edge for edge and vertex snaps.
+#[must_use]
+pub const fn default_axis(snap: &Snap) -> JointAxis {
+    match snap.at {
+        SnapGeometry::EdgeMidpoint(_) | SnapGeometry::Vertex { .. } => JointAxis::Y,
+        _ => JointAxis::Z,
+    }
+}
+
+/// The changes moving `joint` onto `axis`, its offset along the old axis carried over to the new one.
+#[must_use]
+pub const fn switch_axis(joint: &Joint, axis: JointAxis) -> [JointChange; 2] {
+    let mut offset = [0.0; 3];
+    offset[axis_index(axis)] = joint.offset[axis_index(joint.axis)];
+    [JointChange::SetAxis(axis), JointChange::SetOffset(offset)]
+}
+
+#[must_use]
+pub const fn kind_label(kind: JointKind) -> &'static str {
+    match kind {
+        JointKind::Rigid => "Rigid",
+        JointKind::Revolute => "Revolute",
+        JointKind::Slider => "Slider",
+        JointKind::Cylindrical => "Cylindrical",
+    }
+}
+
+/// The `N` of a joint named `<Kind> N`.
+#[must_use]
+pub fn joint_number(name: &str, kind: JointKind) -> Option<u32> {
+    name.strip_prefix(kind_label(kind))?
+        .strip_prefix(' ')?
+        .parse()
+        .ok()
+}
+
+/// `<Kind> N`, numbered past every joint of `assembly` already named `<Kind> N`.
+#[must_use]
+pub fn next_joint_name(assembly: &Assembly, kind: JointKind) -> String {
+    let label = kind_label(kind);
+    let last = assembly
+        .joints()
+        .iter()
+        .filter_map(|j| joint_number(&j.name, kind))
+        .max()
+        .unwrap_or(0);
+    format!("{label} {}", last + 1)
+}
+
+#[must_use]
+pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditJoint {
+        id: joint.id,
+        change,
+    }
+}
+
+/// The edits making `changes` to `joint`, in order.
+fn edits(
+    joint: &Joint,
+    changes: impl IntoIterator<Item = JointChange>,
+) -> Vec<AssemblyTransaction> {
+    changes.into_iter().map(|c| edit_joint(joint, c)).collect()
+}
+
+impl ItemTool<'_> {
+    /// Whether a joint can be added: no dialog is open and there are two instances to join.
+    #[must_use]
+    pub fn can_add_joint(&self) -> bool {
+        self.draft().is_none() && self.assembly.instances().len() >= 2
+    }
+
+    /// A new Rigid joint, joining the origins of the two instances `selected` holds, a grounded
+    /// one second so the other moves onto it. `None` unless [`Self::can_add_joint`].
+    #[must_use]
+    pub fn new_joint(&self, selected: &[Uuid]) -> Option<Joint> {
+        if !self.can_add_joint() {
+            return None;
+        }
+        let (first, second) = self.selected_origins(selected).unzip();
+        let seeded = first.is_some();
+        Some(Joint {
+            id: Uuid::new_v4(),
+            name: next_joint_name(self.assembly, JointKind::Rigid),
+            first: first.map(Box::new),
+            second: second.map(Box::new),
+            flip: seeded,
+            ..Joint::default()
+        })
+    }
+
+    fn selected_origins(&self, selected: &[Uuid]) -> Option<(Snap, Snap)> {
+        let [a, b] = selected[..] else {
+            return None;
+        };
+        let (a_grounded, b_grounded) = (
+            self.assembly.instance(a)?.grounded,
+            self.assembly.instance(b)?.grounded,
+        );
+        let (first, second) = if a_grounded && !b_grounded {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let origin =
+            |instance| Snap::new(instance, SnapGeometry::Origin { axis: WorldAxis::Z }, None);
+        Some((origin(first), origin(second)))
+    }
+
+    /// The committed joint `id` to open in the dialog, `None` while a dialog is open.
+    #[must_use]
+    pub fn joint_to_edit(&self, id: Uuid) -> Option<Joint> {
+        if self.draft().is_some() {
+            return None;
+        }
+        self.assembly.joint(id).cloned()
+    }
+
+    /// The edits putting `snap` into `field` of the drafted joint. The motion axis follows the
+    /// second snap until the user chooses one.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a snap on the part of the other snap.
+    pub fn pick_snap(
+        &self,
+        dialog: &JointDialog,
+        field: SnapField,
+        snap: Snap,
+    ) -> Result<Vec<AssemblyTransaction>, SnapRefusal> {
+        let Some(joint) = self.joint() else {
+            return Ok(Vec::new());
+        };
+        if field.other().snap(joint).map(|s| s.instance) == Some(snap.instance) {
+            return Err(SnapRefusal::SamePart {
+                instance: snap.instance,
+            });
+        }
+        let axis = default_axis(&snap);
+        let mut changes = vec![field.change(Some(snap))];
+        if field == SnapField::Second && !dialog.axis_chosen && joint.axis != axis {
+            changes.extend(switch_axis(joint, axis));
+        }
+        Ok(edits(joint, changes))
+    }
+
+    /// The edit emptying `field` of the drafted joint.
+    #[must_use]
+    pub fn clear_snap(&self, field: SnapField) -> Vec<AssemblyTransaction> {
+        match self.joint() {
+            Some(joint) if field.snap(joint).is_some() => edits(joint, [field.change(None)]),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The edits giving the drafted joint the motion `kind`. A joint keeps its default name in
+    /// step with its type until the user renames it.
+    #[must_use]
+    pub fn with_kind(&self, kind: JointKind) -> Vec<AssemblyTransaction> {
+        let Some(joint) = self.joint().filter(|j| j.kind != kind) else {
+            return Vec::new();
+        };
+        let mut changes = vec![JointChange::SetKind(kind)];
+        let committed = self.assembly.joint(joint.id);
+        let default = |kind| match committed {
+            Some(c) if c.kind == kind => c.name.clone(),
+            _ => next_joint_name(self.assembly, kind),
+        };
+        if committed.is_none_or(|c| joint_number(&c.name, c.kind).is_some())
+            && joint.name == default(joint.kind)
+        {
+            changes.push(JointChange::Rename(default(kind)));
+        }
+        edits(joint, changes)
+    }
+
+    /// The edits moving the drafted joint onto `axis`, which from now on stays the user's choice.
+    #[must_use]
+    pub fn with_axis(&self, dialog: &mut JointDialog, axis: JointAxis) -> Vec<AssemblyTransaction> {
+        let Some(joint) = self.joint() else {
+            return Vec::new();
+        };
+        dialog.axis_chosen = true;
+        if joint.axis == axis {
+            return Vec::new();
+        }
+        edits(joint, switch_axis(joint, axis))
+    }
+
+    /// The edit turning the drafted joint's first part around.
+    #[must_use]
+    pub fn flipped(&self) -> Vec<AssemblyTransaction> {
+        self.joint().map_or_else(Vec::new, |joint| {
+            edits(joint, [JointChange::SetFlip(!joint.flip)])
+        })
+    }
+
+    /// What blocks Accept of the drafted joint, reading the errors of `built`, a build with the
+    /// draft. `None` when nothing does or no Joint dialog is open.
+    #[must_use]
+    pub fn joint_blocker(&self, built: Option<&BuiltAssembly>) -> Option<JointBlocker> {
+        let joint = self.joint()?;
+        let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
+            return Some(if joint.first.is_none() {
+                JointBlocker::FirstSnap
+            } else {
+                JointBlocker::SecondSnap
+            });
+        };
+        if first.instance == second.instance {
+            return Some(JointBlocker::SamePart);
+        }
+        built
+            .is_some_and(|b| b.joint_errors.iter().any(|(j, _)| *j == joint.id))
+            .then_some(JointBlocker::Failed)
+    }
+}

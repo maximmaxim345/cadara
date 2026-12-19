@@ -66,8 +66,8 @@ pub struct AssemblyWorkspace {
     field: Option<joints::SnapField>,
     /// Viewport snap picks the active field last wrote, to tell a new click from them.
     shown_picks: Vec<modeling_workspace::viewport::state::SnapPick>,
-    /// The joint axis was chosen in this draft, so a new second snap keeps it.
-    axis_chosen: bool,
+    /// What the Joint dialog keeps beside its draft.
+    joint_dialog: assembly_module::tool::joint::JointDialog,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
     /// The number of the open dialog Tab moved typing to.
@@ -81,7 +81,7 @@ pub struct AssemblyWorkspace {
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
-    batch: Option<dialogs::Batch>,
+    batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
     limit_start: Option<(f64, [f64; 3])>,
     /// Joint row under the pointer, whose snaps and parts show.
@@ -124,14 +124,14 @@ impl AssemblyWorkspace {
             confirm_delete: None,
             field: None,
             shown_picks: Vec::new(),
-            axis_chosen: false,
+            joint_dialog: assembly_module::tool::joint::JointDialog::default(),
             numbers: BTreeMap::new(),
             typed_number: None,
             offset_box: None,
             number_target: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),
-            batch: None,
+            batch: module::tool::Batches::default(),
             limit_start: None,
             hovered_joint: None,
             selected_joint: None,

@@ -10,10 +10,10 @@ use workspace::Read;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
-use assembly_module::joint::{Joint, JointChange, JointKind};
-use assembly_module::session::{
-    AssemblyDraft, AssemblySession, DraftItem, ItemDraft, SessionChange,
-};
+use assembly_module::joint::{Joint, JointChange};
+use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::tool::joint::JointDialog;
+use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -21,23 +21,6 @@ use project::{DataId, ProjectView};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
-
-pub const fn kind_label(kind: JointKind) -> &'static str {
-    match kind {
-        JointKind::Rigid => "Rigid",
-        JointKind::Revolute => "Revolute",
-        JointKind::Slider => "Slider",
-        JointKind::Cylindrical => "Cylindrical",
-    }
-}
-
-/// The `N` of a joint named `<Kind> N`.
-pub fn joint_number(name: &str, kind: JointKind) -> Option<u32> {
-    name.strip_prefix(kind_label(kind))?
-        .strip_prefix(' ')?
-        .parse()
-        .ok()
-}
 
 impl AssemblyWorkspace {
     pub(crate) fn assembly<'v>(cx: &ViewCx<'v>) -> &'v Assembly {
@@ -117,18 +100,6 @@ impl AssemblyWorkspace {
         instance_name(cx.view, &Self::instances(cx), id)
     }
 
-    /// `<Kind> N`, numbered past every joint already named `<Kind> N`.
-    pub(crate) fn next_joint_name(cx: &ViewCx<'_>, kind: JointKind) -> String {
-        let label = kind_label(kind);
-        let last = Self::assembly(cx)
-            .joints()
-            .iter()
-            .filter_map(|j| joint_number(&j.name, kind))
-            .max()
-            .unwrap_or(0);
-        format!("{label} {}", last + 1)
-    }
-
     /// Commits one batch of recorded changes and refreshes the project view.
     pub(crate) fn commit(
         cx: &mut Cx<'_>,
@@ -141,6 +112,19 @@ impl AssemblyWorkspace {
         let mut cb = project::ChangeBuilder::from(&data);
         record(&data, &mut cb);
         cx.commit(cb);
+    }
+
+    pub(crate) fn tool<'v>(cx: &ViewCx<'v>) -> ItemTool<'v> {
+        ItemTool::new(Self::assembly(cx), Self::session(cx))
+    }
+
+    /// Commits what the dialog's tool writes as one change batch.
+    pub(crate) fn commit_writes(cx: &mut Cx<'_>, writes: assembly_module::tool::Writes) {
+        if !writes.is_empty() {
+            Self::commit(cx, |data, cb| {
+                assembly_module::tool::record(writes, data, cb);
+            });
+        }
     }
 
     pub(crate) fn commit_tx(cx: &mut Cx<'_>, tx: AssemblyTransaction) {
@@ -223,24 +207,7 @@ impl AssemblyWorkspace {
         self.export = None;
         crate::box_select::end_box_next(cx.viewport);
         Self::select_instance(&cx.read(), None);
-        let origin = if new {
-            assembly_module::session::DraftOrigin::New(())
-        } else {
-            assembly_module::session::DraftOrigin::Edit { edits: Vec::new() }
-        };
-        Self::commit_session(
-            cx,
-            SessionChange::OpenDraft(AssemblyDraft {
-                draft: ItemDraft {
-                    item,
-                    origin,
-                    preview: true,
-                    history: Vec::new(),
-                    redo: Vec::new(),
-                },
-                parameters_only,
-            }),
-        );
+        Self::commit_writes(cx, ItemTool::open(item, new, parameters_only));
     }
 
     /// Edits the draft, starting a new undo step unless `batch` continues the newest one.
@@ -253,16 +220,8 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_none() || edits.is_empty() {
             return;
         }
-        let continues = batch.is_some() && batch == self.batch;
-        self.batch = batch;
-        Self::commit(cx, |data, cb| {
-            if !continues {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-            }
-            for edit in edits {
-                data.apply_session(SessionChange::EditDraft(edit), cb);
-            }
-        });
+        let writes = Self::tool(&cx.read()).edit(&mut self.batch, batch, edits);
+        Self::commit_writes(cx, writes);
         self.end_preview_hold(cx);
     }
 
@@ -330,7 +289,7 @@ impl AssemblyWorkspace {
         }
         match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(_) => None,
-            DraftItem::Joint(joint) => self.joint_blocker(cx, joint),
+            DraftItem::Joint(_) => self.joint_blocker(cx),
         }
     }
 
@@ -342,16 +301,11 @@ impl AssemblyWorkspace {
         if self.accept_blocker(&cx.read()).is_some() {
             return;
         }
-        let transactions = draft.accept(Self::assembly(&cx.read()));
+        let writes = Self::tool(&cx.read()).accept();
         let id = draft.draft.item.id();
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
-        Self::commit(cx, |data, cb| {
-            for tx in transactions {
-                data.apply_persistent(tx, cb);
-            }
-            data.apply_session(SessionChange::CloseDraft, cb);
-        });
+        Self::commit_writes(cx, writes);
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
         }
@@ -362,9 +316,10 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_none() {
             return;
         }
+        let writes = Self::tool(&cx.read()).cancel();
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
-        Self::commit_session(cx, SessionChange::CloseDraft);
+        Self::commit_writes(cx, writes);
     }
 
     /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.
@@ -428,26 +383,18 @@ impl AssemblyWorkspace {
         self.typed_number = None;
         self.offset_box = None;
         self.typed_overrides.clear();
-        self.batch = None;
-        self.axis_chosen = false;
+        self.batch.end();
+        self.joint_dialog = JointDialog::default();
         self.deactivate_field(&cx.read());
     }
 
     /// Undo or redo of the open draft, else of the assembly's history, naming what changed.
     pub(crate) fn undo_redo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         if let Some(before) = Self::draft(&cx.read()).cloned() {
-            Self::commit_session(
-                cx,
-                if redo {
-                    SessionChange::RedoDraft
-                } else {
-                    SessionChange::UndoDraft
-                },
-            );
+            Self::commit_writes(cx, ItemTool::undo(&mut self.batch, redo));
             self.numbers.clear();
             self.offset_box = None;
             self.typed_overrides.clear();
-            self.batch = None;
             self.end_preview_hold(cx);
             if let Some(field) = self.field {
                 self.activate_field(&cx.read(), field);

@@ -14,8 +14,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapError;
 use modeling_module::snap::SnapGeometry;
-use modeling_module::topo::name::{RefSelector, TopoRef};
-use modeling_module::topo::registry::NameRegistry;
+use modeling_module::topo::name::TopoRef;
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Unit, UnitQuaternion, Vector3};
 use occara::shape::Shape;
@@ -24,8 +23,9 @@ use uuid::Uuid;
 
 mod common;
 use common::{
-    add, assembly_of, cube, data_id, drill, instance, post, source_bolt, source_cube,
-    source_cylinder, source_grooved, source_rod, source_tube, source_turned_pin, Fixed,
+    add, assembly_of, cube, data_id, drill, edge_at, face_at, instance, post, reference,
+    source_bolt, source_cube, source_cylinder, source_grooved, source_rod, source_tube,
+    source_turned_pin, Fixed,
 };
 
 const A: u128 = 900;
@@ -70,43 +70,6 @@ impl Fixture {
     fn build(&self) -> BuiltAssembly {
         self.assembly.build(None, &self.sources)
     }
-}
-
-fn reference(source: &BuiltModel, sub: &Shape) -> TopoRef {
-    TopoRef {
-        name: source.names.name_of(sub).unwrap().clone(),
-        selector: RefSelector::Single,
-        fingerprint: NameRegistry::fingerprint(sub),
-        adjacency: vec![],
-    }
-}
-
-/// The source's planar face whose center lies at `center`.
-fn face_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
-    let face = source
-        .shape
-        .faces()
-        .map(|f| Shape::from_face(&f))
-        .find(|f| {
-            let c = f.as_face().unwrap().centroid().unwrap();
-            (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
-        })
-        .expect("the source has a face there");
-    reference(source, &face)
-}
-
-/// The source's edge whose center of mass lies at `center`.
-fn edge_at(source: &BuiltModel, center: [f64; 3]) -> TopoRef {
-    let edge = source
-        .shape
-        .edges()
-        .map(|e| Shape::from_edge(&e))
-        .find(|e| {
-            let c = e.as_edge().unwrap().centroid().unwrap();
-            (Point3::new(c.x(), c.y(), c.z()) - Point3::from(center)).norm() < 1e-9
-        })
-        .expect("the source has an edge there");
-    reference(source, &edge)
 }
 
 fn snap_at(instance: u128, at: SnapGeometry) -> Option<Box<Snap>> {

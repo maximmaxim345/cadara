@@ -251,20 +251,8 @@ fn field_id(number: Number) -> iced::widget::Id {
     iced::widget::Id::from(format!("assembly-number-{}", number.label()))
 }
 
-pub const fn axis_index(axis: JointAxis) -> usize {
-    match axis {
-        JointAxis::X => 0,
-        JointAxis::Y => 1,
-        JointAxis::Z => 2,
-    }
-}
-
-pub const fn edit_joint(joint: &Joint, change: JointChange) -> AssemblyTransaction {
-    AssemblyTransaction::EditJoint {
-        id: joint.id,
-        change,
-    }
-}
+pub use assembly_module::number::axis_index;
+pub use assembly_module::tool::joint::edit_joint;
 
 /// The edits moving `instance` to `placement`, each number with an expression it moves storing its new value in place of the expression.
 pub fn edit_placement(instance: &Instance, placement: Placement) -> Vec<AssemblyTransaction> {
@@ -419,7 +407,7 @@ impl AssemblyWorkspace {
         edits.extend(number.set_expression(&item, expression));
         if let DraftItem::Joint(joint) = &item {
             if LIMITS.contains(&number) {
-                if self.batch != Some(batch) {
+                if self.batch.current() != Some(batch) {
                     self.limit_start = Some((joint.angle_deg, joint.offset));
                 }
                 if let Some((angle, offset)) = self.limit_start {
@@ -455,13 +443,13 @@ impl AssemblyWorkspace {
                 break;
             };
             let batch = *batch.get_or_insert_with(|| {
-                self.batch = None;
+                self.batch.end();
                 Batch::Typing(number)
             });
             self.type_number_in(cx, batch, number, text);
         }
         if batch.is_some() {
-            self.batch = None;
+            self.batch.end();
         }
     }
 
@@ -691,25 +679,24 @@ impl AssemblyWorkspace {
     pub(crate) fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
-            let id = draft.draft.item.id();
+            let status = Self::tool(cx).status(&built);
             // The Parameters group says why overrides leave the part empty.
             let overridden_empty = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance).is_some(),
                 DraftItem::Joint(_) => false,
             };
-            for (_, error) in built.instance_errors.iter().filter(|(i, e)| {
-                *i == id && !(overridden_empty && *e == assembly_module::build::SourceError::Empty)
+            for error in status.instance_errors.into_iter().filter(|e| {
+                !(overridden_empty && **e == assembly_module::build::SourceError::Empty)
             }) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
-            for (_, error) in built.joint_errors.iter().filter(|(j, _)| *j == id) {
+            for error in status.joint_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
-            for (_, error) in built.input_errors.iter().filter(|(i, _)| *i == id) {
+            for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
-            for (_, snap) in built.joint_warnings.iter().filter(|(j, _)| *j == id) {
-                let field = SnapField::at(*snap);
+            for field in status.found_by_position {
                 let pick = (self.field != Some(field))
                     .then_some(Message::Draft(DraftMessage::Activate(field)));
                 lines.push(
