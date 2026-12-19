@@ -114,7 +114,7 @@ impl AssemblyWorkspace {
             return icara::system_keyboard::focus(OFFSET_BOX_FIELD)
                 .chain(iced::widget::operation::select_all(OFFSET_BOX_FIELD));
         };
-        self.typed_number = Some(Number::Offset);
+        self.note_typing(&cx.read(), Number::Offset);
         self.type_number(cx, Number::Offset, text);
         cx.request(workspace::Request::ShowDialogInputs);
         icara::system_keyboard::focus(OFFSET_BOX_FIELD).chain(

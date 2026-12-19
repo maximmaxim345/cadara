@@ -343,6 +343,61 @@ fn pattern_with_missing_source_reports_error() {
     );
 }
 
+fn pattern_errors(pd: &PersistentData) -> Vec<String> {
+    pd.build()
+        .errors
+        .iter()
+        .filter(|e| e.step == Uuid::from_u128(PATTERN))
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn patterned_hole() -> PersistentData {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_pattern_whose_feature_was_deleted_says_so() {
+    let mut pd = patterned_hole();
+    assert!(pattern_errors(&pd).is_empty());
+    pd.apply(ModelingTransaction::Delete(
+        modeling_module::persistent_data::Delete {
+            id: Uuid::from_u128(HOLE),
+            name: "Step 500".into(),
+        },
+    ));
+    assert_eq!(
+        pattern_errors(&pd),
+        ["A picked feature was deleted. Pick the features again."]
+    );
+}
+
+#[test]
+fn a_pattern_whose_feature_moved_after_it_names_the_order() {
+    let mut pd = patterned_hole();
+    pd.apply(ModelingTransaction::Reorder(
+        modeling_module::persistent_data::Reorder {
+            id: Uuid::from_u128(PATTERN),
+            before: Some(Uuid::from_u128(HOLE)),
+        },
+    ));
+    assert_eq!(
+        pattern_errors(&pd),
+        ["A picked feature is no longer before the pattern. Pick the features again."]
+    );
+}
+
 #[test]
 fn linear_pattern_warns_about_an_instance_off_the_body() {
     let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
@@ -899,4 +954,101 @@ fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
     };
     assert_eq!(built.errors, []);
     assert_eq!(built.shape.solids().len(), 1);
+}
+
+fn pattern_notes(built: &modeling_module::persistent_data::BuiltModel) -> Vec<String> {
+    built
+        .notes
+        .iter()
+        .filter(|n| n.step == Uuid::from_u128(PATTERN))
+        .map(|n| n.message.clone())
+        .collect()
+}
+
+#[test]
+fn a_mirror_landing_on_its_feature_says_it_adds_nothing() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
+        }),
+    );
+    let built = pd.build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert_eq!(
+        pattern_notes(&built),
+        ["The mirrored copy lands on the original, so this adds nothing."]
+    );
+}
+
+#[test]
+fn a_mirror_off_its_feature_says_nothing() {
+    let built = mirrored_bump().build();
+    assert!(pattern_notes(&built).is_empty(), "{:?}", built.notes);
+}
+
+/// A 2 x 2 plate centered on the origin with a 1 x 0.5 bump centered on it, turned `count` times about Z.
+fn turned_bump(count: u32) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.3));
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY).with_offset(0.3),
+            40,
+            [(-0.5, -0.25), (0.5, -0.25), (0.5, 0.25), (-0.5, 0.25)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.3));
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+            ..Default::default()
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
+            count,
+            angle: TAU,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_circular_pattern_names_the_copies_landing_on_the_original() {
+    let built = turned_bump(4).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(pattern_notes(&built), ["Instance 3 lands on the original."]);
+    let built = turned_bump(2).build();
+    assert_eq!(
+        pattern_notes(&built),
+        ["Every copy lands on the original, so this adds nothing."]
+    );
 }

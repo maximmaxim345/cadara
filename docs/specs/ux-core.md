@@ -375,10 +375,16 @@ suggestion bar can never disagree with the toolbar.
   (`view_frame::box_covers`). On touch it sits above the finger.
 - Clicking or tapping the box makes it a text field holding the number with
   the dialog field's rules (expressions, parameters, units). Enter commits,
-  Esc restores the value it had. The dialog field and the box show the
-  same value at all times.
+  Esc restores the value it had. The box shows the value the preview
+  uses, so while the dialog field holds text the number refuses, the box
+  reads the value from before the typing.
 - The box stays after release while the draft is open, and hides once the
   dialog closes.
+- A value the step can't build keeps the handle where the step's last build
+  placed it, moving with the value, so the handle and its box stay to drag
+  or type the value back while the status block names the failure.
+- A value so far out that the arrow points away from the eye hides the
+  arrow, and the box moves beside the handle's start, still taking keys.
 
 ### 2.4.1 Typing a value
 
@@ -396,7 +402,10 @@ suggestion bar can never disagree with the toolbar.
   (`keys::shortcut`) replaces the
   number with what was typed and keeps typing in the box, or in the dialog
   field when no box shows for it. Keys that follow add to it, also before
-  the field has the focus. The preview follows each key. Letters
+  the field has the focus. The preview follows each key. In a step's
+  numbers and a sketch pattern's numbers, text the number refuses previews
+  the value it had before the typing, so `10+` or `bore/0` never previews
+  10. Letters
   stay shortcuts. A click on the box or the field still opens it with its
   text selected, for an expression.
 - Enter keeps what was typed and ends the typing. Enter with nothing
