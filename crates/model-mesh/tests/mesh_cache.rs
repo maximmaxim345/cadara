@@ -50,3 +50,17 @@ fn only_the_meshes_used_last_are_kept() {
     assert!(Arc::ptr_eq(&first, &cache.mesh(&models[0])));
     assert!(!Arc::ptr_eq(&second, &cache.mesh(&models[1])));
 }
+
+#[test]
+fn a_model_standing_in_for_a_build_keeps_its_mesh_and_takes_the_flag() {
+    let cache = MeshCache::default();
+    let settled = model();
+    let standing_in = SharedModel(Arc::clone(&settled.0), false);
+    let first = cache.mesh(&settled);
+    let meanwhile = cache.mesh(&standing_in);
+    assert_eq!(meanwhile.mesh.id, first.mesh.id);
+    assert_eq!(meanwhile.model.as_ref(), Some(&standing_in));
+    let landed = cache.mesh(&settled);
+    assert_eq!(landed.mesh.id, first.mesh.id);
+    assert_eq!(landed.model.as_ref(), Some(&settled));
+}
