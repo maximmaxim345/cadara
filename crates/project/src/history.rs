@@ -1,11 +1,16 @@
-//! What each entry of the log did and where a wall clock time falls in the log, see
-//! [`History`].
+//! What each entry of the log did, which entries the history of one data shows, and where a
+//! wall clock time falls in the log, see [`History`].
+
+mod marks;
+
+pub use marks::{Mark, Relation};
 
 use crate::branch::BranchId;
 use crate::checkpoint::CheckpointId;
 use crate::document::Document;
 use crate::module_data::{ModuleId, ModuleRegistry, ModuleRegistryEntry};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::references::ReferenceFns;
 use crate::replay::Replay;
 use crate::snapshots::Line;
 use crate::user::{SessionId, UserId};
@@ -38,9 +43,10 @@ pub struct LogKey {
 /// [`History::position_at`] reads the clocks of several entries.
 ///
 /// A history is built whole and does not grow with the log. Its cost is one replay of the
-/// log per branch that applies the changes of documents and data and no transaction, plus a
-/// full such replay at each merge and at each Undo or Redo of a merge or of a change of
-/// documents or data.
+/// log per branch that applies the changes of documents and data and only the transactions
+/// of modules with references, plus a full such replay at each merge and at each Undo or Redo
+/// of a merge, of a change of documents or data, or of any transaction of a module with
+/// references (every Assembly edit, whether or not it changed a reference).
 #[derive(Debug, Clone)]
 pub struct History {
     entries: Vec<EntryDescription>,
@@ -48,6 +54,11 @@ pub struct History {
     log: Vec<LogEntry>,
     /// The latest wall clock of the entries up to each position, in milliseconds.
     latest: Vec<u64>,
+    /// Who reads whom and which documents exist after each position, replayed per branch.
+    shapes: HashMap<BranchId, Vec<Arc<Shape>>>,
+    /// The positions of the edits each merge brought, by the merge's position.
+    brought: HashMap<usize, Vec<usize>>,
+    branch: BranchId,
 }
 
 /// Error of [`Project::history`].
@@ -133,9 +144,10 @@ pub struct ChangeDescription {
     pub document: Option<DocumentId>,
 }
 
-/// The documents of a project after a position.
+/// The documents of a project and the data each data reads, after a position.
 #[derive(Debug, Default, PartialEq)]
 struct Shape {
+    references: HashMap<DataId, Vec<DataId>>,
     documents: HashMap<DocumentId, Document>,
 }
 
@@ -153,9 +165,10 @@ impl Shape {
     }
 }
 
-/// The replay [`shapes`] builds on, applying no transaction, with a snapshot line of its own:
-/// the light registry keeps the module ids a snapshot's fingerprint checks, so a view must
-/// never start from one of its snapshots. The only code here that reads [`Replay`].
+/// The replay [`shapes`] builds on, with only the transactions of modules with references
+/// applied, and a snapshot line of its own: the light registry keeps the module ids a
+/// snapshot's fingerprint checks, so a view must never start from one of its snapshots. The
+/// only code here that reads [`Replay`].
 struct LightReplay(Replay, Line);
 
 impl LightReplay {
@@ -185,8 +198,15 @@ impl LightReplay {
         self.0.extend(prefix, light, viewer, &mut self.1)
     }
 
-    fn shape(&self) -> Shape {
+    fn shape(&self, fns: &ReferenceFns) -> Shape {
         Shape {
+            references: self
+                .0
+                .state
+                .data
+                .iter()
+                .filter_map(|(id, data)| Some((*id, fns.get(&data.module)?(data))))
+                .collect(),
             documents: self.0.state.documents.clone(),
         }
     }
@@ -274,10 +294,21 @@ impl Project {
                 Some(*latest)
             })
             .collect();
+        let brought = (0..log.len())
+            .filter_map(|position| match log[position].payload {
+                LogPayload::MergeBranch { into, .. } => {
+                    Some((position, marks::brought(&log, position, into, branch_of)))
+                }
+                _ => None,
+            })
+            .collect();
         Ok(History {
             entries,
             log,
             latest,
+            shapes,
+            brought,
+            branch: self.branch,
         })
     }
 }
@@ -341,25 +372,29 @@ fn branch_shapes(
     viewer: UserId,
     branches: impl Iterator<Item = BranchId>,
 ) -> Result<HashMap<BranchId, Vec<Arc<Shape>>>, ProjectViewError> {
+    let fns = reg.reference_fns();
     let mut light = reg.clone();
-    for entry in light.0.values_mut() {
-        entry.apply_data_transaction = |_, _| Ok(());
+    for (module, entry) in &mut light.0 {
+        if !fns.contains_key(module) {
+            entry.apply_data_transaction = |_, _| Ok(());
+        }
         entry.apply_user_data_transaction = |_, _| Ok(());
     }
     let mut out = HashMap::new();
     for branch in branches {
         if let std::collections::hash_map::Entry::Vacant(vacant) = out.entry(branch) {
-            vacant.insert(shapes(log, &light, reached, viewer, branch)?);
+            vacant.insert(shapes(log, &light, &fns, reached, viewer, branch)?);
         }
     }
     Ok(out)
 }
 
 /// The shape after each position of `log`, sorted, replayed for `viewer` on `branch` through
-/// `light`, the registry applying no transaction.
+/// `light`, the registry applying only the transactions of modules with references.
 fn shapes(
     log: &[LogEntry],
     light: &ModuleRegistry,
+    fns: &ReferenceFns,
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branch: BranchId,
@@ -372,19 +407,20 @@ fn shapes(
         let entry = &log[position];
         let steps_light = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo)
             && reached.get(&position).is_none_or(|&target| {
-                matches!(log[target].payload, LogPayload::Changes(_)) && !reshapes(&log[target])
+                matches!(log[target].payload, LogPayload::Changes(_))
+                    && !reshapes(&log[target], fns)
             });
         match replay.as_mut() {
             Some(replay) if steps_light || replay.continues(prefix, branch, light) => {
                 replay.extend(prefix, light, viewer)?;
-                if reshapes(entry) {
-                    shape = Arc::new(replay.shape());
+                if reshapes(entry, fns) {
+                    shape = Arc::new(replay.shape(fns));
                 }
             }
             _ => {
                 let line = replay.take().map_or_else(Line::default, |replay| replay.1);
                 let full = LightReplay::full(prefix, light, viewer, branch, line)?;
-                shape = Arc::new(full.shape());
+                shape = Arc::new(full.shape(fns));
                 replay = Some(full);
             }
         }
@@ -393,16 +429,16 @@ fn shapes(
     Ok(shapes)
 }
 
-/// Whether `entry` can change which documents exist and which data they hold.
-fn reshapes(entry: &LogEntry) -> bool {
+/// Whether `entry` can change which documents exist, which data they hold or which data reads
+/// which.
+fn reshapes(entry: &LogEntry, fns: &ReferenceFns) -> bool {
     let LogPayload::Changes(changes) = &entry.payload else {
         return false;
     };
-    changes.iter().any(|change| {
-        !matches!(
-            change,
-            Change::Transaction { .. } | Change::UserTransaction { .. } | Change::AddAttachment(_)
-        )
+    changes.iter().any(|change| match change {
+        Change::Transaction { args, .. } => fns.contains_key(&args.module),
+        Change::UserTransaction { .. } | Change::AddAttachment(_) => false,
+        _ => true,
     })
 }
 
