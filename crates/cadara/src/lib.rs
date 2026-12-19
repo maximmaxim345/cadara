@@ -321,6 +321,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let task = self.handle(message);
+        // The frames drawn after this update show what it left on screen.
+        #[cfg(debug_driver)]
+        viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());

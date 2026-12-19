@@ -244,3 +244,33 @@ fn fillet_on_a_copy_edge_survives_a_count_change() {
     assert!(recounted.errors.is_empty(), "{:?}", recounted.errors);
     assert_mass(&recounted, 5.0 - rounding);
 }
+
+#[test]
+fn a_body_mirrored_onto_itself_says_it_adds_nothing() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, -0.5, CUBE);
+    let body = pd.build().bodies[0].id.clone();
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Bodies {
+                bodies: vec![body],
+                new_body: true,
+            },
+            plane: SketchPlane::World(Plane::YZ),
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 1);
+    assert_eq!(
+        built
+            .notes
+            .iter()
+            .filter(|n| n.step == Uuid::from_u128(PATTERN))
+            .map(|n| n.message.as_str())
+            .collect::<Vec<_>>(),
+        ["The mirrored copy lands on the original, so this adds nothing."]
+    );
+}

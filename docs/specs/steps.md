@@ -51,15 +51,19 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   nothing outside the dialog.
 - These show it above the footer (`icara::Dialog::hint`), in a sheet too,
   with the hint of a number whose text they don't take ("Depth: Enter a
-  length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`)
-  and a Joint number a limit holds ("Angle: Held at the maximum, 110°."),
+  length other than 0, like 10 or 5 mm.", the field outlined in `DANGER`),
+  why the part parameter overrides of an Assembly instance fail its part
+  ("Leg builds nothing with these values.", `assembly.md`) and a Joint
+  number a limit holds ("Angle: Held at the maximum, 110°."),
   followed by what the step still needs before Accept ("Pick the face or
   plane to extrude up to.") or, while a Joint snap field picks, its
   prompt, so a line that appears after a press or a key in the dialog
   moves none of its rows. A floating step dialog keeps the place of a line
-  that leaves until it closes or shows another step, so Looks right or a
-  pick never moves its footer up under the pointer, and a Hole keeps its
-  hint line while it has no hint.
+  that leaves until it closes or shows another step, and a floating
+  Insert, Move, Parameters or Joint dialog until it closes or shows
+  another instance or joint, so Looks right, a pick or a corrected number
+  never moves its footer up under the pointer, and a Hole keeps its hint
+  line while it has no hint.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
@@ -115,7 +119,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   wrong."), and one whose sketch failed names it in its error ("Sketch 3
   failed, so Extrude 4 can't build.").
 - A Fillet or Chamfer that lost some of its edges rounds the rest and warns
-  how many it lost, with Pick again, and fails only with none left.
+  how many it lost, with Pick again, and fails only with none left. Edges
+  on a suppressed step count as lost, and the warning names the step: "1 of
+  3 picked edges is on Extrude 2, which is suppressed."
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).
@@ -134,6 +140,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   text says what to try.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
+- A fillet or chamfer whose new faces (not the faces it trims) meet a
+  face of their solid they share no corner with, as one larger than a
+  thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
+  edges, so the body crosses itself. Try a smaller distance." (a fillet
+  says radius). A handle drag checks it on release.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and
@@ -147,6 +158,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- Inward walls the kernel's default refuses, as of a cone or of sides that
+  are one arc and one line, are tried with sharp joins and then with every
+  face intersected, and such a result counts only when every kept face got
+  its inner wall. A Thickness handle drag tries only the default until its
+  release, so a body only the other joins hollow shows the shell's error
+  while the handle is held.
 
 ## Bodies that overlap each other
 
@@ -352,5 +369,16 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   Pattern opens it on that body. Copied bodies fuse into the model unless
   New body is on. Switching the pattern type keeps the Features or Bodies
   field picking.
+- A Pattern whose picked feature was deleted fails with "A picked feature
+  was deleted. Pick the features again.", one whose feature now comes after
+  it with "A picked feature is no longer before the pattern. Pick the
+  features again.", both with Pick again on Features. The walk only sees
+  the part, which no longer holds a deleted step, so the deleted message
+  can't name it.
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lands on its original adds nothing and shows an info
+  line: "The mirrored copy lands on the original, so this adds nothing.",
+  "Every copy lands on the original, so this adds nothing." when all copies
+  do, else "Instance 3 lands on the original." (or "Instances 2, 4 land on
+  the original.").

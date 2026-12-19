@@ -98,6 +98,13 @@ those lines drawn):
   it took (`debug wait: settled after 0.29 s`) or what still runs
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
+- `tick [N]`: run the lines after it N ticks later (1 without N, at once
+  with 0), so the
+  lines of one file spread over frames like a gesture of a hand
+  (`press 700 400`, `move 706 400`, `tick`, `move 712 400`, `tick`, ...).
+- `timing start` / `timing stop PATH`: measure how long the view's frames
+  take and write the report to PATH (see Frame timing below). Both wait
+  like `shot`.
 - `meshdump`: log the pickable faces and edges of the current document, and
   the unnamed edges it draws but never picks, at ERROR level.
 - `msg NAME`: dispatch an application message by name, listed by area
@@ -326,6 +333,103 @@ number (0 in motion), sampling stride, time to submit the ray work and
 time until the queue callback, both in microseconds. The latter includes
 queueing and polling time.
 
+## Frame timing
+
+`timing start` starts a measurement of the view's frames and `timing stop
+PATH` ends it and writes its report to PATH, logging a summary
+(`debug timing: 61 frames, cpu median 0.248 ms p90 0.273 ms max 0.333 ms,
+wrote /tmp/orbit.txt`). Both wait like `shot`, so a measurement starts on a
+settled view and ends after the frames of the lines before it, so the
+frames drawn while it waits count too (a few after the last move of a
+gesture, more while a ray traced view refines). Lines of one
+file run in one tick, which draws one frame, so a gesture to time spreads
+its moves over ticks with `tick`. Measure a release build with the driver
+(`cargo build --release -p cadara --features debug-driver`): a debug build
+spends about twice as long or more in every stage. Builds without the
+driver have none of this code, and while no measurement runs each timed
+stage costs one atomic load.
+
+The report holds, in this order: the build and whether it is a debug or
+release build, the document on screen and its kind, how many frames and
+events it measured over how long, the window in physical pixels with its
+scale factor and the view in logical pixels (when the document or the window
+changed during the measurement, `changed,` and each with its frames, such as
+`window: changed, 2800x1800 physical, ... (8 frames), 2000x1400 physical,
+... (7 frames)`), each renderer that drew and how
+many frames (`rasterizer`, `ray tracer (Metal)` or `ray tracer (compute)`)
+and the triangles of the shown mesh (a range when they changed). Then a
+table in milliseconds with count, median, 90th percentile (both by nearest
+rank) and maximum of each series, and the raw times of each series in order
+as `raw NAME: ...` lines:
+
+- `update`: each event the view handled, the synthetic ones of the driver
+  and the redraw iced sends every frame included.
+- `scene`: running the scene graph to the frame's primitive.
+- `prepare`: the primitive's `prepare`, uploads and the renderer's work for
+  the frame. In the ray traced view it encodes and submits the ray work.
+- `render`: the primitive's `render`, encoding the draw commands.
+- `cpu`: `scene`, `prepare` and `render` of a frame together.
+- `interval`: from the start of one frame's `prepare` to the next, which
+  follows the ticks while the driver moves things, else the display.
+- `ray_submit` and `ray_done` (ray traced frames only): from the start of
+  encoding the ray work to its submission, and to the queue's callback that
+  the work is done, which includes queueing and polling.
+
+The times are CPU times on the drawing thread. The GPU time of the
+rasterizer, iced's own layout and drawing of the panels, and presenting the
+frame are not in them. `ray_done` is the only bound on GPU work it gives.
+`CADARA_TRACE_TIMING=1` (see Ray traced view) logs the same ray times for
+every ray frame with its stationary frame number and sampling stride, also
+outside a measurement.
+
+Timing an orbit of a plate with four holes (right drag, in one command file):
+
+```
+timing start
+move 1100 650
+rpress
+move 1104 650
+tick
+move 1108 650
+tick
+...
+rrelease
+timing stop /tmp/track-123-dbg/orbit.txt
+```
+
+writes, in a release build on an M-series Mac with a Retina screen (raw
+lines cut short here):
+
+```
+# CADara frame timing
+build: 0.1.0 (8f1dccfd4-dirty, 2026-12-16) release
+document: Untitled 1 (Part)
+measured: 61 frames, 124 events in 1.228 s
+window: 2800x1800 physical, scale factor 2, viewport 1400x900 logical
+renderer: rasterizer (61 frames)
+triangles: 1036
+
+ms           count     median        p90        max
+update         124      0.058      0.085      0.105
+scene           61      0.026      0.028      0.029
+prepare         61      0.214      0.238      0.297
+render          61      0.008      0.009      0.010
+cpu             61      0.248      0.273      0.333
+interval        60     19.873     26.552     31.309
+
+raw update: 0.102 0.025 0.029 ...
+raw scene: 0.024 0.023 0.023 ...
+raw prepare: 0.204 0.197 0.213 ...
+raw render: 0.009 0.007 0.007 ...
+raw cpu: 0.237 0.228 0.243 ...
+raw interval: 31.309 11.758 27.883 ...
+```
+
+The same orbit in the ray traced view (`msg renderer:ray`) drew 147 frames
+in the same 1.2 s with the `ray tracer (Metal)` renderer, as the view
+redraws for its refinement: cpu median 0.743 ms, `ray_submit` 0.392 ms and
+`ray_done` 8.662 ms at the median.
+
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
@@ -413,6 +517,8 @@ field has the focus and the one typed into
 sketch pattern dialog `key Escape` puts back the number typed into, `key
 Tab` moves typing to its next number and `key Enter` keeps the typed value
 or, with nothing typed, accepts the pattern.
+While a sketch is open `dump` logs the text of its dialog's Offset field
+(`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
 
@@ -626,8 +732,10 @@ blocks Accept.
 
 ## Assemblies
 
-In an Assembly tab, `n` counts instances in the Parts panel and joints in
-the Joints panel from the top, and documents by name as on the Projects page.
+In an Assembly tab, `n` counts from 0: instances in the Parts panel and
+joints in the Joints panel from the top, and documents by name as on the
+Projects page (`msg partparams:0` opens the Parameters dialog of the first
+instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
@@ -650,7 +758,7 @@ part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
-its tab. Inline parts count from the top of the assembly's own parts:
+its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
 `msg deletepart:<n>` asks to delete it with its instances and joints, then
@@ -667,7 +775,8 @@ motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
 and `msg offsetbox` clicks the value box at its tip, which then takes typing
 (`dump` logs the box's center, the offset it shows and whether it is typed
-into).
+into, and the window point the arrow drags from: `debug dump offset arrow:
+grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
@@ -700,9 +809,10 @@ drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), and the open draft and pick field, with the lines of
-the open dialog's status block (`debug dump status: error: ...`) and what
-blocks its Accept (`debug dump accept: blocked=...`, as for a step).
+and offset it shows), the open draft and pick field, the Insert picker's
+selected document and filter, the lines of the open dialog's status block
+(`debug dump status: error: ...`) and what blocks its Accept (`debug dump
+accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 

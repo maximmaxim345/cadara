@@ -27,6 +27,8 @@ pub struct DebugDriver {
     pub build_wait: Option<iced::time::Instant>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
+    /// Ticks the pending lines still wait after a `tick` line.
+    pub skip_ticks: u32,
 }
 
 impl DebugDriver {
@@ -43,6 +45,7 @@ impl DebugDriver {
             fingers: std::collections::HashMap::new(),
             build_wait: None,
             landing: false,
+            skip_ticks: 0,
         })
     }
 

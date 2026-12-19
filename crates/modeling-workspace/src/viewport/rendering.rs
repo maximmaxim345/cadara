@@ -7,6 +7,7 @@ use super::overlay_layer::OverlayLayer;
 use super::overlays::{OverlayContent, OverlayInput};
 
 pub(super) mod gpu;
+mod normals;
 mod rasterizer;
 mod surface;
 mod tracer;
@@ -230,6 +231,8 @@ impl RenderPipeline {
             target_size,
             scale_factor,
         };
+        #[cfg(debug_driver)]
+        viewport::frame_timing::note_triangles(primitive.scene.geometry.world_indices().len() / 3);
         self.rasterizer
             .update(device, queue, &primitive.scene, &frame);
         let appearance = &primitive.appearance;
@@ -266,6 +269,11 @@ impl RenderPipeline {
             Some(tracer) if tracer.ready() => tracer,
             _ => &self.rasterizer,
         };
+        #[cfg(debug_driver)]
+        viewport::frame_timing::note_renderer(match self.tracer.as_deref() {
+            Some(tracer) if tracer.ready() => tracer.renderer_name(),
+            _ => "rasterizer",
+        });
         surface.encode(encoder, &self.depth_texture_view, viewport);
         let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
