@@ -86,8 +86,8 @@ pub fn epoch_secs(time: std::time::SystemTime) -> u64 {
 
 #[must_use]
 pub fn now_secs() -> u64 {
-    iced::time::SystemTime::now()
-        .duration_since(iced::time::SystemTime::UNIX_EPOCH)
+    web_time::SystemTime::now()
+        .duration_since(web_time::SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 

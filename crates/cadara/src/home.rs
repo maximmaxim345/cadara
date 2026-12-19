@@ -899,11 +899,19 @@ impl App {
         let to = to.to_path_buf();
         self.home.hovered_project = None;
         if self.project_path() == Some(from) {
-            self.autosave = Some(ui::files::Autosave::new(to.clone(), &self.project));
+            self.autosave = Some(ui::files::Autosave::new(
+                to.clone(),
+                &self.project,
+                crate::ui::recovery::shell_drafts,
+            ));
         }
         for open in &mut self.open_projects {
             if open.autosave.path() == from {
-                open.autosave = ui::files::Autosave::new(to.clone(), &open.project);
+                open.autosave = ui::files::Autosave::new(
+                    to.clone(),
+                    &open.project,
+                    crate::ui::recovery::shell_drafts,
+                );
             }
         }
         for tab in &mut self.tabs {

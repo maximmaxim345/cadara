@@ -6,13 +6,13 @@
 #![allow(clippy::future_not_send)]
 
 use super::{Change, Entry, MemoryFs, Node};
-use iced::time::{Duration, Instant};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{IdbDatabase, IdbRequest, IdbTransactionMode};
+use web_time::{Duration, Instant};
 
 const DATABASE: &str = "cadara";
 const STORE: &str = "files";

@@ -163,10 +163,16 @@ fn store_attachments(
     Ok(())
 }
 
+/// The drafts open in a view that the recovery file keeps.
+pub type KeepDrafts = fn(
+    &project::ProjectView,
+) -> Result<Vec<crate::ui::recovery_file::KeptDraft>, serde_json::Error>;
+
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
+    keep: KeepDrafts,
     /// Attachments already in the store, which the project file may reference.
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
@@ -176,21 +182,23 @@ pub struct Autosave {
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
-    changed: Option<(iced::time::Instant, iced::time::Instant)>,
+    changed: Option<(web_time::Instant, web_time::Instant)>,
     /// Earliest next attempt after a failed write, and the wait that led to it.
-    retry: Option<(iced::time::Instant, iced::time::Duration)>,
+    retry: Option<(web_time::Instant, web_time::Duration)>,
 }
 
 impl Autosave {
-    pub const QUIET: iced::time::Duration = iced::time::Duration::from_millis(250);
-    pub const MAX_DELAY: iced::time::Duration = iced::time::Duration::from_secs(1);
-    pub const MAX_RETRY_WAIT: iced::time::Duration = iced::time::Duration::from_secs(5);
+    pub const QUIET: web_time::Duration = web_time::Duration::from_millis(250);
+    pub const MAX_DELAY: web_time::Duration = web_time::Duration::from_secs(1);
+    pub const MAX_RETRY_WAIT: web_time::Duration = web_time::Duration::from_secs(5);
 
-    /// Tracks `project`, whose current state is already in the project folder `path` and held attachments in the store.
+    /// Tracks `project`, whose current state is already in the project folder `path` and held attachments in the store,
+    /// keeping the drafts `keep` finds.
     #[must_use]
-    pub fn new(path: std::path::PathBuf, project: &project::Project) -> Self {
+    pub fn new(path: std::path::PathBuf, project: &project::Project, keep: KeepDrafts) -> Self {
         Self {
             path,
+            keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
@@ -228,7 +236,7 @@ impl Autosave {
         project: &project::Project,
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
-        now: iced::time::Instant,
+        now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
@@ -280,7 +288,7 @@ impl Autosave {
             write_project(&crate::ui::layout::log_path(&self.path), project, registry)?;
         }
         self.saved_len = project.log_len();
-        let kept = crate::ui::recovery::kept_drafts(&crate::workspaces::kinds(), view)?;
+        let kept = (self.keep)(view)?;
         let kept_changed = kept != self.kept;
         if kept_changed {
             crate::ui::recovery_file::write(&self.path, &kept, registry)?;

@@ -504,6 +504,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-libc",
  "web-sys",
+ "web-time",
  "workspace",
  "zip",
 ]

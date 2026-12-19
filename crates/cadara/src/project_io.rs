@@ -289,7 +289,11 @@ impl App {
                     }
                 }
                 // Only later edits write back: opening alone leaves the file as is.
-                let mut autosave = ui::files::Autosave::new(path.to_path_buf(), &project);
+                let mut autosave = ui::files::Autosave::new(
+                    path.to_path_buf(),
+                    &project,
+                    crate::ui::recovery::shell_drafts,
+                );
                 autosave.note_kept(kept);
                 let root = ui::layout::projects_root();
                 for id in project.missing_attachments() {

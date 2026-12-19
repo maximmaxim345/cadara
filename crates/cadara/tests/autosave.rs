@@ -88,7 +88,11 @@ impl Drop for Fixture {
 #[test]
 fn flush_writes_committed_changes() {
     let mut f = Fixture::new();
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     f.add_sketch();
     autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
     assert_eq!(f.steps_on_disk(&f.path), 1);
@@ -100,7 +104,11 @@ fn flush_writes_committed_changes() {
 #[test]
 fn poll_writes_once_changes_settle() {
     let mut f = Fixture::new();
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     let start = Instant::now();
     f.add_sketch();
     let view = f.view();
@@ -116,7 +124,11 @@ fn poll_writes_once_changes_settle() {
 #[test]
 fn poll_writes_during_continuous_changes() {
     let mut f = Fixture::new();
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     let start = Instant::now();
     let step = Autosave::QUIET / 2;
     let mut now = start;
@@ -139,7 +151,11 @@ fn poll_writes_during_continuous_changes() {
 fn flush_stores_new_attachments_once() {
     let mut f = Fixture::new();
     std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     let mut cb = project::ChangeBuilder::from(&f.project);
     let id = cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
@@ -167,7 +183,11 @@ fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
     f.project = deserialize_project(&bytes, &f.reg).unwrap();
     assert!(f.project.missing_attachments().contains(&id));
 
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     let mut cb = project::ChangeBuilder::from(&f.project);
     cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
@@ -184,7 +204,11 @@ fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
 fn failed_attachment_write_keeps_the_saved_project() {
     let mut f = Fixture::new();
     std::env::set_var("CADARA_PROJECTS_DIR", &f.dir);
-    let mut autosave = Autosave::new(f.path.clone(), &f.project);
+    let mut autosave = Autosave::new(
+        f.path.clone(),
+        &f.project,
+        cadara_lib::ui::recovery::shell_drafts,
+    );
     let mut cb = project::ChangeBuilder::from(&f.project);
     let id = cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
