@@ -379,6 +379,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `export.md`: STEP, STL and 3MF export of Parts and Assemblies
 - `framing.md`: when the camera frames the scene on its own, and the free area
+- `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
