@@ -1,0 +1,9 @@
+   0  +  0:00:00  local  Start session
+   1  +  0:00:00  local  Create Untitled 1  [Untitled 1]
+   2  +  0:02:42  local  Start session
+   3  +  0:03:50  local  Set parameter  [Untitled 1]
+   4  +  0:04:11  local  Set parameter  [Untitled 1]
+   5  +  0:04:33  local  Create  [Untitled 1]
+   6  +  0:04:36  local  Create  [Untitled 1]
+   7  +  0:06:30  local  Create  [Untitled 1]
+   8  +  0:06:44  local  Create  [Untitled 1]
