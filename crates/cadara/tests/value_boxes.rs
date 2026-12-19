@@ -116,6 +116,49 @@ fn a_refused_value_in_the_step_box_names_its_error_and_keeps_the_number() {
 }
 
 #[test]
+fn a_refused_value_in_the_step_box_previews_the_number_from_before_typing() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "1x");
+
+    assert_eq!(depth(&part), "20");
+}
+
+#[test]
+fn a_refused_expression_previews_the_number_from_before_typing_with_one_error() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "depth/");
+    assert_eq!(depth(&part), "20", "`depth/` takes no value");
+
+    part.ui_type("0");
+
+    assert_eq!(depth(&part), "20");
+    let status: Vec<String> = part
+        .dump()
+        .into_iter()
+        .filter(|line| line.starts_with("debug dump status:"))
+        .collect();
+    assert_eq!(
+        status,
+        ["debug dump status: error: Depth: This divides by zero."]
+    );
+}
+
+#[test]
+fn a_refused_value_in_the_dialog_field_previews_the_number_from_before_typing() {
+    let mut part = extrude();
+    let field = part
+        .ui_field("step-number-Depth")
+        .expect("the dialog shows the Depth field");
+    part.ui_click(field.center());
+    part.ui_key("Backspace");
+    part.ui_key("Backspace");
+
+    part.ui_type("1x");
+
+    assert_eq!(depth(&part), "20");
+}
+
+#[test]
 fn an_expression_with_a_parameter_in_the_step_box_sets_its_value() {
     let mut part = extrude();
     type_into_step_box(&mut part, "depth*2");
@@ -394,6 +437,23 @@ fn esc_in_a_pattern_box_puts_the_count_back() {
 
     assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
     assert!(!pattern_box(&part, "Count").1, "Esc closes the box");
+}
+
+#[test]
+fn a_refused_count_in_a_pattern_box_previews_the_count_from_before_typing() {
+    let mut part = linear_pattern();
+    let (at, _) = pattern_box(&part, "Count");
+    part.ui_click(at);
+
+    part.ui_type("6");
+    assert!(
+        patterns(&part).contains("copies=5]"),
+        "typing previews the count"
+    );
+
+    part.ui_type("x");
+
+    assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
 }
 
 /// A circle following the cursor after its center was placed at the origin.

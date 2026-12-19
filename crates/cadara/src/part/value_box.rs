@@ -409,6 +409,30 @@ impl PartWorkspace {
         self.params.typing = None;
     }
 
+    /// Text `number` refuses applies nothing, so the draft drops what the typing into `number` applied.
+    pub(crate) fn put_back_typed_number(&mut self, cx: &mut Cx<'_>, number: Number) {
+        let Some(history) = self
+            .number_edit
+            .as_ref()
+            .filter(|edit| edit.number == number)
+            .map(|edit| edit.history)
+        else {
+            return;
+        };
+        let typed_steps =
+            Self::draft(&cx.read()).map_or(0, |d| d.history.len().saturating_sub(history));
+        // A typing that shares its undo step with another change keeps it, since a revert would drop that change too.
+        if typed_steps == 1
+            && self.dialog.batch.current() == Some(crate::part::draft::DraftBatch::Number(number))
+        {
+            Self::commit_session(
+                cx,
+                modeling_module::session_data::SessionChange::RevertDraft(history),
+            );
+            self.dialog.batch.end();
+        }
+    }
+
     /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
     pub(crate) fn next_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if let Some(task) = self.tab_fillet(&cx.read()) {
