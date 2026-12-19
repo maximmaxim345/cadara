@@ -379,6 +379,11 @@ suggestion bar can never disagree with the toolbar.
   same value at all times.
 - The box stays after release while the draft is open, and hides once the
   dialog closes.
+- A value the step can't build keeps the handle where the step's last build
+  placed it, moving with the value, so the handle and its box stay to drag
+  or type the value back while the status block names the failure.
+- A value so far out that the arrow points away from the eye hides the
+  arrow, and the box moves beside the handle's start, still taking keys.
 
 ### 2.4.1 Typing a value
 
