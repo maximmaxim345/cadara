@@ -377,6 +377,20 @@ impl AssemblyWorkspace {
                     d.handle
                 )),
             ));
+            let bounds = cx.viewport.bounds();
+            let arrow = self.offset_handle(cx).and_then(|handles| {
+                let [from, base, _] =
+                    handles.slide_arrow(&state.view.camera, bounds, state.handle_scale())?;
+                let middle = (from + base) / 2.0;
+                state
+                    .view
+                    .camera
+                    .world_to_screen([middle.x.into(), middle.y.into(), middle.z.into()], bounds)
+            });
+            lines.push(format!(
+                "debug dump offset arrow: grab={:?}",
+                arrow.map(|at| (at.x.round(), at.y.round()))
+            ));
             lines.push(format!(
                 "debug dump offset box: {:?} editing={}",
                 self.offset_box_at(cx),
@@ -394,7 +408,9 @@ impl AssemblyWorkspace {
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,
             Self::draft(cx).map(|d| (d.draft.item.id(), d.draft.preview, d.draft.history.len())),
-            self.picker.as_ref().map(|p| p.selected),
+            self.picker
+                .as_ref()
+                .map(|p| (p.selected, p.filter.as_str())),
             Self::session(cx).hidden,
         ));
         if Self::draft(cx).is_some() {

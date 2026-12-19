@@ -214,9 +214,11 @@ Rules:
   says "moves", and that part is outlined in `ACCENT`.
 - A value box beside the Offset arrow's tip (`assembly/offset_box.rs`,
   `AssemblyWorkspace::offset_handle`) reads the Offset with its sign, live
-  while the arrow drags, and takes typing like a step's value box: a click
-  opens it, a digit typed while Offset takes typing types into it, Enter or
-  a press outside keeps the value, Esc puts it back. It keeps clear of the
+  while the arrow drags, as the dialog's Offset field does, and takes
+  typing like a step's value box: a click opens it, a digit typed while
+  Offset takes typing types into it, Enter or a press outside keeps the
+  value, Esc puts it back. A drag of the arrow replaces what the Offset
+  field holds typed, also text it refuses. It keeps clear of the
   panels framing counts and the floating buttons (`view_frame::box_covers`),
   on the arrow's other side or the nearest clear spot, and takes the
   arrow's side clear of the moved part when one is.
@@ -707,10 +709,11 @@ When the part changes:
   field shows the error until it is typed again.
 - An override that makes a step of the part fail, where the part's own
   values build, marks the instance's Parts row with the error badge and
-  the Parameters group names the step ("Fillet 1 fails with these
-  values." and why). One that leaves the part with nothing to build says
-  "Leg builds nothing with these values." instead of the instance
-  vanishing silently.
+  the dialog names the step in its status lines above the footer
+  ("Fillet 1 fails with these values." and why, `steps.md`), so the line
+  moves none of the fields. One that leaves the part with nothing to
+  build says "Leg builds nothing with these values." instead of the
+  instance vanishing silently.
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and
