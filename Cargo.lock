@@ -4071,7 +4071,10 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "log",
+ "model-cache",
+ "model-io",
  "modeling-module",
+ "modules",
  "project",
  "serde",
  "serde_json",

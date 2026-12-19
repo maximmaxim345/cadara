@@ -49,5 +49,8 @@ web-sys = { workspace = true, features = [
 
 [dev-dependencies]
 modeling-module.workspace = true
+model-cache.workspace = true
+model-io.workspace = true
+modules.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
