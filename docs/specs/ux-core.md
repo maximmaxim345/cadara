@@ -270,7 +270,8 @@ only navigate once a pen was seen".
   it has a dashed `SUCCESS` outline and also takes what it crosses. Faces
   and edges count only where the view shows them (a depth grid of the view
   taken when the box starts), and what the box takes draws hovered while
-  it drags.
+  it drags. With sections shown, a face or edge counts by the part the
+  sections keep. Edges behind a cap still count as shown.
 - The release selects what the box takes and replaces the selection. With
   Shift held it adds. A release within the slop selects nothing and keeps
   the selection.
