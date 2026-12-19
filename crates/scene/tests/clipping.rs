@@ -45,19 +45,35 @@ fn a_renderer_reads_a_sectioned_assembly_from_its_source_meshes() {
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
     };
 
+    let occurrences = scene.geometry.occurrences();
+    assert_eq!(occurrences.len(), 3, "the hidden instance is left out");
+    assert_eq!(
+        occurrences[0].mesh, occurrences[1].mesh,
+        "the plate placed twice"
+    );
+    let world_positions = scene.geometry.world_positions();
     let (mut drawn, mut kept) = (0, 0);
-    for occurrence in scene.geometry.occurrences() {
+    for occurrence in occurrences {
         let mesh = &scene.geometry.meshes()[occurrence.mesh];
+        let placed = &world_positions[occurrence.world.vertices.clone()];
         for triangle in mesh.indices().chunks(3) {
-            let corners = triangle.iter().map(|&i| {
-                let local = mesh.positions()[i as usize].as_dvec3();
-                occurrence.transform.transform_point3(local).as_vec3()
-            });
+            let corners: Vec<Vec3> = triangle
+                .iter()
+                .map(|&i| {
+                    let local = mesh.positions()[i as usize].as_dvec3();
+                    let moved = occurrence.transform.transform_point3(local).as_vec3();
+                    assert!(
+                        moved.distance(placed[i as usize]) < 1e-4,
+                        "{moved} placed off its world vertex"
+                    );
+                    moved
+                })
+                .collect();
             let body = mesh.bodies()[triangle[0] as usize];
             assert!(body != NO_BODY);
             assert!(scene.materials[(occurrence.first_body + body) as usize].is_none());
             drawn += 1;
-            if corners.into_iter().all(|p| scene.clip.keeps(p)) {
+            if corners.iter().all(|&p| scene.clip.keeps(p)) {
                 kept += 1;
             }
         }
