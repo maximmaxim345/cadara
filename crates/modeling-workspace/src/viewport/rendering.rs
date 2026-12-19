@@ -239,7 +239,10 @@ impl RenderPipeline {
         let scene = &primitive.scene;
         if !self.can_trace {
             appearance.set_status(RenderStatus::Unsupported);
-        } else if appearance.ray_traced && !scene.geometry.world_indices().is_empty() {
+        } else if appearance.ray_traced && scene.geometry.world_indices().is_empty() {
+            self.release_tracer();
+            appearance.set_status(RenderStatus::Empty);
+        } else if appearance.ray_traced {
             self.traced_this_frame = true;
             let tracer = self.tracer.get_or_insert_with(|| {
                 Box::new(Tracer::new(

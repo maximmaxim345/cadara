@@ -409,6 +409,16 @@ fn clipping_an_instance_behind_the_camera_removes_its_shadow() {
 }
 
 #[test]
+fn ray_traced_with_no_faces_in_view_says_so() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let empty = modeling_module::persistent_data::PersistentData::default().build();
+    let mut part = top_view(fixture::shown(&Arc::new(empty)), 20.0);
+    assert_eq!(gpu.prepare(&part), RenderStatus::Empty);
+    part.appearance.ray_traced = false;
+    assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
+}
+
+#[test]
 fn the_studio_catches_a_shadow_without_changing_the_plate_or_the_viewport_bounds() {
     let Some(mut gpu) = Gpu::new() else { return };
     let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);

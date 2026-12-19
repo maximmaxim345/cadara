@@ -363,6 +363,7 @@ fn appearance_items(items: &mut Vec<icara::MenuItem<AnalysisMessage>>, appearanc
         };
         match appearance.status() {
             RenderStatus::TooLarge => items.push(menu_item("Too large to trace", None)),
+            RenderStatus::Empty => items.push(menu_item("Nothing to trace", None)),
             RenderStatus::Preparing => items.push(menu_item("Preparing…", None)),
             _ => {}
         }

@@ -67,6 +67,8 @@ pub enum RenderStatus {
     Modeling,
     Unsupported,
     TooLarge,
+    /// Ray traced is chosen, but the view shows no faces.
+    Empty,
     Preparing,
     Tracing {
         backend: &'static str,
