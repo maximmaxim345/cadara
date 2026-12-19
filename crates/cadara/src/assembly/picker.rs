@@ -179,7 +179,7 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, row, scrollable, space, text};
+        use iced::widget::{column, container, row, scrollable, text};
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
@@ -236,19 +236,27 @@ impl AssemblyWorkspace {
         } else {
             iced::Length::Fixed(220.0)
         });
-        let mut head = row![].spacing(12).align_y(iced::Alignment::Center);
         let mut list = row![scrollable(column(rows).spacing(2))
             .height(320)
             .width(iced::Length::Fill)]
         .spacing(12);
-        if !grouped {
-            head = head.push(text(project).size(icara::theme::TEXT_BODY));
-        }
         if !narrow {
-            head = head.push(space().width(iced::Length::Fill));
             list = list.push(container(preview).width(240).center_x(240));
         }
-        let head = head.push(filter);
+        let heading = (!grouped).then(|| {
+            container(text(project).size(icara::theme::TEXT_BODY))
+                .padding(iced::Padding::ZERO.right(12))
+        });
+        // The heading keeps its slot while the own parts head the list, so the filter keeps its place and its focus.
+        let head = row![
+            container(heading).width(if narrow {
+                iced::Length::Shrink
+            } else {
+                iced::Length::Fill
+            }),
+            filter
+        ]
+        .align_y(iced::Alignment::Center);
         let footer = icara::dialog_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
             (

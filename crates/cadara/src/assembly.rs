@@ -76,6 +76,8 @@ pub struct AssemblyWorkspace {
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
     typed_number: Option<dialogs::Number>,
+    /// The text of what the draft held for `typed_number` when typing into it started.
+    typed_from: Option<String>,
     /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
     offset_box: Option<String>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
@@ -127,6 +129,7 @@ impl AssemblyWorkspace {
             joint_dialog: assembly_module::tool::joint::JointDialog::default(),
             numbers: BTreeMap::new(),
             typed_number: None,
+            typed_from: None,
             offset_box: None,
             number_target: None,
             focused_number: None,
