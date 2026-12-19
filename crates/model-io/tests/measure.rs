@@ -1,3 +1,5 @@
+#![cfg(not(target_arch = "wasm32"))]
+
 mod common;
 
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
