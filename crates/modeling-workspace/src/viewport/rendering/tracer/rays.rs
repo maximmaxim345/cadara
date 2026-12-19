@@ -107,6 +107,10 @@ impl Rays {
             .map_or_else(Pending::default, |p| p.builder.suspend())
     }
 
+    pub fn holds(&self, id: uuid::Uuid) -> bool {
+        self.buffers.as_ref().is_some_and(|b| b.id == id)
+    }
+
     pub const fn uses_metal(&self) -> bool {
         self.portable.is_none()
     }

@@ -337,6 +337,65 @@ fn a_settled_surface_keeps_its_depth_for_hover_and_restarts_on_scene_changes() {
     assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
 }
 
+fn prepare_once(gpu: &mut Gpu, primitive: &RenderPrimitive) -> RenderStatus {
+    primitive.prepare(
+        &gpu.device,
+        &gpu.queue,
+        FORMAT,
+        &mut gpu.storage,
+        &VIEW.into(),
+        &shader::Viewport::with_physical_size(TARGET, 1.0),
+    );
+    primitive.appearance.status()
+}
+
+#[test]
+fn returning_to_the_traced_view_of_the_same_model_traces_at_once() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let plate = fixture::shown(&Arc::new(fixture::plate().build()));
+    let mut part = top_view(Arc::clone(&plate), 20.0);
+    let RenderStatus::Tracing { backend, .. } = gpu.prepare(&part) else {
+        panic!("the plate traces")
+    };
+    let first = RenderStatus::Tracing {
+        backend,
+        samples: 1,
+        size: [VIEW.width, VIEW.height],
+        refining: true,
+    };
+    // The prepared scene holds the materials of the scene it shows.
+    let kept = |part: &RenderPrimitive| Arc::strong_count(&part.scene.materials) > 1;
+    for _ in 0..3 {
+        part.appearance.ray_traced = false;
+        assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Modeling);
+        // iced trims every pipeline after drawing a frame.
+        gpu.storage.trim();
+        assert_eq!(
+            kept(&part),
+            backend == "compute",
+            "only the portable backend keeps the prepared scene"
+        );
+        part.appearance.ray_traced = true;
+        assert_eq!(prepare_once(&mut gpu, &part), first);
+        gpu.storage.trim();
+    }
+
+    // Another model in the modeling view lets go of the prepared one.
+    part.appearance.ray_traced = false;
+    part.scene.geometry = Arc::new(Geometry::of(&fixture::shown(&Arc::new(
+        fixture::post().build(),
+    ))));
+    assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Modeling);
+    gpu.storage.trim();
+    assert!(!kept(&part));
+    part.appearance.ray_traced = true;
+    part.scene.geometry = Arc::new(Geometry::of(&plate));
+    if backend == "compute" {
+        assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Preparing);
+    }
+    assert_eq!(gpu.prepare(&part), first);
+}
+
 #[test]
 fn a_frame_without_a_viewport_lets_go_of_the_shown_model() {
     let Some(mut gpu) = Gpu::new() else { return };

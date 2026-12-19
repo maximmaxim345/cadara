@@ -281,6 +281,18 @@ impl Tracer {
         }
     }
 
+    /// Lets go of the frame images and keeps the prepared scene of the last traced frame
+    /// while it still shows `geometry`. An error leaves no `previous` shot, so nothing is kept.
+    /// Metal builds its scene within the first frame, so it keeps none.
+    pub(super) fn suspend(&mut self, geometry: &scene::Geometry) -> bool {
+        if self.rays.uses_metal() || self.previous.is_none() || !self.rays.holds(geometry.id()) {
+            return false;
+        }
+        self.images = None;
+        self.display = None;
+        true
+    }
+
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
