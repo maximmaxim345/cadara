@@ -14,8 +14,8 @@
 //! layer has its own inputs and takes of a scene only [`Scene::view`], which it is seen
 //! through, and [`Scene::clip`], which cuts edges, tints and ghosts as it cuts the surface. It
 //! draws against the depth of the visible surface ([`depth`]). The rasterizer in
-//! `modeling-workspace` draws a scene, and a second renderer draws the same one in its place,
-//! under the same overlay layer.
+//! `modeling-workspace` draws a scene, and the ray tracer draws the same one in its place,
+//! under the same overlay layer, starting from the rasterizer's own visibility.
 //!
 //! # Units and conventions
 //!

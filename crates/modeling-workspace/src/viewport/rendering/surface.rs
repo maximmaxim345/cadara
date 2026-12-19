@@ -3,7 +3,7 @@ use iced::wgpu;
 /// The stage that draws the surface of a [`scene::Scene`], which the overlay layer then draws
 /// over. It draws the color of the surface into the target and writes the depth of the visible
 /// surface by the convention of [`scene::depth`] into the depth attachment of the pass, which
-/// is all the overlay layer reads of it.
+/// is all the overlay layer reads of the pass.
 ///
 /// # The pass
 ///
@@ -27,8 +27,9 @@ use iced::wgpu;
 ///   it by writing exactly that depth, through the same positions with an `@invariant` clip
 ///   position.
 ///
-/// Each renderer prepares its resources while the primitive updates. Work needing a
-/// separate queue submission, such as native ray queries, runs before this common pass.
+/// Each renderer prepares its resources in an update of its own, which `RenderPipeline` calls
+/// by name while the primitive updates. Work needing a separate queue submission, such as
+/// native ray queries, runs before this common pass.
 pub(super) trait Surface {
     /// Runs the work the draw needs in passes of its own, with the depth texture as scratch. The
     /// main pass clears that texture after, so nothing left in it reaches `draw`.
