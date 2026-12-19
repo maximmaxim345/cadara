@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use iced::wgpu::{self, util::DeviceExt};
 
-use crate::viewport::rendering::vertex_bytes;
+use crate::viewport::rendering::{normals::pack_normal, vertex_bytes};
 use scene::{Geometry, Occurrence};
 
 #[derive(Debug)]
@@ -12,12 +12,10 @@ pub(super) struct MeshBuffers {
     pub(super) id: uuid::Uuid,
 }
 
-/// A reused piece can start at a different vertex in the new world mesh.
 #[derive(Debug)]
 struct Piece {
     buffers: Arc<PieceBuffers>,
     index_count: u32,
-    normal_offset: u64,
 }
 
 /// The buffers of one occurrence, which every mesh holding the occurrence's piece draws.
@@ -25,8 +23,10 @@ struct Piece {
 pub(super) struct PieceBuffers {
     key: u64,
     vertex: wgpu::Buffer,
-    /// The body of each vertex, which only the face pipeline reads.
+    /// The body of each vertex, which only the face pipelines read.
     body: wgpu::Buffer,
+    /// The packed shading normal of each vertex, which only the face pipelines read.
+    normal: wgpu::Buffer,
     index: wgpu::Buffer,
 }
 
@@ -51,8 +51,6 @@ impl MeshBuffers {
                     buffers,
                     index_count: u32::try_from(occurrence.world.indices.len())
                         .expect("the piece fits in a draw call"),
-                    normal_offset: (occurrence.world.vertices.start * size_of::<glam::Vec3>())
-                        as u64,
                 }
             })
             .collect();
@@ -75,12 +73,9 @@ impl MeshBuffers {
         !self.pieces.is_empty()
     }
 
-    /// Draws each occurrence, with shading normals for the visibility pass.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, normals: Option<&wgpu::Buffer>) {
+    /// Draws each occurrence.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         for piece in &self.pieces {
-            if let Some(buffer) = normals {
-                pass.set_vertex_buffer(2, buffer.slice(piece.normal_offset..));
-            }
             piece.buffers.bind(pass);
             pass.draw_indexed(0..piece.index_count, 0, 0..1);
         }
@@ -108,6 +103,15 @@ impl PieceBuffers {
             contents: bytemuck::cast_slice(&geometry.world_bodies()[run.vertices.clone()]),
             usage: wgpu::BufferUsages::VERTEX,
         });
+        let normals: Vec<u32> = geometry.world_normals()[run.vertices.clone()]
+            .iter()
+            .map(|&normal| pack_normal(normal))
+            .collect();
+        let normal = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Normal Buffer"),
+            contents: bytemuck::cast_slice(&normals),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
         let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Index Buffer"),
             contents: bytemuck::cast_slice(&indices),
@@ -117,6 +121,7 @@ impl PieceBuffers {
             key: occurrence.key,
             vertex,
             body,
+            normal,
             index,
         }
     }
@@ -124,6 +129,7 @@ impl PieceBuffers {
     fn bind(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_vertex_buffer(0, self.vertex.slice(..));
         render_pass.set_vertex_buffer(1, self.body.slice(..));
+        render_pass.set_vertex_buffer(2, self.normal.slice(..));
         render_pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
     }
 }

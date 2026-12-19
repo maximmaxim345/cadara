@@ -38,24 +38,27 @@ struct Gpu {
     storage: shader::Storage,
 }
 
+fn adapter(backends: wgpu::Backends) -> Option<wgpu::Adapter> {
+    // As iced creates the window's device. Debug flags compile Direct3D shaders unoptimized, which WARP loses the device on.
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        flags: wgpu::InstanceFlags::empty(),
+        ..Default::default()
+    });
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()));
+    if adapter.is_err() {
+        eprintln!("Skipped: no headless graphics adapter is available.");
+    }
+    adapter.ok()
+}
+
 impl Gpu {
     fn new() -> Option<Self> {
         Self::for_backends(wgpu::Backends::PRIMARY)
     }
 
     fn for_backends(backends: wgpu::Backends) -> Option<Self> {
-        // As iced creates the window's device. Debug flags compile Direct3D shaders unoptimized, which WARP loses the device on.
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends,
-            flags: wgpu::InstanceFlags::empty(),
-            ..Default::default()
-        });
-        let Ok(adapter) =
-            block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        else {
-            eprintln!("Skipped: no headless graphics adapter is available.");
-            return None;
-        };
+        let adapter = adapter(backends)?;
         let flags = adapter.get_downlevel_capabilities().flags;
         if backends != wgpu::Backends::GL
             && !flags.contains(wgpu::DownlevelFlags::SHADER_F16_IN_F32)
@@ -70,7 +73,23 @@ impl Gpu {
             eprintln!("Skipped: the adapter lacks the compute limits required for tracing.");
             return None;
         }
+        Some(Self::on(&adapter, wgpu::Limits::default()))
+    }
+
+    /// A device with the limits iced requests in a browser, enough for the modeling view.
+    fn rasterizer() -> Option<Self> {
+        let adapter = adapter(wgpu::Backends::PRIMARY)?;
+        let limits = wgpu::Limits {
+            max_bind_groups: 2,
+            max_non_sampler_bindings: 2048,
+            ..wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
+        };
+        Some(Self::on(&adapter, limits))
+    }
+
+    fn on(adapter: &wgpu::Adapter, required_limits: wgpu::Limits) -> Self {
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits,
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
@@ -81,11 +100,11 @@ impl Gpu {
                 panic!("The graphics device was lost: {message}");
             }
         });
-        Some(Self {
+        Self {
             device,
             queue,
             storage: shader::Storage::default(),
-        })
+        }
     }
 
     fn prepare(&mut self, primitive: &RenderPrimitive) -> RenderStatus {
@@ -495,5 +514,69 @@ fn orbiting_a_polished_face_moves_the_reflection_with_the_camera() {
     assert!(
         moving.abs_diff(still) < moving.abs_diff(lit),
         "brightness went from {lit} to {moving} during the orbit and settled at {still}"
+    );
+}
+
+/// The modeling view of the plate seen from the top, drawn with each vertex's normal replaced
+/// by `normal` where given.
+fn modeling_patch(gpu: &mut Gpu, normal: Option<Vec3>) -> [u32; 3] {
+    let mut mesh = (*fixture::shown(&Arc::new(fixture::plate().build()))).clone();
+    if let Some(normal) = normal {
+        mesh.normals.fill(normal);
+    }
+    let mut part = top_view(Arc::new(mesh), 20.0);
+    part.appearance.ray_traced = false;
+    // The face buffers are kept by mesh, so each variant draws on a fresh pipeline.
+    gpu.storage = shader::Storage::default();
+    let status = gpu.prepare(&part);
+    assert!(
+        matches!(status, RenderStatus::Modeling | RenderStatus::Unsupported),
+        "the modeling view draws, not {status:?}"
+    );
+    patch_rgb(&gpu.pixels(&part), 142)
+}
+
+/// The patch sum `faces.wgsl` gives a face lit by `normal`, in the sRGB target.
+fn modeling_shade(normal: Vec3) -> [u32; 3] {
+    let light = Vec3::new(0.4, 0.8, 0.45).normalize();
+    let diffuse = 0.45 + 0.55 * normal.normalize().dot(light).max(0.0);
+    let base = [0.72, 0.76, 0.88];
+    base.map(|linear: f32| {
+        let linear = linear * diffuse;
+        let srgb = if linear <= 0.003_130_8 {
+            12.92 * linear
+        } else {
+            1.055 * linear.powf(1.0 / 2.4) - 0.055
+        };
+        (srgb * 255.0).round() as u32 * 24 * 24
+    })
+}
+
+#[test]
+fn the_modeling_view_shades_faces_with_their_vertex_normals() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    // One level in every pixel of a patch.
+    let level = 24 * 24;
+    let near = |a: [u32; 3], b: [u32; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= level);
+    let kernel = modeling_patch(&mut gpu, None);
+    assert!(
+        near(kernel, modeling_shade(Vec3::Z)),
+        "the top face shades by its normal: {kernel:?} against {:?}",
+        modeling_shade(Vec3::Z)
+    );
+    let undefined = modeling_patch(&mut gpu, Some(Vec3::ZERO));
+    assert!(
+        near(kernel, undefined),
+        "a flat face shades like its triangles: {kernel:?} against {undefined:?}"
+    );
+    // Turned away from x and toward y, so a swap of the two shades differently.
+    let normal = Vec3::new(0.7, -0.2, 0.55).normalize();
+    let tilted = modeling_patch(&mut gpu, Some(normal));
+    assert!(
+        near(tilted, modeling_shade(normal)),
+        "the face shades by the normal it was given: {tilted:?} against {:?}",
+        modeling_shade(normal)
     );
 }

@@ -32,8 +32,9 @@ exported geometry alone.
 
 ## Editing and availability
 
-The camera, projection, clipping and visible triangles are the same in
-both views. Orbiting under the model reveals its underside. The floor
+The camera, projection, clipping, visible triangles and the surface
+normals that shade them are the same in both views. Orbiting under the
+model reveals its underside. The floor
 never hides a face, enters a selection, provides a snap or changes Fit.
 A click on a shadow behaves like a click on empty space. The regular
 modeling view stays usable while new geometry is prepared. A model change

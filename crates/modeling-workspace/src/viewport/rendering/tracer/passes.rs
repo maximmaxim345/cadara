@@ -184,23 +184,23 @@ pub(super) fn dispatch(
 
 pub(super) const VISIBLE: &str = concat!(
     include_str!("../../shader.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("../rasterizer/faces.wgsl"),
-    include_str!("normals.wgsl"),
     include_str!("visible.wgsl"),
 );
 pub(super) const ACCUMULATE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("accumulate.wgsl"),
 );
 pub(super) const DENOISE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("denoise.wgsl"),
 );
 pub(super) const DISPLAY: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("display.wgsl"),
 );
 
@@ -272,7 +272,6 @@ impl Passes {
         images: &Images,
         rasterizer: &Rasterizer,
         frame: &Frame,
-        normals: &wgpu::Buffer,
         uniform: &super::Uniform,
     ) {
         let view = frame.viewport();
@@ -297,7 +296,7 @@ impl Passes {
             pass.draw(0..3, 0..1);
         }
         pass.set_pipeline(&self.visible);
-        rasterizer.draw_visible(&mut pass, Some(normals));
+        rasterizer.draw_visible(&mut pass);
         drop(pass);
 
         // A section has synthetic cap surfaces. Keep their exact hatch boundary.
@@ -312,7 +311,7 @@ impl Passes {
             });
             set_viewport(&mut pass, view);
             pass.set_pipeline(&self.mask);
-            rasterizer.draw_visible(&mut pass, None);
+            rasterizer.draw_visible(&mut pass);
         }
     }
 

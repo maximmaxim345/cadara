@@ -839,10 +839,13 @@ nodes (`sketch_overlay.rs`) and reference images.
   the depth of the visible surface by the convention of `scene::depth`.
   Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
   (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
-  of the world mesh once, `FrontDepth` finds where a cut opens a solid in
-  passes of its own, and `rasterizer/faces.wgsl` shades the faces and caps.
-  Ray traced (`rendering/tracer.rs`) uses the same world triangles and
-  cut calculation for first visibility. It keeps the world position, body,
+  of the world mesh once, with the body and the shading normal of each
+  vertex, the normal packed into 32 bits (`rendering/normals.rs`).
+  `FrontDepth` finds where a cut opens a solid in passes of its own, and
+  `rasterizer/faces.wgsl` shades the faces by their interpolated shading
+  normals and draws the caps. Ray traced (`rendering/tracer.rs`) draws
+  the same face buffers, shading normals included, with the same cut
+  calculation for first visibility. It keeps the world position, body,
   geometric and shading normals, cap color and exact depth. Secondary rays
   trace the source meshes. `tracer/rays.rs` uses Metal ray queries on
   supported Macs and the same lighting shader with a compute traversal
@@ -869,7 +872,9 @@ nodes (`sketch_overlay.rs`) and reference images.
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
   `model-mesh` (section 3.13). Shading normals come from each face at its
   triangulation nodes. They rotate with a placement and follow the body
-  indices in the worker's mesh bytes. The renderer makes its own `Vertex`es from
+  indices in the worker's mesh bytes. Both renderers decode them with
+  `rendering/normals.wgsl` and shade with the triangle's own normal where
+  they vanish or face away from it. The renderer makes its own `Vertex`es from
   a mesh's positions (`MeshData`, `rendering::vertex_bytes`). On wasm
   `RenderPipeline` is `unsafe impl Send + Sync` with
   `TODO(wasm32): investigate why this is even required`
@@ -1166,7 +1171,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **GPU buffers** (`RenderPipeline`,
   `crates/modeling-workspace/src/viewport/rendering.rs`), one per window in
   iced's shader storage and shared by all tabs: the face buffers of the
-  surface stage and the edges of the overlay layer for the mesh drawn and
+  surface stage (20 bytes per vertex and 12 per triangle) and the edges of the overlay layer for the mesh drawn and
   the `KEPT_MESHES` drawn before it, for undo and tab switches, and the
   overlay layer's copy of the shown mesh's positions and indices for its
   tints and veil, which takes the pieces of the mesh shown before that
