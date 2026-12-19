@@ -1225,7 +1225,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   back during a build reuses it. Closing the web tracer stops its worker.
   On worker failure the same builder runs locally. Metal builds native
   acceleration structures on the GPU and retains the resources in use
-  until their commands finish. The tracer keeps two frames of unfiltered
+  until their commands finish. A scene without faces uploads only its
+  finishes and keeps the BVH or acceleration structures of the last
+  model: the tracer clears the light instead of tracing, draws the studio
+  backdrop and stops after one sample.
+  The tracer keeps two frames of unfiltered
   light and surface history. During motion the camera reprojects matching
   surfaces. The tracer reuses less light as the view angle changes,
   especially on polished surfaces. It adjusts the spacing between rays
