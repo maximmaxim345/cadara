@@ -123,8 +123,10 @@ impl Record {
             std::fs::write(&path, &self.text).unwrap();
             return;
         }
+        // A Windows checkout can give the record CRLF line ends.
         let recorded = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()));
+            .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()))
+            .replace("\r\n", "\n");
         if recorded != self.text {
             let first = recorded
                 .lines()
