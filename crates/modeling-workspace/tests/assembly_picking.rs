@@ -188,11 +188,11 @@ impl Fixture {
         });
         state.view.cursor_position = center;
         for event in events {
-            let event = ViewportEvent {
-                event: iced::Event::Mouse(*event),
-                bounds: iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0)),
-                cursor: iced::advanced::mouse::Cursor::Available(center),
-            };
+            let event = ViewportEvent::new(
+                iced::Event::Mouse(*event),
+                iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 800.0)),
+                iced::advanced::mouse::Cursor::Available(center),
+            );
             state = UpdateStateNode { data_uuid: data }.run(
                 &event,
                 &state,

@@ -400,10 +400,7 @@ pub fn run(
     if uncovered {
         state.view.pointer_free = true;
     }
-    let now = match &event.event {
-        iced::Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
-        _ => iced::time::Instant::now(),
-    };
+    let now = event.now;
     if let Some(drag) = &mut state.tools.point_drag {
         drag.settle(now);
     }

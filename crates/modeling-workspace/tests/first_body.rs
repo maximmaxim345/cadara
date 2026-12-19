@@ -93,13 +93,13 @@ fn update(
     bounds: Option<(Vec3, Vec3)>,
 ) -> ModelingViewportState {
     UpdateStateNode { data_uuid: *data }.run(
-        &ViewportEvent {
-            event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        &ViewportEvent::new(
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved {
                 position: iced::Point::new(10.0, 10.0),
             }),
-            bounds: BOUNDS,
-            cursor: iced::advanced::mouse::Cursor::Available(iced::Point::new(10.0, 10.0)),
-        },
+            BOUNDS,
+            iced::advanced::mouse::Cursor::Available(iced::Point::new(10.0, 10.0)),
+        ),
         state,
         project,
         &common::shown(mesh),

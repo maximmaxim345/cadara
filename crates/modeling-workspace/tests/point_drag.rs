@@ -959,6 +959,27 @@ fn a_flick_through_a_snap_stores_nothing_and_a_rest_in_it_stores_it() {
 }
 
 #[test]
+fn a_snap_taken_again_settles_again_before_a_release_stores_it() {
+    let sketch = line_and_point();
+    let mut point_drag = PointDrag::new(id(2));
+    drag(&mut point_drag, &sketch, &[(1.5, 0.62), (1.96, 0.61)]);
+    drag(&mut point_drag, &sketch, &[(1.97, 0.61); 8]);
+    drag(&mut point_drag, &sketch, &[(2.12, 0.6), (2.18, 0.6)]);
+    assert!(point_drag.held.is_empty(), "{:?}", point_drag.held);
+    let solved = drag(&mut point_drag, &sketch, &[(2.08, 0.6)]);
+    assert_eq!(held(&point_drag).len(), 1);
+    assert!(released_after(&point_drag, &sketch, &solved, 40)
+        .constraints
+        .is_empty());
+    assert_eq!(
+        released_after(&point_drag, &sketch, &solved, 130)
+            .constraints
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn a_snap_shows_as_dropped_until_it_settles() {
     let sketch = line_and_point();
     let mut point_drag = PointDrag::new(id(2));

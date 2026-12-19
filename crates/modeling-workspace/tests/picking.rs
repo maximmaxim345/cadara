@@ -795,11 +795,11 @@ fn click_toggles_selection() {
 
     let click = |state: &ModelingViewportState, kind: iced::Event| {
         node.run(
-            &ViewportEvent {
-                event: kind,
+            &ViewportEvent::new(
+                kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(center),
-            },
+                iced::advanced::mouse::Cursor::Available(center),
+            ),
             state,
             &project_state,
             &shown(&mesh),
@@ -873,11 +873,11 @@ fn face_clicks_in_an_edge_field(
     };
     let click = |state: &ModelingViewportState, button: iced::mouse::Event| {
         node.run(
-            &ViewportEvent {
-                event: iced::Event::Mouse(button),
+            &ViewportEvent::new(
+                iced::Event::Mouse(button),
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(center),
-            },
+                iced::advanced::mouse::Cursor::Available(center),
+            ),
             state,
             &project_state,
             &shown(&mesh),
@@ -1003,11 +1003,11 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
         iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
     ] {
         state = UpdateStateNode { data_uuid }.run(
-            &ViewportEvent {
-                event: iced::Event::Mouse(button),
+            &ViewportEvent::new(
+                iced::Event::Mouse(button),
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(at),
-            },
+                iced::advanced::mouse::Cursor::Available(at),
+            ),
             &state,
             &project_state,
             &shown(&shown_mesh),
@@ -1071,11 +1071,11 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
             iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
         ] {
             state = UpdateStateNode { data_uuid }.run(
-                &ViewportEvent {
-                    event: iced::Event::Mouse(event),
+                &ViewportEvent::new(
+                    iced::Event::Mouse(event),
                     bounds,
-                    cursor: iced::advanced::mouse::Cursor::Available(at),
-                },
+                    iced::advanced::mouse::Cursor::Available(at),
+                ),
                 &state,
                 &project_state,
                 &shown(&mesh),
@@ -1142,11 +1142,11 @@ fn hover_follows_the_camera_under_a_resting_pointer() {
     let center = iced::Point::new(400.0, 400.0);
     let feed = |state: &ModelingViewportState, event: iced::Event| {
         node.run(
-            &ViewportEvent {
+            &ViewportEvent::new(
                 event,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(center),
-            },
+                iced::advanced::mouse::Cursor::Available(center),
+            ),
             state,
             &project_state,
             &shown(&mesh),
@@ -1259,11 +1259,11 @@ fn hold_on_box_edge(
         )),
     ] {
         state = node.run(
-            &viewport::ViewportEvent {
+            &viewport::ViewportEvent::new(
                 event,
-                bounds: test_bounds(),
-                cursor: iced::advanced::mouse::Cursor::Available(at),
-            },
+                test_bounds(),
+                iced::advanced::mouse::Cursor::Available(at),
+            ),
             &state,
             &project_state,
             &shown(&mesh),
@@ -1450,11 +1450,11 @@ fn first_line_lands_in_a_fresh_empty_sketch() {
     let mut state = ModelingViewportState::default();
     let send = |state: &ModelingViewportState, kind: iced::Event| {
         node.run(
-            &ViewportEvent {
-                event: kind,
+            &ViewportEvent::new(
+                kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
-            },
+                iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
+            ),
             state,
             &project_state,
             &shown(&mesh),
@@ -1532,13 +1532,13 @@ fn camera_realigns_when_active_sketch_plane_changes() {
             .clone();
         let mesh = common::drawn(pd.build());
         node.run(
-            &ViewportEvent {
-                event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            &ViewportEvent::new(
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved {
                     position: iced::Point::new(1.0, 1.0),
                 }),
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
-            },
+                iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
+            ),
             state,
             &ProjectState::Valid(tracked, 1),
             &shown(&mesh),
@@ -1631,11 +1631,11 @@ fn jittery_touchpad_click_still_draws() {
     let mut state = ModelingViewportState::default();
     let send = |state: &ModelingViewportState, kind: iced::Event| {
         node.run(
-            &ViewportEvent {
-                event: kind,
+            &ViewportEvent::new(
+                kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
-            },
+                iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
+            ),
             state,
             &project_state,
             &shown(&mesh),
@@ -1833,11 +1833,11 @@ impl RectangleSketch {
         event: iced::mouse::Event,
     ) -> modeling_workspace::viewport::state::ModelingViewportState {
         self.node.run(
-            &viewport::ViewportEvent {
-                event: iced::Event::Mouse(event),
-                bounds: self.bounds,
-                cursor: iced::advanced::mouse::Cursor::Unavailable,
-            },
+            &viewport::ViewportEvent::new(
+                iced::Event::Mouse(event),
+                self.bounds,
+                iced::advanced::mouse::Cursor::Unavailable,
+            ),
             state,
             &self.project,
             &shown(&self.mesh),
@@ -2065,11 +2065,11 @@ fn click_center_in(
         Event::ButtonReleased(Button::Left),
     ] {
         state = node.run(
-            &viewport::ViewportEvent {
-                event: iced::Event::Mouse(event),
-                bounds: test_bounds(),
-                cursor: iced::advanced::mouse::Cursor::Available(center),
-            },
+            &viewport::ViewportEvent::new(
+                iced::Event::Mouse(event),
+                test_bounds(),
+                iced::advanced::mouse::Cursor::Available(center),
+            ),
             &state,
             &project_state,
             &shown(&mesh),
@@ -2926,11 +2926,7 @@ fn a_drag_orbit_after_a_face_click_returns_to_the_chosen_projection() {
     state.view.camera.set_orthographic(true);
     let feed = |state: &ModelingViewportState, event: iced::Event, at: iced::Point| {
         node.run(
-            &ViewportEvent {
-                event,
-                bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(at),
-            },
+            &ViewportEvent::new(event, bounds, iced::advanced::mouse::Cursor::Available(at)),
             state,
             &project_state,
             &shown(&mesh),
@@ -3054,13 +3050,13 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     };
     let tick = |model: &SharedModel| {
         UpdateStateNode { data_uuid }.run(
-            &ViewportEvent {
-                event: iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            &ViewportEvent::new(
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved {
                     position: iced::Point::new(1.0, 1.0),
                 }),
-                bounds: test_bounds(),
-                cursor: iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
-            },
+                test_bounds(),
+                iced::advanced::mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
+            ),
             &state,
             &project_state,
             model,
@@ -3129,11 +3125,11 @@ fn a_double_click_on_a_polygon_opens_it_in_a_reopened_sketch() {
     let bounds = test_bounds();
     let send = |state: &ModelingViewportState, kind: iced::Event| {
         node.run(
-            &ViewportEvent {
-                event: kind,
+            &ViewportEvent::new(
+                kind,
                 bounds,
-                cursor: iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
-            },
+                iced::advanced::mouse::Cursor::Available(state.view.cursor_position),
+            ),
             state,
             &project_state,
             &shown(&mesh),
