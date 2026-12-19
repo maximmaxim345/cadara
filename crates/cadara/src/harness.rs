@@ -154,6 +154,33 @@ impl WorkspaceHarness {
         })
     }
 
+    /// Opens `data` of the `.cadara` archive `archive` with the attachments it holds, read with
+    /// `unarchive_project` and `deserialize_project` as Import reads it, without storing the
+    /// attachments in `.library/attachments`, writing a project folder or a new session.
+    ///
+    /// # Panics
+    /// Panics when the archive does not read, an attachment is not the project's, or the
+    /// project holds no such data.
+    #[must_use]
+    pub fn import(archive: &[u8], data: DataId) -> Self {
+        Self::open_project(Kinds::default(), |reg| {
+            let archive = crate::ui::files::unarchive_project(archive).expect("the archive reads");
+            let mut project = crate::ui::files::deserialize_project(&archive.project_file, reg)
+                .expect("the archive holds a project");
+            for (id, bytes) in archive.attachments {
+                project
+                    .insert_attachment(id, bytes)
+                    .expect("the archive holds attachments of its project");
+            }
+            let document = project
+                .create_view(reg)
+                .expect("modules are registered")
+                .owner_of(data)
+                .expect("the project holds the data");
+            (project, document, data)
+        })
+    }
+
     /// Opens `data` of the project saved in the project folder `folder` by [`Self::save`],
     /// with its kept drafts, as the app opens a project.
     ///
