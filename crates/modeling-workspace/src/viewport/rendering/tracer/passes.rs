@@ -116,6 +116,23 @@ impl Images {
         }
     }
 
+    /// The images, or `None` where the device cannot allocate them.
+    pub fn allocate(device: &wgpu::Device, size: iced::Size<u32>) -> Option<Self> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use iced::futures::FutureExt;
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let images = Self::new(device, size);
+            // wgpu-core resolves native error scopes synchronously.
+            let memory = device.pop_error_scope().now_or_never();
+            let validation = device.pop_error_scope().now_or_never();
+            matches!((memory, validation), (Some(None), Some(None))).then_some(images)
+        }
+        #[cfg(target_arch = "wasm32")]
+        Some(Self::new(device, size))
+    }
+
     /// wgpu must see an initialization before a native dispatch outside its own passes.
     pub fn clear_lighting(&self, encoder: &mut wgpu::CommandEncoder) {
         let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
