@@ -398,13 +398,22 @@ the file format.
   Redo reached (`resolve::per_session_reached`). An entry is described on
   the branch of its session. `position_at` maps a time to the longest run
   of entries made no later, whose last entry's key names the history row.
+  `History::marks_on` (`history/marks.rs`) lists the entries the history
+  of one data shows on a branch, once each: direct when they changed the
+  data, component when they changed data it read right before or after
+  them through `DataReferences` on the branch of the entry, and other for
+  a merge that brought neither. Edits of other branches show through the
+  merge that brought them (`History::brought`, by today's clock bounded
+  visibility), and their Undos and Redos while the branch shows them.
   It replays the log once per branch applying only changes of documents
-  and data (`LightReplay`, the history's only use of `Replay`), again at a
-  merge and at an Undo or Redo of a merge or of a document or data change,
-  from the newest snapshot of a line of its own. That line is never shared
-  with views, since the light registry keeps the module ids a snapshot's
-  fingerprint checks. It is built whole and not cached, and nothing in the
-  app calls it yet (section 5).
+  and data and the transactions of modules with references (`LightReplay`,
+  the history's only use of `Replay`), again at a merge and at an Undo or
+  Redo of a merge, of a document or data change or of any transaction of
+  a module with references (every Assembly edit), from the newest snapshot
+  of a line of its own. That line is never shared with views, since the
+  light registry keeps the module ids a snapshot's fingerprint checks. It
+  is built whole and not cached, and nothing in the app calls it yet
+  (section 5).
 - `ChangeBuilder` records changes against a view and is applied with
   `apply_changes` (project scope), `apply_changes_in` (one data's undo
   history) or `apply_user_state` (no undo, `UserState` payload).
@@ -1454,11 +1463,11 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening, saving and every undo or redo cost more the older
    a project is, whatever its size. `Project::history` is built whole, and
-   each Undo or Redo of a document or data change or a merge replays the
-   log again from the newest snapshot of its own line below the entry it
-   reached. A timeline that follows the log as entries land needs to keep
-   its light replay and shapes and extend them with entries
-   `Replay::continues` accepts.
+   each Undo or Redo of an Assembly edit, a document or data change or a
+   merge replays the log again from the newest snapshot of its own line
+   below the entry it reached. A timeline that follows the log as entries
+   land needs to keep its light replay and shapes and extend them with
+   entries `Replay::continues` accepts.
 4. **The view state is written from both sides.** (maintainer)
    `ModelingViewportState` (`crates/modeling-workspace/src/viewport/state.rs`)
    is split into view, tools, inbox and outbox (section 3.7), but the
