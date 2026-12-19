@@ -377,3 +377,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   can't name it.
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lands on its original adds nothing and shows an info
+  line: "The mirrored copy lands on the original, so this adds nothing.",
+  "Every copy lands on the original, so this adds nothing." when all copies
+  do, else "Instance 3 lands on the original." (or "Instances 2, 4 land on
+  the original.").
