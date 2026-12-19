@@ -909,6 +909,14 @@ inline void ShellBuilder_set_tolerance(ShellBuilder& s, double tolerance) {
     s.set_tolerance(tolerance);
 }
 
+inline void ShellBuilder_set_intersect_all(ShellBuilder& s, bool intersect_all) {
+    s.set_intersect_all(intersect_all);
+}
+
+inline void ShellBuilder_set_sharp_joins(ShellBuilder& s, bool sharp_joins) {
+    s.set_sharp_joins(sharp_joins);
+}
+
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
     return std::make_unique<Shape>(s.build());
 }
