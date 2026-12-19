@@ -395,7 +395,8 @@ impl PartWorkspace {
             ),
             tool(Icon::Line, "Line", "L", SketchTool::Line),
         ];
-        let mut families = cx.shared.draw_variants.buttons(active_tool, locked);
+        let mut families =
+            crate::part::draw_tools::buttons(cx.shared.draw_variants, active_tool, locked);
         let polygon = families.split_off(3);
         draw.extend(families);
         let slot = Tool::new(

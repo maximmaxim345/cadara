@@ -34,7 +34,11 @@ pub fn spawner() -> Arc<dyn computegraph::Spawn> {
 
 /// Wakes the app whenever a build or background output lands, which redraws what showed a stand-in.
 pub fn subscription() -> iced::Subscription<Message> {
-    iced::Subscription::run(landings)
+    iced::Subscription::run(landing_messages)
+}
+
+fn landing_messages() -> impl Stream<Item = Message> {
+    landings().map(|()| Message::ModelLanded)
 }
 
 pub fn wake() {
@@ -64,10 +68,11 @@ pub fn landed() -> impl std::future::Future<Output = ()> {
     }
 }
 
-fn landings() -> impl Stream<Item = Message> {
+/// Yields once for every landing from now on, in place of the stream an earlier call returned.
+pub fn landings() -> impl Stream<Item = ()> {
     let (wake, woken) = mpsc::unbounded();
     *WAKE.lock().expect("no wake panics while holding the lock") = Some(wake);
-    woken.map(|()| Message::ModelLanded)
+    woken
 }
 
 /// Runs `work` on a thread of its own that [`exit`] counts like a build thread.

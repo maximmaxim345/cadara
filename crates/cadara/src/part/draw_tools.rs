@@ -120,50 +120,56 @@ impl DrawVariants {
             .unwrap_or(tool)
     }
 
-    /// The Rect, Circle, Arc and Polygon buttons, each running its variant and listing the others under its chevron.
-    pub(crate) fn buttons(
-        self,
-        active: SketchTool,
-        locked: Option<SketchTool>,
-    ) -> Vec<Tool<Message>> {
-        FAMILIES
-            .iter()
-            .zip(BUTTONS)
-            .zip(self.0)
-            .map(|((family, (label, key, names)), chosen)| {
-                let current = family
-                    .iter()
-                    .find(|variant| variant.tool == chosen)
-                    .unwrap_or(&family[0]);
-                let is_active = family.iter().any(|variant| variant.tool == active);
-                let pressed = if is_active { active } else { current.tool };
-                let tool = Tool::new(
-                    current.icon,
-                    label,
-                    is_active,
-                    Some(Message::Sketch(SketchMessage::ToolButton(pressed))),
-                )
-                .locked(is_active && locked == Some(active))
-                .search_names(names)
-                .tip(Some(current.name));
-                let tool = match key {
-                    Some(key) => tool.key(key),
-                    None => tool,
-                };
-                tool.variants(
-                    family
-                        .iter()
-                        .map(|variant| {
-                            icara::menu_item(
-                                variant.name,
-                                Some(Message::Sketch(SketchMessage::SetTool(variant.tool))),
-                            )
-                            .icon(variant.icon)
-                            .checked(variant.tool == current.tool)
-                        })
-                        .collect(),
-                )
-            })
-            .collect()
+    /// The variant of each button, in the order of [`FAMILIES`].
+    #[must_use]
+    pub const fn tools(self) -> [SketchTool; 4] {
+        self.0
     }
+}
+
+/// The Rect, Circle, Arc and Polygon buttons, each running its variant of `variants` and listing the others under its chevron.
+pub fn buttons(
+    variants: DrawVariants,
+    active: SketchTool,
+    locked: Option<SketchTool>,
+) -> Vec<Tool<Message>> {
+    FAMILIES
+        .iter()
+        .zip(BUTTONS)
+        .zip(variants.tools())
+        .map(|((family, (label, key, names)), chosen)| {
+            let current = family
+                .iter()
+                .find(|variant| variant.tool == chosen)
+                .unwrap_or(&family[0]);
+            let is_active = family.iter().any(|variant| variant.tool == active);
+            let pressed = if is_active { active } else { current.tool };
+            let tool = Tool::new(
+                current.icon,
+                label,
+                is_active,
+                Some(Message::Sketch(SketchMessage::ToolButton(pressed))),
+            )
+            .locked(is_active && locked == Some(active))
+            .search_names(names)
+            .tip(Some(current.name));
+            let tool = match key {
+                Some(key) => tool.key(key),
+                None => tool,
+            };
+            tool.variants(
+                family
+                    .iter()
+                    .map(|variant| {
+                        icara::menu_item(
+                            variant.name,
+                            Some(Message::Sketch(SketchMessage::SetTool(variant.tool))),
+                        )
+                        .icon(variant.icon)
+                        .checked(variant.tool == current.tool)
+                    })
+                    .collect(),
+            )
+        })
+        .collect()
 }
