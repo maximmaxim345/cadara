@@ -101,6 +101,8 @@ pub enum DraftMessage {
     CommitOffsetBox,
     /// Esc in the offset box.
     CancelOffsetBox,
+    /// Esc in the dialog field of a number.
+    CancelTyping(Number),
     /// Tab outside widgets that take it.
     TabKey,
     /// A digit, `.` or `-` typed outside text fields.
@@ -352,7 +354,7 @@ impl AssemblyWorkspace {
             DraftMessage::Accept => self.accept_draft(cx),
             DraftMessage::Cancel => self.cancel_keeping(cx),
             DraftMessage::Number(number, text) => {
-                self.typed_number = Some(number);
+                self.note_typing(&cx.read(), number);
                 self.type_number(cx, number, text);
             }
             DraftMessage::Suggest(number, suggestion) => {
@@ -388,6 +390,7 @@ impl AssemblyWorkspace {
                 self.apply_typed_numbers(cx);
             }
             DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
+            DraftMessage::CancelTyping(number) => self.cancel_typing(cx, number),
             DraftMessage::TabKey => {
                 if let Some(task) = self.tab_in_parameter() {
                     return task;
