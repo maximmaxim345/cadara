@@ -116,6 +116,49 @@ fn a_refused_value_in_the_step_box_names_its_error_and_keeps_the_number() {
 }
 
 #[test]
+fn a_refused_value_in_the_step_box_previews_the_number_from_before_typing() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "1x");
+
+    assert_eq!(depth(&part), "20");
+}
+
+#[test]
+fn a_refused_expression_previews_the_number_from_before_typing_with_one_error() {
+    let mut part = extrude();
+    type_into_step_box(&mut part, "depth/");
+    assert_eq!(depth(&part), "20", "`depth/` takes no value");
+
+    part.ui_type("0");
+
+    assert_eq!(depth(&part), "20");
+    let status: Vec<String> = part
+        .dump()
+        .into_iter()
+        .filter(|line| line.starts_with("debug dump status:"))
+        .collect();
+    assert_eq!(
+        status,
+        ["debug dump status: error: Depth: This divides by zero."]
+    );
+}
+
+#[test]
+fn a_refused_value_in_the_dialog_field_previews_the_number_from_before_typing() {
+    let mut part = extrude();
+    let field = part
+        .ui_field("step-number-Depth")
+        .expect("the dialog shows the Depth field");
+    part.ui_click(field.center());
+    part.ui_key("Backspace");
+    part.ui_key("Backspace");
+
+    part.ui_type("1x");
+
+    assert_eq!(depth(&part), "20");
+}
+
+#[test]
 fn an_expression_with_a_parameter_in_the_step_box_sets_its_value() {
     let mut part = extrude();
     type_into_step_box(&mut part, "depth*2");
@@ -160,6 +203,90 @@ fn a_digit_typed_with_no_field_focused_opens_the_step_box_with_it() {
     part.ui_key("Enter");
 
     assert_eq!(depth(&part), "85");
+}
+
+/// A Part with a 20 x 20 x 12 mm block whose top edges Fillet 1 rounds by 4 mm, open for editing.
+fn fillet() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 20.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:12");
+    part.msg("accept");
+    part.msg("add:fillet");
+    part.click_world([10.0, 10.0, 12.0]);
+    part.msg("value:4");
+    part.msg("accept");
+    part.msg("edit:2");
+    part
+}
+
+/// The Radius the Fillet's handle shows.
+fn radius(part: &WorkspaceHarness) -> String {
+    let line = dump_line(part, "debug dump value handle:");
+    let rest = &line[line.find("Radius=").expect("the handle shows the Radius") + 7..];
+    rest.split(' ').next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_value_the_step_cannot_build_keeps_the_box_typing() {
+    let mut part = fillet();
+    part.lag_meshes();
+    type_into_step_box(&mut part, "99");
+    assert!(
+        dump_line(&part, "debug dump status:").contains("larger than the face"),
+        "a radius of 99 fails the fillet"
+    );
+    assert!(step_box(&part).1, "the box stays open for typing");
+
+    part.ui_key("Backspace");
+    part.ui_key("Backspace");
+    part.ui_type("3");
+
+    assert_eq!(radius(&part), "3");
+    assert!(step_box(&part).1, "the box keeps typing");
+}
+
+#[test]
+fn a_far_value_the_step_cannot_build_keeps_the_box_typing() {
+    let mut part = fillet();
+    type_into_step_box(&mut part, "999");
+    assert!(step_box(&part).1, "the box stays open for typing");
+
+    for _ in 0..3 {
+        part.ui_key("Backspace");
+    }
+    part.ui_type("3");
+
+    assert_eq!(radius(&part), "3");
+    assert!(step_box(&part).1, "the box keeps typing");
+}
+
+#[test]
+fn a_drag_released_on_a_size_that_fails_keeps_the_handle_and_its_box() {
+    let mut part = fillet();
+    let handle = dump_line(&part, "debug dump value handle:");
+    let grab = point_after(&handle, "grab=");
+    let edge = point_after(&handle, "anchor=");
+    // The arrow points from the edge's middle into the top face, so three face widths out from the edge lie along it.
+    let along = [
+        3.0f64.mul_add(10.0 - f64::from(edge.x), f64::from(edge.x)),
+        3.0f64.mul_add(10.0 - f64::from(edge.y), f64::from(edge.y)),
+        12.0,
+    ];
+
+    part.ui_drag(grab, part.on_screen(along));
+
+    assert!(
+        dump_line(&part, "debug dump status:").starts_with("debug dump status: error:"),
+        "the dragged radius fails the fillet"
+    );
+    assert!(radius(&part).parse::<f64>().expect("a radius") > 9.0);
+    assert!(!step_box(&part).1, "the box reads the dragged radius");
 }
 
 /// A Part sketch with a 40 x 25 mm rectangle and the Offset dialog open on it, its Distance 5 mm.
@@ -310,6 +437,23 @@ fn esc_in_a_pattern_box_puts_the_count_back() {
 
     assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
     assert!(!pattern_box(&part, "Count").1, "Esc closes the box");
+}
+
+#[test]
+fn a_refused_count_in_a_pattern_box_previews_the_count_from_before_typing() {
+    let mut part = linear_pattern();
+    let (at, _) = pattern_box(&part, "Count");
+    part.ui_click(at);
+
+    part.ui_type("6");
+    assert!(
+        patterns(&part).contains("copies=5]"),
+        "typing previews the count"
+    );
+
+    part.ui_type("x");
+
+    assert!(patterns(&part).contains("copies=2]"), "{}", patterns(&part));
 }
 
 /// A circle following the cursor after its center was placed at the origin.
@@ -521,4 +665,59 @@ fn esc_in_the_joint_offset_box_puts_the_offset_back_and_keeps_its_undo_step() {
         "{}",
         dump_line(&assembly, "debug dump assembly:")
     );
+}
+
+#[test]
+fn a_refused_value_in_the_joint_offset_box_previews_the_offset_from_before_typing() {
+    let mut assembly = joint();
+    type_into_offset_arrow_box(&mut assembly, "5q");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+}
+
+/// Clicks the Joint dialog's Offset field, empties it and types `text`.
+fn type_into_offset_field(assembly: &mut WorkspaceHarness, text: &str) {
+    let field = assembly
+        .ui_field("assembly-number-Offset")
+        .expect("the Joint dialog shows its Offset field");
+    assembly.ui_click(field.center());
+    assembly.ui_key("Backspace");
+    assembly.ui_type(text);
+}
+
+#[test]
+fn a_refused_value_in_the_joint_offset_field_previews_the_offset_from_before_typing() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "5q");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+    let reading = dump_line(&assembly, "debug dump offset box:");
+    assert!(
+        reading.contains(", 0.0))"),
+        "the box reads the kept offset: {reading}"
+    );
+}
+
+#[test]
+fn a_refused_value_typed_again_into_the_joint_offset_field_previews_the_kept_offset() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "5q");
+    assembly.ui_key("Tab");
+
+    type_into_offset_field(&mut assembly, "8x");
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+    assembly.ui_key("Escape");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
+}
+
+#[test]
+fn esc_in_the_joint_offset_field_puts_the_offset_back() {
+    let mut assembly = joint();
+    type_into_offset_field(&mut assembly, "7");
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 7.0]");
+
+    assembly.ui_key("Escape");
+
+    assert_eq!(joint_offset(&assembly), "offset=[0.0, 0.0, 0.0]");
 }

@@ -370,7 +370,7 @@ impl WalkState<'_> {
                 let hint = match turn {
                     Some(Turn::Flip) => " Press Flip to cut the other way.",
                     Some(Turn::SignedMode { flips: true }) => {
-                        " Press Flip and pick Subtract to cut the other way."
+                        " Press Flip, then pick Subtract, to cut the other way."
                     }
                     Some(Turn::SignedMode { flips: false }) | None => "",
                 };

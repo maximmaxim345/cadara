@@ -83,6 +83,33 @@ pub struct WorkspaceHarness {
     /// When the next event happens, stepped by [`Self::wait`] and by frames that end a camera move.
     now: iced::time::Instant,
     ui: Ui,
+    /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
+    held: Option<Arc<HeldWork>>,
+}
+
+/// Work of the view's background outputs, held until the harness lands it.
+#[derive(Default)]
+struct HeldWork(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+
+impl std::fmt::Debug for HeldWork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HeldWork")
+    }
+}
+
+impl computegraph::Spawn for HeldWork {
+    fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
+        self.0.lock().expect("no held work panics").push(work);
+    }
+}
+
+impl HeldWork {
+    fn land(&self) {
+        let held = std::mem::take(&mut *self.0.lock().expect("no held work panics"));
+        for work in held {
+            work();
+        }
+    }
 }
 
 /// The widget tree of the workspace's layers and dialog between events.
@@ -286,6 +313,7 @@ impl WorkspaceHarness {
             thumbnails: HashMap::new(),
             layout,
             measured: None,
+            held: None,
             ui: Ui {
                 cache: Some(iced_runtime::user_interface::Cache::default()),
                 renderer: Some(
@@ -523,6 +551,16 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Where the camera on screen shows the world point `at` in millimeters, like `where X Y Z`.
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    #[must_use]
+    pub fn on_screen(&self, at: [f64; 3]) -> iced::Point {
+        crate::debug_driver::on_screen(&self.viewport, at)
+            .unwrap_or_else(|e| panic!("where {at:?}: {e}"))
+    }
+
     /// Runs `msg NAME` like [`Self::msg`], then the focus and selection it asks of the widgets.
     ///
     /// # Panics
@@ -581,6 +619,23 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Moves the pointer to the window point `at` and presses the left button there, like
+    /// `uimove X Y` then `uipress`.
+    pub fn ui_press(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
+        self.ui_event(&iced::Event::Mouse(Event::ButtonPressed(Button::Left)));
+        self.settle();
+    }
+
+    /// Lets go of the left button where the pointer is, like `uirelease`.
+    pub fn ui_release(&mut self) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        )));
+        self.settle();
+    }
+
     /// Drags from the window point `from` to `to` through the workspace's layers and dialog in
     /// steps, like `uimove`, `uipress`, `uimove` lines and `uirelease` split over frames.
     pub fn ui_drag(&mut self, from: iced::Point, to: iced::Point) {
@@ -625,9 +680,64 @@ impl WorkspaceHarness {
             .next()
     }
 
+    /// The bounds of the first text on the page reading `text`, while it shows.
+    pub fn ui_text(&mut self, text: &str) -> Option<iced::Rectangle> {
+        struct Find<'a> {
+            text: &'a str,
+            found: Option<iced::Rectangle>,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                if self.found.is_none() && text == self.text {
+                    self.found = Some(bounds);
+                }
+            }
+        }
+        let mut find = Find { text, found: None };
+        self.operate(&mut find);
+        find.found
+    }
+
     /// The bounds of every text field on the page, in the order the page holds them.
     pub fn ui_fields(&mut self) -> Vec<iced::Rectangle> {
         self.find_fields(None)
+    }
+
+    /// The text of every text field on the page, in the order the page holds them.
+    pub fn ui_field_texts(&mut self) -> Vec<String> {
+        struct Read(Vec<String>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.0.push(state.text().to_owned());
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
     }
 
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
@@ -764,6 +874,16 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Lays the page out like the window after a frame, so widgets that went away lose their state.
+    fn lay_out(&mut self) {
+        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
+        let cache = self.ui.cache.take().expect("the cache is back");
+        let cache = iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer)
+            .into_cache();
+        self.ui.cache = Some(cache);
+        self.ui.renderer = Some(renderer);
+    }
+
     /// Applies `operation` to the widgets of the page.
     fn operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = self.ui.renderer.take().expect("the renderer is back");
@@ -776,6 +896,15 @@ impl WorkspaceHarness {
         };
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+    }
+
+    /// Makes every later mesh land a frame after its model, like a mesh made away from the drawing thread.
+    pub fn lag_meshes(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.viewport
+            .state
+            .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
+        self.held = Some(held);
     }
 
     /// Lets `ms` milliseconds pass before the next event.
@@ -940,6 +1069,14 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        if let Some(held) = self.held.clone() {
+            // The window lays the page out again after the frame drawn while the mesh lags.
+            self.measure_dialog();
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
+            self.event(&frame, self.cursor());
+            self.lay_out();
+            held.land();
+        }
         for _ in 0..SETTLE_FRAMES {
             self.measure_dialog();
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(self.now));
