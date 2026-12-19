@@ -37,6 +37,11 @@ merge never blocks and the user keeps working with unresolved items, and
 a merge keeps today's rule (both sides apply in log order, and where both
 set the same thing the later position wins) with frozen history, repair
 rules and the review (decisions 15, 16 and 21 to 23, steps 16a and 24).
+The history rules of step 16a (`history-semantics.md`, pull request 392)
+add that a merge is one step of the project's Undo and that a choice in
+the review is a change of the data holding its field, which outlives an
+Undo of the merge. The owner's review of pull request 374 on 2026-12-19
+keeps the source frozen while the review is open (section 5).
 Everything else is a proposal: where the text below depends on one, it
 names the open point.
 
@@ -48,7 +53,10 @@ names the open point.
   `Project::merge_branch` in `crates/project/src/lib.rs`). Nothing in the
   app calls them, so every project has one line of work. Switching today
   starts a new session, so Undo of the old branch is gone
-  (`crates/project/src/lib.rs:744`).
+  (`crates/project/src/lib.rs:744`). Section 8 resumes it instead.
+- Undo of the project's own changes (scope `None`) is reached only on the
+  Projects page while it shows the project (`route_undo_redo`,
+  `crates/cadara/src/history.rs:11`). A tab's Undo steps its own data.
 - A merge doesn't freeze what it took, and nothing records where both
   sides changed the same thing (plan, "The project log").
 - A kept draft in the recovery file names its document and data, not a
@@ -72,9 +80,9 @@ names the open point.
 - Where the open branch shows outside History is open point 14.
 - Undo stays per tab and per session (`steps.md`, Undo), so it reaches
   only changes made on the open branch. Each branch keeps its own open
-  drafts with their undo, and switching back to a branch in the same run
-  of the app keeps Undo and Redo of the changes made on it (plan step
-  24).
+  drafts with their undo, and switching back to a branch while the
+  project stays open resumes Undo and Redo of the changes made on it
+  (plan step 24, section 8).
 - Renaming and deleting a branch are open point 12.
 
 ## 2. Branches in History
@@ -90,10 +98,15 @@ names the open point.
  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Once a project has more than one branch, the timeline of `history.md`
-  gets a bottom row: the branch menu, `All branches`, `Branch from here`,
-  `Switch project` and `Review merge…`, with the legend moved to
-  its right end (hidden on Phone).
+- The timeline of `history.md` gets a bottom row in every project, with
+  `Branch from here` (section 4) and the legend moved to its right end
+  (hidden on Phone). So a project with only `Main` starts its first branch
+  the way it starts every other. Once the project has more than one
+  branch, the row also holds the branch menu, `All branches`, `Switch
+  project` and `Review merge…`.
+- While the open branch has items to review, `Review 1 item` shows in the
+  bottom row too (open point 7), also in a project with one branch, where
+  the items come from two people changing the same thing (section 7).
 - The branch menu (`Main ▾`) lists every branch with its name, who made
   it and "open" on the open one. Picking one selects its newest point and,
   in one line, shows that branch's line.
@@ -150,7 +163,13 @@ names the open point.
 ## 4. Branch from here
 
 - `Branch from here` in the bottom row starts a branch at the selected
-  point, of the open branch or a previewed one, `Present` included.
+  point, of the open branch or a previewed one, `Present` included. In a
+  project with only `Main` it is how the first branch starts.
+- The branch starts from the whole project at that point. At a
+  document's newest mark it leaves out the later changes of other
+  documents, which `Present` holds (`history.md` section 2): Bracket's
+  newest mark gives a branch without the Shaft created after it,
+  `Present` one with Shaft.
 - Its dialog names what it starts from: "Starts the whole Workshop project
   from Main at 16 Dec, 10:38. Your drafts stay on Main." A `Branch name`
   field holds a free name, selected for typing, above `Cancel` and
@@ -198,9 +217,8 @@ names the open point.
   changed since, including Undo. A change the source undid since the last
   merge is removed from the destination by the next merge, even when
   another branch merged into it earlier still carries that change (1.3A).
-- A merge is one undo step: Undo takes back the whole merge with the
-  choices made in its review, and Redo brings back exactly what it took
-  (plan step 16a, 1.3A). Which tab's Undo reaches it is open point 5.
+- A merge is one step of the project's Undo, and the choices made in its
+  review are changes of their own (section 8).
 
 ## 6. The merge review
 
@@ -272,22 +290,35 @@ names the open point.
   and merges the same way, leaving them open. What happens to items that
   need no choice is open point 6.
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. 1 item left to review.", and the review's choices are written
-  as changes of the open branch with the merge.
+  into Main. 1 item left to review.". The review's choices are written
+  right after the merge, each as a change of the data holding its field
+  (section 8).
 
 ## 7. Items left to review
 
-- Open items stay with the branch they were merged into, also after
-  leaving History, closing the project and a restart. Where the user
-  finds them again is open point 7.
-- Reviewing them later shows the same three states and items, with the
-  current value too: "Both branches changed this: 720 mm on Main, 900 mm
-  on Tall. Main has 760 mm now."
+- Items also come without a merge: two people change the same field on
+  one branch without either having seen the other's change, in a session
+  or with offline edits that arrive later (`sessions.md`, a draft).
+  Alex sets Leg's Length to 720 mm on Main while Robin, without Alex's
+  change yet, sets 900 mm. Both changes stay, the one later in the log
+  gives the value, and one item lists both inputs, as a merge's would
+  (`history-semantics.md` section 6). Main reviews it with no second
+  branch.
+- Reviewing items no merge left opens the same dialog titled "Review
+  Main", with one state, the branch as it is, which a choice updates at
+  once like `Result`. Each input names who made it once the app knows
+  users by name (plan decision 19).
+- Open items stay with the branch they were merged into, or made on,
+  also after leaving History, closing the project and a restart. Where
+  the user finds them again is open point 7.
+- Reviewing a merge's items later shows the same three states and
+  items, with the current value too: "Both branches changed this: 720 mm
+  on Main, 900 mm on Tall. Main has 760 mm now."
 - Choosing an input, or explicitly keeping the current value, is a
-  change of the open branch: one undo step that settles the item. Its
-  undo scope is the tab it was chosen in, like `Move to own document`
-  (`document-kinds.md` section 3). Undoing it brings the item back, and
-  Redo settles it again.
+  change of the open branch: one undo step that settles the item. It
+  belongs to the data holding the field, so Undo in that data's tab
+  takes it back, wherever the review was open (section 8). Undoing it
+  brings the item back, and Redo settles it again.
 - An ordinary edit of that field changes the model and never settles the
   item: the item stays, listing both original inputs and the current
   value.
@@ -297,7 +328,56 @@ names the open point.
 - Editing goes on while items are open. Affected steps show their
   ordinary build errors meanwhile.
 
-## 8. Screen sizes and touch
+## 8. Undo across switches and merges
+
+Undo stays per tab and per session (plan decision 23), and these rules
+say what a session is here and where a merge and its choices undo.
+
+- Each branch the user opens has one editing session for as long as the
+  project stays open in the app. Switching away parks it, switching back
+  resumes it. Undo and Redo of every tab then reach the changes made on
+  that branch before the switch, in their order, and never a change made
+  on another branch. Edit Leg's Length to 720 mm on Main, switch to Tall
+  and thicken the top, switch back: Undo in Leg's tab takes back 720 mm,
+  and Redo brings it back. On Tall, Undo reaches only the top.
+- Changes on another branch never clear the Redo of this one: an Undo on
+  Main, a switch to Tall, edits there and a switch back leave Main's Redo
+  as it was.
+- A resumed session is one session of the log: its entries keep rising
+  clocks and record what their writer had seen, the entries written on
+  the other branch in between included, and its Undo walks only its own
+  entries (`history-semantics.md` sections 2 and 4). Section 1 of that
+  spec still ends a session at a switch and changes with this one
+  (section 12).
+- Closing the project or quitting ends every session. The next time the
+  project opens, each branch starts a new session with nothing to undo,
+  as today, and only the kept drafts come back (section 3).
+- A merge is one step of the project's Undo, in the session that pressed
+  `Merge`, on the branch it merged into (`history-semantics.md` section
+  7). Undo reaches it where it reaches every project change, on the
+  Projects page while it shows the project (open point 5). A tab's Undo
+  never takes back a merge.
+- Undo of a merge takes back everything it brought, and the items it
+  made go with it. Redo brings back what it took and the items no choice
+  settled, except that where a later merge took the same source further,
+  the later merge decides (`history-semantics.md` section 4 and its open
+  point 12).
+- Each choice made in the review, or later on a left item, is a change of
+  its own in the data holding its field, written after the merge. Undo in
+  that data's tab takes it back, and an Undo of the merge leaves it: the
+  choice outlives the merge (`history-semantics.md` section 6). In Table,
+  with Leg's Length at 720 mm on Main and 900 mm on Tall, merge Tall
+  choosing 900 mm. Undo of the merge on the Projects page removes Tall's
+  48 mm top and leaves Leg at 900 mm. Undo in Leg's tab then gives 720
+  mm. Redo of the merge brings back the top and Leg's item, with 900 mm.
+- A merge made before a switch stays in its branch's resumed session: on
+  Main again after a visit to Tall, Undo on the Projects page still
+  reaches the merge.
+- Undo on the source after a merge changes the source alone until the
+  next merge takes it (section 5).
+- `Create and switch` writes no step of any Undo (open point 9).
+
+## 9. Screen sizes and touch
 
 - The expanded timeline gives each branch a row of its own. More rows
   than fit in the timeline's height scroll in it, the open branch's row
@@ -319,7 +399,7 @@ names the open point.
   timeline does (`history.md` section 8), and the buttons take the touch
   target sizes of `ux-core.md` section 5.
 
-## 9. Debug driver
+## 10. Debug driver
 
 New debug messages, proposed:
 - `msg allbranches` toggles `All branches`, `msg branchpick:<name>` picks
@@ -334,12 +414,31 @@ New debug messages, proposed:
 - `dump` lists the branches with the open one, the shown state of an open
   review, and the open items with their inputs.
 
-## 10. Acceptance
+## 11. Acceptance
 
 - Preview Tall with a Main draft open, switch to Tall and back, and quit
-  and reopen on each: the draft, its undo, Undo of the changes made on
-  each branch in that run and the open items stay on their branch, other
-  projects' tabs never change, and the user's open branch is theirs.
+  and reopen on each: the draft, its undo and the open items stay on
+  their branch, other projects' tabs never change, and the user's open
+  branch is theirs.
+- Set Leg's Length to 720 mm on Main, switch to Tall, thicken the top,
+  switch back: Undo in Leg's tab takes back 720 mm, Redo brings it back,
+  and Tall's top stays. An Undo on Main, a switch to Tall with an edit
+  there and a switch back leave Main's Redo. After the project closes and
+  opens again, Undo has nothing to take back on either branch.
+- In Table, with Leg's Length at 720 mm on Main and 900 mm on Tall, merge
+  Tall choosing 900 mm. Undo in Table's tab doesn't reach the merge. Undo
+  on the Projects page removes the 48 mm top and leaves Leg at 900 mm,
+  then Undo in Leg's tab gives 720 mm, and Redo on the Projects page
+  brings back the top and Leg's item with 900 mm. The same holds with a
+  switch to Tall and back before the first Undo.
+- In a project with only `Main`, the bottom row offers `Branch from
+  here`, which creates Tall and switches to it. Branching at a document's
+  newest mark and at `Present` follows the check in `history.md` section
+  10.
+- Alex and Robin set Leg's Length to 720 mm and 900 mm on Main, neither
+  having seen the other's change: one item, `Review 1 item` in the bottom
+  row of a project with one branch, a review titled "Review Main" with
+  one state, and choosing 720 mm settles the item and shows 720 mm.
 - Branch from an earlier point of Main whose Assembly uses a part changed
   in its own tab: the new branch shows that point exactly, then grows on
   its own. A change arriving later with an earlier position enters neither
@@ -349,7 +448,8 @@ New debug messages, proposed:
   item. Merge once without a choice and once choosing 720 mm, then
   reload: one item open in the first, none in the second. An edit to 760
   mm leaves the first item open, choosing a value settles it, Undo of the
-  choice brings it back. Undo of the merge takes it back whole.
+  choice brings it back. Undo of the merge removes Tall's top and keeps
+  the chosen value.
 - Both branches set the leg to 720 mm: no item. One sets `width / 2`, the
   other 720 mm, both giving 720 mm: one item.
 - Cancel writes no entry. A source changed during the review isn't taken.
@@ -358,11 +458,12 @@ New debug messages, proposed:
 - Desktop and Phone sized windows, mouse and touch, checked with debug
   driver screenshots.
 
-## 11. Changes to other specs
+## 12. Changes to other specs
 
-- `history.md`: the bottom row of the timeline with the branch menu,
-  `All branches`, `Branch from here`, `Switch project` and `Review
-  merge…`, the legend at its right end, fork and merge marks, and the
+- `history.md`: the bottom row of the timeline in every project with
+  `Branch from here`, `Review 1 item` while items wait and the legend at
+  its right end, and with two branches the branch menu, `All branches`,
+  `Switch project` and `Review merge…`, fork and merge marks, and the
   review's tag in place of History's.
 - `projects.md`: the Projects page shows each project on the user's open
   branch, and `Export project…` carries every branch.
@@ -376,9 +477,16 @@ New debug messages, proposed:
   own. How it is stored is decided with the format of stage B.
 - `document-kinds.md`, Collaboration and branches: merges keep their
   review items.
-- `steps.md`, Undo: Undo of a merge and of a choice in the review.
+- `steps.md`, Undo: Undo resumed after switching back to a branch, a
+  merge undone on the Projects page and a choice undone in the tab of its
+  data.
+- `projects.md`: Undo on the Projects page reaches a merge.
+- `history-semantics.md` section 1: a session ends when the project
+  closes, and a switch parks it until the user switches back (section 8).
+- `sessions.md`: competing edits of two people on one branch wait as
+  items of that branch (section 7).
 - `materials.md`: library items group under `Materials` in the review.
-- `docs/debug-driver.md`: the messages of section 9.
+- `docs/debug-driver.md`: the messages of section 10.
 
 ## Open points
 
@@ -402,9 +510,11 @@ the answer. The first seven block it.
    (pick). Alternative: `Switch project` only at the branch's newest
    point, greyed elsewhere with "Select the newest point, or use Branch
    from here".
-5. (blocks step 26) Where Undo of a merge lives. Proposal: Undo in the tab
-   where `Merge` was pressed (pick). Alternative: `Undo merge` in the
-   merge mark's menu in History only.
+5. (blocks step 26) Where the user reaches the project Undo of a merge.
+   Proposal: on the Projects page like every project change, with the
+   notice after a merge adding "Undo it on the Projects page." (pick).
+   Alternative: also `Undo merge` in the merge mark's description in
+   History, which leaves History.
 6. (blocks step 26) Items that need no choice (a repaired pick, a new
    step error, a skipped joint, a loop). Proposal: listed in the review
    only, then shown where the app shows them today (the step's error, the
@@ -419,8 +529,9 @@ the answer. The first seven block it.
    accepting (pick). Alternative: accepting merges into the newest state
    without a second look.
 9. Undoing `Create and switch`. Proposal: not undoable, a branch is
-   removed by deleting it (open point 12) (pick). Alternative: Undo right
-   after it removes the branch and switches back.
+   removed by deleting it (open point 12), as `history-semantics.md` open
+   point 6 picks (pick). Alternative: Undo right after it removes the
+   branch and switches back.
 10. The camera after a switch. Proposal: each tab keeps the camera it had
     (pick). Alternative: each tab takes the camera last saved on that
     branch.
