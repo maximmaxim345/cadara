@@ -700,9 +700,10 @@ drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
-and offset it shows), and the open draft and pick field, with the lines of
-the open dialog's status block (`debug dump status: error: ...`) and what
-blocks its Accept (`debug dump accept: blocked=...`, as for a step).
+and offset it shows), the open draft and pick field, the Insert picker's
+selected document and filter, the lines of the open dialog's status block
+(`debug dump status: error: ...`) and what blocks its Accept (`debug dump
+accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 

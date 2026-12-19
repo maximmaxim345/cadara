@@ -212,3 +212,22 @@ fn a_part_parameter_field_keeps_the_keys_after_its_value_fails_the_part() {
 
     assert_eq!(drafted(&assembly), (placed, vec!["0.5".to_owned()]));
 }
+
+#[test]
+fn the_insert_filter_keeps_the_keys_after_its_first_hides_the_own_parts() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("insert");
+    click_last_field(&mut assembly);
+
+    // No own part's name holds a "u", so the "In this assembly" group leaves.
+    assembly.ui_type("unt");
+
+    assert!(
+        assembly
+            .dump()
+            .iter()
+            .any(|line| line.contains(r#"picker=Some((None, "unt"))"#)),
+        "{:?}",
+        assembly.dump().last()
+    );
+}
