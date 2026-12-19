@@ -325,16 +325,20 @@ The complete list found, since it is the part most likely to matter:
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - Face picking against every triangle (`picking.rs`, `face_hit`).
 - View creation on every commit, which clones the persistent data of every
-  data in the project (`Project::create_view_at` clones `replay.data`, and
-  `Data<M>` derives `Clone`, `crates/project/src/module_data.rs`). An
+  data in the project (`Project::create_view_at` clones the data of
+  `replay.state`, and `Data<M>` derives `Clone`,
+  `crates/project/src/module_data.rs`). An
   ordinary edit replays only the entries it appended, on top of the cached
   replay (`Replay::extend`).
-- Every Undo or Redo outside a draft replays the whole log from its start:
+- Every Undo or Redo outside a draft replays the log again:
   `Replay::continues` (`crates/project/src/replay.rs`) refuses any appended
   `Undo`, `Redo`, `MergeBranch` or repeated `NewSession`, so
   `create_view_at` falls back to `Replay::full`, which sorts the whole log
-  (with a `TODO`) and applies every change, sketch solves inside `apply`
-  included. Its cost grows with the project's history, not its size.
+  (with a `TODO`), works out what every entry means and applies the changes
+  after the newest replay snapshot it can start from (section 3.13), sketch
+  solves inside `apply` included. Its cost grows with the project's
+  history, not its size, and with how far below the tip the undone entry
+  lies.
 - Autosave serializing and rewriting the whole log (`write_changes`).
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
@@ -371,7 +375,8 @@ the file format.
 
 - `Project` (`crates/project/src/lib.rs`) holds `log: Vec<LogEntry>`, the
   session and shared data of open data in memory, attachments, a cached
-  `Replay` of the whole log, and the undo state of the current session.
+  `Replay` of the whole log, replay snapshots, and the undo state of the
+  current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
   only, an optional `scope` (the data whose undo history holds it) and a
   `LogPayload`: `Changes`, `UserState`, `Undo`, `Redo`, `NewSession`,
@@ -381,9 +386,11 @@ the file format.
 - `ProjectView` is the replayed state. `Replay::full` sorts the log by key,
   resolves which entries undo and redo cancel per session (`resolve.rs`,
   `compute_active_keys` in `replay.rs`), filters by branch, and applies
-  changes through each module's `DataSection::apply`. `Replay::extend`
-  replays only appended entries when `Replay::continues` says they cannot
-  change what was replayed, which excludes Undo and Redo (section 2).
+  changes through each module's `DataSection::apply`, starting from the
+  newest replay snapshot (`snapshots.rs`) whose entries it applies alike.
+  `Replay::extend` replays only appended entries when `Replay::continues`
+  says they cannot change what was replayed, which excludes Undo and Redo
+  (section 2).
 - `ChangeBuilder` records changes against a view and is applied with
   `apply_changes` (project scope), `apply_changes_in` (one data's undo
   history) or `apply_user_state` (no undo, `UserState` payload).
@@ -1218,6 +1225,21 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
   `Replay::full` (section 2).
+- **Replay snapshots** (`Project::snapshots`,
+  `crates/project/src/snapshots.rs`), in memory only: the state replays
+  reached at points of the log, per branch and viewer, for at most `LINES`
+  of them. A view at any position, the tip after an Undo included, replays
+  from the newest snapshot whose entries it applies alike, by a hash of
+  their keys, so it equals a replay from the start. A view drops the
+  snapshots below it that it cannot start from. Kept: positions on a grid
+  spaced `GAP` entries apart near the tip and the last view before it,
+  doubling with the distance, at most `KEPT`. Snapshots share each data
+  that is alike behind an `Arc`, so one holds the data changed since the
+  snapshot before it. Only their count is bounded, not their bytes: at
+  most 256 snapshots (`KEPT` times `LINES`) and the replay of the tip. An
+  editing session alone keeps about 10 to 25 versions of the data it
+  edits, and a synthetic project of 250 KB whose every entry changes all
+  of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, kept for
   the session, and the files under `.library/thumbnails`.
@@ -1396,7 +1418,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 
 1. **Work on the UI thread grows with the project.** (user-visible) The
    list in section 2. The worst items: every Undo or Redo outside a draft
-   replays the whole log, sketch solves inside `apply` included
+   walks the whole log and applies the changes after the newest replay
+   snapshot it can start from, sketch solves inside `apply` included
    (`Replay::continues`, `crates/project/src/replay.rs`), every commit
    clones all data (`Project::create_view_at`), and every sketch edit
    rebuilds and meshes the regions of every shown sketch
@@ -1489,12 +1512,22 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     joint and solves only loops, so the result depends on joint order, and a
     failed joint leaves its part at its stored placement (the Insert
     placement for a jointed part) with an error.
-13. **Dead or interface only code.** (cosmetic) `Tab::host` and `Host`
+13. **Replay snapshots have no byte bound.** (user-visible on projects with
+    large data) Only their count is bounded (section 3.13), so a project
+    pays for about 10 to 25 versions of the data it edits, and up to 257
+    copies of its data when every entry changes all of it. A byte budget
+    is more than a few lines: data does not know its size, so a module
+    would report it (a size function in the registry next to `init_data`,
+    or the length of the serialized data, paid at every snapshot), each
+    `Line` would add up the data a snapshot does not share with the one
+    before it, and `Line::thin` would drop the farthest snapshots past the
+    budget.
+14. **Dead or interface only code.** (cosmetic) `Tab::host` and `Host`
     (`tabs.rs`, `#[expect(dead_code)]`), `Embedding`
     (`crates/workspace/src/embedding.rs`, only ever `default()`), and
     `merge_remote`, `merge_branch` and `switch_branch` in `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
-14. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
+15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`
     (`crates/model-mesh/src/rich_mesh.rs`, used in the
     worker), `transfer::label`'s `static LABELS`, which leaks each distinct
@@ -1504,7 +1537,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `icara::density`, the wake channel of
     `builds.rs`, the worker thread locals of `worker.rs`, and the
     `static mut`s of `wasm-libc`.
-15. **Large files.** (maintainer) Some files hold several concepts, such as
+16. **Large files.** (maintainer) Some files hold several concepts, such as
     `part/selection.rs`, `crates/computegraph/src/lib.rs`,
     `operation/sketch_solve.rs`, `operation/sketch.rs` and
     `crates/occara/src/shape.rs`, and many functions carry a
@@ -1520,10 +1553,11 @@ Decided on 2026-12-06.
   shared by reference count (section 3.7).
 - **Part workspace tests.** The Part workspace gets tests through a
   headless harness after 0.1 (debt 2).
-- **Log growth.** After 0.1: replay snapshots, an undo that does not replay
-  the whole log, and saves that append instead of rewriting, under a new
-  format version. The log is never compacted, since its history is a
-  feature that time travel and multi-user editing build on (debts 1 and 3).
+- **Log growth.** After 0.1: replay snapshots (kept in memory, section
+  3.13), an undo that does not replay the whole log, and saves that append
+  instead of rewriting, under a new format version. The log is never
+  compacted, since its history is a feature that time travel and
+  multi-user editing build on (debts 1 and 3).
 - **Shape thread safety.** The rule of section 4 gets written down on
   `Shape` and `BuiltModel` after 0.1. A walk ending inside the walk cache's
   chain already copies its shapes (`WalkCache::resume`), so no build writes
