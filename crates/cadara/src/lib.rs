@@ -44,6 +44,7 @@ mod title;
 mod tool_search;
 mod toolbar;
 pub mod ui;
+mod value_box;
 mod view_frame;
 #[cfg(target_arch = "wasm32")]
 mod web;

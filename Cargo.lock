@@ -471,6 +471,7 @@ dependencies = [
  "glam 0.33.1",
  "icara",
  "iced",
+ "iced_runtime",
  "image",
  "js-sys",
  "libc",

@@ -920,7 +920,7 @@ impl AssemblyWorkspace {
                 container(self.snap_overlay(cx)).into(),
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
-                container(self.offset_box(cx)).into(),
+                container(self.offset_box_layer(cx)).into(),
                 container(crate::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis

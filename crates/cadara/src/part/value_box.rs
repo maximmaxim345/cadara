@@ -13,10 +13,6 @@ use workspace::Read;
 
 /// The text field of the value box while it is typed into.
 const VALUE_BOX_FIELD: &str = "value-box";
-/// Gap between the handle's tip and the box.
-const TIP_GAP_PX: f32 = 16.0;
-/// How far the box sits along the handle past its tip.
-const ALONG_PX: f32 = 14.0;
 /// How far above a dragging finger the box sits.
 const ABOVE_FINGER_PX: f32 = 76.0;
 
@@ -42,15 +38,6 @@ pub struct NumberEdit {
 /// The id of the dialog field of a step's `number`.
 pub fn step_field_id(number: Number) -> iced::widget::Id {
     iced::widget::Id::from(format!("step-number-{}", number.label()))
-}
-
-/// What the box reads and how wide it is.
-struct Reading {
-    number: Number,
-    text: String,
-    unit: &'static str,
-    editing: bool,
-    width: f32,
 }
 
 /// What the box shows: the handle, the value and whether a finger drags.
@@ -87,8 +74,12 @@ impl PartWorkspace {
         Shown::of(state)
     }
 
-    /// What the box reads for `shown`: the number shown, its value or the text typed into it, the unit and the box's width.
-    fn value_box_reading(&self, cx: &ViewCx<'_>, shown: &Shown) -> Reading {
+    /// The box of `shown`: the number it shows and the box reading its value or the text typed into it.
+    fn value_box_of<'a>(
+        &'a self,
+        cx: &ViewCx<'_>,
+        shown: &Shown,
+    ) -> (Number, icara::ValueBox<'a, Message>) {
         let (number, value) = shown.handle.shown(shown.value);
         let units = Self::units(cx);
         let unit = match number.unit() {
@@ -100,32 +91,26 @@ impl PartWorkspace {
             .number_edit
             .as_ref()
             .is_some_and(|e| e.in_box && e.number == number);
-        if editing {
-            let text = self.numbers.get(&number).cloned().unwrap_or_default();
-            let width = icara::value_box_editor_width(number.box_label(), &text, unit);
-            return Reading {
-                number,
-                text,
+        let value_box = if editing {
+            icara::ValueBox::typing(
+                number.box_label(),
+                VALUE_BOX_FIELD,
+                self.numbers.get(&number).cloned().unwrap_or_default(),
                 unit,
-                editing,
-                width,
-            };
-        }
-        let value = Self::value_text(cx, number.unit(), value);
-        // A degree sign joins its number, other units stand apart.
-        let (text, unit) = if unit == "\u{b0}" {
-            (format!("{value}{unit}"), "")
+                move |text| Message::Number(NumberMessage::NumberText(Field::Step(number), text)),
+                Message::ValueBox(ValueBoxMessage::Commit),
+                Message::Number(NumberMessage::CancelTyping),
+            )
         } else {
-            (value, unit)
+            icara::ValueBox::reading(
+                number.box_label(),
+                Self::value_text(cx, number.unit(), value),
+                unit,
+                Message::ValueBox(ValueBoxMessage::Edit),
+            )
+            .ready(self.ready_number(cx) == Some(number))
         };
-        let width = icara::value_box_width(number.box_label(), &text, unit);
-        Reading {
-            number,
-            text,
-            unit,
-            editing,
-            width,
-        }
+        (number, value_box)
     }
 
     /// Where the box's center sits in the view: beside the handle's tip clear of the panels, or above a dragging finger.
@@ -161,17 +146,18 @@ impl PartWorkspace {
             shown
                 .handle
                 .tip_on_screen(shown.value, &state.view.camera, local(bounds))?;
-        let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
-        let low = half + glam::Vec2::new(0.0, state.inbox.top_inset);
-        let high = (glam::Vec2::new(bounds.width, bounds.height) - half).max(low);
+        let (low, high) =
+            crate::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
             return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
         }
-        let side = glam::Vec2::new(-direction.y, direction.x);
-        let beside = side * (TIP_GAP_PX + side.abs().dot(half));
-        let spots = [1.0, -1.0].map(|s| (tip + direction * ALONG_PX + beside * s).clamp(low, high));
+        let spots = crate::value_box::beside_tip(tip, direction, width, (low, high));
         Some(crate::view_frame::clear_spot(
-            spots, half, covers, low, high,
+            spots,
+            crate::value_box::half(width),
+            covers,
+            low,
+            high,
         ))
     }
 
@@ -180,7 +166,7 @@ impl PartWorkspace {
     pub(crate) fn value_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, bool)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
-        let width = self.value_box_reading(cx, &shown).width;
+        let width = self.value_box_of(cx, &shown).1.width();
         Some((
             Self::value_box_center(cx, &state, &shown, width)?,
             self.number_edit.as_ref().is_some_and(|e| e.in_box),
@@ -457,50 +443,10 @@ impl PartWorkspace {
     pub(crate) fn value_box<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
-        let Reading {
-            number,
-            text,
-            unit,
-            editing,
-            width,
-        } = self.value_box_reading(cx, &shown);
+        let (_, value_box) = self.value_box_of(cx, &shown);
+        let width = value_box.width();
         let center = Self::value_box_center(cx, &state, &shown, width)?;
-        let content = if editing {
-            let field = icara::system_keyboard(
-                icara::inline_text(
-                    VALUE_BOX_FIELD,
-                    &text,
-                    move |text| {
-                        Message::Number(NumberMessage::NumberText(Field::Step(number), text))
-                    },
-                    Message::ValueBox(ValueBoxMessage::Commit),
-                ),
-                &text,
-            );
-            icara::commit_outside(
-                icara::value_box_editor(
-                    number.box_label(),
-                    iced::widget::row![
-                        field,
-                        iced::widget::text(unit).size(icara::theme::TEXT_SMALL)
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Alignment::Center),
-                    width,
-                ),
-                Message::ValueBox(ValueBoxMessage::Commit),
-                Message::Number(NumberMessage::CancelTyping),
-            )
-        } else {
-            icara::value_box(
-                number.box_label(),
-                text,
-                unit,
-                self.ready_number(cx) == Some(number),
-                Message::ValueBox(ValueBoxMessage::Edit),
-            )
-        };
-        Some(placed(cx, center, width, content))
+        Some(placed(cx, center, width, value_box))
     }
 
     /// Ends typing once the draft closes or its number reloads, like after an undo.
@@ -574,18 +520,10 @@ pub fn placed<'a>(
     cx: &ViewCx<'_>,
     center: glam::Vec2,
     width: f32,
-    content: iced::Element<'a, Message>,
+    content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let bounds = cx.viewport.bounds();
-    let half = glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0;
-    iced::widget::container(icara::shield(content))
-        .padding(iced::Padding {
-            top: bounds.y + center.y - half.y,
-            left: bounds.x + center.x - half.x,
-            right: 0.0,
-            bottom: 0.0,
-        })
-        .into()
+    crate::value_box::placed(center + glam::Vec2::new(bounds.x, bounds.y), width, content)
 }
 
 /// Takes the focus from the focused text field.

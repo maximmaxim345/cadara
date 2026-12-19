@@ -904,7 +904,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   dialogs (a modal one above a blocker, with only Undo and Redo above
   it), `layout.rs` has the size classes (`SizeClass`, Wide, Medium,
   Compact, Phone), the drawer and the sheet, and `view_frame.rs` decides
-  where the free view lies and when to frame. Spec:
+  where the free view lies and when to frame. `value_box.rs` places a
+  value box beside the tip of its handle, for both workspaces. Spec:
   `docs/specs/ux-core.md` section 5.
 - **Autosave and storage.** `ui/files.rs` (`Autosave`), `ui/storage/`
   (disk, browser IndexedDB, memory), `ui/library.rs` (the projects root and
@@ -935,8 +936,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   `view`, the history through `project`, whether a dialog shows through
   `has_dialog`, the notice through `notice` and the `dump` lines through
   `dump`. Each action ends with frames that let the camera settle, and the
-  open dialog measures a fixed size. Requests to the shell and returned
-  tasks are dropped.
+  open dialog measures a fixed size. Requests to the shell and the tasks
+  `msg` returns are dropped. The `ui_*` actions (`ui_msg`, `ui_click`,
+  `ui_tap`, `ui_drag`, `ui_move`, `ui_key`, `ui_type`) lay the workspace's
+  annotations, dialog and overlays out headless with `iced_runtime`, replay
+  the input into them, pass on what no widget takes like the shell, and
+  run the messages and widget operations of the tasks they return, and
+  `ui_field` and `ui_fields` find text fields' bounds (`value_boxes.rs`).
 
 ### 3.10 `icara` (`crates/icara`)
 
@@ -945,8 +951,13 @@ the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
 `finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). Touch density is
-a process wide `AtomicBool` (`density.rs`, `set_touch`), and `pointer.rs`
-and `system_keyboard.rs` keep thread locals. Few tests cover it.
+a process wide `AtomicBool` (`density.rs`, `set_touch`). `value_box.rs`
+(`ValueBox`) is the value box beside a drag handle, reading its number or
+typing it, which every handle's box and a sketch tool's drawn size of one
+number use. The Width x Height of a rectangle too small for its own pills
+keeps its own pill (`part/draw_size.rs` `joined_size_layer`), which shows
+both numbers and types into one of them. `pointer.rs` and
+`system_keyboard.rs` keep thread locals. Few tests cover it.
 
 ### 3.11 `occara` and `opencascade-sys`
 
@@ -1345,15 +1356,16 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    again stacks threads. The part's walk cache is dropped and rebuilt from
    scratch (`ModelCache::stop`), and quitting uses `_exit` while such
    threads live (`builds::exit`). Unproven at runtime.
-10. **Duplicated mechanisms.** (maintainer) Three value boxes
-    (`part/value_box.rs`, `part/pattern_boxes.rs`, `assembly/offset_box.rs`).
-    Two background traits (`model_cache::Background`,
-    `computegraph::Spawn`), both implemented by `builds::native::Threads`.
-    Touch density held in five places kept in step by hand
-    (`icara::density`'s static, the `TOUCHED` and `FORCED` statics in
-    `crates/cadara/src/layout.rs`, `App::density`,
+10. **Duplicated mechanisms.** (maintainer) Two background traits
+    (`model_cache::Background`, `computegraph::Spawn`), both implemented by
+    `builds::native::Threads`. Touch density held in five places kept in
+    step by hand (`icara::density`'s static, the `TOUCHED` and `FORCED`
+    statics in `crates/cadara/src/layout.rs`, `App::density`,
     `Inbox::touch_density`, synced in `refresh.rs`
-    `sync_touch_density`).
+    `sync_touch_density`). Typing into a value box keeps where it started
+    and puts it back on Esc in one way per kind of number, each tied to its
+    draft's undo (`NumberEdit` in `part/value_box.rs`, `PatternEdit` in
+    `part/sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
 11. **The shell's structure.** (maintainer) The shell knows both
     workspaces by name: `WorkspaceState` and `Kind` (`workspaces.rs`),
     `App::part_session` and `App::assembly_shared`, and Part or Assembly
