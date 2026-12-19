@@ -272,6 +272,15 @@ impl Tracer {
         self.display.is_some()
     }
 
+    #[cfg(debug_driver)]
+    pub(super) const fn renderer_name(&self) -> &'static str {
+        if self.rays.uses_metal() {
+            "ray tracer (Metal)"
+        } else {
+            "ray tracer (compute)"
+        }
+    }
+
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
@@ -454,6 +463,13 @@ impl Tracer {
                     "ray frame {backend} {still} {stride} {submitted} {}",
                     start.elapsed().as_micros()
                 );
+            });
+        }
+        #[cfg(debug_driver)]
+        if viewport::frame_timing::measuring() {
+            viewport::frame_timing::note_time("ray_submit", start.elapsed());
+            queue.on_submitted_work_done(move || {
+                viewport::frame_timing::note_time("ray_done", start.elapsed());
             });
         }
         if still == 0 {
