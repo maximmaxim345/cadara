@@ -135,6 +135,26 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// The offset a live drag of the open joint sets, which its release takes into the draft.
+    pub(crate) fn dragged_offset(cx: &ViewCx<'_>) -> Option<f64> {
+        let joint = Self::draft_joint(cx)?.id;
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .tools
+            .part_drag
+            .as_ref()
+            .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
+            .map(|d| d.offset)
+    }
+
+    /// Drops the text typed into the Offset field once a drag of the offset arrow sets the offset.
+    pub(crate) fn drop_typed_offset_under_drag(&mut self, cx: &ViewCx<'_>) {
+        if Self::dragged_offset(cx).is_some() {
+            self.numbers.remove(&Number::Offset);
+        }
+    }
+
     /// Takes a released drag of the open joint's offset arrow into the draft as one undo step.
     pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) {
         let Some(joint) = Self::draft_joint(&cx.read()).map(|j| j.id) else {

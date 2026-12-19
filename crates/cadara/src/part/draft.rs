@@ -303,7 +303,7 @@ impl PartWorkspace {
         if !self.finish_dimension_edit(cx) {
             return;
         }
-        self.commit_sketch_offset(cx);
+        self.apply_sketch_offset(cx);
         self.construction_armed = false;
         self.hover_glyph(&cx.read(), None);
         Self::hover_named(&cx.read(), None);
