@@ -203,7 +203,10 @@ like the pattern dialog.
 - A parameter or expression as the side count.
 - Polygons as pattern sources, and patterns or mirrors of polygons. The
   sides refuse to be picked as a pattern's curves, except by an Offset
-  (`docs/specs/sketch-offset.md`).
+  (`docs/specs/sketch-offset.md`), with a notice naming the polygon and
+  saying to take control of it, also for a click inside it, a region
+  around it and a selection made before the pattern dialog opens
+  (`docs/specs/sketch-patterns.md` section 4).
 - Moving the center to another point from the dialog.
 - A constraint glyph plate for the polygon (its sides show it).
 
@@ -247,3 +250,12 @@ Open for review:
 8. A side count change keeps the polygon's size and turns it.
 9. A pattern refuses polygon sides as curves with a notice, instead of
    copying the polygon.
+
+## Open points
+
+- Mirror, Linear and Circular copying a polygon. Proposal: the sides,
+  corners and circle of a polygon picked as curves become copies that
+  follow it, so a mirrored hexagon stays regular and follows a side count
+  change, and the polygon keeps its dialog. Alternative: keep refusing
+  until Take control, as now, which turns the polygon into plain lines
+  before it can be copied.

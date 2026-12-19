@@ -225,10 +225,11 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick and end picking
   once a click fills them, like a step dialog's `End face`. Invalid picks are
-  ignored and the prompt blinks: copies and projected edges as curves (a
-  notice saying to draw curves over a projected edge, and a click on a
-  copy says so in a notice too), the pattern's own curves or any copy as
-  line or center. A curve drawn on a projected edge takes a click on them,
+  ignored and the prompt blinks: copies, projected edges and the parts of
+  a polygon (except for an Offset) as curves, each with a notice saying
+  why and what to do (draw curves over a projected edge, pick the curves
+  a copy copies, take control of the polygon in its dialog), the
+  pattern's own curves or any copy as line or center. A curve drawn on a projected edge takes a click on them,
   also in a region click (`Profile::tracing`), the projection a click
   beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
@@ -254,11 +255,14 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   curves bounding it, which is what a click adds, while a click that
   removes may keep some of them or take more, as above. A click that adds curves while projected edges
   no drawn curve covers bound the region too says in a notice how many
-  projected edges it left out and to draw curves over them. A region bounded only by copies and
-  projected edges shows no hover and is an invalid pick, and so is a click
-  that changes nothing.
+  projected edges it left out and to draw curves over them, and one that
+  passes over the sides of a polygon names the polygon and says to take
+  control of it. A region bounded only by copies, projected edges and
+  polygon sides shows no hover and is an invalid pick with the notice of
+  the first of them, and so is a click that changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
-  the next field becomes active. For Mirror a selected construction line
+  the next field becomes active. Selected curves `Curves` refuses stay out
+  and the dialog opens with the notice of the first of them. For Mirror a selected construction line
   (the last one picked) fills `Mirror line` instead, and `Curves` stays
   active. Without one, a region click or a box that adds curves to a Mirror
   with no mirror line yet makes `Mirror line` active, while a click on a
