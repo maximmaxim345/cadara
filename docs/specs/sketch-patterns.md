@@ -143,7 +143,11 @@ it.
   and end, since mirroring reverses its counterclockwise direction.
 
 Copy circles and arcs reuse their source's radius scalar and get no
-`PointAtRadius` constraints of their own. `solve_sketch` still reports copy
+`PointAtRadius` constraints of their own. The dependent corners of every
+polygon are added before the copy points of each pattern, since copies of
+a polygon copy its corners and a polygon may be centered on an earlier
+pattern's copy, and once more after the last pattern, for a polygon
+centered on its copies. `solve_sketch` still reports copy
 positions and radii for previews, while the changes committed from a solve
 leave copies out. The transforms live once in `sketch_solver::transform`,
 shared by the solver and by placing copies outside a solve.
@@ -225,11 +229,10 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick and end picking
   once a click fills them, like a step dialog's `End face`. Invalid picks are
-  ignored and the prompt blinks: copies, projected edges and the parts of
-  a polygon (except for an Offset) as curves, each with a notice saying
-  why and what to do (draw curves over a projected edge, pick the curves
-  a copy copies, take control of the polygon in its dialog), the
-  pattern's own curves or any copy as line or center. A curve drawn on a projected edge takes a click on them,
+  ignored and the prompt blinks: copies and projected edges as curves,
+  each with a notice saying why and what to do (draw curves over a
+  projected edge, pick the curves a copy copies), the pattern's own
+  curves or any copy as line or center. A curve drawn on a projected edge takes a click on them,
   also in a region click (`Profile::tracing`), the projection a click
   beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
@@ -237,6 +240,15 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   (`SketchPattern::center_pick`).
 - `Curves` takes several curve sets (a slot and a hole, several circles),
   all copied by the same transform.
+- A regular polygon (`docs/specs/sketch-polygons.md`) goes into `Curves`
+  whole: a click on a side, a click inside it, a region it bounds, a box
+  or a selection made before the dialog adds all its sides and its
+  construction circle (`SketchPattern::copy_set`), and a click on a side
+  of a polygon the pattern copies removes them all. The field and the
+  plate's tooltip name it once ("Polygon 1"), so a hexagon alone reads
+  "Polygon 1" and a hexagon with a line "2 selected". A side that is the
+  Mirror line stays out. An Offset still takes the chain of sides clicked
+  (`docs/specs/sketch-offset.md`).
 - A click inside a closed region of the sketch, away from its curves, also
   near the origin or an axis, picks the region while `Curves` is active
   (`SketchPattern::toggle_region`), like picking a profile in Fusion: it
@@ -255,11 +267,10 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   curves bounding it, which is what a click adds, while a click that
   removes may keep some of them or take more, as above. A click that adds curves while projected edges
   no drawn curve covers bound the region too says in a notice how many
-  projected edges it left out and to draw curves over them, and one that
-  passes over the sides of a polygon names the polygon and says to take
-  control of it. A region bounded only by copies, projected edges and
-  polygon sides shows no hover and is an invalid pick with the notice of
-  the first of them, and so is a click that changes nothing.
+  projected edges it left out and to draw curves over them. A region
+  bounded only by copies and projected edges shows no hover and is an
+  invalid pick with the notice of the first of them, and so is a click
+  that changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. Selected curves `Curves` refuses stay out
   and the dialog opens with the notice of the first of them. For Mirror a selected construction line
@@ -300,6 +311,25 @@ In the sketch:
   selection of sources no other pattern copies offers it first too, and a
   double-click (Select tool) on a copy or such a source opens the dialog
   (`Sketch::pattern_owning`).
+- The copies of a polygon are plain pattern copies of its sides, corners,
+  circle and center, so they stay a regular polygon placed by the
+  pattern: a drag, a dimension, a side count change or a new Fit of the
+  polygon moves them too. A side count change gives the pattern the new
+  sides in place of the old, leaving out a side it mirrors about or runs
+  along (`Sketch::follow_polygon_sides`). A side count that drops the
+  side a Mirror or Linear pattern uses as its line or direction, or the
+  corner a Circular one turns about, removes the pattern with its copies,
+  as deleting that line does: the Polygon dialog warns before Accept ("5
+  sides removes Mirror 1, whose mirror line is a side it drops."), Accept
+  shows the same words as a notice, and one Undo brings back the pattern
+  with the old side count. The copies have no Polygon dialog of their
+  own, and a double-click on one opens the pattern. The original keeps
+  its dialog. Deleting the polygon deletes its copies like any source, and
+  the pattern with them when it copied nothing else. Take control of the
+  original leaves the pattern copying its now plain lines and circle. A
+  region inside a copy is a region like any other, so an Extrude of it
+  follows the side count. An Offset's copies of polygon sides still read
+  as plain curves for regions (`docs/specs/sketch-offset.md`).
 - The DOF line needs no change: copies add no freedom.
 
 ## 5. Drag handles (`modeling-workspace`, `cadara`)
@@ -431,6 +461,18 @@ handles on a selected pattern outside its dialog.
 10. A circular pattern of a circle about the origin: the Angle knob dragged
    a quarter turn back from 360 reads 270°, the Count knob turned one step
    on adds one copy. A click on the Count box, `5`, Enter: five instances.
+11. A hexagon of radius 10 around (20, 10) mirrored about the line x = 0:
+   a click on one side fills `Curves` with "Polygon 1", accept: 6 copied
+   lines, each 10 mm long, at the mirrored corners. `msg editpoly:0`,
+   `msg value:sides=8`, accept: 8 copied lines. An Extrude of the mirrored
+   region, then a side count of 5: the Extrude builds the pentagon.
+   Dragging a corner of the original or of the copy moves both in every
+   frame of the drag.
+12. The same hexagon mirrored about its own side 0: 5 copied lines. 8
+   sides: 7 copied lines of a regular octagon. Mirrored about side 5
+   instead, 5 sides: the dialog and then a notice say "5 sides removes
+   Mirror 1, whose mirror line is a side it drops.", and `msg undo`
+   brings back 6 sides and the mirror.
 
 ## Decisions
 
