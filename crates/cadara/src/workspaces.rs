@@ -28,7 +28,7 @@ const APP_KINDS: &[Kind] = &[PART, ASSEMBLY];
 /// The kinds of document the app opens.
 #[must_use]
 pub const fn kinds() -> Kinds {
-    Kinds(Cow::Borrowed(APP_KINDS))
+    Kinds::new(APP_KINDS)
 }
 
 /// The app's kind of data of `module`, `None` for modules no workspace edits.
@@ -171,6 +171,12 @@ fn open<W: KindWorkspace>(data: DataId, cache: Arc<model_cache::ModelCache>) -> 
 pub struct Kinds(Cow<'static, [Kind]>);
 
 impl Kinds {
+    /// The kinds of `kinds`.
+    #[must_use]
+    pub const fn new(kinds: &'static [Kind]) -> Self {
+        Self(Cow::Borrowed(kinds))
+    }
+
     /// These kinds and `kind`, which replaces a kind of the same module.
     #[must_use]
     pub fn with(mut self, kind: Kind) -> Self {

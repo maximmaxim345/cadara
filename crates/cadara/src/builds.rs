@@ -20,7 +20,7 @@ pub fn model_cache() -> Arc<ModelCache> {
     #[cfg(not(target_arch = "wasm32"))]
     return Arc::new(ModelCache::in_background(
         modules::kinds(),
-        Arc::new(native::Threads),
+        Arc::new(Threads),
     ));
     #[cfg(target_arch = "wasm32")]
     crate::worker::model_cache().unwrap_or_else(|| Arc::new(ModelCache::new(modules::kinds())))
@@ -29,7 +29,7 @@ pub fn model_cache() -> Arc<ModelCache> {
 /// Runs the background outputs of a viewport.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawner() -> Arc<dyn computegraph::Spawn> {
-    Arc::new(native::Threads)
+    Arc::new(Threads)
 }
 
 /// Wakes the app whenever a build or background output lands, which redraws what showed a stand-in.
@@ -94,6 +94,9 @@ pub fn exit() {
         unsafe { libc::_exit(0) }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::Threads;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
