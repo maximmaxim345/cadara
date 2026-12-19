@@ -74,6 +74,128 @@ fn a_drawn_rectangle_finishes_into_a_sketch_step() {
 }
 
 #[test]
+fn a_center_rectangle_corner_of_zero_width_keeps_the_center() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect-center");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(0.0, 20.0);
+    assert!(
+        drafted(&part).entities.is_empty(),
+        "a zero width draws nothing"
+    );
+
+    part.click_sketch(10.0, 20.0);
+
+    let sketch = drafted(&part);
+    let corners: Vec<(i64, i64)> = points(&sketch)
+        .into_iter()
+        .filter(|p| *p != (0, 0))
+        .collect();
+    assert_eq!(
+        corners,
+        [
+            (-10_000, -20_000),
+            (-10_000, 20_000),
+            (10_000, -20_000),
+            (10_000, 20_000)
+        ]
+    );
+}
+
+#[test]
+fn a_rectangle_corner_of_zero_width_keeps_the_first_corner() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(0.0, 25.0);
+    assert!(
+        drafted(&part).entities.is_empty(),
+        "a zero width draws nothing"
+    );
+
+    part.click_sketch(40.0, 25.0);
+
+    assert_eq!(points(&drafted(&part)), RECTANGLE);
+}
+
+/// Whether the open sketch holds an entity that `is` accepts.
+fn drew(
+    part: &WorkspaceHarness,
+    is: fn(&modeling_module::operation::sketch::SketchEntity) -> bool,
+) -> bool {
+    drafted(part).entities.iter().any(|(_, e)| is(e))
+}
+
+#[test]
+fn a_circle_rim_on_its_center_keeps_the_center() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(10.0, 10.0);
+    assert!(
+        drafted(&part).entities.is_empty(),
+        "a zero radius draws nothing"
+    );
+
+    part.click_sketch(15.0, 10.0);
+
+    assert!(drew(&part, |e| matches!(
+        e,
+        modeling_module::operation::sketch::SketchEntity::Circle { radius, .. }
+            if (radius - 5.0).abs() < 1e-9
+    )));
+}
+
+#[test]
+fn a_polygon_corner_on_its_center_keeps_the_center() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:polygon");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(10.0, 10.0);
+    assert!(
+        drafted(&part).entities.is_empty(),
+        "a zero radius draws nothing"
+    );
+
+    part.click_sketch(20.0, 10.0);
+
+    assert!(
+        !drafted(&part).polygons.is_empty(),
+        "the next click draws the polygon"
+    );
+}
+
+#[test]
+fn an_arc_point_in_line_with_its_ends_keeps_the_ends() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:arc");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(30.0, 10.0);
+    part.click_sketch(20.0, 10.0);
+    assert!(
+        drafted(&part).entities.is_empty(),
+        "a straight arc draws nothing"
+    );
+
+    part.click_sketch(20.0, 20.0);
+
+    assert!(drew(&part, |e| matches!(
+        e,
+        modeling_module::operation::sketch::SketchEntity::Arc { .. }
+    )));
+}
+
+#[test]
 fn the_view_finish_leaves_a_sketch_open_and_finish_still_commits_it() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);

@@ -805,6 +805,12 @@ ones stay automatic.
   side is Perpendicular to the next one and both are Parallel to their
   opposite sides, so the rectangle keeps any angle. The third click only
   sets the depth, it never snaps.
+- A click of any drawing tool that would give its shape no size draws
+  nothing and keeps the clicks before it, like a Line end on its start, so
+  the next click finishes the shape: a rectangle corner snapped onto the
+  vertical or horizontal through the first corner or the center, a zero
+  depth, a circle, polygon or arc rim on its center, or a 3-point arc whose
+  third point lies in line with its ends.
 - Center circle: the center, then a point on the rim, as before.
 - 2-point circle: the two ends of a diameter.
 - 3-point circle: three points on the rim.
