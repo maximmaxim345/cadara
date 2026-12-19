@@ -299,7 +299,7 @@ fn an_extrude_its_depth_sign_sets_names_the_mode_to_pick() {
         (0.5, "This adds nothing. Pick Subtract to cut it."),
         (
             -0.5,
-            "This cut removes nothing. Press Flip and pick Subtract to cut the other way.",
+            "This cut removes nothing. Press Flip, then pick Subtract, to cut the other way.",
         ),
     ] {
         let mut pd = cube();
