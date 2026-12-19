@@ -2513,9 +2513,12 @@ dependencies = [
  "model-cache",
  "model-mesh",
  "modeling-module",
+ "occara",
  "project",
  "scene",
+ "serde_json",
  "uuid",
+ "zip",
 ]
 
 [[package]]
