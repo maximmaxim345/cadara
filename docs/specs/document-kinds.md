@@ -297,6 +297,11 @@ impl ModelCache {
 impl Shown { pub fn model(&self) -> &Arc<BuiltModel>; }
 ```
 
+- As built: `Shown` is a struct of the model and what the data's kind
+  built beside it, read with `Shown::output` (`BuiltAssembly` for an
+  assembly). The cache builds each data through the `model_cache::Kind` of
+  its module, listed in `modules::kinds`.
+
 - One `Arc<ModelCache>` per open project, owned by `cadara`, handed to every
   workspace and viewport plugin of that project. Every build of a part or an
   assembly goes through it, so a part used by three assemblies and open in
@@ -446,7 +451,7 @@ pub struct Tab {
     pub path: PathBuf,             // project folder
     pub document: DocumentId,
     pub data: DataId,              // primary data, or an inline part
-    pub workspace: WorkspaceState, // enum in cadara: Part(..) | Assembly(..)
+    pub workspace: WorkspaceState, // in cadara: the data's kind and its workspace
     /// Editing in place: the assembly this data is edited inside, always `None` in 0.1.
     pub host: Option<Box<Host>>,
 }
@@ -459,6 +464,10 @@ pub struct Host { pub data: DataId, pub instance: Uuid, pub workspace: Workspace
   implements the trait below, and `cadara` constructs it with what that
   workspace needs (the model cache, the plugins), so the trait has no
   constructor.
+- As built: `WorkspaceState` holds the data's `Kind` and its workspace as
+  a trait object. Each workspace implements `KindWorkspace` in `cadara`,
+  which opens it with the model cache and makes the `Shared` state its tabs
+  share, and `workspaces::kinds` lists them.
 
 ### The `Workspace` trait
 
@@ -607,8 +616,8 @@ pub struct History<M> {
   the active workspace, draws the shader as the bottom layer and feeds it
   the project view), a workspace reads its plugin state through
   `cx.viewport`.
-- Messages nest: `Message::Workspace(WorkspaceMessage)` with one variant per
-  workspace. Shortcuts first go to the workspace, then to the shell's own
+- Messages nest: `Message::Workspace(WorkspaceMessage)`, which holds a
+  message of one workspace's type that only a workspace of that kind takes. Shortcuts first go to the workspace, then to the shell's own
   (tabs, Ctrl+Z, Ctrl+Y, Ctrl+S, Esc, Ctrl+W). F and O stay with the camera
   in the viewport plugin and the Part workspace.
 - Section and Measure are shared analysis tools that both workspaces offer,
