@@ -698,7 +698,8 @@ Extrude flow B, tool first:
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add
-  points to Subtract and a Distance cut to Flip and Subtract.
+  points to Subtract and a Distance cut to Flip, then Subtract, since the
+  flipped depth adds.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
@@ -804,6 +805,12 @@ ones stay automatic.
   side is Perpendicular to the next one and both are Parallel to their
   opposite sides, so the rectangle keeps any angle. The third click only
   sets the depth, it never snaps.
+- A click of any drawing tool that would give its shape no size draws
+  nothing and keeps the clicks before it, like a Line end on its start, so
+  the next click finishes the shape: a rectangle corner snapped onto the
+  vertical or horizontal through the first corner or the center, a zero
+  depth, a circle, polygon or arc rim on its center, or a 3-point arc whose
+  third point lies in line with its ends.
 - Center circle: the center, then a point on the rim, as before.
 - 2-point circle: the two ends of a diameter.
 - 3-point circle: three points on the rim.

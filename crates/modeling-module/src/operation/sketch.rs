@@ -1116,22 +1116,27 @@ impl Sketch {
         found.map(|(id, _)| *id)
     }
 
+    /// Whether dimension `id` is the radius of a circle, which shows as its diameter.
+    #[must_use]
+    pub fn shows_diameter(&self, id: Uuid) -> bool {
+        self.constraints.iter().any(|(i, c)| {
+            *i == id
+                && matches!(c, SketchConstraint::Radius { entity, .. }
+                    if matches!(self.entity(*entity), Some(SketchEntity::Circle { .. })))
+        })
+    }
+
     /// Sets dimension `id` to the value it shows, a diameter for circles and degrees for angles.
     pub fn set_dimension(&mut self, id: Uuid, shown: f64) {
-        let entities = &self.entities;
-        let circle = |entity: &Uuid| {
-            entities
-                .iter()
-                .any(|(i, e)| i == entity && matches!(e, SketchEntity::Circle { .. }))
-        };
+        let diameter = self.shows_diameter(id);
         let Some((_, constraint)) = self.constraints.iter_mut().find(|(i, _)| *i == id) else {
             return;
         };
         match constraint {
             SketchConstraint::Distance { value, .. }
             | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
-            SketchConstraint::Radius { entity, value } => {
-                *value = if circle(entity) { shown / 2.0 } else { shown };
+            SketchConstraint::Radius { value, .. } => {
+                *value = if diameter { shown / 2.0 } else { shown };
             }
             SketchConstraint::Angle { radians, .. } => {
                 *radians = radians.signum() * shown.to_radians();
