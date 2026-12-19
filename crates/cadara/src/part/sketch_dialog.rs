@@ -224,8 +224,21 @@ impl PartWorkspace {
         }
     }
 
-    /// Moves the sketch along its plane's normal by the typed offset.
-    pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) {
+    /// Enter or Tab in the Offset field: keeps the typed offset and ends the typing, unless the text does not evaluate.
+    pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if self
+            .parse_field(&cx.read(), Field::SketchOffset, &self.offset_input)
+            .is_none()
+        {
+            return iced::Task::none();
+        }
+        self.apply_sketch_offset(cx);
+        self.params.typing = None;
+        crate::part::value_box::unfocus()
+    }
+
+    /// Moves the sketch along its plane's normal by the typed offset, when it evaluates.
+    pub(crate) fn apply_sketch_offset(&mut self, cx: &mut Cx<'_>) {
         if Self::offset_text(&cx.read()).as_ref() == Some(&self.offset_input) {
             return;
         }

@@ -375,6 +375,11 @@ impl PartWorkspace {
     /// Esc while typing: puts the number back, reverting the draft to where typing started
     /// without an undo step when nothing else changed since.
     pub(crate) fn cancel_typing(&mut self, cx: &mut Cx<'_>) {
+        if self.params.typing == Some(Field::SketchOffset) {
+            self.params.typing = None;
+            self.sync_offset_input(&cx.read());
+            return;
+        }
         if self.cancel_fillet_typing(cx) {
             self.params.typing = None;
             return;
