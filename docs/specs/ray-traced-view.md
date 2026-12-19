@@ -26,9 +26,10 @@ own. Choose **Modeling** to return to the ordinary shaded view.
   sketch restores the tab's choices.
 
 Each new tab starts in Modeling. Switching between tabs or returning to
-Modeling keeps that tab's choices until it closes. These controls change
-only the view. They leave the project, Undo, thumbnails, measurements and
-exported geometry alone.
+Modeling keeps that tab's choices until it closes. Choosing Ray traced
+again after Modeling traces at once while the model is unchanged. These
+controls change only the view. They leave the project, Undo, thumbnails,
+measurements and exported geometry alone.
 
 ## Editing and availability
 
