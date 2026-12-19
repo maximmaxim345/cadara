@@ -955,3 +955,100 @@ fn a_cut_pattern_through_a_spline_fillet_builds_in_time() {
     assert_eq!(built.errors, []);
     assert_eq!(built.shape.solids().len(), 1);
 }
+
+fn pattern_notes(built: &modeling_module::persistent_data::BuiltModel) -> Vec<String> {
+    built
+        .notes
+        .iter()
+        .filter(|n| n.step == Uuid::from_u128(PATTERN))
+        .map(|n| n.message.clone())
+        .collect()
+}
+
+#[test]
+fn a_mirror_landing_on_its_feature_says_it_adds_nothing() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Mirror {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
+        }),
+    );
+    let built = pd.build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert_eq!(
+        pattern_notes(&built),
+        ["The mirrored copy lands on the original, so this adds nothing."]
+    );
+}
+
+#[test]
+fn a_mirror_off_its_feature_says_nothing() {
+    let built = mirrored_bump().build();
+    assert!(pattern_notes(&built).is_empty(), "{:?}", built.notes);
+}
+
+/// A 2 x 2 plate centered on the origin with a 1 x 0.5 bump centered on it, turned `count` times about Z.
+fn turned_bump(count: u32) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        BASE_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY),
+            10,
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)],
+        )),
+    );
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 0.3));
+    add(
+        &mut pd,
+        BUMP_SKETCH,
+        ModelingOperation::Sketch(rectangle_sketch(
+            SketchPlane::World(Plane::XY).with_offset(0.3),
+            40,
+            [(-0.5, -0.25), (0.5, -0.25), (0.5, 0.25), (-0.5, 0.25)],
+        )),
+    );
+    add(&mut pd, BUMP_EXTRUDE, extrude_of(BUMP_SKETCH, 0.3));
+    add(
+        &mut pd,
+        DATUM,
+        ModelingOperation::Datum(DatumPlane {
+            base: SketchPlane::World(Plane::XY),
+            offset: 0.0,
+            ..Default::default()
+        }),
+    );
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Circular {
+            source: PatternSource::Features(vec![
+                Uuid::from_u128(BUMP_SKETCH),
+                Uuid::from_u128(BUMP_EXTRUDE),
+            ]),
+            axis: Axis {
+                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
+                flip: false,
+            },
+            count,
+            angle: TAU,
+        }),
+    );
+    pd
+}
+
+#[test]
+fn a_circular_pattern_names_the_copies_landing_on_the_original() {
+    let built = turned_bump(4).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(pattern_notes(&built), ["Instance 3 lands on the original."]);
+    let built = turned_bump(2).build();
+    assert_eq!(
+        pattern_notes(&built),
+        ["Every copy lands on the original, so this adds nothing."]
+    );
+}
