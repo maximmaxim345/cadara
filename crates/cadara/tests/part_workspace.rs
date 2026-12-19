@@ -7,7 +7,7 @@ use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchPlane};
+use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
@@ -417,6 +417,80 @@ fn a_picked_constraint_automatic_ones_hold_keeps_them_as_user_ones() {
         .constraints
         .iter()
         .all(|(id, _)| !kept.is_automatic(*id)));
+}
+
+/// The value of the only radius dimension of the open sketch, with its expression evaluated.
+fn resolved_radius(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open");
+    let draft = data.session_data.draft.clone().expect("the sketch is open");
+    let step = data
+        .persistent
+        .resolve(&draft.item, &[])
+        .expect("the expressions evaluate");
+    let radii: Vec<f64> = sketch(&step.operation)
+        .constraints
+        .iter()
+        .filter_map(|(_, c)| match c {
+            SketchConstraint::Radius { value, .. } => Some(*value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(radii.len(), 1, "one radius dimension");
+    radii[0]
+}
+
+/// A circle of diameter `pipe+2*wall` (35 mm) on a line through its center, trimmed above the line.
+fn trimmed_expression_circle(part: &mut WorkspaceHarness) {
+    part.msg("addparam:pipe=30");
+    part.msg("addparam:wall=2.5");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(15.0, 0.0);
+    part.msg("constraint:dimension");
+    place_dimension(part, &[(0.0, 15.0)], (25.0, 25.0), "pipe+2*wall");
+    assert!((resolved_radius(part) - 17.5).abs() < 1e-9);
+    part.msg("tool:line");
+    part.click_sketch(-30.0, 0.0);
+    part.click_sketch(30.0, 0.0);
+    part.msg("tool:trim");
+    part.click_sketch(0.0, 17.5);
+}
+
+#[test]
+fn trim_keeps_the_size_of_a_circle_whose_diameter_is_an_expression() {
+    let mut part = WorkspaceHarness::part();
+    trimmed_expression_circle(&mut part);
+
+    assert!(
+        drafted(&part)
+            .entities
+            .iter()
+            .any(|(_, e)| matches!(e, SketchEntity::Arc { .. })),
+        "the circle became an arc"
+    );
+    assert!((resolved_radius(&part) - 17.5).abs() < 1e-9);
+}
+
+#[test]
+fn one_undo_takes_back_a_trim_and_its_halved_expression() {
+    let mut part = WorkspaceHarness::part();
+    trimmed_expression_circle(&mut part);
+
+    part.msg("undo");
+
+    assert!(
+        drafted(&part)
+            .entities
+            .iter()
+            .any(|(_, e)| matches!(e, SketchEntity::Circle { .. })),
+        "the arc is a circle again"
+    );
+    assert!((resolved_radius(&part) - 17.5).abs() < 1e-9);
 }
 
 #[test]

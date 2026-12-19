@@ -3,6 +3,7 @@ use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
+use crate::operation::sketch::{SketchChange, SketchConstraint};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use std::borrow::Cow;
@@ -250,6 +251,37 @@ impl Step {
             .iter()
             .filter(|(input, _)| input.is_in(&self.operation))
             .map(|(input, expression)| (input, expression))
+    }
+
+    /// The expressions of this sketch's circle diameters that `changes` turn into arc radii, halved to keep the size.
+    #[must_use]
+    pub fn halved_by(&self, changes: &[SketchChange]) -> Vec<(Input, Expression)> {
+        let ModelingOperation::Sketch(before) = &self.operation else {
+            return vec![];
+        };
+        if !self
+            .live_expressions()
+            .any(|(input, _)| matches!(input, Input::Dimension(_)))
+        {
+            return vec![];
+        }
+        let mut after = before.clone();
+        for change in changes {
+            after.apply_change(change.clone());
+        }
+        let radius = |id: Uuid| {
+            after
+                .constraints
+                .iter()
+                .any(|(i, c)| *i == id && matches!(c, SketchConstraint::Radius { .. }))
+        };
+        self.live_expressions()
+            .filter(|(input, _)| {
+                matches!(input, Input::Dimension(id)
+                    if before.shows_diameter(*id) && radius(*id) && !after.shows_diameter(*id))
+            })
+            .map(|(input, expression)| (*input, expression.halved()))
+            .collect()
     }
 
     /// Whether the walk solves this sketch again for projected edges or dimension expressions.
