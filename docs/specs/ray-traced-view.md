@@ -48,4 +48,7 @@ the modeling view.
 When the device lacks support, the View menu disables Ray traced. If a
 view exceeds the device's limits, Modeling stays visible and the menu
 explains that the view is too large to trace. Reducing the view size or
-hiding parts can bring the traced image back.
+hiding parts can bring the traced image back. When the device on the
+desktop has no memory left for the traced view, Modeling stays visible
+with the same note, and resizing the window or choosing Ray traced again
+tries once more.
