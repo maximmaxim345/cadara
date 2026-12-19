@@ -1154,7 +1154,8 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
   whose model nothing else holds dropped, plus the meshes of placed sources
-  while a model placing them lives. The pieces of a placed mesh share those
+  while a model placing them lives. A model that only starts or stops
+  standing in for a build keeps its mesh and its ids. The pieces of a placed mesh share those
   source meshes (`MeshPiece::mesh`), so the scene reads them without a copy.
   A mesh from the Web Worker arrives with their ids only, and the page reads
   each part's source mesh from the mesh the worker sent with that part.
@@ -1909,8 +1910,8 @@ Pictures are checked with the debug driver's `shot`.
   face tints allow today (the `Surface` docs).
 - A placed part's source mesh id and positions depend only on its built
   model, so a renderer keys its per mesh work on `SourceMesh::id`. A Part's
-  id, and the world mesh's, also change when a build slower than a frame
-  starts.
+  id, and the world mesh's, stay while a build slower than a frame runs,
+  and change when a model is meshed again.
 - `scene` reads no UI crate, and nothing it is made from reads it
   (`ci/check-layers.sh`).
 - The overlay layer and the surface stage do not name each other (Rust

@@ -219,7 +219,6 @@ fn center_rectangle(
     let (corner, hints) = place(sketch, state, None, ids, classified, cursor);
     proposal.pos = corner.pos;
     proposal.hints = hints;
-    proposal.pending = vec![];
     let (c, p) = (center.pos, corner.pos);
     let opposite_pos = Point2D::new(2.0f64.mul_add(c.x, -p.x), 2.0f64.mul_add(c.y, -p.y));
     let opposite_id = ids.take();
@@ -239,6 +238,7 @@ fn center_rectangle(
         ];
         return;
     };
+    proposal.pending = vec![];
     // The sides away from the cursor hold the sizes, so their values stay reachable.
     proposal.sizes = super::sizes::rectangle_sizes((p2, p3), (p1, p2), p, opposite_pos);
     let (center_changes, center_inferred) = placed_changes([center]);
@@ -764,11 +764,11 @@ fn polygon(
         proposal.guide = vec![center.pos];
         return;
     }
-    proposal.pending = vec![];
     if dist2d(center.pos, at) < 1e-12 {
         proposal.guide = vec![center.pos];
         return;
     }
+    proposal.pending = vec![];
     let shape = SketchPolygon {
         center: center.point,
         sides,

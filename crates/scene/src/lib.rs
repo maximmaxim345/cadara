@@ -77,10 +77,10 @@
 //! hash collision, when any of them differs. A revision is compared within one run of the
 //! app and never stored, since the hash may change between builds of it. It changes when a
 //! build lands a new mesh (also one holding the same triangles), a material, a section or the
-//! camera changes, or the lens shift follows the panels. A build slower than a frame changes
-//! it once when it starts, since the model shown meanwhile is meshed again, the same
-//! triangles under a new id. It does not change with hover, selection, a tool, the pointer or
-//! an overlay. [`SourceMesh::id`] and [`Occurrence::key`] tell which geometry changed.
+//! camera changes, or the lens shift follows the panels. It does not change while a build
+//! slower than a frame runs, since the model shown meanwhile keeps its mesh, nor with hover,
+//! selection, a tool, the pointer or an overlay. [`SourceMesh::id`] and [`Occurrence::key`]
+//! tell which geometry changed.
 //!
 //! # What a renderer implements
 //!
