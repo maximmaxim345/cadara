@@ -43,6 +43,13 @@ must never leave the old model's lighting on a new mesh. While an edit
 builds, the traced image of the model on screen stays and keeps refining.
 It changes once the new model lands.
 
+With no faces to show, as in an empty Part or Assembly, with every part
+hidden or with only sketches and datums, Ray traced still traces. The
+studio backdrop fills the view, or the plain modeling background with
+Studio floor off, under the usual overlays, and refinement stops at
+once. The first face that shows traces like any model change, and hiding
+the last one returns to the empty view.
+
 Ray tracing needs a compatible compute device using Metal, Vulkan or
 Direct3D 12 on desktop, or WebGPU in the browser. OpenGL and WebGL keep
 the modeling view.
