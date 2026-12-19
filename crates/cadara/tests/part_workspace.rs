@@ -107,7 +107,7 @@ fn an_extruded_rectangle_builds_one_body_of_its_volume() {
     part.msg("value:10");
     part.msg("accept");
 
-    let model = model_cache::ModelCache::new()
+    let model = model_cache::ModelCache::new(modules::kinds())
         .built(part.view(), part.data())
         .expect("the part builds");
     assert!(model.errors.is_empty(), "{:?}", model.errors);
@@ -763,7 +763,7 @@ fn section_at_it_cuts_on_the_datum_not_through_the_middle_of_the_model() {
     let [section] = data.persistent_user.sections.as_slice() else {
         panic!("one section");
     };
-    let model = model_cache::ModelCache::new()
+    let model = model_cache::ModelCache::new(modules::kinds())
         .built(part.view(), part.data())
         .expect("the part builds");
     let clip = section_clip(section, &rich_mesh(&model)).expect("the datum cuts");

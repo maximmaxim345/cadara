@@ -94,7 +94,9 @@ fn a_saved_project_opens_builds_and_exports_as_stl() {
             .create_view(&reg)
             .unwrap(),
     );
-    let built = ModelCache::new().built(&view, part).unwrap();
+    let built = ModelCache::new(modules::kinds())
+        .built(&view, part)
+        .unwrap();
     let parts: Vec<Triangles> = built
         .bodies
         .iter()

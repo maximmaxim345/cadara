@@ -95,15 +95,13 @@ struct Job {
 impl Job {
     #[cfg(not(target_arch = "wasm32"))]
     fn run(self) -> Event {
-        let rendered = unbuilt(&self.view, self.data)
-            .unwrap_or_else(|| rendered(self.cache.built(&self.view, self.data)));
-        stored(self.data, rendered)
+        stored(self.data, render(&self.cache, &self.view, self.data))
     }
 
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
     #[cfg(target_arch = "wasm32")]
     async fn run(self) -> Event {
-        let rendered = match unbuilt(&self.view, self.data) {
+        let rendered = match unbuilt(&self.cache, &self.view, self.data) {
             Some(rendered) => rendered,
             None => loop {
                 let landed = crate::builds::landed();
@@ -178,13 +176,30 @@ impl std::fmt::Debug for Thumbnails {
     }
 }
 
-/// What `data` of `view` renders to without building, `None` when it has a model to build.
-fn unbuilt(view: &project::ProjectView, data: project::DataId) -> Option<Rendered> {
+/// The thumbnail of `data` of `view`, built in `cache` where asked.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn render(
+    cache: &model_cache::ModelCache,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Rendered {
+    unbuilt(cache, view, data).unwrap_or_else(|| rendered(cache.built(view, data)))
+}
+
+/// What `data` of `view` renders to without building, `None` when `cache` builds a model of it.
+fn unbuilt(
+    cache: &model_cache::ModelCache,
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<Rendered> {
     if view.owner_of(data).is_none() {
         return Some(Rendered::Failed);
     }
-    let assembly = view.module_of(data) == Some(project::ModuleId::from_module::<AssemblyModule>());
-    (!assembly && view.open_data_by_id::<ModelingModule>(data).is_none()).then_some(Rendered::Empty)
+    cache
+        .kinds()
+        .of_data(view, data)
+        .is_none()
+        .then_some(Rendered::Empty)
 }
 
 /// Rasterizes `built`, with the mesh sent along with it when it has one.

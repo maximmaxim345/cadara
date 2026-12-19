@@ -10,12 +10,12 @@ use crate::background::{Failed, Running};
 use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
-use crate::{Build, Built, Entry, ModelCache, Shown};
-use assembly_module::build::{SourceError, WrittenAssembly};
+use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
+use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::transfer::{ModelIndex, ReadError, Reader, Writer};
+use modeling_module::transfer::{ReadError, Reader, Writer};
 use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -71,13 +71,8 @@ struct Landed {
     looped: bool,
     /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
     sources: Vec<(DataId, Build)>,
-    value: Result<WrittenShown, SourceError>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-enum WrittenShown {
-    Part(ModelIndex),
-    Assembly(Box<WrittenAssembly>),
+    /// What [`crate::Kind::write`] of the data's kind wrote.
+    value: Result<serde_json::Value, SourceError>,
 }
 
 /// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
@@ -107,7 +102,7 @@ impl ModelCache {
     /// Builds in a replica `remote` carries requests to, while the model
     /// built last stands in. The first build of a data builds where asked.
     #[must_use]
-    pub fn remote(remote: Arc<dyn Remote>) -> Self {
+    pub fn remote(kinds: Kinds, remote: Arc<dyn Remote>) -> Self {
         Self {
             remote: Some(Link {
                 remote,
@@ -115,7 +110,7 @@ impl ModelCache {
                 next_id: AtomicU64::new(0),
                 abandoned: AtomicBool::new(false),
             }),
-            ..Self::default()
+            ..Self::new(kinds)
         }
     }
 
@@ -225,7 +220,8 @@ impl ModelCache {
         } else if let Some(step) = served.walking() {
             self.halts().insert(step, Halt::Stopped);
         } else if let Some(run) = running.remove(&key) {
-            self.failed().insert(key, Failed::on(&run.view, key));
+            self.failed()
+                .insert(key, Failed::on(&self.kinds, &run.view, key));
         }
         drop(running);
         link.remote.restart();
@@ -245,13 +241,13 @@ impl ModelCache {
     }
 
     /// Like [`Self::built_soon`], as the session of `view` shows `data`.
-    /// `None` when `data` is neither a part nor an assembly of `view`.
+    /// `None` when `data` is of no kind of the cache.
     pub fn shown_soon(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Option<Soon<Shown>> {
-        Some(self.soon(view, (data, crate::shown_build(view, data)?)))
+        Some(self.soon(view, (data, crate::shown_build(&self.kinds, view, data)?)))
     }
 
     fn soon(self: &Arc<Self>, view: &Arc<ProjectView>, key: (DataId, Build)) -> Soon<Shown> {
@@ -273,7 +269,7 @@ impl ModelCache {
         if self
             .failed()
             .get(&key)
-            .is_some_and(|failed| failed.holds(key, view))
+            .is_some_and(|failed| failed.holds(&self.kinds, key, view))
         {
             return Soon::Failed;
         }
@@ -308,7 +304,8 @@ impl ModelCache {
 
     /// Notes the failure of `key` on `view` and sends the requests still waiting to the new replica.
     fn fail(&self, view: &Arc<ProjectView>, key: (DataId, Build)) {
-        self.failed().insert(key, Failed::on(view, key));
+        self.failed()
+            .insert(key, Failed::on(&self.kinds, view, key));
         self.resend_waiting();
     }
 
@@ -342,17 +339,18 @@ impl ModelCache {
         let mut resolved: HashMap<(DataId, Build), Built> = HashMap::new();
         let mut entries = self.lock();
         for landed in landed {
-            if let Some((_, own)) = crate::valid(&entries, landed.key, view, &mut HashMap::new()) {
+            if let Some((_, own)) =
+                crate::valid(&self.kinds, &entries, landed.key, view, &mut HashMap::new())
+            {
                 resolved.insert(landed.key, own);
                 continue;
             }
             let value = match landed.value {
-                Ok(WrittenShown::Part(model)) => Ok(Shown::Part(Arc::clone(
-                    reader.model(model).ok_or(ReadError::Index)?,
-                ))),
-                Ok(WrittenShown::Assembly(assembly)) => Ok(Shown::Assembly(Arc::new(
-                    assembly.read(&reader).ok_or(ReadError::Index)?,
-                ))),
+                Ok(written) => Ok(self
+                    .kinds
+                    .of_data(view, landed.key.0)
+                    .and_then(|kind| kind.read_written(written, &reader))
+                    .ok_or(ReadError::Index)?),
                 Err(error) => Err(error),
             };
             let sources: Option<Vec<crate::inputs::Source>> = landed
@@ -409,21 +407,16 @@ pub struct Replica {
     report: Option<fn(Option<PartStep>)>,
 }
 
-impl Default for Replica {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Replica {
-    /// A replica holding no view yet, sending the mesh of each model it builds with the model.
+    /// A replica building the data of `kinds`, holding no view yet, sending the mesh of each
+    /// model it builds with the model.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(kinds: Kinds) -> Self {
         Self {
             view: None,
             cache: ModelCache {
                 meshes_for_page: true,
-                ..ModelCache::default()
+                ..ModelCache::new(kinds)
             },
             report: None,
         }
@@ -474,7 +467,9 @@ impl Replica {
             return;
         }
         let entries = self.cache.lock();
-        let Some((index, _)) = crate::valid(&entries, key, view, &mut HashMap::new()) else {
+        let Some((index, _)) =
+            crate::valid(&self.cache.kinds, &entries, key, view, &mut HashMap::new())
+        else {
             return;
         };
         let entry = &entries[&key][index];
@@ -488,10 +483,15 @@ impl Replica {
         for source in &sources {
             self.collect(*source, view, writer, landed);
         }
-        let value = value.map(|shown| match shown {
-            Shown::Part(model) => WrittenShown::Part(writer.model(&model)),
-            Shown::Assembly(assembly) => WrittenShown::Assembly(Box::new(assembly.write(writer))),
-        });
+        let value = match value {
+            Ok(shown) => {
+                let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
+                    return;
+                };
+                Ok(kind.write(&shown, writer))
+            }
+            Err(error) => Err(error),
+        };
         landed.push(Landed {
             key,
             validator,

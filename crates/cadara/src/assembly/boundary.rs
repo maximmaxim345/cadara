@@ -1149,6 +1149,28 @@ impl AssemblyWorkspace {
     }
 }
 
+impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
+    type Module = AssemblyModule;
+    const LABEL: &'static str = "Assembly";
+    const DETAIL: &'static str = "Parts placed and joined together";
+    const ICON: icara::Icon = icara::Icon::Assembly;
+
+    fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
+        Self::new(data, cache)
+    }
+
+    fn shared(
+        library: &crate::ui::library::LibraryState,
+        guards: &crate::ui::recovery::PreviewGuards,
+    ) -> Shared {
+        Shared {
+            joint_intro_dismissed: library.joint_intro_dismissed,
+            preview_guards: guards.clone(),
+            ..Shared::default()
+        }
+    }
+}
+
 impl Workspace for AssemblyWorkspace {
     type Message = Message;
     type Shared = Shared;

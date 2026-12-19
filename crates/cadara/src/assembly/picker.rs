@@ -305,7 +305,7 @@ impl AssemblyWorkspace {
                 picker,
                 part.data,
                 part.name.clone(),
-                Kind::Part,
+                crate::workspaces::PART,
                 0,
                 String::new(),
             ));

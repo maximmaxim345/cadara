@@ -64,7 +64,10 @@ fn a_step_stopped_while_it_builds_is_left_out_and_says_why() {
         .find(|s| s.name == "Pattern 1")
         .expect("the Knob has Pattern 1")
         .id;
-    let cache = Arc::new(ModelCache::in_background(Arc::new(Threads)));
+    let cache = Arc::new(ModelCache::in_background(
+        modules::kinds(),
+        Arc::new(Threads),
+    ));
 
     let _ = cache.built_ready(&view, knob);
     eventually("the build reaches Pattern 1", || {

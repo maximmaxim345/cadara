@@ -168,7 +168,7 @@ fn body_record(body: &Body) -> Value {
 
 fn record_of(file: &str) -> Value {
     let view = open(file);
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let mut parts = Vec::new();

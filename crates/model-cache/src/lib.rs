@@ -11,24 +11,29 @@
 //! shown build used, and the entries of the sources it placed still hold
 //! what it used.
 
+mod assembly;
 mod background;
 mod building;
 mod inputs;
+mod kind;
+mod part;
 mod reads;
 mod remote;
 
+pub use assembly::AssemblyKind;
+pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
+pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
+pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
 
-use assembly_module::build::{BuiltAssembly, SourceError};
-use assembly_module::AssemblyModule;
 use building::Building;
 pub use inputs::outer_parameters;
 use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::persistent_data::{BuiltModel, WalkCache};
-use modeling_module::session_data::{BeforeDraft, Rollback};
+use modeling_module::session_data::BeforeDraft;
 use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
@@ -69,28 +74,51 @@ pub struct PartStep {
     pub step: WalkedStep,
 }
 
-/// A data as built, by its module.
+/// A data as built: its model, and what its kind built besides it, such as
+/// the instances and joints of an assembly.
 #[derive(Debug, Clone)]
-pub enum Shown {
-    Part(Arc<BuiltModel>),
-    Assembly(Arc<BuiltAssembly>),
+pub struct Shown {
+    model: Arc<BuiltModel>,
+    output: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl Shown {
+    /// A build that made only `model`.
     #[must_use]
-    pub fn model(&self) -> &Arc<BuiltModel> {
-        match self {
-            Self::Part(model) => model,
-            Self::Assembly(assembly) => &assembly.model,
+    pub const fn new(model: Arc<BuiltModel>) -> Self {
+        Self {
+            model,
+            output: None,
         }
     }
 
-    fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Part(a), Self::Part(b)) => Arc::ptr_eq(a, b),
-            (Self::Assembly(a), Self::Assembly(b)) => Arc::ptr_eq(a, b),
-            _ => false,
+    /// A build that made `output` besides `model`.
+    #[must_use]
+    pub fn with<T: Any + Send + Sync>(model: Arc<BuiltModel>, output: Arc<T>) -> Self {
+        Self {
+            model,
+            output: Some(output),
         }
+    }
+
+    #[must_use]
+    pub const fn model(&self) -> &Arc<BuiltModel> {
+        &self.model
+    }
+
+    /// What the build made besides its model, `None` when it made no `T`.
+    #[must_use]
+    pub fn output<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        Arc::clone(self.output.as_ref()?).downcast().ok()
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+            && match (&self.output, &other.output) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
     }
 }
 
@@ -143,8 +171,10 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ModelCache {
+    /// How the data of each module builds.
+    kinds: Kinds,
     /// The builds of each data, the one used last first.
     entries: Mutex<HashMap<(DataId, Build), Vec<Entry>>>,
     clock: AtomicU64,
@@ -179,15 +209,42 @@ pub struct ModelCache {
 }
 
 impl ModelCache {
+    /// A cache building the data of `kinds` where asked.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(kinds: Kinds) -> Self {
+        Self {
+            kinds,
+            entries: Mutex::default(),
+            clock: AtomicU64::default(),
+            attached: Mutex::default(),
+            building: Building::default(),
+            walks: Mutex::default(),
+            background: None,
+            remote: None,
+            meshes_for_page: false,
+            running: Mutex::default(),
+            landed: Condvar::default(),
+            failed: Mutex::default(),
+            closed: Mutex::default(),
+            halts: Mutex::default(),
+            walking_now: Mutex::default(),
+            crashed: Mutex::default(),
+            runs: AtomicU64::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            sources_started: AtomicUsize::default(),
+        }
+    }
+
+    /// How the data of each module builds.
+    #[must_use]
+    pub const fn kinds(&self) -> &Kinds {
+        &self.kinds
     }
 
     /// Built to its end, ignoring the session: what instances, thumbnails and export use.
     ///
     /// # Errors
-    /// Returns [`SourceError::Missing`] when `data` is neither a part nor an assembly of `view`.
+    /// Returns [`SourceError::Missing`] when `data` is of no kind of the cache.
     pub fn built(
         &self,
         view: &Arc<ProjectView>,
@@ -205,10 +262,10 @@ impl ModelCache {
     }
 
     /// As this session shows it: draft, rollback bar, hidden parts. `None`
-    /// when `data` is neither a part nor an assembly of `view`.
+    /// when `data` is of no kind of the cache.
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
-        let build = shown_build(view, data)?;
+        let build = shown_build(&self.kinds, view, data)?;
         self.entry(
             view,
             data,
@@ -230,13 +287,13 @@ impl ModelCache {
         view: &TrackedProjectView,
         data: DataId,
     ) -> Option<(Shown, bool)> {
-        Read::Data(data).repeat(view);
-        Read::Session(data).repeat(view);
+        Read::Data(data).repeat(view, &self.kinds);
+        Read::Session(data).repeat(view, &self.kinds);
         let (shown, reads) = self.ready_shown(view.untracked(), data)?;
         match &reads {
             Some(reads) => {
                 for read in reads.iter() {
-                    read.repeat(view);
+                    read.repeat(view, &self.kinds);
                 }
             }
             None => view.mark_unsettled(),
@@ -273,18 +330,20 @@ impl ModelCache {
             .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
             .collect();
         entries.retain(|key, _| match key.1 {
-            Build::Built => plain_session(view, key.0).is_some(),
-            Build::Shown => plain_session(view, key.0) == Some(false),
+            Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
+            Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
             Build::BeforeDraft => before_draft(view, key.0).is_some(),
-            Build::Overridden(_) => plain_session(view, key.0).is_some() && placed.contains(key),
+            Build::Overridden(_) => {
+                plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
+            }
         });
         drop(entries);
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
         self.failed()
-            .retain(|(data, _), _| plain_session(view, *data).is_some());
+            .retain(|(data, _), _| plain_session(&self.kinds, view, *data).is_some());
         self.closed()
-            .retain(|data, _| plain_session(view, *data).is_some());
+            .retain(|data, _| plain_session(&self.kinds, view, *data).is_some());
     }
 
     /// The valid entry of `data`, else a new build, which the background readies before it is kept.
@@ -384,7 +443,7 @@ impl ModelCache {
     /// The entry at `key` when it holds on `view`, which becomes the one used last.
     fn cached(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Found> {
         let mut entries = self.lock();
-        valid(&entries, key, view, &mut HashMap::new()).map(|(index, value)| {
+        valid(&self.kinds, &entries, key, view, &mut HashMap::new()).map(|(index, value)| {
             let kept = entries.get_mut(&key).expect("a valid entry is kept");
             kept[..=index].rotate_right(1);
             kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
@@ -406,65 +465,39 @@ impl ModelCache {
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
-        let session = if build == Build::Shown {
+        if build == Build::Shown {
             inputs.note(Read::Session(data));
-            shown_session(tracked.untracked(), data)
-        } else {
-            None
-        };
-        let prepare = |model: &BuiltModel| {
-            if self.meshes_for_page {
-                model_mesh::rich_mesh::mesh_with(model);
-            } else {
-                model_mesh::rich_mesh::triangulate(model);
-            }
-            if let Some(background) = &self.background {
-                background.prepare(model);
-            }
-        };
-        if let Some(part) = tracked.open_data_by_id::<ModelingModule>(data) {
-            let overridden = matches!(build, Build::Overridden(_))
-                .then(|| part.persistent().overridden(overrides));
-            let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
-            let walk = self.walk_of(data);
-            // A walk of another view running on the cache keeps this one from it instead of waiting.
-            // An overridden build walks aside, so the part's own walk keeps its own values.
-            let walking = if overridden.is_some() {
-                None
-            } else {
-                walk.try_walk()
-            };
-            let model = if build == Build::BeforeDraft {
-                let before = before_draft(tracked.untracked(), data).ok_or(SourceError::Missing)?;
-                persistent.build_before_draft(before, inputs, walking.as_ref())
-            } else {
-                match (session, &walking) {
-                    (Some(Session::Part(session)), Some(walking)) => {
-                        persistent.build_shown_cached(session, inputs, walking)
-                    }
-                    (Some(Session::Part(session)), None) => persistent.build_shown(session, inputs),
-                    (_, Some(walking)) => persistent.build_cached(inputs, walking),
-                    (_, None) => persistent.build_with(inputs),
-                }
-            };
-            inputs.walked();
-            prepare(&model);
-            drop(walking);
-            return Ok(Shown::Part(Arc::new(model)));
         }
-        let assembly = tracked
-            .open_data_by_id::<AssemblyModule>(data)
+        let kind = tracked
+            .module_of(data)
+            .and_then(|module| self.kinds.of(module))
             .ok_or(SourceError::Missing)?;
-        let session = match session {
-            Some(Session::Assembly(session)) => Some(session),
-            _ => None,
+        let cx = KindBuild {
+            cache: self,
+            view: tracked,
+            data,
+            build,
+            overrides,
+            inputs,
+            prepared: std::cell::Cell::new(false),
         };
-        let persistent = assembly.persistent();
-        let assembly = self.with_sources_started(tracked.untracked(), data, persistent, || {
-            persistent.build_shown(session, inputs)
-        });
-        prepare(&assembly.model);
-        Ok(Shown::Assembly(Arc::new(assembly)))
+        let shown = kind.build(&cx)?;
+        if !cx.prepared.get() {
+            self.prepare(shown.model());
+        }
+        Ok(shown)
+    }
+
+    /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
+    fn prepare(&self, model: &BuiltModel) {
+        if self.meshes_for_page {
+            model_mesh::rich_mesh::mesh_with(model);
+        } else {
+            model_mesh::rich_mesh::triangulate(model);
+        }
+        if let Some(background) = &self.background {
+            background.prepare(model);
+        }
     }
 
     /// Runs `place` while the sources of `assembly` no entry holds yet, but
@@ -494,7 +527,7 @@ impl ModelCache {
                 );
                 if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
                     && sources.iter().all(|(started, _)| *started != key)
-                    && valid(&self.lock(), key, view, &mut HashMap::new()).is_none()
+                    && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
                     sources.push((key, &instance.overrides));
                 }
@@ -588,6 +621,7 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
 /// The index and value of the first entry at `key` that holds on `view`
 /// with its sources, `checked` holding the sources already checked.
 fn valid(
+    kinds: &Kinds,
     entries: &HashMap<(DataId, Build), Vec<Entry>>,
     key: (DataId, Build),
     view: &ProjectView,
@@ -596,18 +630,19 @@ fn valid(
     entries
         .get(&key)?
         .iter()
-        .position(|entry| holds(entries, key, entry, view, checked))
+        .position(|entry| holds(kinds, entries, key, entry, view, checked))
         .map(|index| (index, entries[&key][index].value.clone()))
 }
 
 fn holds(
+    kinds: &Kinds,
     entries: &HashMap<(DataId, Build), Vec<Entry>>,
     key: (DataId, Build),
     entry: &Entry,
     view: &ProjectView,
     checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> bool {
-    if entry.looped || !holds_alone(&entry.view, &entry.validator, key, view) {
+    if entry.looped || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
         return false;
     }
     if entry
@@ -621,7 +656,7 @@ fn holds(
         if !checked.contains_key(source) {
             // A source met again while its own check runs is on a loop, which never holds.
             checked.insert(*source, None);
-            let current = valid(entries, *source, view, checked).map(|(_, value)| value);
+            let current = valid(kinds, entries, *source, view, checked).map(|(_, value)| value);
             checked.insert(*source, current);
         }
         checked[source]
@@ -632,6 +667,7 @@ fn holds(
 
 /// Whether a build of `key` on `built` that `validator` recorded holds on `view`, ignoring its sources.
 fn holds_alone(
+    kinds: &Kinds,
     built: &ProjectView,
     validator: &CacheValidator,
     key: (DataId, Build),
@@ -640,24 +676,12 @@ fn holds_alone(
     validator.is_cache_valid(built, view)
         && match key.1 {
             Build::Built | Build::Overridden(_) => true,
-            Build::Shown => shown_session(built, key.0) == shown_session(view, key.0),
+            Build::Shown => kinds.of_data(view, key.0).map_or_else(
+                || kinds.of_data(built, key.0).is_none(),
+                |kind| kind.same_session(built, view, key.0),
+            ),
             Build::BeforeDraft => before_draft(built, key.0) == before_draft(view, key.0),
         }
-}
-
-/// What a shown build reads of a session, which leaves out a draft's undo history.
-#[derive(PartialEq, Eq)]
-enum Session<'a> {
-    Part(modeling_module::session_data::ShownSession<'a>),
-    Assembly(assembly_module::session::ShownSession<'a>),
-}
-
-fn shown_session(view: &ProjectView, data: DataId) -> Option<Session<'_>> {
-    if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-        return Some(Session::Part(part.session_data.shown()));
-    }
-    let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
-    Some(Session::Assembly(assembly.session_data.shown()))
 }
 
 fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
@@ -667,8 +691,8 @@ fn before_draft(view: &ProjectView, data: DataId) -> Option<BeforeDraft<'_>> {
         .before_draft()
 }
 
-fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
-    Some(if plain_session(view, data)? {
+fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build> {
+    Some(if plain_session(kinds, view, data)? {
         Build::Built
     } else {
         Build::Shown
@@ -676,23 +700,9 @@ fn shown_build(view: &ProjectView, data: DataId) -> Option<Build> {
 }
 
 /// Whether the session of `data` shows it as built, `None` when `data` is
-/// neither a part nor an assembly of `view`.
-fn plain_session(view: &ProjectView, data: DataId) -> Option<bool> {
-    if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-        let session = part.session_data;
-        return Some(
-            session.draft.is_none()
-                && session.rollback == Rollback::End
-                && session.hidden_parts.is_empty(),
-        );
-    }
-    let session = view.open_data_by_id::<AssemblyModule>(data)?.session_data;
-    Some(
-        session.draft.is_none()
-            && session.drag.is_none()
-            && session.animated.is_empty()
-            && session.hidden.is_empty(),
-    )
+/// of no kind of `view`.
+fn plain_session(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<bool> {
+    kinds.of_data(view, data)?.plain_session(view, data)
 }
 
 /// How `data` builds as a source with `overrides`: by an id of those that change it, so equal ones share a build.

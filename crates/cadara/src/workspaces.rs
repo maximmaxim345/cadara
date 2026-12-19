@@ -1,70 +1,306 @@
-//! The workspaces a tab can show, and what the shell lends them for each call.
+//! The kinds of document the app opens, each registered once with its
+//! workspace, and what the shell lends a workspace for each call.
 
-use crate::assembly::{self, AssemblyWorkspace};
-use crate::part::{self, PartSession, PartWorkspace};
+use crate::assembly::AssemblyWorkspace;
+use crate::part::PartWorkspace;
 use crate::project_io::ErrorOn;
+use crate::ui::library::LibraryState;
+use crate::ui::recovery::PreviewGuards;
 use crate::{home, App, Message};
-use assembly_module::AssemblyModule;
-use modeling_module::ModelingModule;
-use project::{DataId, DocumentId, ModuleId, ProjectView};
+use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ProjectView};
+use std::any::Any;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use workspace::{Context, Embedding, History, Panels, Request, ViewContext, Workspace};
+use workspace::{
+    Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
+};
 
-/// What a document is, set by the module of its primary data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Part,
-    Assembly,
+/// The Part workspace, modeling one design.
+pub const PART: Kind = Kind::of_workspace::<PartWorkspace>();
+/// The Assembly workspace, placing and joining parts.
+pub const ASSEMBLY: Kind = Kind::of_workspace::<AssemblyWorkspace>();
+
+/// Every kind of document the app opens, in the order its New menus list them.
+const APP_KINDS: &[Kind] = &[PART, ASSEMBLY];
+
+/// The kinds of document the app opens.
+#[must_use]
+pub const fn kinds() -> Kinds {
+    Kinds(Cow::Borrowed(APP_KINDS))
+}
+
+/// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
+pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
+    /// The module of the data the workspace edits, whose documents are of its kind.
+    type Module: module::Module;
+    /// The name of the kind, like `Part`.
+    const LABEL: &'static str;
+    /// What the New menu says a document of the kind is.
+    const DETAIL: &'static str;
+    const ICON: icara::Icon;
+
+    /// The workspace of a new tab of `data`.
+    fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self;
+
+    /// What the tabs of the kind share, made once when the app starts.
+    fn shared(library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+}
+
+/// What a document is, set by the module of its primary data, with everything the shell needs of it.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    module: fn() -> ModuleId,
+    label: &'static str,
+    detail: &'static str,
+    icon: icara::Icon,
+    create: fn(&ProjectView, &mut ChangeBuilder, project::Path) -> (DocumentId, DataId),
+    shared: fn(&LibraryState, &PreviewGuards) -> Box<dyn Any>,
+    open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
+    has_draft: fn(&ProjectView, DataId) -> bool,
+    kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
+    restore_draft: fn(
+        &ProjectView,
+        DataId,
+        serde_json::Value,
+        bool,
+        &mut ChangeBuilder,
+    ) -> Result<(), RestoreError>,
 }
 
 impl Kind {
-    /// The kind of data of `module`, `None` for modules no workspace edits.
+    /// The kind whose documents `W` edits.
+    #[must_use]
+    pub const fn of_workspace<W: KindWorkspace>() -> Self {
+        Self {
+            module: ModuleId::from_module::<W::Module>,
+            label: W::LABEL,
+            detail: W::DETAIL,
+            icon: W::ICON,
+            create: create::<W::Module>,
+            shared: shared::<W>,
+            open: open::<W>,
+            has_draft: W::has_draft,
+            kept_draft: W::kept_draft,
+            restore_draft: W::restore_draft,
+        }
+    }
+
+    /// The app's kind of data of `module`, `None` for modules no workspace edits.
+    #[must_use]
     pub fn of(module: ModuleId) -> Option<Self> {
-        if module == ModuleId::from_module::<ModelingModule>() {
-            Some(Self::Part)
-        } else if module == ModuleId::from_module::<AssemblyModule>() {
-            Some(Self::Assembly)
-        } else {
-            None
-        }
+        kinds().of(module)
     }
 
+    #[must_use]
+    pub fn module(self) -> ModuleId {
+        (self.module)()
+    }
+
+    #[must_use]
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::Part => "Part",
-            Self::Assembly => "Assembly",
-        }
+        self.label
     }
 
+    /// What the New menu says a document of the kind is.
+    #[must_use]
+    pub const fn detail(self) -> &'static str {
+        self.detail
+    }
+
+    #[must_use]
     pub const fn icon(self) -> icara::Icon {
-        match self {
-            Self::Part => icara::Icon::Part,
-            Self::Assembly => icara::Icon::Assembly,
-        }
+        self.icon
     }
 
     /// What a preview of a document of `kind` shows while it has no thumbnail.
+    #[must_use]
     pub fn placeholder(kind: Option<Self>) -> icara::Icon {
         kind.map_or(icara::Icon::Part, Self::icon)
     }
+
+    /// Plans a new document of this kind at `at`, returning it and its primary data.
+    pub fn create(
+        self,
+        view: &ProjectView,
+        cb: &mut ChangeBuilder,
+        at: project::Path,
+    ) -> (DocumentId, DataId) {
+        (self.create)(view, cb, at)
+    }
 }
 
-/// The workspace of one tab, chosen by the module of its data.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one per open tab, created when the tab opens"
-)]
-pub enum WorkspaceState {
-    Part(PartWorkspace),
-    Assembly(AssemblyWorkspace),
+impl PartialEq for Kind {
+    fn eq(&self, other: &Self) -> bool {
+        self.module() == other.module()
+    }
 }
 
+impl Eq for Kind {}
+
+impl std::fmt::Debug for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label)
+    }
+}
+
+fn create<M: module::Module>(
+    view: &ProjectView,
+    cb: &mut ChangeBuilder,
+    at: project::Path,
+) -> (DocumentId, DataId) {
+    let planned = view.create_document::<M>(cb, at);
+    (planned.id, planned.primary)
+}
+
+fn shared<W: KindWorkspace>(library: &LibraryState, guards: &PreviewGuards) -> Box<dyn Any> {
+    Box::new(W::shared(library, guards))
+}
+
+fn open<W: KindWorkspace>(data: DataId, cache: Arc<model_cache::ModelCache>) -> Box<dyn Dispatch> {
+    Box::new(W::open(data, cache))
+}
+
+/// The kinds of document a shell opens, one per module.
 #[derive(Debug, Clone)]
-pub enum WorkspaceMessage {
-    Part(part::Message),
-    Assembly(assembly::Message),
+pub struct Kinds(Cow<'static, [Kind]>);
+
+impl Kinds {
+    /// These kinds and `kind`, which replaces a kind of the same module.
+    #[must_use]
+    pub fn with(mut self, kind: Kind) -> Self {
+        let kinds = self.0.to_mut();
+        kinds.retain(|known| *known != kind);
+        kinds.push(kind);
+        self
+    }
+
+    /// The kind of data of `module`, `None` for modules no workspace edits.
+    #[must_use]
+    pub fn of(&self, module: ModuleId) -> Option<Kind> {
+        self.0.iter().find(|kind| kind.module() == module).copied()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Kind> + '_ {
+        self.0.iter().copied()
+    }
+
+    /// The shared state of each kind, by module.
+    pub(crate) fn shared(
+        &self,
+        library: &LibraryState,
+        guards: &PreviewGuards,
+    ) -> HashMap<ModuleId, Box<dyn Any>> {
+        self.iter()
+            .map(|kind| (kind.module(), (kind.shared)(library, guards)))
+            .collect()
+    }
+
+    /// The workspace for `data` of `view`, `None` for data no workspace edits.
+    pub fn workspace(
+        &self,
+        view: &ProjectView,
+        cache: &Arc<model_cache::ModelCache>,
+        data: DataId,
+    ) -> Option<WorkspaceState> {
+        let kind = self.of(view.module_of(data)?)?;
+        Some(WorkspaceState {
+            kind,
+            workspace: (kind.open)(data, Arc::clone(cache)),
+        })
+    }
+
+    /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
+    #[must_use]
+    pub fn has_draft(&self, view: &ProjectView, data: DataId) -> bool {
+        view.module_of(data)
+            .and_then(|module| self.of(module))
+            .is_some_and(|kind| (kind.has_draft)(view, data))
+    }
+
+    /// The open draft of `data` for the recovery file, read without an open tab.
+    ///
+    /// # Errors
+    /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
+    pub fn kept_draft(
+        &self,
+        module: ModuleId,
+        view: &ProjectView,
+        data: DataId,
+    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+        self.of(module)
+            .map_or(Ok(None), |kind| (kind.kept_draft)(view, data))
+    }
+
+    /// Reopens a draft that [`Kinds::kept_draft`] kept.
+    ///
+    /// # Errors
+    /// Returns [`RestoreError`] when `data` is gone, its module has
+    /// no workspace, or `draft` does not decode.
+    pub fn restore_draft(
+        &self,
+        module: ModuleId,
+        view: &ProjectView,
+        data: DataId,
+        draft: serde_json::Value,
+        held: bool,
+        cb: &mut ChangeBuilder,
+    ) -> Result<(), RestoreError> {
+        self.of(module).map_or(Err(RestoreError::Gone), |kind| {
+            (kind.restore_draft)(view, data, draft, held, cb)
+        })
+    }
+}
+
+/// A message of the workspace of one kind, which only a workspace of that kind takes.
+#[derive(Debug)]
+pub struct WorkspaceMessage(Box<dyn AnyMessage>);
+
+trait AnyMessage: std::fmt::Debug + Send {
+    fn clone_box(&self) -> Box<dyn AnyMessage>;
+    fn into_any(self: Box<Self>) -> Box<dyn Any>;
+    fn type_name(&self) -> &'static str;
+}
+
+impl<M: Clone + std::fmt::Debug + Send + 'static> AnyMessage for M {
+    fn clone_box(&self) -> Box<dyn AnyMessage> {
+        Box::new(self.clone())
+    }
+
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<M>()
+    }
+
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
+}
+
+impl Clone for WorkspaceMessage {
+    fn clone(&self) -> Self {
+        Self(self.0.clone_box())
+    }
+}
+
+impl WorkspaceMessage {
+    /// `message` for the workspace `W`.
+    pub fn of<W: KindWorkspace>(message: W::Message) -> Self {
+        Self(Box::new(message))
+    }
+
+    /// The message as an `M`, `None` when it is the message of another kind.
+    fn take<M: 'static>(self) -> Option<M> {
+        let sent = self.0.type_name();
+        let taken = self.0.into_any().downcast().ok().map(|message| *message);
+        if taken.is_none() && cfg!(debug_assertions) {
+            log::debug!(
+                "a workspace taking {} dropped a {sent}",
+                std::any::type_name::<M>()
+            );
+        }
+        taken
+    }
 }
 
 /// What the shell lends the workspace of the tab on screen while it handles a message.
@@ -76,8 +312,8 @@ pub struct Lend<'a> {
     pub view: &'a mut Arc<ProjectView>,
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a mut viewport::Viewport,
-    pub part: &'a mut PartSession,
-    pub assembly: &'a mut assembly::Shared,
+    /// What the tabs of the workspace's kind share.
+    pub shared: &'a mut dyn Any,
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
@@ -86,7 +322,7 @@ pub struct Lend<'a> {
 }
 
 impl Lend<'_> {
-    const fn part(&mut self) -> Context<'_, PartSession> {
+    fn context<S: 'static>(&mut self) -> Context<'_, S> {
         Context {
             path: self.path,
             document: self.document,
@@ -95,25 +331,10 @@ impl Lend<'_> {
             view: self.view,
             reg: self.reg,
             viewport: self.viewport,
-            shared: self.part,
-            thumbnails: self.thumbnails,
-            loading: self.loading,
-            shown: self.shown,
-            layout: self.layout,
-            requests: self.requests,
-        }
-    }
-
-    const fn assembly(&mut self) -> Context<'_, assembly::Shared> {
-        Context {
-            path: self.path,
-            document: self.document,
-            data: self.data,
-            project: self.project,
-            view: self.view,
-            reg: self.reg,
-            viewport: self.viewport,
-            shared: self.assembly,
+            shared: self
+                .shared
+                .downcast_mut()
+                .expect("the shell lends a workspace what the tabs of its kind share"),
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
@@ -133,8 +354,8 @@ pub struct Show<'a> {
     pub view: &'a Arc<ProjectView>,
     pub reg: &'a project::ModuleRegistry,
     pub viewport: &'a viewport::Viewport,
-    pub part: &'a PartSession,
-    pub assembly: &'a assembly::Shared,
+    /// What the tabs of the workspace's kind share.
+    pub shared: &'a dyn Any,
     pub thumbnails: &'a HashMap<DataId, iced::widget::image::Handle>,
     pub loading: bool,
     pub shown: bool,
@@ -142,7 +363,7 @@ pub struct Show<'a> {
 }
 
 impl<'a> Show<'a> {
-    const fn part(self) -> ViewContext<'a, PartSession> {
+    fn context<S: 'static>(self) -> ViewContext<'a, S> {
         ViewContext {
             path: self.path,
             document: self.document,
@@ -151,24 +372,10 @@ impl<'a> Show<'a> {
             view: self.view,
             reg: self.reg,
             viewport: self.viewport,
-            shared: self.part,
-            thumbnails: self.thumbnails,
-            loading: self.loading,
-            shown: self.shown,
-            layout: self.layout,
-        }
-    }
-
-    const fn assembly(self) -> ViewContext<'a, assembly::Shared> {
-        ViewContext {
-            path: self.path,
-            document: self.document,
-            data: self.data,
-            project: self.project,
-            view: self.view,
-            reg: self.reg,
-            viewport: self.viewport,
-            shared: self.assembly,
+            shared: self
+                .shared
+                .downcast_ref()
+                .expect("the shell lends a workspace what the tabs of its kind share"),
             thumbnails: self.thumbnails,
             loading: self.loading,
             shown: self.shown,
@@ -177,21 +384,142 @@ impl<'a> Show<'a> {
     }
 }
 
-impl WorkspaceState {
-    /// The workspace for `data` of `view`, `None` for data no workspace edits.
-    pub fn new(
-        view: &ProjectView,
-        cache: &Arc<model_cache::ModelCache>,
-        data: DataId,
-    ) -> Option<Self> {
-        let cache = Arc::clone(cache);
-        Some(match Kind::of(view.module_of(data)?)? {
-            Kind::Part => Self::Part(PartWorkspace::new(data, cache)),
-            Kind::Assembly => Self::Assembly(AssemblyWorkspace::new(data, cache)),
+/// The calls of [`Workspace`] with the messages and shared state of every kind alike.
+trait Dispatch {
+    fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin>;
+    fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>>;
+    fn history(&self, show: Show<'_>) -> History<WorkspaceMessage>;
+    fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage>;
+    fn update(&mut self, lend: Lend<'_>, message: WorkspaceMessage)
+        -> iced::Task<WorkspaceMessage>;
+    fn refresh(&mut self, lend: Lend<'_>) -> iced::Task<WorkspaceMessage>;
+    fn shortcut(
+        &self,
+        show: Show<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<WorkspaceMessage>;
+    fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
+    fn escape(&mut self, lend: Lend<'_>);
+    fn close_menu(&mut self) -> bool;
+    fn enter(&mut self, lend: Lend<'_>);
+    fn leave(&mut self, lend: Lend<'_>);
+    #[cfg(debug_driver)]
+    fn debug_message(
+        &mut self,
+        lend: Lend<'_>,
+        name: &str,
+        arg: &str,
+    ) -> Option<iced::Task<WorkspaceMessage>>;
+    #[cfg(debug_driver)]
+    fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String>;
+}
+
+impl<W: KindWorkspace> Dispatch for W {
+    fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin> {
+        Workspace::viewport_plugins(self, embedding)
+    }
+
+    fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
+        Workspace::toolbar(self, &show.context())
+            .into_iter()
+            .map(|group| group.map(WorkspaceMessage::of::<W>))
+            .collect()
+    }
+
+    fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
+        Workspace::history(self, &show.context()).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
+        map_panels(
+            Workspace::panels(self, &show.context()),
+            WorkspaceMessage::of::<W>,
+        )
+    }
+
+    fn update(
+        &mut self,
+        mut lend: Lend<'_>,
+        message: WorkspaceMessage,
+    ) -> iced::Task<WorkspaceMessage> {
+        message.take().map_or_else(iced::Task::none, |message| {
+            Workspace::update(self, &mut lend.context(), message).map(WorkspaceMessage::of::<W>)
         })
     }
 
+    fn refresh(&mut self, mut lend: Lend<'_>) -> iced::Task<WorkspaceMessage> {
+        Workspace::refresh(self, &mut lend.context()).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn shortcut(
+        &self,
+        show: Show<'_>,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<WorkspaceMessage> {
+        Workspace::shortcut(self, &show.context(), key, modifiers).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
+        Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
+        Workspace::undo(self, &mut lend.context(), redo)
+    }
+
+    fn escape(&mut self, mut lend: Lend<'_>) {
+        Workspace::escape(self, &mut lend.context());
+    }
+
+    fn close_menu(&mut self) -> bool {
+        Workspace::close_menu(self)
+    }
+
+    fn enter(&mut self, mut lend: Lend<'_>) {
+        Workspace::enter(self, &mut lend.context());
+    }
+
+    fn leave(&mut self, mut lend: Lend<'_>) {
+        Workspace::leave(self, &mut lend.context());
+    }
+
+    #[cfg(debug_driver)]
+    fn debug_message(
+        &mut self,
+        mut lend: Lend<'_>,
+        name: &str,
+        arg: &str,
+    ) -> Option<iced::Task<WorkspaceMessage>> {
+        Workspace::debug_message(self, &mut lend.context(), name, arg)
+            .map(|task| task.map(WorkspaceMessage::of::<W>))
+    }
+
+    #[cfg(debug_driver)]
+    fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
+        Workspace::debug_dump(self, &show.context(), command)
+    }
+}
+
+/// The workspace of one tab, chosen by the kind of its data.
+pub struct WorkspaceState {
+    kind: Kind,
+    workspace: Box<dyn Dispatch>,
+}
+
+impl WorkspaceState {
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        self.kind
+    }
+
     /// A viewport of `view` drawing with this workspace's plugins.
+    ///
+    /// # Panics
+    /// Panics when the pipeline refuses the workspace's plugins.
+    #[must_use]
     pub fn viewport(&self, view: &Arc<ProjectView>) -> viewport::Viewport {
         let mut viewport = viewport::Viewport::new(Arc::clone(view));
         for plugin in self.viewport_plugins(&Embedding::default()) {
@@ -203,213 +531,87 @@ impl WorkspaceState {
         viewport
     }
 
+    #[must_use]
     pub fn viewport_plugins(&self, embedding: &Embedding) -> Vec<viewport::DynamicViewportPlugin> {
-        match self {
-            Self::Part(part) => Workspace::viewport_plugins(part, embedding),
-            Self::Assembly(assembly) => Workspace::viewport_plugins(assembly, embedding),
-        }
+        self.workspace.viewport_plugins(embedding)
     }
 
+    #[must_use]
     pub fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
-        match self {
-            Self::Part(part) => Workspace::toolbar(part, &show.part())
-                .into_iter()
-                .map(|group| group.map(WorkspaceMessage::Part))
-                .collect(),
-            Self::Assembly(assembly) => Workspace::toolbar(assembly, &show.assembly())
-                .into_iter()
-                .map(|group| group.map(WorkspaceMessage::Assembly))
-                .collect(),
-        }
+        self.workspace.toolbar(show)
     }
 
+    #[must_use]
     pub fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
-        match self {
-            Self::Part(part) => Workspace::history(part, &show.part()).map(WorkspaceMessage::Part),
-            Self::Assembly(assembly) => {
-                Workspace::history(assembly, &show.assembly()).map(WorkspaceMessage::Assembly)
-            }
-        }
+        self.workspace.history(show)
     }
 
+    #[must_use]
     pub fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
-        match self {
-            Self::Part(part) => map_panels(
-                Workspace::panels(part, &show.part()),
-                WorkspaceMessage::Part,
-            ),
-            Self::Assembly(assembly) => map_panels(
-                Workspace::panels(assembly, &show.assembly()),
-                WorkspaceMessage::Assembly,
-            ),
-        }
+        self.workspace.panels(show)
     }
 
+    /// Hands `message` to the workspace, which drops a message of another kind.
     pub fn update(
         &mut self,
-        mut lend: Lend<'_>,
+        lend: Lend<'_>,
         message: WorkspaceMessage,
     ) -> iced::Task<WorkspaceMessage> {
-        match (&mut *self, message) {
-            (Self::Part(part), WorkspaceMessage::Part(message)) => {
-                Workspace::update(part, &mut lend.part(), message).map(WorkspaceMessage::Part)
-            }
-            (Self::Assembly(assembly), WorkspaceMessage::Assembly(message)) => {
-                Workspace::update(assembly, &mut lend.assembly(), message)
-                    .map(WorkspaceMessage::Assembly)
-            }
-            _ => iced::Task::none(),
-        }
+        self.workspace.update(lend, message)
     }
 
-    pub fn refresh(&mut self, mut lend: Lend<'_>) -> iced::Task<WorkspaceMessage> {
-        match self {
-            Self::Part(part) => {
-                Workspace::refresh(part, &mut lend.part()).map(WorkspaceMessage::Part)
-            }
-            Self::Assembly(assembly) => {
-                Workspace::refresh(assembly, &mut lend.assembly()).map(WorkspaceMessage::Assembly)
-            }
-        }
+    pub fn refresh(&mut self, lend: Lend<'_>) -> iced::Task<WorkspaceMessage> {
+        self.workspace.refresh(lend)
     }
 
+    #[must_use]
     pub fn shortcut(
         &self,
         show: Show<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage> {
-        match self {
-            Self::Part(part) => {
-                Workspace::shortcut(part, &show.part(), key, modifiers).map(WorkspaceMessage::Part)
-            }
-            Self::Assembly(assembly) => {
-                Workspace::shortcut(assembly, &show.assembly(), key, modifiers)
-                    .map(WorkspaceMessage::Assembly)
-            }
-        }
+        self.workspace.shortcut(show, key, modifiers)
     }
 
     pub fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
-        match self {
-            Self::Part(part) => {
-                Workspace::subscription(part, &show.part()).map(WorkspaceMessage::Part)
-            }
-            Self::Assembly(assembly) => {
-                Workspace::subscription(assembly, &show.assembly()).map(WorkspaceMessage::Assembly)
-            }
-        }
+        self.workspace.subscription(show)
     }
 
-    pub fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
-        match self {
-            Self::Part(part) => Workspace::undo(part, &mut lend.part(), redo),
-            Self::Assembly(assembly) => Workspace::undo(assembly, &mut lend.assembly(), redo),
-        }
+    pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
+        self.workspace.undo(lend, redo)
     }
 
-    pub fn escape(&mut self, mut lend: Lend<'_>) {
-        match self {
-            Self::Part(part) => Workspace::escape(part, &mut lend.part()),
-            Self::Assembly(assembly) => Workspace::escape(assembly, &mut lend.assembly()),
-        }
+    pub fn escape(&mut self, lend: Lend<'_>) {
+        self.workspace.escape(lend);
     }
 
     pub fn close_menu(&mut self) -> bool {
-        match self {
-            Self::Part(part) => Workspace::close_menu(part),
-            Self::Assembly(assembly) => Workspace::close_menu(assembly),
-        }
+        self.workspace.close_menu()
     }
 
-    pub fn enter(&mut self, mut lend: Lend<'_>) {
-        match self {
-            Self::Part(part) => Workspace::enter(part, &mut lend.part()),
-            Self::Assembly(assembly) => Workspace::enter(assembly, &mut lend.assembly()),
-        }
+    pub fn enter(&mut self, lend: Lend<'_>) {
+        self.workspace.enter(lend);
     }
 
-    pub fn leave(&mut self, mut lend: Lend<'_>) {
-        match self {
-            Self::Part(part) => Workspace::leave(part, &mut lend.part()),
-            Self::Assembly(assembly) => Workspace::leave(assembly, &mut lend.assembly()),
-        }
-    }
-
-    /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
-    pub fn has_draft(module: ModuleId, view: &ProjectView, data: DataId) -> bool {
-        match Kind::of(module) {
-            Some(Kind::Part) => PartWorkspace::has_draft(view, data),
-            Some(Kind::Assembly) => AssemblyWorkspace::has_draft(view, data),
-            None => false,
-        }
-    }
-
-    /// Whether `data` of `view` has an open draft the recovery file keeps.
-    pub fn data_has_draft(view: &ProjectView, data: DataId) -> bool {
-        view.module_of(data)
-            .is_some_and(|module| Self::has_draft(module, view, data))
-    }
-
-    /// The open draft of `data` for the recovery file, read without an open tab.
-    ///
-    /// # Errors
-    /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-    pub fn kept_draft(
-        module: ModuleId,
-        view: &ProjectView,
-        data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
-        match Kind::of(module) {
-            Some(Kind::Part) => PartWorkspace::kept_draft(view, data),
-            Some(Kind::Assembly) => AssemblyWorkspace::kept_draft(view, data),
-            None => Ok(None),
-        }
-    }
-
-    /// Reopens a draft that [`WorkspaceState::kept_draft`] kept.
-    ///
-    /// # Errors
-    /// Returns [`workspace::RestoreError`] when `data` is gone, its module has
-    /// no workspace, or `draft` does not decode.
-    pub fn restore_draft(
-        module: ModuleId,
-        view: &ProjectView,
-        data: DataId,
-        draft: serde_json::Value,
-        held: bool,
-        cb: &mut project::ChangeBuilder,
-    ) -> Result<(), workspace::RestoreError> {
-        match Kind::of(module) {
-            Some(Kind::Part) => PartWorkspace::restore_draft(view, data, draft, held, cb),
-            Some(Kind::Assembly) => AssemblyWorkspace::restore_draft(view, data, draft, held, cb),
-            None => Err(workspace::RestoreError::Gone),
-        }
+    pub fn leave(&mut self, lend: Lend<'_>) {
+        self.workspace.leave(lend);
     }
 
     #[cfg(debug_driver)]
     pub fn debug_message(
         &mut self,
-        mut lend: Lend<'_>,
+        lend: Lend<'_>,
         name: &str,
         arg: &str,
     ) -> Option<iced::Task<WorkspaceMessage>> {
-        match self {
-            Self::Part(part) => Workspace::debug_message(part, &mut lend.part(), name, arg)
-                .map(|task| task.map(WorkspaceMessage::Part)),
-            Self::Assembly(assembly) => {
-                Workspace::debug_message(assembly, &mut lend.assembly(), name, arg)
-                    .map(|task| task.map(WorkspaceMessage::Assembly))
-            }
-        }
+        self.workspace.debug_message(lend, name, arg)
     }
 
     #[cfg(debug_driver)]
+    #[must_use]
     pub fn debug_dump(&self, show: Show<'_>, command: &str) -> Vec<String> {
-        match self {
-            Self::Part(part) => Workspace::debug_dump(part, &show.part(), command),
-            Self::Assembly(assembly) => Workspace::debug_dump(assembly, &show.assembly(), command),
-        }
+        self.workspace.debug_dump(show, command)
     }
 }
 
@@ -444,8 +646,9 @@ fn map_panels<'a, M: 'a>(
 
 /// Pointer events of the workspaces, for events the debug driver replays.
 #[cfg(debug_driver)]
-pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
-    part::event(event, status).map(|m| Message::Workspace(WorkspaceMessage::Part(m)))
+pub(crate) fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    crate::part::event(event, status)
+        .map(|m| Message::Workspace(WorkspaceMessage::of::<PartWorkspace>(m)))
 }
 
 impl App {
@@ -467,8 +670,10 @@ impl App {
                 view: &mut self.project_view,
                 reg: &self.reg,
                 viewport: &mut tab.viewport,
-                part: &mut self.part_session,
-                assembly: &mut self.assembly_shared,
+                shared: &mut **self
+                    .shared
+                    .get_mut(&tab.workspace.kind().module())
+                    .expect("every kind of an open tab has its shared state"),
                 thumbnails: self.thumbnails.handles(),
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
@@ -510,8 +715,10 @@ impl App {
             view,
             reg: &self.reg,
             viewport: &tab.viewport,
-            part: &self.part_session,
-            assembly: &self.assembly_shared,
+            shared: &**self
+                .shared
+                .get(&tab.workspace.kind().module())
+                .expect("every kind of an open tab has its shared state"),
             thumbnails: self.thumbnails.handles(),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,

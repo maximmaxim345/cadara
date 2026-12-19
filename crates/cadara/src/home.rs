@@ -613,10 +613,9 @@ impl App {
         ) = (key, &self.home.menu)
         {
             let folder = folder.clone();
-            return self.update_home(HomeMessage::Explorer(E::NewDocument(
-                folder,
-                crate::workspaces::Kind::Part,
-            )));
+            if let Some(first) = crate::workspaces::kinds().iter().next() {
+                return self.update_home(HomeMessage::Explorer(E::NewDocument(folder, first)));
+            }
         }
         if self.home.draft.is_some() || self.home.menu.is_some() {
             return iced::Task::none();
@@ -912,7 +911,7 @@ impl App {
                 tab.path.clone_from(&to);
             }
         }
-        self.part_session.preview_guards.rename(from, &to);
+        self.preview_guards.rename(from, &to);
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(path, folder)| (if path == from { to.clone() } else { path }, folder))
@@ -1599,11 +1598,7 @@ impl App {
             ],
             MenuTarget::Collection(name) => collection_menu(name),
             MenuTarget::NewDocument(folder) => {
-                let [part, assembly] = new_document_items(folder, false);
-                vec![
-                    part.detail("One part, modeled step by step").highlighted(),
-                    assembly.detail("Parts placed and joined together"),
-                ]
+                new_document_menu(&crate::workspaces::kinds(), folder)
             }
             MenuTarget::Page => {
                 let here = match &self.home_view {
@@ -1613,7 +1608,7 @@ impl App {
                     } => project::FolderPath::Path(folder.clone()),
                     _ => project::FolderPath::Root,
                 };
-                let mut items = new_document_items(&here, true).to_vec();
+                let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
                     menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
@@ -1623,7 +1618,7 @@ impl App {
             MenuTarget::Item(Item::Folder(folder)) => {
                 let here = project::FolderPath::Path(folder.clone());
                 let item = Item::Folder(folder.clone());
-                let mut items = new_document_items(&here, true).to_vec();
+                let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
                     menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
@@ -1702,22 +1697,49 @@ fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
     ]
 }
 
-/// Entries creating a Part and an Assembly in `folder`, labelled `New part here` while `here`.
-fn new_document_items(folder: &project::FolderPath, here: bool) -> [icara::MenuItem<Message>; 2] {
-    use crate::workspaces::Kind;
-    [Kind::Part, Kind::Assembly].map(|kind| {
-        let label = if here {
-            format!("New {} here", kind.label().to_lowercase())
-        } else {
-            kind.label().to_string()
-        };
-        icara::menu_item(
-            label,
-            Some(Message::Home(HomeMessage::Explorer(
-                crate::explorer::ExplorerMessage::NewDocument(folder.clone(), kind),
-            ))),
-        )
-    })
+/// The New menu of `folder`: an entry creating a document of each of `kinds`, saying what it
+/// is, the first highlighted.
+fn new_document_menu(
+    kinds: &crate::workspaces::Kinds,
+    folder: &project::FolderPath,
+) -> Vec<icara::MenuItem<Message>> {
+    new_document_items(kinds, folder, false)
+        .into_iter()
+        .zip(kinds.iter())
+        .enumerate()
+        .map(|(index, (item, kind))| {
+            let item = item.detail(kind.detail());
+            if index == 0 {
+                item.highlighted()
+            } else {
+                item
+            }
+        })
+        .collect()
+}
+
+/// Entries creating a document of each of `kinds` in `folder`, labelled `New part here` while `here`.
+fn new_document_items(
+    kinds: &crate::workspaces::Kinds,
+    folder: &project::FolderPath,
+    here: bool,
+) -> Vec<icara::MenuItem<Message>> {
+    kinds
+        .iter()
+        .map(|kind| {
+            let label = if here {
+                format!("New {} here", kind.label().to_lowercase())
+            } else {
+                kind.label().to_string()
+            };
+            icara::menu_item(
+                label,
+                Some(Message::Home(HomeMessage::Explorer(
+                    crate::explorer::ExplorerMessage::NewDocument(folder.clone(), kind),
+                ))),
+            )
+        })
+        .collect()
 }
 
 const fn draft_input(text: String) -> Message {

@@ -21,7 +21,7 @@ use cadara_lib::ui::files::{
 };
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
-use model_cache::{ModelCache, Shown};
+use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -442,7 +442,7 @@ fn rebuild(table: &mut Table, name: &str, loaded: &Loaded, data: DataId) {
         let samples: Vec<Duration> = (0..5)
             .map(|round| {
                 let change = edit.at(round);
-                let cache = ModelCache::new();
+                let cache = ModelCache::new(modules::kinds());
                 let (view, commit) = time(|| {
                     let view = project.create_view(&reg).expect("the project replays");
                     let mut cb = ChangeBuilder::from(&view);
@@ -580,7 +580,7 @@ impl Scene {
     fn new(project: Project, data: DataId) -> Self {
         let reg = modules::registry();
         let view = Arc::new(project.create_view(&reg).expect("the project replays"));
-        let cache = Arc::new(ModelCache::new());
+        let cache = Arc::new(ModelCache::new(modules::kinds()));
         let mut viewport = viewport::Viewport::new(view);
         viewport
             .pipeline
@@ -1537,7 +1537,10 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
         eprintln!("{name}: no assembly");
         return;
     };
-    let Some(Shown::Assembly(built)) = ModelCache::new().shown(&loaded.view, data) else {
+    let Some(built) = ModelCache::new(modules::kinds())
+        .shown(&loaded.view, data)
+        .and_then(|shown| shown.output::<assembly_module::build::BuiltAssembly>())
+    else {
         eprintln!("{name}: the assembly does not build");
         return;
     };
@@ -1582,7 +1585,7 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
             scene.redraw();
         }
     }
-    let split = ModelCache::new();
+    let split = ModelCache::new(modules::kinds());
     let _ = split.shown(&scene.viewport.project_view, data);
     let (mut commits, mut frames, mut builds, mut meshes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());

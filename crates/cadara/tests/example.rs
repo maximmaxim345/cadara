@@ -3,7 +3,7 @@
 use cadara_lib::ui::example::{add_to_fresh, PROJECT, PROJECT_LOG};
 use cadara_lib::ui::files::deserialize_project;
 use cadara_lib::ui::library::{log_path, scan, Listing};
-use model_cache::{ModelCache, Shown};
+use model_cache::ModelCache;
 use project::ProjectSource;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -55,7 +55,7 @@ fn the_bundled_example_builds_without_errors_or_warnings() {
     let reg = modules::registry();
     let project = deserialize_project(PROJECT_LOG, &reg).unwrap();
     let view = Arc::new(project.create_view(&reg).unwrap());
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let mut names = Vec::new();
     for document in view.documents() {
         names.push(document.name().into_owned());
@@ -73,7 +73,7 @@ fn the_bundled_example_builds_without_errors_or_warnings() {
             document.name(),
             model.warnings
         );
-        if let Shown::Assembly(assembly) = &shown {
+        if let Some(assembly) = shown.output::<assembly_module::build::BuiltAssembly>() {
             assert!(
                 assembly.instance_errors.is_empty(),
                 "{:?}",

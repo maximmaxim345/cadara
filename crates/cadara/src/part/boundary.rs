@@ -328,6 +328,24 @@ impl PartWorkspace {
     }
 }
 
+impl crate::workspaces::KindWorkspace for PartWorkspace {
+    type Module = ModelingModule;
+    const LABEL: &'static str = "Part";
+    const DETAIL: &'static str = "One part, modeled step by step";
+    const ICON: icara::Icon = icara::Icon::Part;
+
+    fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
+        Self::new(data, cache)
+    }
+
+    fn shared(
+        library: &crate::ui::library::LibraryState,
+        guards: &crate::ui::recovery::PreviewGuards,
+    ) -> PartSession {
+        PartSession::new(library, guards.clone())
+    }
+}
+
 impl Workspace for PartWorkspace {
     type Message = Message;
     type Shared = PartSession;

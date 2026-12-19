@@ -64,10 +64,13 @@ pub fn model_cache() -> Option<Arc<ModelCache>> {
     SCRIPT_URL.with(Option::is_some).then(|| {
         let worker = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
         Arc::new_cyclic(|cache| {
-            ModelCache::remote(Arc::new(WorkerRemote {
-                worker,
-                cache: Weak::clone(cache),
-            }))
+            ModelCache::remote(
+                modules::kinds(),
+                Arc::new(WorkerRemote {
+                    worker,
+                    cache: Weak::clone(cache),
+                }),
+            )
         })
     })
 }
@@ -293,8 +296,12 @@ pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
     SERVING.set(id);
     REPLICA.with(|replica| {
         let mut replica = replica.borrow_mut();
-        let (replica, reg) =
-            replica.get_or_insert_with(|| (Replica::new().reporting(report), modules::registry()));
+        let (replica, reg) = replica.get_or_insert_with(|| {
+            (
+                Replica::new(modules::kinds()).reporting(report),
+                modules::registry(),
+            )
+        });
         replica
             .serve(request, reg)
             .map_err(|e| JsError::new(&e.to_string()))

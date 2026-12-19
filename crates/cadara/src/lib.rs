@@ -50,7 +50,7 @@ mod view_frame;
 mod web;
 #[cfg(target_arch = "wasm32")]
 mod worker;
-mod workspaces;
+pub mod workspaces;
 
 use keys::app_event;
 
@@ -60,10 +60,10 @@ struct App {
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
-    /// The part workspace's state shared by all its tabs.
-    part_session: part::PartSession,
-    /// The assembly workspace's state shared by all its tabs.
-    assembly_shared: assembly::Shared,
+    /// What the tabs of each kind share, by the kind's module.
+    shared: std::collections::HashMap<project::ModuleId, Box<dyn std::any::Any>>,
+    /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the workspaces.
+    preview_guards: ui::recovery::PreviewGuards,
     /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// What pixel scrolls come from, for every tab.
@@ -252,12 +252,8 @@ impl App {
             project_view,
             model_cache,
             reg,
-            part_session: part::PartSession::new(&library_state, preview_guards.clone()),
-            assembly_shared: assembly::Shared {
-                joint_intro_dismissed: library_state.joint_intro_dismissed,
-                preview_guards,
-                ..assembly::Shared::default()
-            },
+            shared: workspaces::kinds().shared(&library_state, &preview_guards),
+            preview_guards,
             menu_submenu: None,
             scroll_input: library_state.scroll_input,
             touchpad_seen: false,

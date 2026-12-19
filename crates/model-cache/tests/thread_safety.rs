@@ -1,4 +1,4 @@
-use model_cache::{ModelCache, Shown};
+use model_cache::{Kinds, ModelCache, Shown};
 
 #[test]
 fn test_send_sync() {
@@ -6,4 +6,5 @@ fn test_send_sync() {
 
     assert_send_sync::<ModelCache>();
     assert_send_sync::<Shown>();
+    assert_send_sync::<Kinds>();
 }

@@ -108,7 +108,9 @@ pub fn assembly_product(
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Result<Product, ExportError> {
-    let model_cache::Shown::Assembly(built) = landed(cache.shown_soon(view, data))? else {
+    let Some(built) =
+        landed(cache.shown_soon(view, data))?.output::<assembly_module::build::BuiltAssembly>()
+    else {
         return Err(ExportError::Empty);
     };
     let assembly = view

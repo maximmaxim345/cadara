@@ -1,8 +1,8 @@
 //! The reads a build makes, kept to repeat them on a caller's tracked view.
 
+use crate::Kinds;
 use assembly_module::references::insertable;
 use assembly_module::AssemblyModule;
-use modeling_module::ModelingModule;
 use project::{AttachmentId, DataId, TrackedProjectView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -22,20 +22,16 @@ pub enum Read {
 
 impl Read {
     /// Makes this read on `view`, so its recorder holds it.
-    pub fn repeat(self, view: &TrackedProjectView) {
+    pub fn repeat(self, view: &TrackedProjectView, kinds: &Kinds) {
         match self {
             Self::Data(data) => {
-                if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-                    let _ = part.persistent();
-                } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
-                    let _ = assembly.persistent();
+                if let Some(kind) = view.module_of(data).and_then(|module| kinds.of(module)) {
+                    kind.read(view, data, false);
                 }
             }
             Self::Session(data) => {
-                if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-                    let _ = part.session_data();
-                } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
-                    let _ = assembly.session_data();
+                if let Some(kind) = view.module_of(data).and_then(|module| kinds.of(module)) {
+                    kind.read(view, data, true);
                 }
             }
             Self::Attachment(id) => {

@@ -440,7 +440,7 @@ fn assert_sent_unchanged(name: &str, mesh: &RichMesh) {
 
 fn record_of(file: &str, assemblies_only: bool) -> (Value, Value) {
     let view = open(file);
-    let cache = ModelCache::new();
+    let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let (mut exact, mut meshed) = (Vec::new(), Vec::new());

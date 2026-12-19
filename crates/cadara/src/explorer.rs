@@ -2,11 +2,10 @@
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
 use crate::ui::library::name_order;
-use crate::workspaces::{Kind, WorkspaceState};
+use crate::workspaces::{Kind, PART};
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
-use modeling_module::ModelingModule;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
 
@@ -153,13 +152,10 @@ impl App {
             Item::Folder(folder) => (icara::Icon::Folder, folder.get_name().into_owned()),
             Item::Document(id) => {
                 let document = view.open_document(*id)?;
-                let kind = document.kind().and_then(Kind::of).unwrap_or(Kind::Part);
+                let kind = document.kind().and_then(Kind::of).unwrap_or(PART);
                 (kind.icon(), document.name().into_owned())
             }
-            Item::Part(data) => (
-                Kind::Part.icon(),
-                crate::assembly::inline_host(view, *data)?.1,
-            ),
+            Item::Part(data) => (PART.icon(), crate::assembly::inline_host(view, *data)?.1),
         };
         let refusal = self.landing().and_then(|(_, source)| source.err());
         Some(icara::explorer::drag_ghost(
@@ -352,10 +348,7 @@ impl App {
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
             let at = DocPath::in_folder(folder, &name)?;
-            created = Some(match kind {
-                Kind::Part => view.create_document::<ModelingModule>(cb, at).id,
-                Kind::Assembly => view.create_document::<AssemblyModule>(cb, at).id,
-            });
+            created = Some(kind.create(view, cb, at).0);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -561,7 +554,7 @@ impl App {
         {
             self.close_tab(index);
         }
-        self.part_session.preview_guards.forget(path, part);
+        self.preview_guards.forget(path, part);
         let host = self
             .project_view_of(path)
             .and_then(|view| crate::assembly::inline_host(view, part));
@@ -603,7 +596,7 @@ impl App {
                 continue;
             };
             for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
-                self.part_session.preview_guards.forget(path, data.id);
+                self.preview_guards.forget(path, data.id);
             }
         }
         let _ = self.edit_project(path, None, |view, cb| {
@@ -811,18 +804,15 @@ impl App {
         }
         let listing: iced::Element<'_, Message> =
             if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
-                iced::widget::container(icara::empty_state(
+                iced::widget::container(icara::empty_state_with(
                     "This project has no documents yet. Start with a part.",
-                    [
-                        (
-                            "New part",
-                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Part)),
-                        ),
-                        (
-                            "New assembly",
-                            explorer(ExplorerMessage::NewDocument(root.clone(), Kind::Assembly)),
-                        ),
-                    ],
+                    crate::workspaces::kinds().iter().map(|kind| {
+                        icara::pill_button(
+                            format!("New {}", kind.label().to_lowercase()),
+                            Some(explorer(ExplorerMessage::NewDocument(root.clone(), kind))),
+                        )
+                        .into()
+                    }),
                 ))
                 .padding([60, 0])
                 .center_x(iced::Length::Fill)
@@ -1074,21 +1064,17 @@ impl Tree<'_> {
         landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Part(part.data);
-        let kept = WorkspaceState::data_has_draft(self.view, part.data);
-        let name = iced::widget::row![icara::icon(
-            Kind::Part.icon(),
-            KIND_GLYPH_SIZE,
-            icara::theme::INK
-        )]
-        .push(kept_mark(kept))
-        .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
+        let kept = crate::workspaces::kinds().has_draft(self.view, part.data);
+        let name = iced::widget::row![icara::icon(PART.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
+            .push(kept_mark(kept))
+            .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
+            .spacing(8)
+            .align_y(iced::Alignment::Center);
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
                 self.app.thumbnails.handle(part.data).as_ref(),
-                Kind::Part.icon(),
+                PART.icon(),
                 64.0,
                 40.0,
             )),
@@ -1243,7 +1229,7 @@ impl Tree<'_> {
         let kept = self
             .view
             .open_document(id)
-            .is_some_and(|d| WorkspaceState::data_has_draft(self.view, d.primary()));
+            .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
         let name = name.to_string();
         let name = match kind {
             Some(kind) => {

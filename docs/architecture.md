@@ -51,7 +51,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
-| `modules` | `registry()`: every module a project may hold data of, registered once |
+| `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
@@ -90,6 +90,7 @@ flowchart TD
     workspace --> viewport
     workspace --> icara
     workspace --> project
+    modules --> model-cache
     modules --> assembly-module
     modules --> modeling-module
     modules --> project
@@ -620,7 +621,17 @@ whose sources are gone and keeps at most 1000. Specs: `docs/specs/assembly.md`,
 ### 3.5 Model cache (`crates/model-cache`)
 
 `ModelCache` (`src/lib.rs`) is one per open project, shared by its tabs,
-instances, thumbnails and export. Three builds per data: `Built` (to the
+instances, thumbnails and export. It builds each data through the `Kind`
+registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`) and
+`AssemblyKind` (`src/assembly.rs`), listed once in `modules::kinds`
+(`crates/modules/src/lib.rs`) and passed to every constructor
+(`ModelCache::new`, `in_background`, `remote`, `Replica::new`). A kind
+builds through `KindBuild` (the view, the session or not, the inputs and
+`prepare`), says when the session changes what it shows, records what a
+build reads, gives the model that stands in for a first build, and writes
+and reads its build for the web worker. A `Shown` is the model plus what
+the kind built beside it, `BuiltAssembly` for an assembly, read with
+`Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
 `Overridden` for a part placed with parameter overrides, keyed by an id
@@ -835,11 +846,19 @@ of the floating panels, and a request list for the shell (`Request`:
 open a tab, show a file error, render thumbnails, a notice). Spec:
 `docs/specs/document-kinds.md` section 4.
 
-**Dispatch.** The shell does not hold trait objects. `WorkspaceState`
-(`crates/cadara/src/workspaces.rs`) is an enum of `PartWorkspace` and
-`AssemblyWorkspace`, chosen by `Kind::of` from the data's module, and
-`App` holds the shared state of each kind (`part_session`,
-`assembly_shared`).
+**Dispatch.** A workspace registers as the kind of its module through
+`KindWorkspace` (`crates/cadara/src/workspaces.rs`: its module, label,
+detail, icon, how a tab opens it and its `Shared` state), implemented in
+`part/boundary.rs` and `assembly/boundary.rs`. `Kind::of_workspace` turns
+it into a `Kind` (`PART`, `ASSEMBLY`), and `workspaces::kinds` is the
+one list of the app's, which `Kind::of` reads too. `WorkspaceState` holds
+a tab's `Kind` and its workspace as a `Box<dyn Dispatch>`, which calls the
+`Workspace` trait with messages erased to `WorkspaceMessage` (made by
+`WorkspaceMessage::of::<W>`) and the shared state lent as `dyn Any`, so a
+message of another kind goes nowhere, logged in debug builds. `App` holds one shared state per
+kind (`App::shared`, by module), so tabs of a kind share it. Drafts for
+the recovery file of a data without an open tab go through
+`Kinds::has_draft`, `kept_draft` and `restore_draft`.
 
 **Part workspace** (`crates/cadara/src/part.rs`, `crates/cadara/src/part/`).
 `PartWorkspace` is one struct implemented across most files of `part/`.
@@ -947,6 +966,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   touch density, and draws a frame of the tab on screen after each
   message. Touch density is process wide, so its tests run one at a time
   (`touch_density.rs`).
+  `WorkspaceHarness` takes its modules and kinds as `harness::Kinds` (the
+  app's by default), so `crates/cadara/tests/third_kind.rs` runs a kind
+  only that test knows through `create`, `create_tab`, `show_tab_of`,
+  `send`, `key`, `save`, `load_with` and `thumbnail`.
 
 ### 3.10 `icara` (`crates/icara`)
 
@@ -1373,12 +1396,18 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     kind of number, each tied to its draft's undo (`NumberEdit` in `part/value_box.rs`,
     `PatternEdit` in `part/sketch_patterns.rs`,
     `AssemblyWorkspace::offset_box`).
-11. **The shell's structure.** (maintainer) The shell knows both
-    workspaces by name: `WorkspaceState` and `Kind` (`workspaces.rs`),
-    `App::part_session` and `App::assembly_shared`, and Part or Assembly
-    named in many shell files (`explorer.rs`, `thumbnails.rs` among them).
-    The `Workspace` trait is the boundary for calls, not for construction
-    or shared state. And the project on screen lives in `App` fields, with
+11. **The shell's structure.** (maintainer) Each kind registers once per
+    side (`modules::kinds` for the model cache, `workspaces::kinds` for the
+    shell, section 3.8), but shell files still name Part or Assembly where
+    a feature belongs to one of them: inline parts (`explorer.rs`,
+    `thumbnails.rs`), STEP import, export, the title, dropping a part into
+    an assembly (`place_drop.rs`), `analysis/section.rs` (`UserSections`)
+    and the debug driver's pointer events, sent to every tab as Part
+    messages (`workspaces::event`). `KindWorkspace` lives in `cadara` and
+    its `shared` takes `LibraryState` and `PreviewGuards` of `cadara::ui`,
+    so moving the workspaces into crates of their own (plan step 11) first
+    moves the trait into `crates/workspace` with a start argument of its
+    own. And the project on screen lives in `App` fields, with
     another one swapped in from `open_projects` by `std::mem::replace`
     (`tabs.rs`, `activate_project`), so every shell path must know which
     set it reads (`project_io.rs` `rescan` handles both).
@@ -1440,7 +1469,9 @@ Decided on 2026-12-06.
   `modeling-module`, and the Part and Assembly workspaces move out of the `cadara` crate into crates of
   their own (debts 2 and 11).
 - **Workspace dispatch** keeps the closed enum while there are two kinds
-  (debt 11).
+  (debt 11). Replaced by plan decision 8 (accepted 2026-12-13): one
+  registration per kind on each side, with a test-only third kind
+  (section 3.8).
 - **`CLAUDE.md`.** Interaction behavior lives in `docs/specs/`, and
   `CLAUDE.md` keeps rules, commands and pointers.
 
@@ -1600,9 +1631,8 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 **Extension point.** The `Module` and `DataSection` traits
 (`crates/module/src/lib.rs`), `DataReferences`
 (`crates/project/src/references.rs`) when its data places other data, and
-a variant of `Kind` (`crates/cadara/src/workspaces.rs`). The model cache
-and the shell hold the kinds in closed enums (debt 11 and "Workspace
-dispatch" in section 6), so a new kind edits each of them.
+a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
+`KindWorkspace` (`crates/cadara/src/workspaces.rs`, section 7.4).
 
 **Files.**
 
@@ -1622,16 +1652,15 @@ dispatch" in section 6), so a new kind edits each of them.
   the tests and benches that open projects of every kind use. Many
   other tests build a registry of their own for the one module they
   test.
-- `crates/model-cache/src/lib.rs`: `Shown`, `build_data` and the session
-  helpers (`shown_session`, `plain_session`), `background.rs` (`empty`),
-  `reads.rs`, and `remote.rs` (`WrittenShown`) for the web worker.
-- `crates/cadara/src/workspaces.rs`: `Kind` (`of`, `label`, `icon`), and
-  `WorkspaceState` with its workspace (section 7.4).
-- The shell files that name kinds: `explorer.rs` (`new_document`),
-  `home.rs` (`new_document_items`), `thumbnails.rs` (`unbuilt`,
-  `refresh_missing_thumbnails_in`), `title.rs`, `place_drop.rs`,
-  `export.rs`, `analysis/section.rs` (`UserSections`) and
-  `debug_commands.rs`.
+- Its `model_cache::Kind` in `crates/model-cache/src/<name>.rs`, as
+  `part.rs` and `assembly.rs` are, added to `modules::kinds`. What it builds
+  beside the model goes into `Shown::with`, and `write` and
+  `read_written` carry it to the page from the web worker.
+- Its `Kind` in `workspaces::kinds` (section 7.4), which puts it into the
+  New menus and the empty state of the Projects page and the recovery file.
+- Shell files that name a kind for a feature of its own (debt 11), when
+  the new kind takes part: `export.rs`, `place_drop.rs` and
+  `analysis/section.rs` (`UserSections`).
 
 **Tests.**
 
@@ -1641,7 +1670,8 @@ dispatch" in section 6), so a new kind edits each of them.
   lines of its own.
 - A baseline project of the new kind for `crates/cadara/tests/baselines.rs`
   and `crates/replay-check/tests/replay.rs`.
-- `crates/model-cache/tests/remote.rs` for the worker encoding.
+- `crates/model-cache/tests/remote.rs` for the worker encoding, and
+  `crates/cadara/tests/third_kind.rs` for how a kind runs through the app.
 - A `tests/thread_safety.rs` in the new crate when its types cross threads.
 
 **Rules.**
@@ -1658,21 +1688,18 @@ dispatch" in section 6), so a new kind edits each of them.
 
 **Extension point.** The `Workspace` trait (`crates/workspace/src/lib.rs`)
 with `Context`, `ViewContext` and `Request` (`context.rs`) and `Panels`,
-`Dialog` and `History` (`panels.rs`). The shell dispatches through the
-closed enum `WorkspaceState`, not through trait objects (section 3.8).
+`Dialog` and `History` (`panels.rs`), and `KindWorkspace`
+(`crates/cadara/src/workspaces.rs`), through which the shell opens it and
+makes its shared state (section 3.8).
 
 **Files.**
 
 - The workspace in `crates/cadara/src/<name>.rs` and
   `crates/cadara/src/<name>/`, as `part.rs` and `assembly.rs` are, with the
   trait implemented in `part/boundary.rs` and `assembly/boundary.rs`.
-- `crates/cadara/src/workspaces.rs`: a variant of `WorkspaceState` and
-  `WorkspaceMessage`, each dispatch method of `WorkspaceState`, `Kind::of`
-  for the module it edits, and its shared state in `Lend` and `Show`
-  (what the shell lends the workspace on screen while it handles a message
-  and while it draws).
-- `crates/cadara/src/lib.rs`: the field of `App` holding its shared state,
-  beside `part_session` and `assembly_shared`.
+- `crates/cadara/src/workspaces.rs`: its `Kind`
+  (`Kind::of_workspace`) in `APP_KINDS`. Shell code sends it a message
+  with `WorkspaceMessage::of::<W>`.
 - The plugins `viewport_plugins` returns. `ModelingViewportPlugin`
   (`crates/modeling-workspace/src/viewport.rs`) serves both workspaces
   today, and a workspace using it takes every `ViewRequest` kind its tools
@@ -1680,8 +1707,9 @@ closed enum `WorkspaceState`, not through trait objects (section 3.8).
 - `debug_message` and `debug_dump` for the debug driver, documented in
   `docs/debug-driver.md`.
 
-**Tests.** `WorkspaceHarness` opens only a Part or an Assembly, so a new
-workspace is checked with the debug driver and screenshots. Logic that
+**Tests.** `WorkspaceHarness::create` opens a document of any kind of the
+`harness::Kinds` it is given, as `crates/cadara/tests/third_kind.rs` does.
+What it draws is checked with the debug driver and screenshots. Logic that
 needs no UI goes into its module crate and is tested there.
 
 **Rules.**
