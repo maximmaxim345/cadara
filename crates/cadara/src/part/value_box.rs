@@ -142,10 +142,12 @@ impl PartWorkspace {
         covers: &[(glam::Vec2, glam::Vec2)],
     ) -> Option<glam::Vec2> {
         let bounds = cx.viewport.bounds();
-        let (tip, direction) =
-            shown
-                .handle
-                .tip_on_screen(shown.value, &state.view.camera, local(bounds))?;
+        let camera = &state.view.camera;
+        // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
+        let (tip, direction) = shown
+            .handle
+            .tip_on_screen(shown.value, camera, local(bounds))
+            .or_else(|| shown.handle.tip_on_screen(0.0, camera, local(bounds)))?;
         let (low, high) =
             crate::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
@@ -405,6 +407,30 @@ impl PartWorkspace {
             self.update_number_text(cx, Field::Step(edit.number), edit.original);
         }
         self.params.typing = None;
+    }
+
+    /// Text `number` refuses applies nothing, so the draft drops what the typing into `number` applied.
+    pub(crate) fn put_back_typed_number(&mut self, cx: &mut Cx<'_>, number: Number) {
+        let Some(history) = self
+            .number_edit
+            .as_ref()
+            .filter(|edit| edit.number == number)
+            .map(|edit| edit.history)
+        else {
+            return;
+        };
+        let typed_steps =
+            Self::draft(&cx.read()).map_or(0, |d| d.history.len().saturating_sub(history));
+        // A typing that shares its undo step with another change keeps it, since a revert would drop that change too.
+        if typed_steps == 1
+            && self.dialog.batch.current() == Some(crate::part::draft::DraftBatch::Number(number))
+        {
+            Self::commit_session(
+                cx,
+                modeling_module::session_data::SessionChange::RevertDraft(history),
+            );
+            self.dialog.batch.end();
+        }
     }
 
     /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.

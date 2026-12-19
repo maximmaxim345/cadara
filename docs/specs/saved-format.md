@@ -354,12 +354,19 @@ deterministic across native and wasm. No format change.
   time, and the camera of the shown document like closing the window does.
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
-  triggers before the browser goes on, and the browser commits them after
-  the page is gone. Verified in Chromium for a tab closed 50 ms after a
-  change. Not guaranteed: a browser or system that ends the process
-  outright, browsers that drop transactions still open when a page
-  unloads, and a tab closed while an imported image or STEP file is still
-  being stored, whose writes wait for it.
+  triggers before the browser goes on, and committed at once
+  (`IDBTransaction.commit`), so the browser keeps them after the page is
+  gone. Seen in headless Chromium for a reload, a closed tab and a link,
+  each 13 to 31 ms after accepting a step, before autosave wrote it. Not
+  guaranteed: WebKit (the engine of Safari and every browser on iPhone and
+  iPad), which drops them when the page unloads (seen in
+  Playwright's WebKit on macOS for the same three, not checked in Safari
+  or on iPhone and iPad), so there only what autosave wrote before stays;
+  a browser or system that ends the process outright; and a tab closed
+  while an imported image or STEP file is still being stored, whose writes
+  wait for it. A page that only hides (another tab, another app, a locked
+  phone) stays alive while the writes land: seen with a synthetic hide in
+  headless Chromium and WebKit, not checked on a real phone.
 
 ## 11. What the compatibility promise covers
 
