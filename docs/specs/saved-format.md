@@ -80,10 +80,25 @@ Builds on: the CRDT log of the `project` crate, attachments
   on a change needs a migration and a bump (section 11).
 - A module's version is `Module::version() -> u32`, kept in the
   `ModuleRegistry`. It bumps for any change to the serialized form of its
-  `PersistentData::Args`, `PersistentUserData::Args` or `Draft` (additions
-  too, so the sync handshake catches them) and for any change to what stored
-  args mean when applied. Session and shared args are never stored, they
-  only matter to the handshake.
+  `PersistentData::Args`, `PersistentUserData::Args` or `Draft` and for any
+  change to what stored args mean when applied. Additions bump it too: a
+  new field with a default or a new variant raises the version without a
+  migration step, so a build that does not know the addition refuses the
+  file instead of dropping what it does not know and saving the file
+  without it, and the sync handshake catches it. Session and shared args
+  are never stored, they only matter to the handshake.
+- Module versions so far, the same for both modules:
+  - 1: the user test build of 2026-11-30 (8a68e48ac).
+  - 2: everything added after it up to 2026-12-20 (the Combine and Coil
+    steps and their names, twin names, Datum planes at an angle and
+    midway, hole tips, sketch points, edge references and extents up to a
+    datum plane, regular polygons, sketch fillets, offsets and the Equal
+    distance constraint, sweep chains, guides, twist, taper and
+    orientation, loft centerlines, revolve extents, taken over region
+    keys, parameters, expressions and overrides in assemblies, joint
+    limits and cylinder end snaps, the flags of section 11, the saved
+    view's `window` and `face_view`, the assembly draft's
+    `parameters_only`). Version 1 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -488,7 +503,9 @@ Making a change:
 
 - Additive: a new field with `#[serde(default)]` or as an `Option`, or a
   new enum variant, where the default keeps old changes applying as
-  before. Renaming or removing a field or a variant breaks old files.
+  before. It raises the module's `Module::version()` (`FORMAT_VERSION`
+  for the container, section 2) without a migration step. Renaming or
+  removing a field or a variant breaks old files.
 - Anything else comes with a migration (section 3): a container change
   (prefix, compression, body, `LogEntry`, `LogPayload`, `Change`) bumps
   `FORMAT_VERSION` in `crates/project/src/format.rs` and adds its step to

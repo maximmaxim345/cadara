@@ -1807,7 +1807,8 @@ Decided on 2026-12-06.
   a `Result` call in `occara` (`Vertex::point`) and the panicking stubs of
   `wasm-libc` (debt 5).
 - **Migration.** An additive change with a default stays the rule for
-  simple changes, and a change of meaning takes a migration. The
+  simple changes and raises the module or format version without a
+  migration step, and a change of meaning takes a migration. The
   migration pipeline (`FORMAT_STEPS` and the `Module::migrate_*` hooks,
   `docs/specs/saved-format.md` section 3) is built and holds no step yet
   (debt 6).
