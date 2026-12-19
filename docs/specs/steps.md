@@ -158,6 +158,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- Inward walls the kernel's default refuses, as of a cone or of sides that
+  are one arc and one line, are tried with sharp joins and then with every
+  face intersected, and such a result counts only when every kept face got
+  its inner wall. A Thickness handle drag tries only the default until its
+  release, so a body only the other joins hollow shows the shell's error
+  while the handle is held.
 
 ## Bodies that overlap each other
 

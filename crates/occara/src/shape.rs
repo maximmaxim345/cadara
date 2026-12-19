@@ -1299,6 +1299,18 @@ impl ShellBuilder {
         self
     }
 
+    /// Intersects every offset face with every other, not only with its neighbors.
+    pub fn intersect_all(&mut self, intersect_all: bool) -> &mut Self {
+        ffi::ShellBuilder_set_intersect_all(self.0.pin_mut(), intersect_all);
+        self
+    }
+
+    /// Joins offset faces where they part by extending them to a sharp edge instead of by an arc.
+    pub fn sharp_joins(&mut self, sharp_joins: bool) -> &mut Self {
+        ffi::ShellBuilder_set_sharp_joins(self.0.pin_mut(), sharp_joins);
+        self
+    }
+
     /// # Errors
     /// Returns [`ShellError`] when OCCT cannot hollow the solid.
     pub fn build(&mut self) -> Result<Shape, ShellError> {

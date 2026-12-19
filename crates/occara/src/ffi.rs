@@ -511,6 +511,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShellBuilder_set_tolerance(shell_builder: Pin<&mut ShellBuilder>, tolerance: f64);
         #[namespace = "occara::shape"]
+        fn ShellBuilder_set_intersect_all(
+            shell_builder: Pin<&mut ShellBuilder>,
+            intersect_all: bool,
+        );
+        #[namespace = "occara::shape"]
+        fn ShellBuilder_set_sharp_joins(shell_builder: Pin<&mut ShellBuilder>, sharp_joins: bool);
+        #[namespace = "occara::shape"]
         fn ShellBuilder_build(shell_builder: Pin<&mut ShellBuilder>) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_modified(
