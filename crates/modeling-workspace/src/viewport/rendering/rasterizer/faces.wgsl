@@ -3,16 +3,23 @@ struct FaceVertexOutput {
     @location(0) world_position: vec3<f32>,
     // The body of the face, a whole number every vertex of a face shares.
     @location(1) @interpolate(flat, either) body: u32,
+    @location(2) normal: vec3<f32>,
 }
 
-// `vs_main` with the body each face belongs to, which picks the hatch of its cap.
+// `vs_main` with the body each face belongs to, which picks the hatch of its cap, and its shading normal.
 @vertex
-fn vs_face(vertex: Vertex, @location(1) body: u32) -> FaceVertexOutput {
+fn vs_face(vertex: Vertex, @location(1) body: u32, @location(2) normal: u32) -> FaceVertexOutput {
     var out: FaceVertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
     out.world_position = vertex.pos;
     out.body = body;
+    out.normal = unpack_normal(normal);
     return out;
+}
+
+// The shading normal on the side of the face in view, the triangle's own normal `facet` where the vertices' normals vanish or face away.
+fn surface_normal(in: FaceVertexOutput, front: bool, facet: vec3<f32>) -> vec3<f32> {
+    return shading_normal(select(-in.normal, in.normal, front), facet);
 }
 
 // Where the ray from `world` toward the camera first leaves through a cut, which shows the inner side there.
@@ -141,10 +148,7 @@ fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutp
 }
 
 fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
-    // Calculate the normal using dpdx and dpdy on the world position
-    let dx = dpdx(in.world_position);
-    let dy = dpdy(in.world_position);
-    let normal = normalize(cross(dy, dx));
+    let facet = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
     var cap = CapHit(in.world_position, 0u, false);
     var slope = 0.0;
     var cap_depth = 0.0;
@@ -174,7 +178,7 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
         let z = in.clip_position.z;
         // A kept face lying on this inner side, as where two bodies touch, hides it only when clearly in front.
         let axes = vec3<u32>(kept.y, kept.y >> 10u, kept.y >> 20u) & vec3<u32>(1023u);
-        let touching = dot(vec3<f32>(axes) / 511.5 - 1.0, normal) > 0.98;
+        let touching = dot(vec3<f32>(axes) / 511.5 - 1.0, facet) > 0.98;
         if hidden_at > z - select(0.0, max(slope, 2.0 * LINE_DEPTH_OFFSET * z), touching) {
             // Ahead of the kept face behind it and the overlays biased onto it, so also short of the far plane.
             out.depth = min(cap_depth + CAP_DEPTH_SLOPES * cap_slope, hidden_at * (1.0 - 2.0 * LINE_DEPTH_OFFSET));
@@ -189,7 +193,7 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
 
     // Blue-gray metal with a fixed-direction diffuse term, per the mockups.
     let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
-    let diffuse = 0.45 + 0.55 * max(dot(normal, light), 0.0);
+    let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
     let base = vec3<f32>(0.72, 0.76, 0.88);
 
     out.color = vec4<f32>(base * diffuse, 1.0);

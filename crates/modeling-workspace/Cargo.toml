@@ -13,7 +13,7 @@ publish = false
 
 [features]
 # Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
-debug-driver = []
+debug-driver = ["viewport/debug-driver"]
 
 [dependencies]
 workspace.workspace = true

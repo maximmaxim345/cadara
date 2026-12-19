@@ -11,6 +11,7 @@ use crate::tool_search::ToolSearchMessage;
 use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_module::operation::sketch::Point2D;
+use modeling_workspace::viewport::appearance::RenderStatus;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -20,21 +21,42 @@ const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long `wait` waits without a limit of its own.
 const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long `line` may wait for builds and whether it also waits for the camera, `None` for lines that run at once.
-fn line_wait(line: &str) -> Option<(std::time::Duration, bool)> {
+/// What a line waits for before it runs.
+#[derive(Clone, Copy)]
+struct LineWait {
+    /// How long it waits at most.
+    limit: std::time::Duration,
+    /// Whether it also waits for the camera to stand still.
+    camera: bool,
+    /// Whether it also waits for a ray traced view to finish refining.
+    refined: bool,
+    /// Whether it also waits for the view to know the plane of the sketch being edited.
+    sketch: bool,
+}
+
+/// What `line` waits for, `None` for lines that run at once.
+fn line_wait(line: &str) -> Option<LineWait> {
     let mut words = line.split_whitespace();
+    let builds = |camera, sketch| LineWait {
+        limit: BUILD_WAIT,
+        camera,
+        refined: false,
+        sketch,
+    };
     match words.next()? {
-        "shot" | "dump" | "meshdump" => Some((BUILD_WAIT, false)),
-        "where" => Some((BUILD_WAIT, true)),
-        "wait" => Some((
-            words
+        "shot" | "dump" | "meshdump" | "timing" => Some(builds(false, false)),
+        "where" => Some(builds(true, words.next() == Some("sketch"))),
+        "wait" => Some(LineWait {
+            limit: words
                 .next()
                 .and_then(|s| std::time::Duration::try_from_secs_f64(s.parse().ok()?).ok())
                 .unwrap_or(WAIT_DEFAULT),
-            true,
-        )),
+            camera: true,
+            refined: true,
+            sketch: false,
+        }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => {
-            (words.next() == Some("sketch")).then_some((BUILD_WAIT, true))
+            (words.next() == Some("sketch")).then(|| builds(true, true))
         }
         _ => None,
     }
@@ -46,6 +68,11 @@ impl App {
         let Some(mut driver) = self.debug.take() else {
             return iced::Task::none();
         };
+        if driver.skip_ticks > 0 {
+            driver.skip_ticks -= 1;
+            self.debug = Some(driver);
+            return iced::Task::none();
+        }
         if driver.pending.is_empty() {
             driver.pending = driver.poll().into();
         }
@@ -62,14 +89,28 @@ impl App {
             }
             // The refresh after this tick asks for the builds the lines before it need.
             let waited = match wait {
-                Some((limit, camera)) => match self.settled(&mut driver, limit, camera) {
+                Some(wait) => match self.settled(&mut driver, wait) {
                     None => break,
-                    Some(waited) => Some((limit, waited)),
+                    Some(waited) => Some((wait.limit, waited)),
                 },
                 None => None,
             };
             let line = driver.pending.pop_front().expect("front checked above");
             let command = line.split_whitespace().next().unwrap_or_default();
+            if command == "tick" {
+                let ticks: u32 = line
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(1);
+                if ticks == 0 {
+                    continue;
+                }
+                if !driver.pending.is_empty() {
+                    driver.skip_ticks = ticks - 1;
+                }
+                break;
+            }
             match waited {
                 Some((_, Ok(took))) if command == "wait" => {
                     log::error!("debug wait: settled after {:.2} s", took.as_secs_f64());
@@ -93,8 +134,9 @@ impl App {
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
-    /// the tab's stand-ins for background outputs and, with `camera`, a camera animation.
-    fn still_running(&self, camera: bool) -> Vec<String> {
+    /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
+    /// a ray traced view refining and the plane of the sketch being edited.
+    fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
             let tabs: Vec<String> = self
@@ -121,13 +163,25 @@ impl App {
         if tab.viewport.state.pending() {
             running.push("the view's mesh or another background output".into());
         }
-        let moving = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
+        let state = tab.viewport.state.plugin_state::<ModelingViewportState>();
+        let moving = state
+            .as_ref()
             .is_some_and(|s| s.view.view_animation.is_some() || s.view.sketch_view_pending);
-        if camera && moving {
+        if wait.camera && moving {
             running.push("the camera animation".into());
+        }
+        let refining = state.as_ref().is_some_and(|s| {
+            s.view.appearance.ray_traced
+                && matches!(
+                    s.view.appearance.status(),
+                    RenderStatus::Preparing | RenderStatus::Tracing { refining: true, .. }
+                )
+        });
+        if wait.refined && refining {
+            running.push("the ray traced view refining".into());
+        }
+        if wait.sketch && state.is_some_and(|s| s.view.last_sketch_frame.is_none()) {
+            running.push("the view taking up the sketch plane".into());
         }
         running
     }
@@ -137,18 +191,27 @@ impl App {
     fn settled(
         &self,
         driver: &mut debug_driver::DebugDriver,
-        limit: std::time::Duration,
-        camera: bool,
+        wait: LineWait,
     ) -> Option<Result<std::time::Duration, Vec<String>>> {
+        let limit = wait.limit;
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
-        let running = self.still_running(camera);
+        let first = *driver
+            .wait_frames
+            .get_or_insert_with(viewport::frame_timing::frames_drawn);
+        let mut running = self.still_running(wait);
+        // What the lines before start, such as a preview build or the sketch plane, shows only once the view draws.
+        let drawing = self.active_tab == crate::home::ActiveTab::Document && self.tab().is_some();
+        if drawing && viewport::frame_timing::frames_drawn() < first + 2 {
+            running.push("the view drawing the lines before it".into());
+        }
         if running.is_empty() {
             if std::mem::take(&mut driver.landing) {
                 return None;
             }
             driver.build_wait = None;
+            driver.wait_frames = None;
             return Some(Ok(since.elapsed()));
         }
         driver.landing = true;
@@ -156,6 +219,7 @@ impl App {
             return None;
         }
         driver.build_wait = None;
+        driver.wait_frames = None;
         driver.landing = false;
         Some(Err(running))
     }
@@ -390,6 +454,7 @@ impl App {
                     });
                 }
             }
+            Some("timing") => Self::debug_timing(parts.next(), parts.next()),
             Some("meshdump") => self.log_workspace_dump("meshdump"),
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
@@ -733,6 +798,61 @@ impl App {
             c.lens_shift.x,
             c.lens_shift.y,
         );
+    }
+
+    /// The document on screen for a timing report: its tab's name and kind.
+    pub(crate) fn debug_timed_document(&self) -> String {
+        self.tab().map_or_else(
+            || "none".into(),
+            |tab| {
+                let kind = self
+                    .project_view_of(&tab.path)
+                    .and_then(|view| view.module_of(tab.data))
+                    .and_then(Kind::of)
+                    .map_or("none", Kind::label);
+                format!("{} ({kind})", self.tab_name(tab))
+            },
+        )
+    }
+
+    /// Starts a frame timing measurement, or stops it and writes its report to `path`.
+    fn debug_timing(action: Option<&str>, path: Option<&str>) {
+        use viewport::frame_timing;
+        match (action, path) {
+            (Some("start"), None) => {
+                frame_timing::start();
+                log::error!("debug timing: started");
+            }
+            (Some("stop"), Some(path)) => {
+                let Some(measurement) = frame_timing::stop() else {
+                    log::error!("debug timing: no measurement runs");
+                    return;
+                };
+                let profile = if cfg!(debug_assertions) {
+                    "debug"
+                } else {
+                    "release"
+                };
+                let report =
+                    measurement.report(&[("build", format!("{} {profile}", crate::BUILD_ID))]);
+                let cpu = measurement
+                    .series()
+                    .into_iter()
+                    .find(|(name, _)| *name == "cpu")
+                    .and_then(|(_, times)| frame_timing::Summary::of(&times));
+                match std::fs::write(path, report) {
+                    Ok(()) => log::error!(
+                        "debug timing: {} frames, cpu median {:.3} ms p90 {:.3} ms max {:.3} ms, wrote {path}",
+                        measurement.frames.len(),
+                        cpu.map_or(0.0, |s| s.median.as_secs_f64() * 1000.0),
+                        cpu.map_or(0.0, |s| s.p90.as_secs_f64() * 1000.0),
+                        cpu.map_or(0.0, |s| s.max.as_secs_f64() * 1000.0),
+                    ),
+                    Err(e) => log::error!("debug timing: writing {path} failed: {e}"),
+                }
+            }
+            _ => log::error!("debug timing: write timing start or timing stop PATH"),
+        }
     }
 
     fn debug_dump_attachments(&self) {

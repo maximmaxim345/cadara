@@ -970,9 +970,9 @@ fn draw(
             };
         }
         SketchTool::Rectangle => {
-            proposal.pending = vec![];
             proposal.hints = inference.constraints;
             if let Some((output, [p0, p1, _, p3])) = rectangle(first, &placed, ids) {
+                proposal.pending = vec![];
                 proposal.output = output;
                 // The sides through the first corner hold the sizes, so their values stay reachable.
                 proposal.sizes = sizes::rectangle_sizes((p0, p1), (p3, p0), first.pos, placed.pos);
@@ -1107,7 +1107,6 @@ fn complete_position_only(
         Some(SketchConstraint::Coincident { a, b }) if *a == subject => Some(*b),
         _ => None,
     };
-    proposal.pending = vec![];
     let (mut changes, mut inferred, round, center) = match (tool, state.pending.as_slice()) {
         (SketchTool::Circle, [center]) => {
             let radius = dist2d(center.pos, at);
@@ -1168,6 +1167,7 @@ fn complete_position_only(
         }
         _ => return,
     };
+    proposal.pending = vec![];
     proposal
         .hints
         .extend(on.map(|point| SketchConstraint::PointOnEntity {

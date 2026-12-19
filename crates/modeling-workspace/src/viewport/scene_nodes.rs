@@ -1031,9 +1031,18 @@ fn sync_value_handle(
             .filter(|_| state.inbox.pick_mode != PickMode::Points)
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
-                knob_handle(state.tools.knob_draft, step.id, &step.operation).or_else(|| {
-                    value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
-                })
+                knob_handle(state.tools.knob_draft, step.id, &step.operation)
+                    .or_else(|| {
+                        value_handle(step.id, &step.operation, mesh, state.inbox.handle_number)
+                    })
+                    .or_else(|| {
+                        failed_build_handle(
+                            state.tools.value_handle,
+                            step.id,
+                            &step.operation,
+                            mesh,
+                        )
+                    })
             })
     } else {
         state
@@ -1115,6 +1124,23 @@ fn knob_handle(
         number: modeling_module::number::Number::Radius,
         value,
         shape,
+    })
+}
+
+/// The handle `previous` of the drafted `step` at the value `operation` holds, while the mesh's build fails it.
+fn failed_build_handle(
+    previous: Option<ValueHandle>,
+    step: uuid::Uuid,
+    operation: &modeling_module::operation::ModelingOperation,
+    mesh: &RichMesh,
+) -> Option<ValueHandle> {
+    let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
+    if !mesh.errors.iter().any(|e| e.step == step) {
+        return None;
+    }
+    Some(ValueHandle {
+        value: previous.number.get(operation)?,
+        ..previous
     })
 }
 

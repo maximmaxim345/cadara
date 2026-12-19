@@ -116,6 +116,23 @@ impl Images {
         }
     }
 
+    /// The images, or `None` where the device cannot allocate them.
+    pub fn allocate(device: &wgpu::Device, size: iced::Size<u32>) -> Option<Self> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use iced::futures::FutureExt;
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let images = Self::new(device, size);
+            // wgpu-core resolves native error scopes synchronously.
+            let memory = device.pop_error_scope().now_or_never();
+            let validation = device.pop_error_scope().now_or_never();
+            matches!((memory, validation), (Some(None), Some(None))).then_some(images)
+        }
+        #[cfg(target_arch = "wasm32")]
+        Some(Self::new(device, size))
+    }
+
     /// wgpu must see an initialization before a native dispatch outside its own passes.
     pub fn clear_lighting(&self, encoder: &mut wgpu::CommandEncoder) {
         let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -184,23 +201,23 @@ pub(super) fn dispatch(
 
 pub(super) const VISIBLE: &str = concat!(
     include_str!("../../shader.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("../rasterizer/faces.wgsl"),
-    include_str!("normals.wgsl"),
     include_str!("visible.wgsl"),
 );
 pub(super) const ACCUMULATE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("accumulate.wgsl"),
 );
 pub(super) const DENOISE: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("denoise.wgsl"),
 );
 pub(super) const DISPLAY: &str = concat!(
     include_str!("frame.wgsl"),
-    include_str!("normals.wgsl"),
+    include_str!("../normals.wgsl"),
     include_str!("display.wgsl"),
 );
 
@@ -272,7 +289,6 @@ impl Passes {
         images: &Images,
         rasterizer: &Rasterizer,
         frame: &Frame,
-        normals: &wgpu::Buffer,
         uniform: &super::Uniform,
     ) {
         let view = frame.viewport();
@@ -297,7 +313,7 @@ impl Passes {
             pass.draw(0..3, 0..1);
         }
         pass.set_pipeline(&self.visible);
-        rasterizer.draw_visible(&mut pass, Some(normals));
+        rasterizer.draw_visible(&mut pass);
         drop(pass);
 
         // A section has synthetic cap surfaces. Keep their exact hatch boundary.
@@ -312,7 +328,7 @@ impl Passes {
             });
             set_viewport(&mut pass, view);
             pass.set_pipeline(&self.mask);
-            rasterizer.draw_visible(&mut pass, None);
+            rasterizer.draw_visible(&mut pass);
         }
     }
 

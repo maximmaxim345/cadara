@@ -113,3 +113,20 @@ fn reads_follow_every_change_of_the_state() {
     viewport.state.with_plugin_state_mut(|s: &mut u32| *s = 7);
     assert_eq!(viewport.state.plugin_state::<u32>().as_deref(), Some(&7));
 }
+
+#[cfg(debug_driver)]
+#[test]
+fn events_are_timed_only_while_measuring() {
+    use viewport::frame_timing;
+    let viewport = viewport_with(ViewportPlugin::new(PressCounterPlugin).unwrap());
+    let pressed = iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left);
+    publishes(&viewport, pressed);
+    frame_timing::start();
+    publishes(&viewport, pressed);
+    viewport.inject_event(iced::Event::Mouse(pressed), iced::Point::ORIGIN);
+    let measured = frame_timing::stop().expect("started above");
+    assert_eq!(measured.updates.len(), 2);
+    assert!(measured.frames.is_empty(), "nothing was drawn");
+    publishes(&viewport, pressed);
+    assert!(frame_timing::stop().is_none());
+}
