@@ -1,6 +1,7 @@
 use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
-use cadara_lib::ui::library::{log_path, opening_path, recovery_path};
+use cadara_lib::ui::layout::{log_path, opening_path, recovery_path};
 use cadara_lib::ui::recovery;
+use cadara_lib::ui::recovery_file;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
@@ -65,7 +66,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     let view = session(&mut project, &reg, data, SessionChange::EnterSketch(id));
     autosave.flush(&project, &view, &reg).unwrap();
 
-    let kept = recovery::read(&dir, &reg).unwrap();
+    let kept = recovery_file::read(&dir, &reg).unwrap();
     assert_eq!(kept.len(), 1);
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
@@ -121,7 +122,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     };
     session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     session(&mut project, &reg, data, SessionChange::EnterSketch(id));
-    let opened_at = recovery::KEPT_CHECKPOINTS + 1;
+    let opened_at = recovery_file::KEPT_CHECKPOINTS + 1;
     for _ in 0..=opened_at {
         session(&mut project, &reg, data, SessionChange::CheckpointDraft);
     }
@@ -149,7 +150,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     );
     autosave.flush(&project, &view, &reg).unwrap();
 
-    let kept = recovery::read(&dir, &reg).unwrap();
+    let kept = recovery_file::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
@@ -158,7 +159,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
         .open_data_by_id::<ModelingModule>(data)
         .unwrap()
         .session_data;
-    let dropped = opened_at + 1 - recovery::KEPT_CHECKPOINTS;
+    let dropped = opened_at + 1 - recovery_file::KEPT_CHECKPOINTS;
     assert_eq!(
         session_data.sketch_pattern,
         Some(PatternDraft {
@@ -213,7 +214,7 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     let view = Arc::new(project.create_view(&reg).unwrap());
     autosave.flush(&project, &view, &reg).unwrap();
 
-    let kept = recovery::read(&dir, &reg).unwrap();
+    let kept = recovery_file::read(&dir, &reg).unwrap();
     assert_eq!(kept.len(), 1);
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
@@ -236,7 +237,7 @@ struct Parts {
 }
 
 /// A project with two parts, each keeping a sketch draft, and its folder.
-fn two_parts() -> (Parts, Vec<recovery::KeptDraft>) {
+fn two_parts() -> (Parts, Vec<recovery_file::KeptDraft>) {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<ModelingModule>();
     let mut project = project::Project::new();
@@ -380,7 +381,7 @@ fn four_drafts() -> (
     std::path::PathBuf,
     project::ModuleRegistry,
     project::Project,
-    Vec<recovery::KeptDraft>,
+    Vec<recovery_file::KeptDraft>,
 ) {
     let reg = modules::registry();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
@@ -389,7 +390,7 @@ fn four_drafts() -> (
     std::fs::copy(log_path(fixture), log_path(&dir)).unwrap();
     std::fs::copy(recovery_path(fixture), recovery_path(&dir)).unwrap();
     let project = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
-    let kept = recovery::read(&dir, &reg).unwrap();
+    let kept = recovery_file::read(&dir, &reg).unwrap();
     (dir, reg, project, kept)
 }
 
@@ -443,7 +444,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
-    assert_eq!(recovery::encode(&again, &reg).unwrap(), written);
+    assert_eq!(recovery_file::encode(&again, &reg).unwrap(), written);
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
@@ -597,7 +598,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     );
     autosave.flush(&project, &view, &reg).unwrap();
 
-    let kept = recovery::read(&dir, &reg).unwrap();
+    let kept = recovery_file::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();

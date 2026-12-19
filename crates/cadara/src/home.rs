@@ -86,7 +86,7 @@ impl Draft {
         match self {
             Self::NewCollection(name)
             | Self::NewProject { name, .. }
-            | Self::RenameCollection { name, .. } => library::valid_name(name.trim()),
+            | Self::RenameCollection { name, .. } => crate::ui::layout::valid_name(name.trim()),
             Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. } => !name.trim().is_empty(),
@@ -415,7 +415,7 @@ impl App {
             }
             HomeMessage::ForgetRecent(path) => {
                 self.home.menu = None;
-                if let Err(e) = library::forget_opened(&library::projects_root(), &path) {
+                if let Err(e) = library::forget_opened(&crate::ui::layout::projects_root(), &path) {
                     self.report_file_error(format!("Updating the recents failed. {e}"));
                 }
                 self.rescan();
@@ -634,7 +634,7 @@ impl App {
         let Some(draft) = self.home.draft.take() else {
             return;
         };
-        let root = library::projects_root();
+        let root = crate::ui::layout::projects_root();
         match draft {
             Draft::NewCollection(name) => match library::create_collection(&root, &name) {
                 Ok(()) => {
@@ -658,15 +658,15 @@ impl App {
 
     /// Creates an empty project in the collection and shows its page.
     fn new_project(&mut self, collection: &str, name: &str) {
-        if !library::valid_name(name) {
+        if !crate::ui::layout::valid_name(name) {
             self.report_file_error(
                 "Project names can't be empty, start with a dot or contain slashes.".to_string(),
             );
             return;
         }
-        let root = library::projects_root();
-        let dir = library::collection_dir(&root, collection);
-        let path = library::free_project_path(&dir, name);
+        let root = crate::ui::layout::projects_root();
+        let dir = crate::ui::layout::collection_dir(&root, collection);
+        let path = crate::ui::layout::free_project_path(&dir, name);
         let written = ui::files::create_project_folder(&path, &project::Project::new(), &self.reg);
         if let Err(e) = written {
             log::error!("saving new project failed: {e}");
@@ -678,7 +678,7 @@ impl App {
 
     /// Renames a project folder, moving open tabs and recents along.
     fn rename_project(&mut self, from: &Path, name: &str) {
-        if !library::valid_name(name) {
+        if !crate::ui::layout::valid_name(name) {
             self.report_file_error(
                 "Project names can't be empty, start with a dot or contain slashes.".to_string(),
             );
@@ -707,7 +707,7 @@ impl App {
             self.report_file_error(format!("Renaming the project failed: {e}."));
             return;
         }
-        let _ = library::rename_opened(&library::projects_root(), from, &to);
+        let _ = library::rename_opened(&crate::ui::layout::projects_root(), from, &to);
         self.follow_project_move(from, &to);
     }
 
@@ -720,7 +720,7 @@ impl App {
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
         self.forget_project_pages(path);
-        let root = library::projects_root();
+        let root = crate::ui::layout::projects_root();
         let documents: Vec<project::DocumentId> = self
             .home_listing
             .project(path)
@@ -801,7 +801,7 @@ impl App {
         if name == from || self.flush_autosave().is_err() {
             return;
         }
-        let root = library::projects_root();
+        let root = crate::ui::layout::projects_root();
         if let Err(e) = library::rename_collection(&root, from, name) {
             self.report_file_error(format!("Renaming the collection failed. {e}"));
             return;
@@ -826,7 +826,7 @@ impl App {
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
     fn delete_collection(&mut self, name: &str) {
         let projects = self.collection_projects(name);
-        if let Err(e) = library::delete_collection(&library::projects_root(), name) {
+        if let Err(e) = library::delete_collection(&crate::ui::layout::projects_root(), name) {
             self.report_file_error(format!("Deleting the collection failed. {e}"));
             return;
         }
@@ -883,7 +883,7 @@ impl App {
         if self.flush_autosave().is_err() {
             return;
         }
-        match library::move_project(&library::projects_root(), from, collection) {
+        match library::move_project(&crate::ui::layout::projects_root(), from, collection) {
             Ok(to) => self.follow_project_move(from, &to),
             Err(e) => self.report_file_error(format!("Moving the project failed. {e}")),
         }
@@ -1241,7 +1241,7 @@ impl App {
         let mut sections = column![heading].spacing(16);
         let naming = matches!(
             &self.home.draft,
-            Some(Draft::NewProject { collection, .. }) if collection == library::PERSONAL
+            Some(Draft::NewProject { collection, .. }) if collection == crate::ui::layout::PERSONAL
         );
         sections = if recent.is_empty() && naming {
             sections.push(card_grid(
@@ -1249,7 +1249,7 @@ impl App {
                     "New project",
                     "",
                     true,
-                    HomeMessage::StartNewProject(library::PERSONAL.into()),
+                    HomeMessage::StartNewProject(crate::ui::layout::PERSONAL.into()),
                 )],
                 columns,
             ))
@@ -1259,7 +1259,9 @@ impl App {
                     "No projects yet. A project holds your parts and assemblies.",
                     [(
                         "New project",
-                        Message::Home(HomeMessage::StartNewProject(library::PERSONAL.into())),
+                        Message::Home(HomeMessage::StartNewProject(
+                            crate::ui::layout::PERSONAL.into(),
+                        )),
                     )],
                 ))
                 .padding([24, 0])
@@ -1281,7 +1283,7 @@ impl App {
 
     /// A collection card with its menu, its name field while `renames` and it is being renamed.
     fn collection_card<'a>(&self, c: Collection, renames: bool) -> iced::Element<'a, Message> {
-        let glyph = if c.name == library::PERSONAL {
+        let glyph = if c.name == crate::ui::layout::PERSONAL {
             icara::Icon::Person
         } else {
             icara::Icon::Collection
@@ -1540,7 +1542,7 @@ impl App {
         let mut heading = icara::tap_area(icara::display_heading(name.to_string()))
             .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
             .on_long_press(Message::Home(HomeMessage::LongPress(menu)));
-        if name != library::PERSONAL {
+        if name != crate::ui::layout::PERSONAL {
             heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
                 name.to_string(),
             )));
@@ -1675,7 +1677,7 @@ impl App {
 /// The menu of a collection, greying what Personal, the projects folder itself, can't do.
 fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
     let home = |m: HomeMessage| Some(Message::Home(m));
-    let personal = (name == library::PERSONAL).then_some("The projects folder itself");
+    let personal = (name == crate::ui::layout::PERSONAL).then_some("The projects folder itself");
     let entry = |label: &str, message: HomeMessage| {
         personal.map_or_else(
             || icara::menu_item(label, home(message.clone())),

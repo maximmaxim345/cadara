@@ -166,7 +166,7 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
         Self::open_project(Kinds::default(), |reg| {
-            let log = std::fs::read(crate::ui::library::log_path(folder))
+            let log = std::fs::read(crate::ui::layout::log_path(folder))
                 .expect("the project folder holds a log");
             let project = crate::ui::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
@@ -217,12 +217,12 @@ impl WorkspaceHarness {
     pub fn load_with(kinds: Kinds, folder: &std::path::Path, data: DataId) -> Self {
         let workspaces = kinds.workspaces.clone();
         Self::open_project(kinds, |reg| {
-            let log = std::fs::read(crate::ui::library::log_path(folder))
+            let log = std::fs::read(crate::ui::layout::log_path(folder))
                 .expect("the project folder holds a log");
             let mut project = crate::ui::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
             project.reset_session();
-            let kept = crate::ui::recovery::read(folder, reg).expect("the kept drafts read");
+            let kept = crate::ui::recovery_file::read(folder, reg).expect("the kept drafts read");
             crate::ui::recovery::reopen(
                 folder,
                 &mut project,
@@ -477,14 +477,14 @@ impl WorkspaceHarness {
     /// Panics when writing fails.
     pub fn save(&self, folder: &std::path::Path) {
         crate::ui::files::write_project(
-            &crate::ui::library::log_path(folder),
+            &crate::ui::layout::log_path(folder),
             &self.project,
             &self.reg,
         )
         .expect("the project folder is writable");
         let kept = crate::ui::recovery::kept_drafts(&self.workspaces, &self.view)
             .expect("the open drafts serialize");
-        crate::ui::recovery::write(folder, &kept, &self.reg)
+        crate::ui::recovery_file::write(folder, &kept, &self.reg)
             .expect("the project folder is writable");
     }
 

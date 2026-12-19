@@ -75,7 +75,7 @@ pub fn create_project_folder(
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
     crate::ui::storage::create_dir_all(path)?;
-    let written = write_project(&crate::ui::library::log_path(path), project, registry);
+    let written = write_project(&crate::ui::layout::log_path(path), project, registry);
     if written.is_err() {
         // A folder without a log would list as a collection.
         let _ = crate::ui::storage::remove_dir_all(path);
@@ -83,7 +83,7 @@ pub fn create_project_folder(
     written
 }
 
-const ARCHIVED_PROJECT: &str = crate::ui::library::PROJECT_LOG;
+const ARCHIVED_PROJECT: &str = crate::ui::layout::PROJECT_LOG;
 const ARCHIVED_ATTACHMENTS: &str = "attachments/";
 
 /// A `.cadara` archive of a project log and the attachments it uses.
@@ -151,10 +151,10 @@ fn store_attachments(
     project: &project::Project,
     stored: &mut BTreeSet<project::AttachmentId>,
 ) -> Result<(), SaveError> {
-    let root = crate::ui::library::projects_root();
+    let root = crate::ui::layout::projects_root();
     for (id, attachment) in project.attachments() {
         if stored.insert(id) {
-            if let Err(e) = crate::ui::library::store_attachment(&root, id, attachment) {
+            if let Err(e) = crate::ui::layout::store_attachment(&root, id, attachment) {
                 stored.remove(&id);
                 return Err(e.into());
             }
@@ -172,7 +172,7 @@ pub struct Autosave {
     saved_len: usize,
     seen_len: usize,
     /// Drafts in the recovery file.
-    kept: Vec<crate::ui::recovery::KeptDraft>,
+    kept: Vec<crate::ui::recovery_file::KeptDraft>,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -212,7 +212,7 @@ impl Autosave {
     }
 
     /// Notes the drafts read back from the recovery file, which need no write.
-    pub fn note_kept(&mut self, kept: Vec<crate::ui::recovery::KeptDraft>) {
+    pub fn note_kept(&mut self, kept: Vec<crate::ui::recovery_file::KeptDraft>) {
         self.kept = kept;
     }
 
@@ -277,13 +277,13 @@ impl Autosave {
         let log_changed = project.log_len() != self.saved_len;
         if log_changed {
             store_attachments(project, &mut self.stored)?;
-            write_project(&crate::ui::library::log_path(&self.path), project, registry)?;
+            write_project(&crate::ui::layout::log_path(&self.path), project, registry)?;
         }
         self.saved_len = project.log_len();
         let kept = crate::ui::recovery::kept_drafts(&crate::workspaces::kinds(), view)?;
         let kept_changed = kept != self.kept;
         if kept_changed {
-            crate::ui::recovery::write(&self.path, &kept, registry)?;
+            crate::ui::recovery_file::write(&self.path, &kept, registry)?;
             self.kept = kept;
         }
         self.seen_len = self.saved_len;

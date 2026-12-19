@@ -239,7 +239,7 @@ impl App {
         let reg = modules::registry();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
-        let root = ui::library::projects_root();
+        let root = ui::layout::projects_root();
         let example = ui::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
             log::error!("adding the example project failed: {e}");
             None

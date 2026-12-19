@@ -1,7 +1,8 @@
 use cadara_lib::ui::files::write_project;
+use cadara_lib::ui::layout::{library_dir, log_path};
 use cadara_lib::ui::library::{
-    create_collection, library_dir, load_state, log_path, move_project, record_document_opened,
-    record_opened, rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
+    create_collection, load_state, move_project, record_document_opened, record_opened,
+    rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
 };
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};

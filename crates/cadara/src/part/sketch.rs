@@ -564,7 +564,7 @@ impl PartWorkspace {
         if !cx.shared.draw_variants.remember(tool) {
             return;
         }
-        let root = crate::ui::library::projects_root();
+        let root = crate::ui::layout::projects_root();
         if let Err(e) = crate::ui::library::set_draw_variants(&root, cx.shared.draw_variants) {
             cx.request(workspace::Request::FileError(format!(
                 "Saving the drawing tool choice failed. {e}"

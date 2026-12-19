@@ -45,7 +45,7 @@ pub fn add_to_fresh(
         return Ok(None);
     }
     let project = files::deserialize_project(PROJECT_LOG, reg)?.as_new_project();
-    let collection = library::collection_dir(root, library::PERSONAL);
+    let collection = crate::ui::layout::collection_dir(root, crate::ui::layout::PERSONAL);
     storage::create_dir_all(&collection)?;
     let path = collection.join(PROJECT);
     // Another instance starting on the same root claimed it first.

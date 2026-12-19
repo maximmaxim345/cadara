@@ -2,7 +2,8 @@
 
 use cadara_lib::ui::example::{add_to_fresh, PROJECT, PROJECT_LOG};
 use cadara_lib::ui::files::deserialize_project;
-use cadara_lib::ui::library::{log_path, scan, Listing};
+use cadara_lib::ui::layout::log_path;
+use cadara_lib::ui::library::{scan, Listing};
 use model_cache::ModelCache;
 use project::ProjectSource;
 use std::path::PathBuf;

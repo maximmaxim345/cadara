@@ -10,7 +10,8 @@ use crate::part::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
+use crate::ui::recovery::PREVIEW_HELD;
+use crate::ui::recovery_file::KEPT_CHECKPOINTS;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};

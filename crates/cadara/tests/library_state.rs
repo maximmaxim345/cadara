@@ -1,4 +1,5 @@
-use cadara_lib::ui::library::{library_dir, load_state, open_state, record_opened, StateReset};
+use cadara_lib::ui::layout::library_dir;
+use cadara_lib::ui::library::{load_state, open_state, record_opened, StateReset};
 use std::path::{Path, PathBuf};
 
 fn fresh_root() -> PathBuf {

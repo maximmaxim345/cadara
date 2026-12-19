@@ -1038,7 +1038,7 @@ fn saved_before_folder() -> (std::path::PathBuf, project::DataId) {
         .id;
     let dir = std::env::temp_dir().join(format!("cadara-saved-before-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(cadara_lib::ui::library::log_path(&dir), log).unwrap();
+    std::fs::write(cadara_lib::ui::layout::log_path(&dir), log).unwrap();
     (dir, data)
 }
 

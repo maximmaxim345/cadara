@@ -96,7 +96,7 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
                     .metadata()
                     .ok()
                     .and_then(|m| m.modified().ok())
-                    .map_or(0, crate::ui::library::epoch_secs),
+                    .map_or(0, crate::ui::layout::epoch_secs),
                 path,
             }
         })

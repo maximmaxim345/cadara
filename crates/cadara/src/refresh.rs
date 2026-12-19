@@ -88,7 +88,7 @@ impl App {
         self.touchpad_seen = seen;
         if let Some(chosen) = chosen.filter(|c| *c != input) {
             self.scroll_input = chosen;
-            if let Err(e) = ui::library::set_scroll_input(&ui::library::projects_root(), chosen) {
+            if let Err(e) = ui::library::set_scroll_input(&ui::layout::projects_root(), chosen) {
                 self.report_file_error(format!("Saving the scroll input setting failed. {e}"));
             }
         }

@@ -1,5 +1,5 @@
 use cadara_lib::ui::files::{deserialize_project, write_project, Autosave};
-use cadara_lib::ui::library::{log_path, stored_attachment};
+use cadara_lib::ui::layout::{log_path, stored_attachment};
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -145,7 +145,7 @@ fn flush_stores_new_attachments_once() {
     f.project.apply_changes(cb, &f.reg).unwrap();
     autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
 
-    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    let stored = cadara_lib::ui::layout::attachment_path(&f.dir, id);
     assert_eq!(
         stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
         b"blob"
@@ -173,7 +173,7 @@ fn flush_stores_an_attachment_added_again_after_its_bytes_went_missing() {
     f.project.apply_changes(cb, &f.reg).unwrap();
     autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
 
-    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    let stored = cadara_lib::ui::layout::attachment_path(&f.dir, id);
     assert_eq!(
         stored_attachment(&std::fs::read(&stored).unwrap()).unwrap(),
         b"blob"
@@ -189,7 +189,7 @@ fn failed_attachment_write_keeps_the_saved_project() {
     let id = cb.add_attachment(b"blob".to_vec());
     f.project.apply_changes(cb, &f.reg).unwrap();
     f.add_sketch();
-    let stored = cadara_lib::ui::library::attachment_path(&f.dir, id);
+    let stored = cadara_lib::ui::layout::attachment_path(&f.dir, id);
     let store = stored.parent().unwrap();
     std::fs::create_dir_all(store.parent().unwrap()).unwrap();
     std::fs::write(store, b"not a folder").unwrap();
