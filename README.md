@@ -118,6 +118,7 @@ The web build also needs a nightly toolchain and a clang that targets wasm32 (fo
 
 ```bash
 cargo make dev                # build the web app and serve it on http://localhost:8080
+cargo make bundle-web         # build the web app as one HTML file in target/web-bundle, to open from disk or send to a tester
 ```
 
 ## 📚 Documentation

@@ -442,6 +442,234 @@ rustup run nightly wasm-pack build --target web --no-typescript
 '''
 install_crate = { crate_name = "wasm-pack", binary = "wasm-pack", test_arg = "--version" }
 
+[tasks.bundle-web]
+description = "Build the release web app as one HTML file in target/web-bundle"
+workspace = false
+dependencies = ["build-wasm-release"]
+script_runner = "@rust"
+script = '''
+//! ```cargo
+//! [dependencies]
+//! base64 = "0.22"
+//! flate2 = "1"
+//! serde_json = "1"
+//! ```
+use base64::Engine;
+use std::error::Error;
+use std::io::Write;
+use std::path::Path;
+
+// The workers of a page opened from a file can import a data URL but not the page's Blob URLs.
+const LOADER: &str = r#"
+const glueElement = document.getElementById("cadara-glue");
+globalThis.cadaraGlue = "data:text/javascript;charset=utf-8," + encodeURIComponent(glueElement.textContent);
+glueElement.remove();
+const { default: init } = await import(globalThis.cadaraGlue);
+if (await window.cadaraSupported) {
+  const wasmElement = document.getElementById("cadara-wasm");
+  const raw = atob(wasmElement.textContent);
+  wasmElement.remove();
+  const gz = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) gz[i] = raw.charCodeAt(i);
+  const wasm = new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"));
+  await init({ module_or_path: new Response(wasm, { headers: { "Content-Type": "application/wasm" } }) });
+}
+"#;
+
+const ENTRY: &str = r#"import init from "./pkg/cadara_lib.js";"#;
+
+fn base64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("Reading {} failed: {e}", path.display()))
+}
+
+fn read_text(path: &Path) -> Result<String, String> {
+    String::from_utf8(read(path)?).map_err(|e| format!("{} is not UTF-8: {e}", path.display()))
+}
+
+/// The text between `open` and the `</script>` after it, with the span it covers.
+fn script(html: &str, open: &str, from: usize) -> Option<(usize, usize, String)> {
+    let start = from + html[from..].find(open)?;
+    let body = start + open.len();
+    let end = body + html[body..].find("</script>")?;
+    Some((start, end + "</script>".len(), html[body..end].to_owned()))
+}
+
+fn is_ident(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+}
+
+/// Whether the word `word` stands at `at` of `text`, not inside a longer name or after a `.`.
+fn word_at(text: &str, at: usize, word: &str) -> bool {
+    let bytes = text.as_bytes();
+    let before = at.checked_sub(1).map(|i| bytes[i]);
+    let after = bytes.get(at + word.len()).copied();
+    !before.is_some_and(|b| is_ident(b) || b == b'.') && !after.is_some_and(is_ident)
+}
+
+/// Whether `code` holds an `import` other than `import.meta`.
+fn imports_module(code: &str) -> bool {
+    code.match_indices("import").any(|(at, word)| {
+        word_at(code, at, word) && !code[at + word.len()..].trim_start().starts_with('.')
+    })
+}
+
+fn snippet(text: &str, at: usize) -> String {
+    text[at..].chars().take_while(|&c| c != '\n').take(60).collect()
+}
+
+/// The first place where `html` loads a file: a `src`, `srcset`, `href` or `poster`
+/// attribute, a CSS `url(` or `@import` whose value is not a data URL or a fragment, or an
+/// inline script that imports a module.
+fn file_reference(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let local = |value: &str| {
+        let value = value.trim_start().trim_start_matches(['"', '\'']).trim_start();
+        value.starts_with("data:") || value.starts_with('#')
+    };
+    for name in ["src", "srcset", "href", "poster"] {
+        for (at, _) in lower.match_indices(name) {
+            let spaced = at.checked_sub(1).is_some_and(|i| lower.as_bytes()[i].is_ascii_whitespace());
+            if !spaced || !word_at(&lower, at, name) {
+                continue;
+            }
+            let rest = lower[at + name.len()..].trim_start();
+            if rest.strip_prefix('=').is_some_and(|value| !local(value)) {
+                return Some(snippet(html, at));
+            }
+        }
+    }
+    for marker in ["url(", "@import"] {
+        for (at, _) in lower.match_indices(marker) {
+            if marker == "url(" && !word_at(&lower, at, "url") {
+                continue;
+            }
+            let value = lower[at + marker.len()..].trim_start();
+            if !local(value.strip_prefix("url(").unwrap_or(value)) {
+                return Some(snippet(html, at));
+            }
+        }
+    }
+    let mut from = 0;
+    while let Some(open) = lower[from..].find("<script").map(|at| from + at) {
+        let Some(body) = lower[open..].find('>').map(|at| open + at + 1) else {
+            return Some(snippet(html, open));
+        };
+        let end = lower[body..].find("</script").map_or(lower.len(), |at| body + at);
+        if !lower[open..body].contains("importmap") && imports_module(&html[body..end]) {
+            return Some(snippet(html, open));
+        }
+        from = end;
+    }
+    None
+}
+
+/// `text` with every `</script`, in any case, written as `<\/script`.
+fn script_safe(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut safe = String::with_capacity(text.len());
+    let mut last = 0;
+    for (at, _) in lower.match_indices("</script") {
+        safe.push_str(&text[last..at]);
+        safe.push_str("<\\/");
+        last = at + 2;
+    }
+    safe.push_str(&text[last..]);
+    safe
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// The commit the build id names, as `crates/cadara/build.rs` writes it.
+fn commit() -> Option<String> {
+    let top = git(&["rev-parse", "--show-toplevel"])?;
+    if Path::new(&top).canonicalize().ok()? != Path::new(".").canonicalize().ok()? {
+        return None;
+    }
+    let hash = git(&["rev-parse", "--short=9", "HEAD"])?;
+    let sources = ["--", ":/crates", ":/Cargo.toml", ":/Cargo.lock"];
+    let changes = git(&[&["status", "--porcelain", "--untracked-files=no"][..], &sources].concat())?;
+    Some(if changes.is_empty() { hash } else { format!("{hash}-dirty") })
+}
+
+fn main() {
+    if let Err(e) = bundle() {
+        eprintln!("bundle-web: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn bundle() -> Result<(), Box<dyn Error>> {
+    let crate_dir = Path::new("crates/cadara");
+    let mut html = read_text(&crate_dir.join("index.html"))?;
+    let glue = read_text(&crate_dir.join("pkg/cadara_lib.js"))?;
+    let wasm = read(&crate_dir.join("pkg/cadara_lib_bg.wasm"))?;
+
+    let open = r#"<script type="importmap">"#;
+    let (start, end, map) = script(&html, open, 0).ok_or("index.html has no import map")?;
+    let mut map: serde_json::Value = serde_json::from_str(&map)?;
+    let imports = map["imports"].as_object_mut().ok_or("The import map has no imports")?;
+    for path in imports.values_mut() {
+        let file = path.as_str().ok_or("An import map entry is not a path")?;
+        let text = read(&crate_dir.join(file))?;
+        *path = format!("data:text/javascript;base64,{}", base64(&text)).into();
+    }
+    html.replace_range(start..end, &format!("{open}{map}</script>"));
+
+    let open = r#"<script type="module">"#;
+    let mut from = 0;
+    let (start, end) = loop {
+        let (start, end, body) = script(&html, open, from)
+            .ok_or("index.html has no module script importing the glue")?;
+        if body.contains(ENTRY) {
+            break (start, end);
+        }
+        from = end;
+    };
+    if let Some(reference) = file_reference(&format!("{}{}", &html[..start], &html[end..])) {
+        return Err(format!("index.html loads a file the bundle can't inline: {reference}").into());
+    }
+    // Workers have no import map, so the glue must import nothing.
+    if imports_module(&glue) {
+        return Err("The wasm-bindgen glue imports a module, which the workers can't resolve".into());
+    }
+    if !glue.contains("__wbg_init as default") {
+        return Err("The wasm-bindgen glue has an unexpected layout".into());
+    }
+
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    gzip.write_all(&wasm)?;
+    let gzip = gzip.finish()?;
+    let app = format!(
+        "<script type=\"text/plain\" id=\"cadara-glue\">{}</script>\n\
+         <script type=\"module\">{LOADER}</script>\n\
+         <script type=\"application/octet-stream\" id=\"cadara-wasm\">{}</script>",
+        script_safe(&glue),
+        base64(&gzip),
+    );
+    html.replace_range(start..end, &app);
+
+    let name = commit().unwrap_or_else(|| "local".to_owned());
+    let out = Path::new("target/web-bundle").join(format!("cadara-{name}.html"));
+    std::fs::create_dir_all("target/web-bundle")?;
+    std::fs::write(&out, &html)?;
+    println!(
+        "Wrote {} ({:.1} MB, wasm {:.1} MB, gzipped {:.1} MB)",
+        out.display(),
+        html.len() as f64 / 1e6,
+        wasm.len() as f64 / 1e6,
+        gzip.len() as f64 / 1e6,
+    );
+    Ok(())
+}
+'''
+
 [tasks.serve]
 description = "Serve the WASM application"
 workspace = false
@@ -509,7 +737,8 @@ fn main() {
     println!("  verify-all  - Run extended verification suite (including ignored tests)");
     println!("  dev         - Start WASM server");
     println!("  debug       - Start WASM server with debug symbols");
-    println!("  release     - Start WASM production server\n");
+    println!("  release     - Start WASM production server");
+    println!("  bundle-web  - Build the release web app as one HTML file in target/web-bundle\n");
 
     println!("{}", "Verification Tasks:".bold().yellow());
     println!("  run-tests         - Run workspace tests (via nextest)");
