@@ -387,7 +387,7 @@ impl PartWorkspace {
 
     pub(crate) fn set_show_constraints(cx: &mut Cx<'_>, show: bool) {
         cx.shared.show_constraints = show;
-        let root = crate::ui::layout::projects_root();
+        let root = storage::layout::projects_root();
         if let Err(e) = crate::ui::library::set_show_constraints(&root, show) {
             cx.request(workspace::Request::FileError(format!(
                 "Saving the constraint setting failed. {e}"

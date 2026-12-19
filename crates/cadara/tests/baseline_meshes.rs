@@ -19,7 +19,6 @@
 
 mod common;
 
-use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
@@ -29,6 +28,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use storage::files::{deserialize_project, unarchive_project};
 
 fn path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

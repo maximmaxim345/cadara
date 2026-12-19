@@ -16,6 +16,7 @@ members = [
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
+  "crates/storage",
   "crates/scene",
   "crates/modules",
   "crates/sketch-solver",
@@ -42,6 +43,7 @@ assembly-module = { path = "crates/assembly-module" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
+storage = { path = "crates/storage" }
 scene = { path = "crates/scene" }
 modules = { path = "crates/modules" }
 sketch-solver = { path = "crates/sketch-solver" }

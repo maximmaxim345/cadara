@@ -2,9 +2,9 @@
 //! kept across quitting and closing tabs until Accept (Finish for a sketch)
 //! or Cancel ends them.
 
-use crate::ui::recovery_file::KeptDraft;
 use crate::workspaces::Kinds;
 use std::path::Path;
+use storage::recovery::KeptDraft;
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
 pub const PREVIEW_HELD: &str =
@@ -89,11 +89,11 @@ pub fn reopen(
 }
 
 fn read_marker(folder: &Path) -> Vec<project::DataId> {
-    let path = crate::ui::layout::opening_path(folder);
-    if !crate::ui::storage::exists(&path) {
+    let path = storage::layout::opening_path(folder);
+    if !storage::fs::exists(&path) {
         return Vec::new();
     }
-    crate::ui::storage::read(&path)
+    storage::fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -270,17 +270,17 @@ fn named_in(guards: &GuardMap, folder: &Path) -> Vec<project::DataId> {
 
 /// Writes the marker of `folder` naming `named`, removing it when there is none.
 fn write_marker(folder: &Path, named: &[project::DataId]) {
-    let path = crate::ui::layout::opening_path(folder);
+    let path = storage::layout::opening_path(folder);
     let written = if named.is_empty() {
-        if crate::ui::storage::exists(&path) {
-            crate::ui::storage::remove_file(&path)
+        if storage::fs::exists(&path) {
+            storage::fs::remove_file(&path)
         } else {
             Ok(())
         }
     } else {
         serde_json::to_vec(named)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| crate::ui::storage::write_atomic(&path, &bytes))
+            .and_then(|bytes| storage::fs::write_atomic(&path, &bytes))
     };
     if let Err(e) = written {
         log::error!("writing the draft opening marker failed: {e}");

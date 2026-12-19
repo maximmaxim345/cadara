@@ -15,7 +15,6 @@
 mod common;
 
 use assembly_module::AssemblyModule;
-use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::ModelCache;
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
@@ -27,6 +26,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
+use storage::files::{deserialize_project, unarchive_project};
 use uuid::Uuid;
 
 /// Longest a debug build may take to build one file, checked only while `CADARA_TEST_TIME_LIMITS` is set.

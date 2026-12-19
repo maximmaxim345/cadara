@@ -166,9 +166,9 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
         Self::open_project(Kinds::default(), |reg| {
-            let log = std::fs::read(crate::ui::layout::log_path(folder))
+            let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
-            let project = crate::ui::files::deserialize_project(&log, reg)
+            let project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
             let document = project
                 .create_view(reg)
@@ -191,8 +191,8 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn import(archive: &[u8], data: DataId) -> Self {
         Self::open_project(Kinds::default(), |reg| {
-            let archive = crate::ui::files::unarchive_project(archive).expect("the archive reads");
-            let mut project = crate::ui::files::deserialize_project(&archive.project_file, reg)
+            let archive = storage::files::unarchive_project(archive).expect("the archive reads");
+            let mut project = storage::files::deserialize_project(&archive.project_file, reg)
                 .expect("the archive holds a project");
             for (id, bytes) in archive.attachments {
                 project
@@ -217,12 +217,12 @@ impl WorkspaceHarness {
     pub fn load_with(kinds: Kinds, folder: &std::path::Path, data: DataId) -> Self {
         let workspaces = kinds.workspaces.clone();
         Self::open_project(kinds, |reg| {
-            let log = std::fs::read(crate::ui::layout::log_path(folder))
+            let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
-            let mut project = crate::ui::files::deserialize_project(&log, reg)
+            let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
             project.reset_session();
-            let kept = crate::ui::recovery_file::read(folder, reg).expect("the kept drafts read");
+            let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
             crate::ui::recovery::reopen(
                 folder,
                 &mut project,
@@ -476,16 +476,11 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when writing fails.
     pub fn save(&self, folder: &std::path::Path) {
-        crate::ui::files::write_project(
-            &crate::ui::layout::log_path(folder),
-            &self.project,
-            &self.reg,
-        )
-        .expect("the project folder is writable");
+        storage::files::write_project(&storage::layout::log_path(folder), &self.project, &self.reg)
+            .expect("the project folder is writable");
         let kept = crate::ui::recovery::kept_drafts(&self.workspaces, &self.view)
             .expect("the open drafts serialize");
-        crate::ui::recovery_file::write(folder, &kept, &self.reg)
-            .expect("the project folder is writable");
+        storage::recovery::write(folder, &kept, &self.reg).expect("the project folder is writable");
     }
 
     /// The thumbnail pixels of the data on screen, `None` when it renders nothing.

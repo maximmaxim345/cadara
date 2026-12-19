@@ -6,7 +6,6 @@
 
 mod common;
 
-use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
@@ -15,6 +14,7 @@ use modeling_module::ModelingModule;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
+use storage::files::{deserialize_project, unarchive_project};
 
 fn path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

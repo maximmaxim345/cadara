@@ -39,7 +39,7 @@ pub struct OpenProject {
     pub project: project::Project,
     pub view: Arc<project::ProjectView>,
     pub cache: Arc<model_cache::ModelCache>,
-    pub autosave: ui::files::Autosave,
+    pub autosave: storage::files::Autosave,
 }
 
 /// File messages, see `App::update_files`.
@@ -51,7 +51,7 @@ pub enum FileMessage {
 
 impl App {
     pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
-        self.autosave.as_ref().map(ui::files::Autosave::path)
+        self.autosave.as_ref().map(storage::files::Autosave::path)
     }
 
     /// Rescans the projects root for the Projects tab.
@@ -67,7 +67,7 @@ impl App {
             )
             .collect();
         self.home_listing = ui::library::scan(
-            &ui::layout::projects_root(),
+            &storage::layout::projects_root(),
             &self.reg,
             &self.home_listing,
             &open,
@@ -83,8 +83,8 @@ impl App {
 
     /// Moves the project at `path` to the front of the recents.
     pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
-        let now = ui::layout::now_secs();
-        if let Err(e) = ui::library::record_opened(&ui::layout::projects_root(), path, now) {
+        let now = storage::layout::now_secs();
+        if let Err(e) = ui::library::record_opened(&storage::layout::projects_root(), path, now) {
             log::error!("recording the opened project failed: {e}");
         }
         self.rescan();
@@ -97,8 +97,8 @@ impl App {
         document: project::DocumentId,
         data: project::DataId,
     ) {
-        let now = ui::layout::now_secs();
-        let root = ui::layout::projects_root();
+        let now = storage::layout::now_secs();
+        let root = storage::layout::projects_root();
         let primary = self
             .project_view_of(path)
             .and_then(|view| view.open_document(document))
@@ -136,7 +136,7 @@ impl App {
     /// Autosaves every open project once its changes settle.
     pub(crate) fn poll_autosave(&mut self) {
         let now = iced::time::Instant::now();
-        let mut results: Vec<Result<(), ui::files::SaveError>> = Vec::new();
+        let mut results: Vec<Result<(), storage::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
             results.extend(autosave.poll(&self.project, &self.project_view, &self.reg, now));
         }
@@ -159,7 +159,7 @@ impl App {
                 }
             }
         }
-        match ui::storage::poll_writes() {
+        match storage::fs::poll_writes() {
             Some(Ok(())) => self.end_save_error(),
             Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
             None => {}
@@ -167,7 +167,7 @@ impl App {
     }
 
     /// Writes pending changes of every open project right away.
-    pub(crate) fn flush_autosave(&mut self) -> Result<(), ui::files::SaveError> {
+    pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
             a.flush(&self.project, &self.project_view, &self.reg)
         });
@@ -263,7 +263,7 @@ impl App {
                 // Undo must not unwind the load itself.
                 project.reset_session();
                 let mut kept = Vec::new();
-                match ui::recovery_file::read(path, &self.reg) {
+                match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
                         kept.clone_from(&read);
                         let reopened = ui::recovery::reopen(
@@ -289,16 +289,16 @@ impl App {
                     }
                 }
                 // Only later edits write back: opening alone leaves the file as is.
-                let mut autosave = ui::files::Autosave::new(
+                let mut autosave = storage::files::Autosave::new(
                     path.to_path_buf(),
                     &project,
                     crate::ui::recovery::shell_drafts,
                 );
                 autosave.note_kept(kept);
-                let root = ui::layout::projects_root();
+                let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
-                        ui::storage::request_blob(&ui::layout::attachment_path(&root, id));
+                        storage::fs::request_blob(&storage::layout::attachment_path(&root, id));
                     }
                 }
                 self.open_projects.push(OpenProject {
@@ -321,7 +321,7 @@ impl App {
     /// Hands the attachments storage read since the last call to the open projects missing them.
     fn receive_attachments(&mut self) {
         let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
-        for (path, read) in ui::storage::take_blobs() {
+        for (path, read) in storage::fs::take_blobs() {
             let Some(id) = path
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
@@ -329,7 +329,7 @@ impl App {
                 continue;
             };
             self.loading_attachments.remove(&id);
-            match read.and_then(|stored| ui::layout::stored_attachment(&stored)) {
+            match read.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                 Ok(bytes) => arrived.push((id, bytes)),
                 Err(e) => log::error!("reading the attachment {id} failed: {e}"),
             }
@@ -502,12 +502,12 @@ impl App {
             else {
                 return iced::Task::none();
             };
-            match ui::storage::read(&source) {
+            match storage::fs::read(&source) {
                 Ok(bytes) => self.import_project_bytes(&source, &bytes),
                 Err(e) => {
                     self.report_file_error(format!(
                         "Import failed. {}",
-                        ui::files::LoadError::from(e)
+                        storage::files::LoadError::from(e)
                     ));
                 }
             }
@@ -537,15 +537,15 @@ impl App {
             let Some(contents) = self.export_contents(path) else {
                 return iced::Task::none();
             };
-            let root = ui::layout::projects_root();
+            let root = storage::layout::projects_root();
             iced::Task::perform(
                 async move {
                     let mut read = Vec::new();
                     let mut missing = 0;
                     for id in contents.missing {
-                        let path = ui::layout::attachment_path(&root, id);
-                        let blob = ui::storage::read_blob(&path).await;
-                        match blob.and_then(|stored| ui::layout::stored_attachment(&stored)) {
+                        let path = storage::layout::attachment_path(&root, id);
+                        let blob = storage::fs::read_blob(&path).await;
+                        match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));
                             }
@@ -557,7 +557,7 @@ impl App {
                         }
                     }
                     let attachments = contents.loaded.iter().map(|(id, a)| (*id, &a[..]));
-                    let archived = ui::files::archive_project(
+                    let archived = storage::files::archive_project(
                         &contents.project_file,
                         attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
                     );
@@ -573,7 +573,7 @@ impl App {
         let Some(contents) = self.export_contents(path) else {
             return;
         };
-        let archived = ui::files::archive_project(
+        let archived = storage::files::archive_project(
             &contents.project_file,
             contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
         );
@@ -583,7 +583,10 @@ impl App {
             return;
         };
         if let Err(e) = std::fs::write(target, bytes) {
-            self.report_file_error(format!("Export failed. {}", ui::files::SaveError::from(e)));
+            self.report_file_error(format!(
+                "Export failed. {}",
+                storage::files::SaveError::from(e)
+            ));
         }
     }
 
@@ -593,10 +596,13 @@ impl App {
         if !self.ensure_open(path) {
             return None;
         }
-        let project_file = match ui::storage::read(&ui::layout::log_path(path)) {
+        let project_file = match storage::fs::read(&storage::layout::log_path(path)) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.report_file_error(format!("Export failed. {}", ui::files::LoadError::from(e)));
+                self.report_file_error(format!(
+                    "Export failed. {}",
+                    storage::files::LoadError::from(e)
+                ));
                 return None;
             }
         };
@@ -640,7 +646,7 @@ impl App {
 
     /// Stores the picked `.cadara` archive `name` as a new project and opens it.
     pub(crate) fn import_project_bytes(&mut self, name: &std::path::Path, bytes: &[u8]) {
-        let parsed = ui::files::unarchive_project(bytes).and_then(|archive| {
+        let parsed = storage::files::unarchive_project(bytes).and_then(|archive| {
             Ok((
                 self.parse_project(&archive.project_file)?.0,
                 archive.attachments,
@@ -656,14 +662,14 @@ impl App {
         let stem = name
             .file_stem()
             .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
-        let root = ui::layout::projects_root();
-        let target = ui::layout::free_project_path(&root, &stem);
+        let root = storage::layout::projects_root();
+        let target = storage::layout::free_project_path(&root, &stem);
         let stored = attachments
             .iter()
-            .try_for_each(|(id, bytes)| ui::layout::store_attachment(&root, *id, bytes));
+            .try_for_each(|(id, bytes)| storage::layout::store_attachment(&root, *id, bytes));
         if let Err(e) = stored
-            .map_err(ui::files::SaveError::from)
-            .and_then(|()| ui::files::create_project_folder(&target, &project, &self.reg))
+            .map_err(storage::files::SaveError::from)
+            .and_then(|()| storage::files::create_project_folder(&target, &project, &self.reg))
         {
             self.report_file_error(format!("Import failed. {e}"));
             return;
@@ -676,15 +682,15 @@ impl App {
     fn read_project(
         &self,
         path: &std::path::Path,
-    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
-        self.parse_project(&ui::storage::read(&ui::layout::log_path(path))?)
+    ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
+        self.parse_project(&storage::fs::read(&storage::layout::log_path(path))?)
     }
 
     fn parse_project(
         &self,
         bytes: &[u8],
-    ) -> Result<(project::Project, Arc<project::ProjectView>), ui::files::LoadError> {
-        let project = ui::files::deserialize_project(bytes, &self.reg)?;
+    ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
+        let project = storage::files::deserialize_project(bytes, &self.reg)?;
         let view = Arc::new(project.create_view(&self.reg)?);
         Ok((project, view))
     }

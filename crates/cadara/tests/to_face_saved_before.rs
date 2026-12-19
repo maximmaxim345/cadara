@@ -11,10 +11,7 @@
 
 mod common;
 
-use cadara_lib::ui::files::{deserialize_project, serialize_project, write_project, Autosave};
-use cadara_lib::ui::layout::log_path;
 use cadara_lib::ui::recovery;
-use cadara_lib::ui::recovery_file;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
@@ -26,6 +23,8 @@ use occara::shape::Shape;
 use project::{DataId, ModuleRegistry, Project};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use storage::files::{deserialize_project, serialize_project, write_project, Autosave};
+use storage::layout::log_path;
 use uuid::Uuid;
 
 const POST: Uuid = Uuid::from_u128(4);
@@ -388,7 +387,7 @@ fn an_edit_draft_picking_another_end_face_undoes_and_redoes_the_flag_and_is_kept
     let view = std::sync::Arc::new(project.create_view(&reg).unwrap());
     autosave.flush(&project, &view, &reg).unwrap();
 
-    let kept = recovery_file::read(&dir, &reg).unwrap();
+    let kept = storage::recovery::read(&dir, &reg).unwrap();
     let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();

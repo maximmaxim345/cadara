@@ -2,12 +2,12 @@
 //! worker made, bit for bit, read from the meshes it sends with each part. A source the worker
 //! sent no mesh of is its occurrence's run of the world mesh.
 
-use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::{ModelCache, Remote, Replica};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use scene::Geometry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use storage::files::{deserialize_project, unarchive_project};
 
 /// Holds the requests the page sends until the test serves them.
 #[derive(Debug, Default)]

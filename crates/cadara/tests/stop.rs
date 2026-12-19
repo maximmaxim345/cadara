@@ -4,13 +4,13 @@
 // Only unix ends the process without running the kernel's static destructors under Pattern 1.
 #![cfg(unix)]
 
-use cadara_lib::ui::files::{deserialize_project, unarchive_project};
 use model_cache::{Background, Halt, ModelCache};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::WalkError;
 use modeling_module::ModelingModule;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use storage::files::{deserialize_project, unarchive_project};
 
 /// Runs each build on a thread of its own, like the app.
 #[derive(Debug)]

@@ -1,14 +1,13 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
-use crate::ui::layout::{
-    collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
-    PROJECT_LOG, RECOVERY,
-};
-use crate::ui::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use storage::layout::{
+    collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
+    PROJECT_LOG, RECOVERY,
+};
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -243,7 +242,7 @@ pub fn load_state(root: &Path) -> LibraryState {
 #[must_use]
 pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
     let path = library_dir(root).join("state.json");
-    let (state, lossy) = match storage::read(&path) {
+    let (state, lossy) = match storage::fs::read(&path) {
         Ok(bytes) => decode_state(&bytes),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (LibraryState::default(), None)
@@ -261,12 +260,12 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
             format!("-{n}")
         };
         let candidate = library_dir(root).join(format!("state.unreadable{suffix}.json"));
-        if !storage::exists(&candidate) {
+        if !storage::fs::exists(&candidate) {
             break candidate;
         }
         n += 1;
     };
-    let reset = match storage::rename(&path, &kept) {
+    let reset = match storage::fs::rename(&path, &kept) {
         Ok(()) => {
             if let Err(e) = save_state(root, &state) {
                 log::warn!("Writing the readable library state failed: {e}");
@@ -358,8 +357,8 @@ fn entries<T: serde::de::DeserializeOwned>(
 /// Returns [`SaveStateError`] when serializing or writing fails.
 pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
     let dir = library_dir(root);
-    storage::create_dir_all(&dir)?;
-    storage::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
+    storage::fs::create_dir_all(&dir)?;
+    storage::fs::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
     Ok(())
 }
 
@@ -541,10 +540,10 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
         return Err(CreateCollectionError::InvalidName);
     }
     let dir = root.join(name);
-    if name == PERSONAL || storage::exists(&dir) {
+    if name == PERSONAL || storage::fs::exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    storage::create_dir_all(&dir)?;
+    storage::fs::create_dir_all(&dir)?;
     let mut state = load_state(root);
     state
         .collections
@@ -574,7 +573,7 @@ pub fn move_project(
         .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         .map_or(name.as_str(), |(base, _)| base);
     let to = free_project_path(&collection_dir(root, collection), base);
-    storage::rename(from, &to)?;
+    storage::fs::rename(from, &to)?;
     rename_opened(root, from, &to)?;
     Ok(to)
 }
@@ -599,11 +598,11 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
     let (old, new) = (root.join(from), root.join(to));
     let case_only = from.to_lowercase() == to.to_lowercase();
     let spelled_exactly =
-        storage::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
-    if to == PERSONAL || (storage::exists(&new) && (!case_only || spelled_exactly)) {
+        storage::fs::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
+    if to == PERSONAL || (storage::fs::exists(&new) && (!case_only || spelled_exactly)) {
         return Err(RenameCollectionError::Exists);
     }
-    storage::rename(&old, &new)?;
+    storage::fs::rename(&old, &new)?;
     let mut state = load_state(root);
     if let Some(meta) = state.collections.remove(from) {
         state.collections.insert(to.to_string(), meta);
@@ -632,7 +631,7 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     if name == PERSONAL {
         return Err(DeleteCollectionError::Personal);
     }
-    storage::discard_dir(&root.join(name))?;
+    storage::fs::discard_dir(&root.join(name))?;
     let mut state = load_state(root);
     state.collections.remove(name);
     let inside = |path: &str| Path::new(path).starts_with(name);
@@ -686,9 +685,9 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), crate::ui::files::LoadError> {
-    let bytes = storage::read(&log_path(path))?;
-    let project = crate::ui::files::deserialize_project(&bytes, reg)?;
+) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+    let bytes = storage::fs::read(&log_path(path))?;
+    let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     Ok(summarize(&project, &view))
 }
@@ -710,7 +709,7 @@ fn read_card(
         Ok(contents) => (contents, None),
         Err(e) => (Default::default(), Some(e.to_string())),
     };
-    let kept = crate::ui::recovery_file::read(&path, reg)
+    let kept = storage::recovery::read(&path, reg)
         .unwrap_or_default()
         .into_iter()
         .map(|k| k.document)
@@ -814,14 +813,14 @@ pub fn scan(
 
 /// Visible folders inside `dir`, each with the latest write of its `project.log` or recovery file when it holds a log.
 fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
-    let Ok(entries) = storage::list(dir) else {
+    let Ok(entries) = storage::fs::list(dir) else {
         return Vec::new();
     };
     entries
         .into_iter()
         .filter(|e| e.is_dir && !is_hidden(&e.path))
         .map(|e| {
-            let inner = storage::list(&e.path).unwrap_or_default();
+            let inner = storage::fs::list(&e.path).unwrap_or_default();
             let modified = |name: &str| {
                 inner
                     .iter()

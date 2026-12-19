@@ -1,7 +1,8 @@
 //! The example project a fresh library starts with.
 
-use crate::ui::{files, library, storage};
+use crate::ui::library;
 use std::path::{Path, PathBuf};
+use storage::files;
 
 pub const PROJECT: &str = "Examples";
 
@@ -29,7 +30,7 @@ pub fn add_to_fresh(
     root: &Path,
     reg: &project::ModuleRegistry,
 ) -> Result<Option<PathBuf>, AddExampleError> {
-    let entries = match storage::list(root) {
+    let entries = match storage::fs::list(root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(_) => return Ok(None),
@@ -45,11 +46,11 @@ pub fn add_to_fresh(
         return Ok(None);
     }
     let project = files::deserialize_project(PROJECT_LOG, reg)?.as_new_project();
-    let collection = crate::ui::layout::collection_dir(root, crate::ui::layout::PERSONAL);
-    storage::create_dir_all(&collection)?;
+    let collection = storage::layout::collection_dir(root, storage::layout::PERSONAL);
+    storage::fs::create_dir_all(&collection)?;
     let path = collection.join(PROJECT);
     // Another instance starting on the same root claimed it first.
-    match storage::create_dir(&path) {
+    match storage::fs::create_dir(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
         claimed => claimed?,
     }

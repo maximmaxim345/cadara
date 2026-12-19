@@ -247,7 +247,7 @@ impl PartWorkspace {
             }
             Err(e) => cx.request(workspace::Request::FileError(format!(
                 "Opening the image failed. {}",
-                crate::ui::files::LoadError::from(e)
+                storage::files::LoadError::from(e)
             ))),
         }
     }

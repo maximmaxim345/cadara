@@ -87,20 +87,20 @@ pub fn decode(
 /// Writes the recovery file of the project folder `project`, removing it when no draft is open.
 ///
 /// # Errors
-/// Returns [`crate::ui::files::SaveError`] when serializing or writing fails.
+/// Returns [`crate::files::SaveError`] when serializing or writing fails.
 pub fn write(
     project: &Path,
     drafts: &[KeptDraft],
     registry: &project::ModuleRegistry,
-) -> Result<(), crate::ui::files::SaveError> {
-    let path = crate::ui::layout::recovery_path(project);
+) -> Result<(), crate::files::SaveError> {
+    let path = crate::layout::recovery_path(project);
     if drafts.is_empty() {
-        if crate::ui::storage::exists(&path) {
-            crate::ui::storage::remove_file(&path)?;
+        if crate::fs::exists(&path) {
+            crate::fs::remove_file(&path)?;
         }
         return Ok(());
     }
-    crate::ui::storage::write_atomic(&path, &encode(drafts, registry)?)?;
+    crate::fs::write_atomic(&path, &encode(drafts, registry)?)?;
     Ok(())
 }
 
@@ -112,9 +112,9 @@ pub fn read(
     project: &Path,
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<KeptDraft>, ReadRecoveryError> {
-    let path = crate::ui::layout::recovery_path(project);
-    if !crate::ui::storage::exists(&path) {
+    let path = crate::layout::recovery_path(project);
+    if !crate::fs::exists(&path) {
         return Ok(Vec::new());
     }
-    decode(&crate::ui::storage::read(&path)?, registry)
+    decode(&crate::fs::read(&path)?, registry)
 }

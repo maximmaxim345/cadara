@@ -1,7 +1,7 @@
 //! The layout of the projects root: collections as folders, projects as
 //! folders holding a `project.log`, and the hidden `.library` folder.
 
-use crate::ui::storage;
+use crate::fs;
 use std::path::{Path, PathBuf};
 
 /// Collection holding the project folders directly in the projects root.
@@ -60,7 +60,7 @@ pub fn store_attachment(
     id: project::AttachmentId,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    storage::write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+    fs::write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
 }
 
 /// The bytes of an attachment from its deflated form in the store.
@@ -127,7 +127,7 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
 pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
     let mut candidate = dir.join(name);
     let mut n = 2;
-    while storage::exists(&candidate) {
+    while fs::exists(&candidate) {
         candidate = dir.join(format!("{name} ({n})"));
         n += 1;
     }
