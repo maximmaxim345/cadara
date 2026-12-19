@@ -626,8 +626,10 @@ blocks Accept.
 
 ## Assemblies
 
-In an Assembly tab, `n` counts instances in the Parts panel and joints in
-the Joints panel from the top, and documents by name as on the Projects page.
+In an Assembly tab, `n` counts from 0: instances in the Parts panel and
+joints in the Joints panel from the top, and documents by name as on the
+Projects page (`msg partparams:0` opens the Parameters dialog of the first
+instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
@@ -650,7 +652,7 @@ part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
-its tab. Inline parts count from the top of the assembly's own parts:
+its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
 opens the menu of its greyed row (shown while no instance places it) and
 `msg deletepart:<n>` asks to delete it with its instances and joints, then
