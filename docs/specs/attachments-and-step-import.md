@@ -10,7 +10,7 @@ build on attachments too.
   file. Every commit replays the log into a new `ProjectView`, every
   autosave rewrites the whole file, and in the browser the file is one
   `IndexedDB` record written on every save.
-- Storage is a small file API (`ui::storage`): the file system natively, a
+- Storage is a small file API (`storage::fs`): the file system natively, a
   `MemoryFs` mirrored record by record into `IndexedDB` in the browser.
   Thumbnails already live outside the project files, in
   `<projects root>/.library/thumbnails/<document>.png`.
