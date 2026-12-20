@@ -8,9 +8,11 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 ## Measure
 
 - Measure (`U`) picks faces, edges and, within 16 px, their ends and centers as
-  points.
+  points, also when the pointer rests on a face beside the point.
 - A click on an edge's middle measures the edge (length, radius of an
-  arc), one on a flat face the face.
+  arc), one on a flat face the face. On a round flat face the center of
+  its circle is a center like any other, so a click within 16 px of it
+  gives the point.
 - Two flat faces that share an edge show the angle between them, at most
   180°: 90° at the edge of a box and at the inside corner of a square
   pocket. Other pairs of flat faces show the angle between their planes,
