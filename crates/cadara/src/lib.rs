@@ -312,7 +312,13 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
+        let panels_shown = self.panels_shown;
         let task = self.handle(message);
+        if panels_shown && !self.panels_shown {
+            if let Some(tab) = self.tab_mut() {
+                tab.workspace.side_panels_hidden();
+            }
+        }
         // The frames drawn after this update show what it left on screen.
         #[cfg(debug_driver)]
         viewport::frame_timing::note_view(|| self.debug_timed_document());

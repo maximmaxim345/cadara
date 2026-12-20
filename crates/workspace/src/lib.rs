@@ -68,6 +68,8 @@ pub trait Workspace {
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
+    /// The side panels went off screen, so no row of them stays under the pointer.
+    fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The tab goes to the background or closes: save the view.
