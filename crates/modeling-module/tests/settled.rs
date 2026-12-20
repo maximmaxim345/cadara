@@ -439,17 +439,10 @@ fn project_of(
         .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
         .primary;
     project.apply_changes(cb, &reg).unwrap();
-    let commit = |project: &mut project::Project, txs: Vec<ModelingTransaction>| {
-        let view = project.create_view(&reg).unwrap();
-        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
-        let mut cb = project::ChangeBuilder::from(&part);
-        for tx in part.persistent.settled(txs) {
-            part.apply_persistent(tx, &mut cb);
-        }
-        project.apply_changes(cb, &reg).unwrap();
-    };
     commit(
         &mut project,
+        &reg,
+        data,
         vec![ModelingTransaction::Create(
             modeling_module::persistent_data::Create {
                 id: id(SKETCH),
@@ -460,8 +453,24 @@ fn project_of(
             },
         )],
     );
-    commit(&mut project, txs);
+    commit(&mut project, &reg, data, txs);
     (project, reg, data)
+}
+
+/// Applies `txs` to `data` as one change, storing their solves as the app does.
+fn commit(
+    project: &mut project::Project,
+    reg: &project::ModuleRegistry,
+    data: project::DataId,
+    txs: Vec<ModelingTransaction>,
+) {
+    let view = project.create_view(reg).unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let mut cb = project::ChangeBuilder::from(&part);
+    for tx in part.persistent.settled(txs) {
+        part.apply_persistent(tx, &mut cb);
+    }
+    project.apply_changes(cb, reg).unwrap();
 }
 
 fn part_in(
@@ -508,4 +517,46 @@ fn undo_redo_and_a_saved_copy_keep_the_stored_solve() {
         let reopened = project::Project::from_bytes(&bytes, &reg).unwrap();
         assert_eq!(part_in(&reopened, &reg, data), done);
     }
+}
+
+#[test]
+fn undoing_an_earlier_change_of_another_session_keeps_the_stored_solve() {
+    // Today's behavior until plan step 27 (`docs/specs/saved-format.md` section 13, open
+    // points): replay applies a stored solve as it is, also when a change below it is gone.
+    let (mut a, reg, data) = project_of(vec![typed(SKETCH, RADIUS, "3")]);
+    let mut b = a.fork_replica(project::UserId::new());
+    let ModelingTransaction::SetExpression {
+        settled: Some(stored),
+        ..
+    } = part_in(&b, &reg, data)
+        .settled(vec![typed(SKETCH, LENGTH, "30")])
+        .remove(0)
+    else {
+        panic!("typing a dimension stores its solve");
+    };
+    commit(&mut b, &reg, data, vec![typed(SKETCH, LENGTH, "30")]);
+    let solved = position(&sketch_of(&part_in(&b, &reg, data), SKETCH), FREE);
+    assert_eq!(
+        stored.points,
+        vec![SettledPoint(id(FREE), solved.x, solved.y)],
+        "the solve was recorded against the radius of the other session"
+    );
+
+    a.undo();
+    a.merge_remote(&b, &reg).unwrap();
+    let done = part_in(&a, &reg, data);
+    let sketch = sketch_of(&done, SKETCH);
+    assert_eq!(radius(&sketch), 1.0, "the earlier change is undone");
+    let held = position(&sketch, FREE);
+    assert_eq!(
+        (held.x.to_bits(), held.y.to_bits()),
+        (solved.x.to_bits(), solved.y.to_bits()),
+        "the stored position replays as it is"
+    );
+
+    let bytes = a.to_bytes(&reg).unwrap();
+    let reopened = project::Project::from_bytes(&bytes, &reg).unwrap();
+    assert_eq!(part_in(&reopened, &reg, data), done);
+    let again = project::Project::from_bytes(&reopened.to_bytes(&reg).unwrap(), &reg).unwrap();
+    assert_eq!(part_in(&again, &reg, data), done);
 }
