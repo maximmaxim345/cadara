@@ -474,6 +474,16 @@ impl App {
             .any(|d| self.thumbnails.running.contains(&d.primary()))
     }
 
+    /// Renders the thumbnails asked for before a render worker started, here and at once.
+    #[cfg(debug_driver)]
+    pub(crate) fn render_waiting_thumbnails(&mut self) {
+        while !self.thumbnails.waiting.is_empty() {
+            for job in std::mem::take(&mut self.thumbnails.waiting) {
+                self.update_thumbnails(job.run());
+            }
+        }
+    }
+
     /// Renders every document of the page's project that has no thumbnail yet.
     pub(crate) fn refresh_missing_thumbnails(&mut self) {
         if let Some(path) = self.home_view.project_path().map(PathBuf::from) {

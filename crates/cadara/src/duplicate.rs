@@ -206,9 +206,19 @@ fn free_path(
 
 /// Finds the selected row and the page around it, then scrolls the page to show the row.
 #[derive(Default)]
-struct Reveal {
+pub struct Reveal {
     page: Option<(iced::Rectangle, iced::Vector)>,
     row: Option<iced::Rectangle>,
+}
+
+impl Reveal {
+    /// How far the page is scrolled down, and whether the selected row it found shows whole.
+    #[cfg(debug_driver)]
+    pub fn shown(&self) -> Option<(f32, bool)> {
+        let ((page, scrolled), row) = (self.page?, self.row?);
+        let top = row.y - page.y - scrolled.y;
+        Some((scrolled.y, top >= 0.0 && top + row.height <= page.height))
+    }
 }
 
 impl Operation for Reveal {

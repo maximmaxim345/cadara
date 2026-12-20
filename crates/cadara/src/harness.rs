@@ -1305,6 +1305,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// What the window's widgets keep between the widget operations of [`Self::ui_msg`].
+    ui: Option<iced_runtime::user_interface::Cache>,
 }
 
 impl ShellHarness {
@@ -1321,6 +1323,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            ui: None,
         }
     }
 
@@ -1338,6 +1341,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            ui: None,
         }
     }
 
@@ -1549,6 +1553,120 @@ impl ShellHarness {
         let _ = self.app.close_window(iced::window::Id::unique());
     }
 
+    /// Copies the project folder `folder` into Personal as `name`, starts the shell again and
+    /// shows its project page.
+    ///
+    /// # Panics
+    /// Panics when the folder can not be copied.
+    pub fn add_project_folder(&mut self, folder: &std::path::Path, name: &str) {
+        let to = storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name);
+        copy_folder(folder, &to);
+        self.restart();
+        let index = self
+            .app
+            .home_listing
+            .projects
+            .iter()
+            .position(|p| p.path == to)
+            .expect("the shell lists the copied project");
+        self.msg(&format!("openproject:{index}"));
+    }
+
+    /// Imports the STEP file `file` into the project the Projects page shows, like the debug
+    /// driver's `msg importstep:FILE`, then draws a frame.
+    pub fn import_step(&mut self, file: &std::path::Path) {
+        self.app.debug_import_step(file);
+        self.frame();
+    }
+
+    /// The project folder of the project `name` in Personal.
+    #[must_use]
+    pub fn project_folder(&self, name: &str) -> PathBuf {
+        storage::layout::collection_dir(&self.root, storage::layout::PERSONAL).join(name)
+    }
+
+    /// The line `dump` logs for the selected row of the Projects page or the document on screen.
+    #[must_use]
+    pub fn document_dump(&self) -> String {
+        self.app.document_dump().unwrap_or_default()
+    }
+
+    /// What the window says at the bottom: the error banner, else the notice of the page or of
+    /// the tab on screen.
+    #[must_use]
+    pub fn shown_notice(&self) -> Option<String> {
+        if let Some((error, false, _)) = &self.app.file_error {
+            return Some(error.clone());
+        }
+        if self.app.active_tab == crate::home::ActiveTab::Projects {
+            return self.app.home.notice.as_ref().map(|(text, _)| text.clone());
+        }
+        self.app
+            .shell_notice
+            .as_ref()
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .map(|(text, _, _)| text.clone())
+    }
+
+    /// Deletes the `n`-th document of the shown project, counted as `msg opendoc:<n>` counts,
+    /// the way a peer's deletion arrives: the page keeps its selection and open menu.
+    pub fn delete_behind(&mut self, n: usize) {
+        let document = self
+            .app
+            .debug_document(&n.to_string())
+            .expect("the shown project has that many documents");
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown")
+            .to_path_buf();
+        let _ = self.app.edit_project(&path, None, |view, cb| {
+            if let Some(document) = view.open_document(document) {
+                document.delete(cb);
+            }
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// Lets autosave see the changes, waits until they settle and lets it write them, as the
+    /// app does on its timer, then draws a frame.
+    pub fn autosave(&mut self) {
+        self.app.poll_autosave();
+        std::thread::sleep(storage::files::Autosave::QUIET * 2);
+        self.app.poll_autosave();
+        self.frame();
+    }
+
+    /// Renders the thumbnails the shell asked for, as its render worker would.
+    pub fn render_thumbnails(&mut self) {
+        self.app.render_waiting_thumbnails();
+    }
+
+    /// Whether the document `name` of the project of the tab on screen, else of the Projects
+    /// page, has a thumbnail to show.
+    ///
+    /// # Panics
+    /// Panics when that project holds no document `name`.
+    #[must_use]
+    pub fn has_thumbnail(&self, name: &str) -> bool {
+        let path = self
+            .app
+            .tab()
+            .map(|tab| tab.path.clone())
+            .or_else(|| self.app.home_view.project_path().map(PathBuf::from))
+            .expect("a project is open");
+        let view = self
+            .app
+            .project_view_of(&path)
+            .expect("the project is open");
+        let document = view
+            .documents()
+            .find(|d| d.name() == name)
+            .unwrap_or_else(|| panic!("the project holds no document `{name}`"));
+        self.app.thumbnails.handle(document.primary()).is_some()
+    }
+
     /// How many tabs the tab bar holds.
     #[must_use]
     pub const fn tab_count(&self) -> usize {
@@ -1578,6 +1696,7 @@ impl ShellHarness {
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();
+        self.ui = None;
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -1587,6 +1706,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(),
             held: None,
+            ui: None,
         }
     }
 
@@ -2039,6 +2159,66 @@ impl ShellHarness {
         let mut texts = Texts(Vec::new());
         ui.operate(&renderer, &mut texts);
         texts.0
+    }
+
+    /// Runs the debug driver's `msg NAME`, then the messages and widget operations its task
+    /// sends at once on the window's widgets, which keep their state, then draws a frame.
+    ///
+    /// # Panics
+    /// Panics when the shell has no message of that name.
+    pub fn ui_msg(&mut self, name: &str) {
+        let message = self
+            .app
+            .debug_message(name)
+            .unwrap_or_else(|| panic!("the shell has no message `{name}`"));
+        let task = self.app.update(message);
+        self.run_ui_task(task);
+        self.frame();
+    }
+
+    /// How far the Projects page is scrolled down since [`Self::ui_msg`] first ran, and whether
+    /// its selected document row shows whole, `None` without a selected row.
+    pub fn page_scroll(&mut self) -> Option<(f32, bool)> {
+        let mut reveal = crate::duplicate::Reveal::default();
+        self.operate_kept(&mut reveal);
+        reveal.shown()
+    }
+
+    fn run_ui_task(&mut self, task: iced::Task<crate::Message>) {
+        use iced::advanced::widget::operation::Outcome;
+        use iced::futures::{FutureExt, StreamExt};
+        let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+            return;
+        };
+        while let Some(Some(action)) = stream.next().now_or_never() {
+            match action {
+                iced_runtime::Action::Output(message) => {
+                    let task = self.app.update(message);
+                    self.run_ui_task(task);
+                }
+                iced_runtime::Action::Widget(mut operation) => loop {
+                    self.operate_kept(operation.as_mut());
+                    match operation.finish() {
+                        Outcome::Chain(next) => operation = next,
+                        _ => break,
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// Applies `operation` to the window's widgets, which keep their state for the next one.
+    fn operate_kept(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            self.ui.take().unwrap_or_default(),
+            &mut renderer,
+        );
+        ui.operate(&renderer, operation);
+        self.ui = Some(ui.into_cache());
     }
 
     /// Runs `message` and the messages its task sends without waiting.
