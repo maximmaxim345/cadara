@@ -179,7 +179,7 @@ outer circle avoids that, at the cost of one more construction circle.
 ## 4. UI (`cadara`, `modeling-workspace`)
 
 - Draw group: Polygon after Slot, a split button with the two variants
-  (`part/draw_tools.rs`), remembered per user like the others. No key.
+  (`crates/part-workspace/src/draw_tools.rs`), remembered per user like the others. No key.
   The Phone tool strip and the tool gallery show it after Slot too.
 - The live sizes are `Diameter` and `Sides` (`size_names`), and Sides
   reads typed text like the dialog's Sides field.

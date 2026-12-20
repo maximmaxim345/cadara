@@ -95,7 +95,7 @@ fits, picks, the Design tree), and checks its entries by what their build
 read. A compute graph cache is per viewport and checks by input equality,
 so it would build a part once per reader and lose the walk reuse.
 Both use the same threads and the same wake: the app's spawner
-(`crates/cadara/src/builds.rs`) runs model builds and background nodes and
+(`crates/workspace-kit/src/background.rs`) runs model builds and background nodes and
 wakes the app once either lands.
 
 ## Builds in a Web Worker

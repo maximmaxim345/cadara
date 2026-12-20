@@ -774,7 +774,7 @@ and the Draw group gains Slot after Arc:
 | Slot | Center-to-center slot (no key) |
 | Polygon | Inscribed polygon, Circumscribed polygon (no key, after Slot) |
 
-Dropdown: a button with variants is a split button (`part/draw_tools.rs`,
+Dropdown: a button with variants is a split button (`crates/part-workspace/src/draw_tools.rs`,
 the variants drawn in `sketch_mode/variants.rs`), the tool on the left
 and a narrow `▾` on the right. The `▾` opens a menu of the variants, each
 with its icon, the current one checked. Picking one arms it and makes it
@@ -879,7 +879,7 @@ show no size yet, and the line shows no angle yet.
   reaches 10 px, for the same reason (`ToolState::size_side`). It takes another side only while a
   panel covers it. Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
-- Typing (`part/draw_size.rs`): a digit, `.` or `-` that no field takes
+- Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
   (height, then back to width). A click or tap on a pill types into it,

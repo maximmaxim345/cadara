@@ -34,7 +34,7 @@ inside that view can be built on top later (plan decision 4).
   A body index per vertex reaches the face shaders (`faces.wgsl:11`) and today only
   picks the section cap hatching.
 - Thumbnails draw on the CPU in their own copy of that color
-  (`crates/cadara/src/ui/thumbnail.rs:13`).
+  (`crates/workspace-kit/src/ui/thumbnail.rs:13`).
 - STEP import and export switch colors off (`crates/occara/cpp/step.cpp:87`,
   `:159`). 3MF writes geometry and names only, STL has no color.
 - Measure lists volume, area and center of mass and assumes a uniform
@@ -375,7 +375,7 @@ pub struct SetBodyMaterial {
   the body the stored id resolves to in the built model (`named_as`,
   `Origins::find`). The dialog writes under the id `named_as` finds for
   the body, and under the body's current id only when it has no entry,
-  as a rename does (`crates/cadara/src/part/design_panel.rs:404-418`), so
+  as a rename does (`crates/part-workspace/src/design_panel.rs:404-418`), so
   a body never holds two entries that a later reorder could swap.
 - An assignment is never removed by a change of geometry. One whose body
   is gone stays stored and applies again when the body comes back.
