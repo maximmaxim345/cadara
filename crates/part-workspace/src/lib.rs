@@ -173,6 +173,9 @@ pub struct PartWorkspace {
     number_target: Option<crate::numbers::Number>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
+    /// The step whose Design tree row the pointer rests on, with the place of that row in the
+    /// timeline when the pointer entered it.
+    hovered_row: Option<(Uuid, usize)>,
     /// The timeline holds back its tip how to leave the draft until the pointer leaves it.
     finish_tip_held: bool,
     /// The number whose dialog field has the focus.
@@ -258,6 +261,7 @@ impl PartWorkspace {
             number_edit: None,
             number_target: None,
             timeline_hovered: false,
+            hovered_row: None,
             finish_tip_held: false,
             focused_number: None,
             focused_pattern: None,

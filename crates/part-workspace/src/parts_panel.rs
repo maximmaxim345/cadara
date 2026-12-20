@@ -379,6 +379,7 @@ impl PartWorkspace {
         match message {
             PanelMessage::ToggleDesignPanel => {
                 cx.shared.design_collapsed = !cx.shared.design_collapsed;
+                self.forget_hovered_rows();
             }
             PanelMessage::ToggleSectionsPanel => {
                 cx.shared.sections_collapsed = !cx.shared.sections_collapsed;

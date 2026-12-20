@@ -839,6 +839,10 @@ impl PartWorkspace {
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "hoverrow" => match arg {
+                "off" => Message::Step(StepMessage::HoverRow(self.hovered_row?.0, false)),
+                _ => Message::Step(StepMessage::HoverRow(nth_step(arg)?, true)),
+            },
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "suppress" | "unsuppress" => {
                 Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))

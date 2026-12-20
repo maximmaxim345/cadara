@@ -87,6 +87,8 @@ pub enum StepMessage {
     TreeKey(TreeKey),
     /// The pointer entered or left the timeline.
     HoverTimeline(bool),
+    /// The pointer entered or left the row of a step.
+    HoverRow(Uuid, bool),
     /// A drag near the edge of the visible steps scrolls them by this many pixels.
     EdgeScroll(f32),
     AcceptStep,
@@ -241,6 +243,12 @@ impl PartWorkspace {
                 self.timeline_hovered = *hovered;
                 self.finish_tip_held &= *hovered;
             }
+            StepMessage::HoverRow(id, true) => {
+                self.hovered_row = Self::row_place(&cx.read(), *id).map(|at| (*id, at));
+            }
+            StepMessage::HoverRow(id, false) => {
+                self.hovered_row.take_if(|(hovered, _)| hovered == id);
+            }
             StepMessage::CursorDrag(gap) => {
                 let steps = Self::steps(&cx.read());
                 let rollback = match *gap {
@@ -325,6 +333,7 @@ impl PartWorkspace {
         };
         self.menu = None;
         self.tree_selected = Some(id);
+        self.forget_hovered_rows();
         self.value_input.clear();
         self.finish_tip_held = self.timeline_hovered;
         if matches!(step.operation, ModelingOperation::Sketch(_)) {
@@ -468,6 +477,57 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
+    }
+
+    /// Forgets the rows under the pointer once they leave the screen, which sends them no exit.
+    pub(crate) const fn forget_hovered_rows(&mut self) {
+        self.hovered_row = None;
+    }
+
+    /// The place of the row of the step `id` in the timeline without a draft, counting the
+    /// cursor's row, `None` when no step has that id.
+    fn row_place(cx: &ViewCx<'_>, id: Uuid) -> Option<usize> {
+        let steps = Self::persistent(cx).steps();
+        let at = steps.iter().position(|s| s.id == id)?;
+        let cursor = match Self::session(cx).rollback {
+            Rollback::Start => 0,
+            Rollback::After(after) => steps
+                .iter()
+                .position(|s| s.id == after)
+                .map_or(steps.len(), |i| i + 1),
+            Rollback::End => steps.len(),
+        };
+        Some(at + usize::from(cursor <= at))
+    }
+
+    /// Highlights in the view what the step of the hovered row made, else the selected row's,
+    /// while no draft is open. An open draft forgets the hovered row, since opening it can take
+    /// the rows away under the pointer (the drawer closes). So does a row whose step went away
+    /// or moved under the pointer: its widget then sends no exit, or the exit of another step.
+    pub(crate) fn sync_step_highlight(&mut self, cx: &ViewCx<'_>) {
+        let drafting = Self::draft(cx).is_some();
+        if drafting {
+            self.forget_hovered_rows();
+        }
+        self.hovered_row
+            .take_if(|(id, at)| Self::row_place(cx, *id) != Some(*at));
+        let highlight = self
+            .hovered_row
+            .map(|(id, _)| id)
+            .or(self.tree_selected)
+            .filter(|_| !drafting);
+        if cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.inbox.step_highlight != highlight)
+        {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.step_highlight = highlight;
+                });
+        }
     }
 
     /// Selects the sketch of the selected row in the view, which draws it
@@ -903,6 +963,9 @@ impl PartWorkspace {
                 .on_double_click(Message::Step(StepMessage::EditStep(id)))
                 .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
         }
+        let row = iced::widget::mouse_area(row)
+            .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
+            .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match error.or(warning).filter(|_| tip) {
             Some(notice) => icara::tooltip(row, notice),
             None => row.into(),
