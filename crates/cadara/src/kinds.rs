@@ -173,7 +173,8 @@ impl Kinds {
     }
 
     /// The shared state of each kind, by module.
-    pub(crate) fn shared(
+    #[must_use]
+    pub fn shared(
         &self,
         library: &LibraryState,
         guards: &PreviewGuards,

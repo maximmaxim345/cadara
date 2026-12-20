@@ -149,16 +149,19 @@ pub enum SectionMessage {
 
 impl Analysis {
     /// Whether the Section Analysis panel is open.
+    #[must_use]
     pub const fn section_shown(&self) -> bool {
         self.section.is_some()
     }
 
     /// The section the open Section panel edits.
+    #[must_use]
     pub fn section_edited(&self) -> Option<Uuid> {
         self.section.as_ref().map(|s| s.id)
     }
 
     /// Whether clicks in the view pick the section's plane.
+    #[must_use]
     pub fn section_picking(&self) -> bool {
         self.section.as_ref().is_some_and(|s| s.picking)
     }
@@ -238,6 +241,7 @@ impl Analysis {
     }
 
     /// The typed offset of the section.
+    #[must_use]
     pub fn section_offset_input(&self) -> Option<&str> {
         self.section.as_ref().map(|s| s.offset_input.as_str())
     }
@@ -526,6 +530,7 @@ impl Analysis {
 
     /// One row per saved section with its eye, `None` while there are none.
     /// Rows only open their menu and the panel while `locked` is false.
+    #[must_use]
     pub fn section_rows<'a>(
         &'a self,
         sections: &'a [SectionView],
@@ -590,6 +595,7 @@ impl Analysis {
     }
 
     /// The open section row menu, kept inside `window`.
+    #[must_use]
     pub fn section_menu<'a>(
         &'a self,
         sections: &[SectionView],

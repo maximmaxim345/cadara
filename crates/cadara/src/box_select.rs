@@ -29,6 +29,7 @@ enum BoxLayer {
 }
 
 /// The box or the hold on the view of `viewport`, `None` while neither shows.
+#[must_use]
 pub fn overlay<'a, M: 'a>(viewport: &viewport::Viewport) -> Option<iced::Element<'a, M>> {
     let now = iced::time::Instant::now();
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -61,6 +62,10 @@ pub fn cancel_box(viewport: &viewport::Viewport) -> bool {
 }
 
 /// Ends Box select chosen for the next drag. `false` when it wasn't.
+#[allow(
+    clippy::must_use_candidate,
+    reason = "most callers only end it, Esc alone asks whether it waited"
+)]
 pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
@@ -71,6 +76,7 @@ pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
 }
 
 /// Whether Box select waits for the next drag.
+#[must_use]
 pub fn waiting(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
@@ -80,6 +86,7 @@ pub fn waiting(viewport: &viewport::Viewport) -> bool {
 
 /// The box state of `state` for the debug driver's `dump`.
 #[cfg(debug_driver)]
+#[must_use]
 pub fn dump(state: &ModelingViewportState) -> String {
     let now = iced::time::Instant::now();
     let drag = state.tools.box_drag.as_ref().map(|drag| {

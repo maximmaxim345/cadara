@@ -20,6 +20,7 @@ const fn on_mac() -> bool {
     clippy::missing_const_for_fn,
     reason = "the web build asks the browser at run time"
 )]
+#[must_use]
 pub fn primary_name() -> &'static str {
     if on_mac() {
         "Cmd"
@@ -29,6 +30,7 @@ pub fn primary_name() -> &'static str {
 }
 
 /// Whether the key shortcuts hold is down: Ctrl, or Cmd on a Mac, also in a browser.
+#[must_use]
 pub fn primary_held(modifiers: Modifiers) -> bool {
     modifiers.command() || modifiers.control() || (on_mac() && modifiers.logo())
 }

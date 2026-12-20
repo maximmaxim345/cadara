@@ -15,10 +15,15 @@ static WAITING: Mutex<Vec<iced::futures::channel::oneshot::Sender<()>>> = Mutex:
 
 /// Runs the background outputs of a viewport.
 #[cfg(not(target_arch = "wasm32"))]
+#[must_use]
 pub fn spawner() -> Arc<dyn computegraph::Spawn> {
     Arc::new(Threads)
 }
 
+/// Wakes the app, as a landing build does.
+///
+/// # Panics
+/// Panics when a thread panicked while it woke the app.
 pub fn wake() {
     if let Some(wake) = &*WAKE.lock().expect("no wake panics while holding the lock") {
         let _ = wake.unbounded_send(());
@@ -47,6 +52,9 @@ pub fn landed() -> impl std::future::Future<Output = ()> {
 }
 
 /// Yields once for every landing from now on, in place of the stream an earlier call returned.
+///
+/// # Panics
+/// Panics when a thread panicked while it woke the app.
 pub fn landings() -> impl Stream<Item = ()> {
     let (wake, woken) = mpsc::unbounded();
     *WAKE.lock().expect("no wake panics while holding the lock") = Some(wake);

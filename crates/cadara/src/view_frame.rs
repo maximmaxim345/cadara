@@ -28,6 +28,7 @@ fn view_controls() -> f32 {
 }
 
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
+#[must_use]
 pub fn column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
     around_safe_area(layout, safe_column_insets(viewport, layout))
 }
@@ -162,9 +163,11 @@ pub fn sync_free_frame(
         });
 }
 
-/// The camera turns to a view, waits for a typed sketch change, a press waits for its long press, the dot
-/// of an ended orbit waits to fade or a dragged point's snap settles, which
-/// needs a frame after every drawn one while its tab shows.
+/// Whether the view needs a frame after every drawn one while its tab shows.
+///
+/// It does while the camera turns to a view, waits for a typed sketch change, a press waits for its
+/// long press, the dot of an ended orbit waits to fade or a dragged point's snap settles.
+#[must_use]
 pub fn animating(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
@@ -193,10 +196,12 @@ fn shown_place(layout: &workspace::Layout) -> DialogPlace {
     }
 }
 
-/// Viewport margins while a dialog of `dialog_height` is open: beside or
-/// below a floating one, above a bottom sheet or right of a side sheet, and
+/// Viewport margins while a dialog of `dialog_height` is open.
+///
+/// They lie beside or below a floating one, above a bottom sheet or right of a side sheet, and
 /// beside or below the view cube, whichever shows a scene largest. `None`
 /// while the dialog waits for its height.
+#[must_use]
 pub fn dialog_insets(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -261,6 +266,7 @@ pub fn dialog_insets(
 /// The floating panels over the view while a dialog of `dialog_height` is
 /// open, in fractions of the view's size: the header, the side panels, the
 /// dialog, and the view cube with the buttons under it.
+#[must_use]
 pub fn covers(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -290,9 +296,11 @@ pub fn covers(
     covers
 }
 
-/// The floating panels over the view while no dialog is open, in fractions
-/// of the view's size: the header, the side panels, the view cube with the
+/// The floating panels over the view while no dialog is open, in fractions of the view's size.
+///
+/// They are the header, the side panels, the view cube with the
 /// buttons under it, and the suggestion bar while `bar` shows.
+#[must_use]
 pub fn idle_covers(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -368,11 +376,13 @@ fn safe_strips(view: iced::Rectangle, safe: iced::Padding) -> Vec<iced::Rectangl
 }
 
 /// The viewport margin the suggestion bar keeps free at the bottom, beside the dialog while `dialog` shows.
+#[must_use]
 pub const fn suggestion_bar_space(layout: &workspace::Layout, dialog: bool) -> f32 {
     2.0f32.mul_add(SUGGESTION_BAR_GAP, layout.bar_size(dialog).height)
 }
 
 /// The viewport margin at the bottom with room for the suggestion bar over a margin of `bottom`.
+#[must_use]
 pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32, dialog: bool) -> f32 {
     if layout.bottom > 0.0 {
         bottom + bar_above_buttons(layout, dialog)
@@ -382,6 +392,7 @@ pub fn bottom_with_suggestion_bar(layout: &workspace::Layout, bottom: f32, dialo
 }
 
 /// Height the suggestion bar adds above the floating buttons, less where it sits between them.
+#[must_use]
 pub fn bar_above_buttons(layout: &workspace::Layout, dialog: bool) -> f32 {
     let space = suggestion_bar_space(layout, dialog);
     if layout.bar_between(dialog) {
@@ -394,6 +405,7 @@ pub fn bar_above_buttons(layout: &workspace::Layout, dialog: bool) -> f32 {
 /// The suggestion bar on Wide and Medium in the safe area of `size`: at the
 /// bottom, centred in the width right of the left column and, while `dialog`
 /// shows, the floating dialog, whatever their heights.
+#[must_use]
 pub fn suggestion_bar_place(
     size: iced::Size,
     layout: &workspace::Layout,
@@ -416,6 +428,7 @@ pub fn suggestion_bar_place(
 
 /// The suggestion bar in fractions of the view's size: at the bottom, or
 /// among the floating buttons over a dialog of `dialog_height`.
+#[must_use]
 pub fn suggestion_bar_cover(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -626,6 +639,7 @@ pub fn save_view<M: module::Module, S>(
 }
 
 /// How far the manipulator moved during its drag, next to the cursor, in `units`.
+#[must_use]
 pub fn drag_label<'a, M: 'a>(
     viewport: &viewport::Viewport,
     units: Units,
@@ -662,6 +676,7 @@ pub fn drag_label<'a, M: 'a>(
 const COVER_GAP_PX: f32 = 8.0;
 
 /// The panels and floating buttons over the view a value box keeps clear of, in the window's pixels.
+#[must_use]
 pub fn box_covers(
     viewport: &viewport::Viewport,
     layout: &workspace::Layout,
@@ -693,6 +708,7 @@ pub fn box_covers(
 }
 
 /// Whether a box of `half` its size centered `at` overlaps none of the `covers`.
+#[must_use]
 pub fn is_clear(at: glam::Vec2, half: glam::Vec2, covers: &[(glam::Vec2, glam::Vec2)]) -> bool {
     covers.iter().all(|&(min, max)| {
         at.x + half.x <= min.x
@@ -703,6 +719,7 @@ pub fn is_clear(at: glam::Vec2, half: glam::Vec2, covers: &[(glam::Vec2, glam::V
 }
 
 /// The first of `spots` clear of the `covers`, else the clear spot nearest the first past them, between `low` and `high`.
+#[must_use]
 pub fn clear_spot(
     spots: [glam::Vec2; 2],
     half: glam::Vec2,

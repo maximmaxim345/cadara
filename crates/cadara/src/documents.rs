@@ -9,6 +9,7 @@ use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 /// The assembly holding `data` as one of its own parts, and the part's name.
+#[must_use]
 pub fn inline_host(
     view: &project::ProjectView,
     data: project::DataId,
@@ -24,6 +25,7 @@ pub fn inline_host(
 }
 
 /// The name of `source`: its document's, or the inline part's.
+#[must_use]
 pub fn source_name(view: &ProjectView, source: DataId) -> String {
     let Some(document) = view.owner_of(source).and_then(|d| view.open_document(d)) else {
         return "Missing part".into();
@@ -33,6 +35,7 @@ pub fn source_name(view: &ProjectView, source: DataId) -> String {
 
 /// The name the instance `id` of `instances` shows: its own, else its
 /// source's, numbered past the source's first placement.
+#[must_use]
 pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> String {
     let Some(instance) = instances.iter().find(|i| i.id == id) else {
         return "Missing part".into();
@@ -49,6 +52,7 @@ pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> St
 }
 
 /// `a`, `a and b`, `a, b and c`.
+#[must_use]
 pub fn and_list(names: &[String]) -> String {
     match names {
         [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
@@ -88,6 +92,7 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
 }
 
 /// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
+#[must_use]
 pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<DataId> {
     assembly
         .parts()
@@ -107,6 +112,7 @@ pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec
 }
 
 /// The units of the numbers of `assembly` and of its inline parts that read its parameter `name`.
+#[must_use]
 pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Unit> {
     let mut units = assembly.parameter_units(name);
     for data in reading_parts(view, assembly, name) {

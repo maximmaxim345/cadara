@@ -122,6 +122,7 @@ impl MeasureTool {
 
 impl Analysis {
     /// Whether the Measure panel is open.
+    #[must_use]
     pub const fn measuring(&self) -> bool {
         self.measure.is_some()
     }
@@ -313,6 +314,7 @@ fn body_source(built: &BuiltModel, pick: &Pick) -> Option<(Shape, Isometry3<f64>
 impl Analysis {
     /// The open Measure panel's picks and the quantities it lists, for `dump`.
     #[cfg(debug_driver)]
+    #[must_use]
     pub fn measure_dump(&self) -> Option<String> {
         let tool = self.measure.as_ref()?;
         Some(format!(

@@ -162,6 +162,7 @@ impl Analysis {
     }
 
     /// Whether `message` opens the Section or Measure panel.
+    #[must_use]
     pub const fn opens(&self, message: AnalysisMessage) -> bool {
         match message {
             AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
@@ -175,11 +176,13 @@ impl Analysis {
     }
 
     /// Whether Measure or the Section panel is open.
+    #[must_use]
     pub const fn armed(&self) -> bool {
         self.measuring() || self.section_shown()
     }
 
     /// The Inspect group's tools, greyed with `blocker` as their tip while it is set.
+    #[must_use]
     pub fn tools(&self, blocker: Option<&'static str>) -> Vec<icara::Tool<AnalysisMessage>> {
         let locked = blocker.is_some();
         vec![
@@ -207,6 +210,7 @@ impl Analysis {
     }
 
     /// The Interference tool of an Assembly holding `instances` instances, greyed with `blocker` as its tip while it is set.
+    #[must_use]
     pub fn interference_tool(
         &self,
         instances: usize,
@@ -228,6 +232,7 @@ impl Analysis {
     }
 
     /// The `View` button centered under the view cube.
+    #[must_use]
     pub fn view_controls<'a>(layout: &workspace::Layout) -> iced::Element<'a, AnalysisMessage> {
         let button = icara::menu_button("View", Some(AnalysisMessage::ToggleViewMenu));
         let group = iced::widget::container(icara::shield(icara::toolbar_group(button)))
@@ -251,6 +256,7 @@ impl Analysis {
 
     /// The open `View` menu under its button, offering Look at sketch in place of Home view
     /// while `sketching`, and keeping the projection then.
+    #[must_use]
     pub fn view_menu<'a>(
         &self,
         viewport: &viewport::Viewport,
@@ -395,6 +401,7 @@ fn view_menu_top(layout: &workspace::Layout) -> f32 {
 pub const VIEW_BUTTON_HEIGHT: f32 = 26.0;
 
 /// The analysis message of a key press no widget captured: V, U and O.
+#[must_use]
 pub fn shortcut(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
@@ -413,6 +420,7 @@ pub fn shortcut(
 /// The analysis message a debug driver message names, shared by every workspace.
 /// Sections are counted from 0 in the order of `sections`.
 #[cfg(debug_driver)]
+#[must_use]
 pub fn debug_message(name: &str, arg: &str, sections: &[SectionView]) -> Option<AnalysisMessage> {
     use modeling_module::operation::sketch::Plane;
     Some(match name {

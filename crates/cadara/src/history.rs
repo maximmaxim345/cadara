@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub const KEEPS_CHANGES: &str = "Press Cancel to discard the changes";
 
 /// How long a notice of `text` shows: `short` for up to six words, longer for each word past them.
+#[must_use]
 pub fn notice_time(text: &str, short: Duration) -> Duration {
     let extra = text.split_whitespace().count().saturating_sub(6);
     (short + Duration::from_millis(250) * u32::try_from(extra).unwrap_or(u32::MAX))
@@ -42,11 +43,13 @@ pub fn change_notice<T: PartialEq>(
 }
 
 /// The notice of an undo or redo that changed something no item names.
+#[must_use]
 pub fn last_change_notice(undo: bool) -> String {
     format!("{} the last change", verb(undo))
 }
 
 /// The notice of an undo or redo that renamed `data`, from the view `before` it to the one `after`.
+#[must_use]
 pub fn rename_notice(
     undo: bool,
     before: &project::ProjectView,
@@ -70,16 +73,19 @@ pub fn change_name(change: &str) -> String {
 }
 
 /// What deleting the step `name` reads as in an Undo or Redo tip.
+#[must_use]
 pub fn deleting(name: &str) -> String {
     format!("deleting {name}")
 }
 
 /// What moving the step `name` in the Design tree reads as in an Undo or Redo tip.
+#[must_use]
 pub fn moving(name: &str) -> String {
     format!("moving {name}")
 }
 
 /// What suppressing the step `name`, or unsuppressing it for `!suppressed`, reads as in an Undo or Redo tip.
+#[must_use]
 pub fn suppressing(name: &str, suppressed: bool) -> String {
     let verb = if suppressed {
         "suppressing"
@@ -90,16 +96,19 @@ pub fn suppressing(name: &str, suppressed: bool) -> String {
 }
 
 /// What reopening the draft `name` reads as in an Undo tip.
+#[must_use]
 pub fn cancelling(name: &str) -> String {
     format!("cancelling {name}")
 }
 
 /// What a rename to `name` reads as in an Undo or Redo tip.
+#[must_use]
 pub fn renaming(name: &str) -> String {
     format!("renaming to {name}")
 }
 
 /// What renaming the document or inline part `data` among `changes` reads as in an Undo or Redo tip.
+#[must_use]
 pub fn rename_name(changes: &[project::Change], data: project::DataId) -> Option<String> {
     changes.iter().find_map(|change| match change {
         project::Change::RenameDocument { new_name, .. } => Some(renaming(new_name)),
@@ -136,11 +145,13 @@ pub fn moved_notice<T>(
 }
 
 /// The notice of an undo, or a redo for `!undo`, of the change its tip named `reached`.
+#[must_use]
 pub fn reached_notice(undo: bool, reached: &str) -> String {
     format!("{} {reached}", verb(undo))
 }
 
 /// The notice of an undo or redo inside the draft named `name`.
+#[must_use]
 pub fn draft_notice(undo: bool, name: &str) -> String {
     format!("{} the last change in {name}", verb(undo))
 }
