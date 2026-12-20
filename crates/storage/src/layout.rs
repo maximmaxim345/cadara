@@ -16,6 +16,9 @@ pub const RECOVERY: &str = "draft.recovery";
 /// Name of the file inside a project folder naming the drafts whose preview is guarded.
 pub const OPENING: &str = "draft.opening";
 
+/// Name of the folder inside a project folder holding its logs from before each upgrade.
+pub const BACKUPS: &str = "backups";
+
 /// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
 /// `~/CADara`.
 #[must_use]
@@ -110,6 +113,45 @@ pub fn recovery_path(project: &Path) -> PathBuf {
 #[must_use]
 pub fn opening_path(project: &Path) -> PathBuf {
     project.join(OPENING)
+}
+
+#[must_use]
+pub fn backups_dir(project: &Path) -> PathBuf {
+    project.join(BACKUPS)
+}
+
+/// `backups/<date>.log` of the project folder `project`, with a numeric suffix when taken.
+#[must_use]
+pub fn free_backup_path(project: &Path, date: &str) -> PathBuf {
+    let dir = backups_dir(project);
+    let mut candidate = dir.join(format!("{date}.log"));
+    let mut n = 2;
+    while fs::exists(&candidate) {
+        candidate = dir.join(format!("{date} ({n}).log"));
+        n += 1;
+    }
+    candidate
+}
+
+/// The date and time of `secs` since the epoch in UTC, as `2026-12-20` and `01-23`.
+#[must_use]
+pub fn utc_date_time(secs: u64) -> (String, String) {
+    let days = secs / 86_400;
+    let minutes = secs % 86_400 / 60;
+    // Days to a civil date, after Howard Hinnant's `civil_from_days`.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (
+        format!("{year:04}-{month:02}-{day:02}"),
+        format!("{:02}-{:02}", minutes / 60, minutes % 60),
+    )
 }
 
 /// Folder of a collection inside the projects root.

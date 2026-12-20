@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::Entry;
+use super::{Changed, Entry, GuardedWriteError, Revision};
 use std::io;
 use std::path::Path;
 
@@ -144,4 +144,52 @@ pub fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     write_atomic(path, bytes)
+}
+
+thread_local! {
+    static CHANGED: std::cell::RefCell<Vec<Changed>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Replaces the file at `path` with `bytes` when it still holds `base`.
+///
+/// It first copies what the file holds to `backup`. A file holding something else stays as it
+/// is and is reported by the next [`take_changed`]. A missing file, or no `base`, is written
+/// without a check. `false` when the file was left as it is.
+///
+/// # Errors
+/// Returns [`GuardedWriteError`] when reading, keeping the old version or writing fails.
+pub fn write_guarded(
+    path: &Path,
+    bytes: &[u8],
+    base: Option<Revision>,
+    backup: Option<&Path>,
+) -> Result<bool, GuardedWriteError> {
+    let stored = match std::fs::read(path) {
+        Ok(stored) => Some(stored),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    if let (Some(stored), Some(base)) = (&stored, base) {
+        if Revision::of(stored) != base {
+            let path = path.to_path_buf();
+            let stored = stored.clone();
+            CHANGED.with_borrow_mut(|changed| changed.push(Changed { path, stored }));
+            return Ok(false);
+        }
+    }
+    if let (Some(stored), Some(backup)) = (&stored, backup) {
+        let kept = backup
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| write_atomic(backup, stored));
+        kept.map_err(GuardedWriteError::Backup)?;
+    }
+    write_atomic(path, bytes)?;
+    Ok(true)
+}
+
+/// The files guarded writes found replaced since the last call.
+#[must_use]
+pub fn take_changed() -> Vec<Changed> {
+    CHANGED.take()
 }

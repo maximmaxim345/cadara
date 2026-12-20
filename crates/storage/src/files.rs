@@ -50,6 +50,17 @@ pub enum SaveError {
     Archive(#[from] zip::result::ZipError),
     #[error("The open step dialogs could not be kept: {0}.")]
     Recovery(#[from] serde_json::Error),
+    #[error("The project was not saved, since its old version could not be kept for older versions of CADara: {0}.")]
+    Backup(std::io::Error),
+}
+
+impl From<crate::fs::GuardedWriteError> for SaveError {
+    fn from(e: crate::fs::GuardedWriteError) -> Self {
+        match e {
+            crate::fs::GuardedWriteError::Backup(e) => Self::Backup(e),
+            crate::fs::GuardedWriteError::Write(e) => Self::Io(e),
+        }
+    }
 }
 
 /// Writes the project so a crash never leaves a torn file.
@@ -184,6 +195,12 @@ pub struct Autosave {
     changed: Option<(web_time::Instant, web_time::Instant)>,
     /// Earliest next attempt after a failed write, and the wait that led to it.
     retry: Option<(web_time::Instant, web_time::Duration)>,
+    /// The project log as this autosave last read or wrote it, which a write may replace.
+    base: Option<crate::fs::Revision>,
+    /// The stored log was saved at an older version, so the next write keeps a copy of it first.
+    backup_due: bool,
+    /// The copy the last write kept, not yet taken.
+    backed_up: Option<std::path::PathBuf>,
 }
 
 impl Autosave {
@@ -195,7 +212,28 @@ impl Autosave {
     /// keeping the drafts `keep` finds.
     #[must_use]
     pub fn new(path: std::path::PathBuf, project: &project::Project, keep: KeepDrafts) -> Self {
+        let stored = crate::fs::read(&crate::layout::log_path(&path)).ok();
+        let base = stored.as_deref().map(crate::fs::Revision::of);
         Self {
+            base,
+            ..Self::opened(path, project, keep, &[], false)
+        }
+    }
+
+    /// Tracks `project`, read from the project log `stored` in the project folder `path`, which
+    /// loading upgraded from an older version when `upgraded`.
+    #[must_use]
+    pub fn opened(
+        path: std::path::PathBuf,
+        project: &project::Project,
+        keep: KeepDrafts,
+        stored: &[u8],
+        upgraded: bool,
+    ) -> Self {
+        Self {
+            base: Some(crate::fs::Revision::of(stored)),
+            backup_due: upgraded,
+            backed_up: None,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -211,6 +249,26 @@ impl Autosave {
     #[must_use]
     pub fn path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    /// Follows the project folder to `path`, where it moved with everything in it.
+    pub fn move_to(&mut self, path: std::path::PathBuf) {
+        self.path = path;
+    }
+
+    /// Takes `stored`, which another writer saved in place of the log this autosave expected,
+    /// as the log the next write replaces, once the project holds what it holds. `upgraded`
+    /// says that loading `stored` upgraded it, so the next write keeps a copy of it first.
+    pub fn rebase(&mut self, stored: &[u8], upgraded: bool) {
+        self.base = Some(crate::fs::Revision::of(stored));
+        self.backup_due = upgraded;
+        self.saved_len = usize::MAX;
+        self.seen_len = usize::MAX;
+    }
+
+    /// The copy of the old log the last writes kept before upgrading it, once.
+    pub const fn take_backup(&mut self) -> Option<std::path::PathBuf> {
+        self.backed_up.take()
     }
 
     /// Notes an attachment read back from the store, which needs no write.
@@ -284,7 +342,24 @@ impl Autosave {
         let log_changed = project.log_len() != self.saved_len;
         if log_changed {
             store_attachments(project, &mut self.stored)?;
-            write_project(&crate::layout::log_path(&self.path), project, registry)?;
+            let bytes = serialize_project(project, registry)?;
+            let backup = self.backup_due.then(|| {
+                let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
+                crate::layout::free_backup_path(&self.path, &date)
+            });
+            let wrote = crate::fs::write_guarded(
+                &crate::layout::log_path(&self.path),
+                &bytes,
+                self.base,
+                backup.as_deref(),
+            )?;
+            if wrote {
+                self.base = Some(crate::fs::Revision::of(&bytes));
+                if self.backup_due {
+                    self.backup_due = false;
+                    self.backed_up = backup;
+                }
+            }
         }
         self.saved_len = project.log_len();
         let kept = (self.keep)(view)?;

@@ -19,6 +19,7 @@ thiserror.workspace = true
 log.workspace = true
 zip.workspace = true
 web-time.workspace = true
+blake3.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 trash.workspace = true
