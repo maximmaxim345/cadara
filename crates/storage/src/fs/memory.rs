@@ -1,9 +1,11 @@
-//! Files and folders kept in memory, reporting each change for persisting.
+//! Files and folders kept in memory, reporting each change for persisting, and the store that
+//! keeps the projects root in memory alone.
 
-use super::Entry;
+use super::{Changed, Entry, GuardedWriteError, Revision};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A stored file or folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,5 +189,164 @@ impl MemoryFs {
                 },
             })
             .collect())
+    }
+}
+
+/// The files of the projects root in memory alone, as tests use them. Every write finishes
+/// before it returns, as on disk.
+#[derive(Debug, Default)]
+pub struct MemoryStore {
+    state: Mutex<MemoryState>,
+}
+
+#[derive(Debug, Default)]
+struct MemoryState {
+    fs: MemoryFs,
+    changed: Vec<Changed>,
+    blobs: Vec<(PathBuf, io::Result<Vec<u8>>)>,
+}
+
+impl MemoryStore {
+    /// A store holding `fs`.
+    #[must_use]
+    pub fn new(fs: MemoryFs) -> Self {
+        Self {
+            state: Mutex::new(MemoryState {
+                fs,
+                ..MemoryState::default()
+            }),
+        }
+    }
+
+    /// A copy of the files it holds.
+    #[must_use]
+    pub fn files(&self) -> MemoryFs {
+        self.state().fs.clone()
+    }
+
+    fn state(&self) -> MutexGuard<'_, MemoryState> {
+        // Every change applies whole before it returns, so a panic elsewhere leaves none torn.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl super::Store for MemoryStore {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.state().fs.read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let now = crate::layout::now_secs();
+        self.state().fs.write(path, bytes, now).map(drop)
+    }
+
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError> {
+        let now = crate::layout::now_secs();
+        let mut state = self.state();
+        let stored = match state.fs.read(path) {
+            Ok(stored) => Some(stored),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        if let (Some(stored), Some(base)) = (&stored, base) {
+            if Revision::of(stored) != base {
+                let changed = Changed {
+                    path: path.to_path_buf(),
+                    stored: stored.clone(),
+                };
+                state.changed.push(changed);
+                return Ok(false);
+            }
+        }
+        let kept_before = backup.is_some_and(|backup| state.fs.read(backup).ok() == stored);
+        if let (Some(stored), Some(backup), false) = (&stored, backup, kept_before) {
+            let kept = backup
+                .parent()
+                .map_or(Ok(Vec::new()), |dir| state.fs.create_dir_all(dir))
+                .and_then(|_| state.fs.write(backup, stored, now));
+            kept.map_err(GuardedWriteError::Backup)?;
+        }
+        let written = state.fs.write(path, bytes, now);
+        drop(state);
+        written?;
+        Ok(true)
+    }
+
+    fn take_changed(&self) -> Vec<Changed> {
+        std::mem::take(&mut self.state().changed)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.state().fs.exists(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        self.state().fs.list(dir)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        let mut state = self.state();
+        if state.fs.exists(path) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if !state.fs.parent_is_dir(path) {
+            return Err(not_found());
+        }
+        state.fs.create_dir_all(path).map(drop)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        self.state().fs.create_dir_all(path).map(drop)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.state().fs.rename(from, to).map(drop)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        self.state().fs.remove_file(path).map(drop)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        self.state().fs.remove_dir_all(path).map(drop)
+    }
+
+    fn discard_dir(&self, path: &Path) -> io::Result<()> {
+        self.remove_dir_all(path)
+    }
+
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let now = crate::layout::now_secs();
+        let mut state = self.state();
+        if state.fs.read(path).is_ok_and(|stored| stored == bytes) {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            state.fs.create_dir_all(parent)?;
+        }
+        state.fs.write(path, bytes, now).map(drop)
+    }
+
+    fn request_blob(&self, path: &Path) {
+        let mut state = self.state();
+        let read = state.fs.read(path);
+        state.blobs.push((path.to_path_buf(), read));
+    }
+
+    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+        std::mem::take(&mut self.state().blobs)
+    }
+
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + 'a>> {
+        Box::pin(std::future::ready(self.read(path)))
     }
 }

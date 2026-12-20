@@ -25,7 +25,7 @@ pub use disk::{
     rename, request_blob, take_blobs, take_changed, write_atomic, write_blob, write_guarded,
     DiskStore,
 };
-pub use memory::{Change, MemoryFs, Node};
+pub use memory::{Change, MemoryFs, MemoryStore, Node};
 
 use std::future::Future;
 use std::io;
