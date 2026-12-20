@@ -136,6 +136,7 @@ pub enum Message {
 }
 
 /// The message for a pointer press, given whether a widget captured it.
+#[must_use]
 pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     match event {
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))

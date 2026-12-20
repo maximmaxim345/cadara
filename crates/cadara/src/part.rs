@@ -1,42 +1,42 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
-pub mod constraint_tool;
+mod constraint_tool;
 #[cfg(debug_driver)]
-pub mod debug;
-pub mod design_panel;
-pub mod dialogs;
-pub mod dimension;
-pub mod document;
-pub mod draft;
-pub mod draw_size;
-pub mod draw_tools;
-pub mod export;
-pub mod glyphs;
-pub mod history;
-pub mod keys;
-pub mod manipulator;
-pub mod numbers;
-pub mod parameters;
-pub mod params;
-pub mod parts_panel;
-pub mod pattern_boxes;
-pub mod pick_list;
-pub mod reference_images;
-pub mod selection;
-pub mod selection_handle;
-pub mod sketch;
-pub mod sketch_dialog;
-pub mod sketch_fillets;
-pub mod sketch_patterns;
-pub mod sketch_plane;
-pub mod sketch_polygons;
-pub mod step_kind;
-pub mod suggestions;
-pub mod tool_fit;
-pub mod toolbar;
-pub mod value_box;
-pub mod view_controls;
+mod debug;
+mod design_panel;
+mod dialogs;
+mod dimension;
+mod document;
+mod draft;
+mod draw_size;
+mod draw_tools;
+mod export;
+mod glyphs;
+mod history;
+mod keys;
+mod manipulator;
+mod numbers;
+mod parameters;
+mod params;
+mod parts_panel;
+mod pattern_boxes;
+mod pick_list;
+mod reference_images;
+mod selection;
+mod selection_handle;
+mod sketch;
+mod sketch_dialog;
+mod sketch_fillets;
+mod sketch_patterns;
+mod sketch_plane;
+mod sketch_polygons;
+mod step_kind;
+mod suggestions;
+mod tool_fit;
+mod toolbar;
+mod value_box;
+mod view_controls;
 
 mod boundary;
 mod refresh;
@@ -304,6 +304,7 @@ pub struct PartSession {
 
 impl PartSession {
     /// The state of a new session, with the settings `library` keeps for all documents.
+    #[must_use]
     pub fn new(
         library: &workspace_kit::ui::library::LibraryState,
         preview_guards: workspace_kit::ui::recovery::PreviewGuards,
