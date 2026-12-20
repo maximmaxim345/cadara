@@ -540,15 +540,19 @@ message:
   Jar of `tester-a` gives the names it numbers by fingerprint order to the
   subshapes recorded.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the
-  saved data recorded natively, each floating point number within 1e-6 of
-  its size (within 1e-6 below a size of 1) and everything else exactly, on
-  every platform and on the web under `cargo make test-wasm`. Replay gives
-  the same state within that bound, not the same bits: the solver's
-  `mul_add` (fused natively, not on the web), `atan2` and `hypot` and the
-  `sin_cos` placing sketch pattern copies come from the platform. Exact
-  agreement needs the settled positions stored in the change.
-  `CADARA_EXACT_REPLAY=1` checks the bits on the machine that recorded
-  them.
+  saved data recorded natively bit for bit, on every platform and on the
+  web under `cargo make test-wasm`, and again with each of its solves
+  stored as this build writes it (section 13), as does the copy of
+  `settled-sketch` that `upgrade.rs` upgraded.
+- `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
+  upgraded on this platform and given new changes that solve writes the
+  entries of the copy recorded natively, bit for bit, the old ones
+  unchanged but for fields added since at their defaults, and the two
+  copies merge into one part in either order.
+- `crates/modeling-module/tests/settled.rs`: a change that solves stores
+  what the solve settled on, at Accept from the committed step, and replay,
+  undo, redo and a reopened copy apply a stored solve without the solver,
+  while a change without one still solves.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and

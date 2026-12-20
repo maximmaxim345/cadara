@@ -1531,8 +1531,12 @@ history starts empty after a reopen.
 later version (`crates/module/src/lib.rs`). Some `apply`s do real work: a
 sketch change runs `Sketch::apply_change` with its cascades over patterns,
 polygons and fillets, and `SetExpression` or deleting a parameter runs the
-sketch solver and stores its result (`settle_plain_expressions`). Every full
-replay runs those solves again. Solver output therefore belongs to the
+sketch solver and stores its result (`settle_plain_expressions`). From
+modeling version 2 the writer stores what that solve settled on in the
+change (`PersistentData::settled`, called where the app records a change
+and at a draft's Accept), and replay applies it without solving
+(`docs/specs/saved-format.md` section 13). Changes written before still
+solve on every full replay. Solver output therefore belongs to the
 format, as do the naming rules and the same domain merge of the walk.
 Guarded by the baselines in `crates/cadara/tests/baselines.rs`,
 `crates/cadara/tests/every_change.rs`,
@@ -1542,12 +1546,13 @@ on the JSON before deserializing (`FORMAT_STEPS` in
 `crates/project/src/migration.rs`, and each module's `Module::migrate_args`,
 `migrate_user_args` and `migrate_draft`), none written yet, and
 `check_versions` refuses newer or unknown files.
-One open question: the solver calls `f64::atan2`
-(`crates/sketch-solver/src/constraint.rs`), and native and wasm builds use
-different math library implementations, so a solve inside `apply` could
-differ in its last bits between the desktop and the web. `crates/replay-check`
-checks that the baselines replay within 1e-6 of the state recorded natively,
-on every platform and on the web, not to the same bits.
+What replay computes takes `atan2`, `hypot`, `sin`, `cos` and `acos` from
+the `libm` crate (`sketch_solver::math`, a `clippy.toml` in
+`sketch-solver` and `modeling-module` refuses the `f64` methods), and the
+solver adds its products unfused, so a solve or a cascade gives the same
+bits natively and on the web. `crates/replay-check` checks that the
+baselines replay to the bits recorded natively, on every platform and on
+the web, also with every solve stored.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
 `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver` and
@@ -1705,8 +1710,10 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    meaning lands as a step in `FORMAT_STEPS` or a module's
    `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, but no
    step exists yet. Solver output, naming rules and the same domain merge
-   are all part of the format, so routine fixes there can hit this. Native
-   and wasm replay agree within 1e-6, not to the same bits (section 4).
+   are all part of the format, so routine fixes there can hit this. Replay
+   gives the same bits natively and on the web (section 4), while builds
+   (the walk, regions) still use the platform's math library, so code that
+   moves from a build into `apply` has to switch to `sketch_solver::math`.
 7. **The walk cache under contention.** (user-visible, performance) One
    chain and one lock per part. With a draft open the `Built`, `Shown` and
    `BeforeDraft` builds of a part compete, and the one that loses walks
