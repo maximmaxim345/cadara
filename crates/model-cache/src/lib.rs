@@ -142,6 +142,23 @@ enum Build {
     BeforeDraft,
     /// To its end with overrides of its parameters, by the id [`source_build`] gives them.
     Overridden(Uuid),
+    /// A part to its end with the open draft of its session spliced in, as if accepted.
+    Drafted,
+    /// An assembly as its session shows it behind its `instance` of `edited` edited in place:
+    /// that instance left out, and `edited` placed as [`Build::Drafted`] builds it.
+    Hosting { instance: Uuid, edited: DataId },
+}
+
+impl Build {
+    /// Whether the build shows its data as its session does.
+    const fn shown(self) -> bool {
+        matches!(self, Self::Shown | Self::Hosting { .. })
+    }
+
+    /// Whether the build reads the session of its data.
+    const fn reads_session(self) -> bool {
+        matches!(self, Self::Shown | Self::Hosting { .. } | Self::Drafted)
+    }
 }
 
 #[derive(Debug)]
@@ -287,9 +304,52 @@ impl ModelCache {
         view: &TrackedProjectView,
         data: DataId,
     ) -> Option<(Shown, bool)> {
+        self.tracked(view, data, None)
+    }
+
+    /// Like [`Self::shown_tracked`], for the assembly `host` drawn behind its `instance` of
+    /// `edited` while that part is edited in place: the instance is left out, and every other
+    /// instance of `edited` overriding none of its parameters places `edited` as its session
+    /// shows it, with its open draft. Export and thumbnails keep [`Self::built`].
+    #[must_use]
+    pub fn hosting_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        host: DataId,
+        instance: Uuid,
+        edited: DataId,
+    ) -> Option<(Shown, bool)> {
+        self.tracked(view, host, Some(Build::Hosting { instance, edited }))
+    }
+
+    /// Drops the builds of `host` drawn behind its `instance` edited in place, and the drafted
+    /// builds of parts no entry left places, once nothing draws that host any more. A build of
+    /// them still running keeps its result when it lands, until [`Self::retain`] finds its data
+    /// gone.
+    pub fn release_hosting(&self, host: DataId, instance: Uuid) {
+        let mut entries = self.lock();
+        entries.retain(|key, _| {
+            !matches!(key, (data, Build::Hosting { instance: hosted, .. })
+                if *data == host && *hosted == instance)
+        });
+        let placed: HashSet<(DataId, Build)> = entries
+            .values()
+            .flatten()
+            .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
+            .collect();
+        entries.retain(|key, _| key.1 != Build::Drafted || placed.contains(key));
+    }
+
+    /// The build of `data` its session shows, or `build` in its place.
+    fn tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+        build: Option<Build>,
+    ) -> Option<(Shown, bool)> {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
-        let (shown, reads) = self.ready_shown(view.untracked(), data)?;
+        let (shown, reads) = self.ready_shown(view.untracked(), data, build)?;
         match &reads {
             Some(reads) => {
                 for read in reads.iter() {
@@ -335,6 +395,11 @@ impl ModelCache {
             Build::BeforeDraft => before_draft(view, key.0).is_some(),
             Build::Overridden(_) => {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
+            }
+            Build::Drafted => drafted_build(view, key.0) == Build::Drafted,
+            Build::Hosting { edited, .. } => {
+                plain_session(&self.kinds, view, key.0).is_some()
+                    && plain_session(&self.kinds, view, edited).is_some()
             }
         });
         drop(entries);
@@ -391,7 +456,12 @@ impl ModelCache {
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         let named = build != Build::BeforeDraft;
-        let inputs = Inputs::new(self, data, claim.number(), named, view, &tracked, chain);
+        let edited = match build {
+            Build::Hosting { edited, .. } => Some(edited),
+            _ => None,
+        };
+        let inputs =
+            Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
         let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, overrides, &inputs)
         })) {
@@ -465,7 +535,7 @@ impl ModelCache {
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
-        if build == Build::Shown {
+        if build.reads_session() {
             inputs.note(Read::Session(data));
         }
         let kind = tracked
@@ -676,10 +746,18 @@ fn holds_alone(
     validator.is_cache_valid(built, view)
         && match key.1 {
             Build::Built | Build::Overridden(_) => true,
-            Build::Shown => kinds.of_data(view, key.0).map_or_else(
-                || kinds.of_data(built, key.0).is_none(),
-                |kind| kind.same_session(built, view, key.0),
-            ),
+            Build::Shown | Build::Hosting { .. } | Build::Drafted => {
+                kinds.of_data(view, key.0).map_or_else(
+                    || kinds.of_data(built, key.0).is_none(),
+                    |kind| kind.same_session(built, view, key.0),
+                ) && match key.1 {
+                    // The edited part places as drafted or as built by whether a draft is open.
+                    Build::Hosting { edited, .. } => {
+                        drafted_build(built, edited) == drafted_build(view, edited)
+                    }
+                    _ => true,
+                }
+            }
             Build::BeforeDraft => before_draft(built, key.0) == before_draft(view, key.0),
         }
 }
@@ -697,6 +775,19 @@ fn shown_build(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<Build>
     } else {
         Build::Shown
     })
+}
+
+/// How a part placed behind it edited in place builds: [`Build::Drafted`] while its session
+/// holds a draft, else [`Build::Built`].
+fn drafted_build(view: &ProjectView, data: DataId) -> Build {
+    if view
+        .open_data_by_id::<ModelingModule>(data)
+        .is_some_and(|part| part.session_data.draft.is_some())
+    {
+        Build::Drafted
+    } else {
+        Build::Built
+    }
 }
 
 /// Whether the session of `data` shows it as built, `None` when `data` is

@@ -98,6 +98,27 @@ impl PersistentData {
         )
     }
 
+    /// Replays every step with `draft` spliced in as if accepted, taking the leading steps
+    /// `cache` holds from there when given.
+    #[must_use]
+    pub fn build_drafted(
+        &self,
+        draft: crate::session_data::ShownDraft<'_>,
+        sources: &dyn ProjectInputs,
+        cache: Option<&Walking<'_>>,
+    ) -> BuiltModel {
+        let mut steps = self.steps.clone();
+        draft.splice_into(&mut steps);
+        let plan = Plan::until(&steps, crate::session_data::Rollback::End);
+        self.walk(
+            &steps,
+            &plan,
+            sources,
+            &BTreeSet::new(),
+            cache.map(|walking| walking.cache),
+        )
+    }
+
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
     #[must_use]
     pub fn build_session(&self, session: &crate::session_data::SessionData) -> BuiltModel {

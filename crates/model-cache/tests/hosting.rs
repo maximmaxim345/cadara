@@ -1,0 +1,183 @@
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use model_cache::ModelCache;
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
+use modeling_module::session_data;
+use modeling_module::ModelingModule;
+use project::{DataId, ProjectView, TrackedProjectView};
+use std::sync::Arc;
+use uuid::Uuid;
+
+mod common;
+use common::Fixture;
+
+/// A table placing a 1 mm high leg as instances 1, 2 and 3, the third overriding its height
+/// with 5 mm.
+fn table_with_a_leg() -> (Fixture, DataId, DataId) {
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let depth = Parameter::new("depth", "1 mm");
+    f.modeling(leg, ModelingTransaction::SetParameter(depth.clone()));
+    f.modeling(
+        leg,
+        ModelingTransaction::SetExpression {
+            step_id: EXTRUDE,
+            input: Input::Number(Number::Depth),
+            expression: Some(Expression::new("depth", Units::default())),
+        },
+    );
+    let table = f.assembly();
+    for (id, x) in [(1, 0.0), (2, 2.0), (3, 4.0)] {
+        f.place(table, id, leg, x);
+    }
+    f.change(
+        table,
+        AssemblyTransaction::EditInstance {
+            id: Uuid::from_u128(3),
+            change: InstanceChange::SetOverrides(ParameterOverrides::from([(
+                depth.id,
+                Expression::new("5 mm", Units::default()),
+            )])),
+        },
+    );
+    (f, leg, table)
+}
+
+/// The extrude of the leg, whose depth reads the parameter `depth`.
+const EXTRUDE: Uuid = Uuid::from_u128(2);
+
+/// The table and leg of [`table_with_a_leg`] with the draft typing 3 mm open.
+fn table_with_a_drafted_leg() -> (Fixture, DataId, DataId) {
+    let (mut f, leg, table) = table_with_a_leg();
+    f.open_depth_draft(leg, EXTRUDE, 3.0);
+    (f, leg, table)
+}
+
+fn hosting(cache: &Arc<ModelCache>, f: &Fixture, table: DataId, leg: DataId) -> Arc<BuiltModel> {
+    hosting_on(cache, f.view(), table, leg)
+}
+
+fn hosting_on(
+    cache: &Arc<ModelCache>,
+    view: Arc<ProjectView>,
+    table: DataId,
+    leg: DataId,
+) -> Arc<BuiltModel> {
+    let (tracked, _) = TrackedProjectView::new(view);
+    let (shown, settled) = cache
+        .hosting_tracked(&tracked, table, Uuid::from_u128(1), leg)
+        .unwrap();
+    assert!(settled, "a cache building where asked never stands in");
+    Arc::clone(shown.model())
+}
+
+/// The height of each instance the model shows, `None` for one left out.
+fn heights(model: &BuiltModel) -> Vec<Option<f64>> {
+    model
+        .occurrences
+        .iter()
+        .map(|o| {
+            o.shown.then(|| {
+                let (min, max) = o.source.shape.bounding_box().unwrap();
+                (max[2] - min[2]).round()
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_host_shows_the_draft_of_the_edited_part_and_leaves_out_the_edited_instance() {
+    let (f, leg, table) = table_with_a_drafted_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    assert_eq!(
+        heights(&hosting(&cache, &f, table, leg)),
+        [None, Some(3.0), Some(5.0)],
+        "instance 2 shows the draft, instance 3 keeps its override on the committed leg"
+    );
+}
+
+#[test]
+fn export_and_the_assembly_tab_keep_the_committed_part() {
+    let (f, leg, table) = table_with_a_drafted_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let _ = hosting(&cache, &f, table, leg);
+    let view = f.view();
+    let committed = [Some(1.0), Some(1.0), Some(5.0)];
+    assert_eq!(heights(&cache.built(&view, table).unwrap()), committed);
+    assert_eq!(
+        heights(cache.shown(&view, table).unwrap().model()),
+        committed
+    );
+}
+
+#[test]
+fn the_host_follows_the_draft_as_it_changes_and_closes() {
+    let (mut f, leg, table) = table_with_a_drafted_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let _ = hosting(&cache, &f, table, leg);
+    f.type_depth(leg, EXTRUDE, 4.0);
+    assert_eq!(heights(&hosting(&cache, &f, table, leg))[1], Some(4.0));
+    f.session::<ModelingModule>(leg, session_data::SessionChange::CloseDraft);
+    assert_eq!(heights(&hosting(&cache, &f, table, leg))[1], Some(1.0));
+}
+
+#[test]
+fn a_host_built_before_the_draft_opens_follows_the_draft_from_then_on() {
+    let (mut f, leg, table) = table_with_a_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let other = |f: &Fixture| heights(&hosting(&cache, f, table, leg));
+    assert_eq!(other(&f), [None, Some(1.0), Some(5.0)]);
+    f.open_depth_draft(leg, EXTRUDE, 3.0);
+    assert_eq!(other(&f), [None, Some(3.0), Some(5.0)], "the draft opened");
+    f.type_depth(leg, EXTRUDE, 4.0);
+    assert_eq!(other(&f)[1], Some(4.0), "the draft changed");
+    f.session::<ModelingModule>(leg, session_data::SessionChange::UndoDraft);
+    assert_eq!(other(&f)[1], Some(3.0), "an undo inside the draft");
+    f.session::<ModelingModule>(leg, session_data::SessionChange::CloseDraft);
+    assert_eq!(other(&f)[1], Some(1.0), "the draft cancelled");
+    f.open_depth_draft(leg, EXTRUDE, 6.0);
+    assert_eq!(other(&f)[1], Some(6.0), "a second draft");
+    let drafted = f.view();
+    f.session::<ModelingModule>(leg, session_data::SessionChange::CloseDraft);
+    f.modeling(
+        leg,
+        ModelingTransaction::SetExpression {
+            step_id: EXTRUDE,
+            input: Input::Number(Number::Depth),
+            expression: Some(Expression::new("6 mm", Units::default())),
+        },
+    );
+    assert_eq!(other(&f)[1], Some(6.0), "the draft accepted");
+    let accepted = f.view();
+    f.open_depth_draft(leg, EXTRUDE, 2.0);
+    assert_eq!(other(&f)[1], Some(2.0), "a draft after the accept");
+    assert_eq!(
+        heights(&hosting_on(&cache, drafted, table, leg))[1],
+        Some(6.0),
+        "back before the accept, the second draft open"
+    );
+    assert_eq!(
+        heights(&hosting_on(&cache, accepted, table, leg))[1],
+        Some(6.0),
+        "back to the accept, no draft open"
+    );
+}
+
+#[test]
+fn releasing_a_host_drops_its_build_and_the_drafted_part_it_placed() {
+    let (f, leg, table) = table_with_a_drafted_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let built = hosting(&cache, &f, table, leg);
+    let drafted = Arc::downgrade(&built.occurrences[1].source);
+    let host = Arc::downgrade(&built);
+    drop(built);
+    assert!(host.upgrade().is_some(), "the cache keeps the host");
+    cache.release_hosting(table, Uuid::from_u128(1));
+    assert!(host.upgrade().is_none(), "the host's build is gone");
+    assert!(drafted.upgrade().is_none(), "the drafted leg is gone");
+    assert!(
+        cache.built(&f.view(), leg).is_ok(),
+        "the leg itself still builds"
+    );
+}

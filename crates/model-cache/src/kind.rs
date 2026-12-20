@@ -107,8 +107,17 @@ impl KindBuild<'_> {
 
     /// Whether the build shows the data as its session does, else it builds to the end ignoring the session.
     #[must_use]
-    pub fn shown(&self) -> bool {
-        self.build == Build::Shown
+    pub const fn shown(&self) -> bool {
+        self.build.shown()
+    }
+
+    /// The instance a build behind a part edited in place leaves out, `None` for every other build.
+    #[must_use]
+    pub const fn hosted_instance(&self) -> Option<uuid::Uuid> {
+        match self.build {
+            Build::Hosting { instance, .. } => Some(instance),
+            _ => None,
+        }
     }
 
     /// The built models of other data and the attachments of the project, read through the cache.

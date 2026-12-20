@@ -66,7 +66,7 @@ impl Failed {
     pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
         Read::Data(key.0).repeat(&tracked, kinds);
-        if key.1 == Build::Shown {
+        if key.1.reads_session() {
             Read::Session(key.0).repeat(&tracked, kinds);
         }
         Self::new(view, recorder.freeze())
@@ -160,7 +160,7 @@ impl ModelCache {
     /// Only the first build of `data` blocks.
     #[must_use]
     pub fn shown_ready(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
-        self.ready_shown(view, data).map(|(found, _)| found)
+        self.ready_shown(view, data, None).map(|(found, _)| found)
     }
 
     /// Like [`Self::built`], but while the build runs in the background, the
@@ -318,22 +318,26 @@ impl ModelCache {
         }
     }
 
-    /// The shown model of `data` with every read it depends on, `None` for
-    /// the reads of a stand-in for a build still running.
+    /// The shown model of `data`, or its `build` in its place, with every read it depends on,
+    /// `None` for the reads of a stand-in for a build still running.
     pub(crate) fn ready_shown(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         data: DataId,
+        build: Option<Build>,
     ) -> Option<(Shown, Option<Arc<[crate::reads::Read]>>)> {
-        let key = (data, crate::shown_build(&self.kinds, view, data)?);
+        let shown = crate::shown_build(&self.kinds, view, data)?;
+        let key = (data, build.unwrap_or(shown));
+        // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
-            Build::Shown => Build::Built,
-            Build::Built | Build::BeforeDraft | Build::Overridden(_) => Build::Shown,
+            Build::Shown | Build::Drafted => Some(Build::Built),
+            Build::Hosting { .. } => None,
+            Build::Built | Build::BeforeDraft | Build::Overridden(_) => Some(Build::Shown),
         };
         let stand_in = || {
             let value = self
                 .last_used(key)
-                .or_else(|| self.last_used((data, other)));
+                .or_else(|| self.last_used((data, other?)));
             value.map(|value| value.map(|shown| self.as_drafted(view, data, shown)))
         };
         let (found, settled) = self.ready(view, key, stand_in);
