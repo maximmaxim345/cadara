@@ -1032,6 +1032,21 @@ pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
 
+Named views (`docs/specs/named-views.md`) work the same in Part and
+Assembly tabs (`crates/workspace-kit/src/views.rs`) and act on a view by
+the name its row shows: `msg saveview` saves what the view shows as the
+next "View N" and opens its name for typing, `msg recallview:<name>`
+recalls it into the free area of the window now, `msg updateview:<name>`
+saves what the view shows into it, `msg renameview:<name>=<new>` renames
+it, `msg deleteview:<name>` deletes it and `msg viewsmenu:<name>` opens its
+row menu. In a sketch they do nothing, as the greyed entries. `dump` logs
+the views of the document (`debug dump views: owns=true setup=<id>
+owner=Some(<document>) last_number=3 views=3 renaming=None`), one line per
+view with its stored content (`debug dump view: Iso id=<id>
+content={"camera":{...},"lens":0.61086524,"frame":[326.0,140.0,944.0,658.0],"shown":{...}}`)
+and what the user sees now in the same terms (`debug dump view user:
+camera={...} shown={...}`). An inline part's tab logs `owns=false`.
+
 `msg export` opens the Export dialog and `msg cancel` closes it like its
 Cancel, `msg export:<step|stl|3mf>:<path>`
 writes that file right away with the open dialog's refinement and part,

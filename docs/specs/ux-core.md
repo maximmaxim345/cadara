@@ -651,6 +651,9 @@ One `tool_fits` answer drives four things, so they never disagree:
     Preview finish in Ray traced (see [the live view](ray-traced-view.md))
   - Top, Front, Right, Iso (standard views, for touch where the cube's
     edges and corners are small targets)
+  - Save view and the document's named views by name, greyed in sketch
+    mode and left out in an inline part's tab
+    ([named views](named-views.md) section 1)
   - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
     for the user in the library state and applied to every tab
 - Home view animates back to the iso view.

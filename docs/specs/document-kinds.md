@@ -632,6 +632,13 @@ pub struct History<M> {
 - Section and Measure are shared analysis tools that both workspaces offer,
   since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
+- Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
+  `named-views.md`): the views live in the document's render setup, and a
+  kind's core module says what of its user data a view keeps and how a
+  recall writes it back by implementing `render_setup::ViewKind`
+  (`crates/modeling-module/src/view_state.rs`,
+  `crates/assembly-module/src/view_state.rs`). A new kind gets views by
+  implementing it, with no change in `render-setup`.
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and

@@ -39,13 +39,17 @@ section 4), the camera convention of the compatibility promise
 
 - The `View ▾` menu under the view cube gains `Save view` after the
   standard views. It saves what the user sees now as "View 1" (then 2 and
-  on) and opens its name for typing in the Views panel. A number is not
+  on) and opens its name for typing in the Views panel, opening the drawer
+  on Compact and Phone and scrolling a long list to its row so the name
+  shows. Esc ends the typing and leaves the drawer open. A number is not
   taken again after its view is deleted or renamed, only Undo of a save
   frees it. Two users saving offline may take the same number (Two users
   below).
 - A view holds the camera (where it looks from, the projection, the lens),
   the shape and free area of the view it was saved in, which steps and
-  parts or instances show, and the sections that cut.
+  parts or instances show, and the sections that cut. While the Section
+  panel is open, that is the section as the panel has it, before Accept,
+  for `Update to this view` too.
 - Saving is a change of the document: one undo step, "Undo saving View 1".
 
 ### The Views panel
@@ -66,7 +70,10 @@ section 4), the camera convention of the compatibility promise
   Update, rename and delete are each one undo step ("Undo updating Front
   assembly").
 - The `View ▾` menu lists the document's views by name too, so a view
-  recalls on Phone without opening the drawer.
+  recalls on Phone without opening the drawer. A recall from the drawer
+  closes it, so the view shows.
+- A name too long for its row ends in an ellipsis, and its tip shows it
+  whole.
 
 ### Recalling
 
@@ -107,17 +114,33 @@ section 4), the camera convention of the compatibility promise
 - The view follows the live design: it shows the model as it is now, not
   as it was when saved (plan open question 13). Pinning a view to a
   history point comes later (section 4).
+- In History (`history.md`) the Views panel and the `View ▾` menu list the
+  views the document had at the shown point. Recalling one changes only
+  the temporary view, and what writes a view is greyed.
 
-### Another screen shape
+### The same window and another screen shape
 
 - A view keeps the size of the view it was saved in and its free area,
   the part of it the panels, the dialog and the suggestion bar left free.
+  When the point the camera looks at was not in the middle of the free
+  area, since a dialog, a sheet or a panel had panned the picture, it keeps
+  where that point was too.
+- Recalled in a window of the same size where that area is still free, the
+  view shows the same picture at the same place, in perspective and
+  orthographic.
+- Where a panel or the suggestion bar covers part of that area now, the
+  view keeps its size and moves to the middle of the free area. So does a
+  view saved with a dialog open and recalled after it closed, since the
+  suggestion bar comes back.
 - Recalled on another shape (a phone held upright, a narrow window, a
   wider screen), what the saved free area showed is fitted into the free
   area now: zoomed out until it shows as much across and down, never
   zoomed in, and centered there, like the restored camera of
   `saved-format.md` section 6 and the framing of `framing.md`. The view
-  direction and the projection never change.
+  direction and the projection never change. Zooming out changes the
+  perspective, so it goes on until every corner of the box around the
+  model that showed in the saved free area lies in the free area now: a
+  model saved whole shows whole.
 
 ### Two users
 
@@ -125,6 +148,9 @@ section 4), the camera convention of the compatibility promise
   content.
 - Recalling changes only the recaller's view. Another user's eyes,
   sections and camera stay as they were.
+- With view only access (`sessions.md`) every saved view can still be
+  recalled. Saving, updating, renaming and deleting a view change nothing
+  and show "You have view only access to this project.".
 - A user's own hiding and showing after a recall stays theirs. The shared
   view changes only on an explicit `Update to this view`, a rename or a
   delete.
