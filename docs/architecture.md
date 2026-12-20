@@ -325,8 +325,14 @@ Step by step, with the code that does it:
    file without a log entry). After 250 ms without change (at most 1 s,
    `Autosave::QUIET`, `MAX_DELAY`) `write_changes` writes the whole log with
    `Project::to_bytes` when it grew, and the recovery file of open drafts
-   when they changed. Natively the write is atomic (`crates/storage/src/fs/disk.rs`),
-   in the browser it goes to IndexedDB (`crates/storage/src/fs/browser.rs`).
+   when they changed. The log write is guarded (`write_guarded`): it replaces
+   only the log this autosave read or wrote (a BLAKE3 `Revision`) and first
+   keeps the stored log under `backups/` when loading upgraded it. Natively
+   the write is atomic (`crates/storage/src/fs/disk.rs`), in the browser it
+   goes to IndexedDB (`crates/storage/src/fs/browser.rs`). A log another
+   window stored in between is left and reported by `take_changed`, and
+   `project_io.rs` joins it with `merge_remote` or keeps its own version as a
+   copy project (`docs/specs/saved-format.md` section 12).
 6. **Rebuild.** The frame runs the scene graph again
    (`ShaderPrimitive::primitive`, `crates/viewport/src/lib.rs`, called from
    `prepare`). `ModelNode` (`scene_nodes.rs`) asks
@@ -2219,8 +2225,10 @@ tools.
 - A tool writes changes as transactions through a `ChangeBuilder`, never
   as edited JSON, so every replay gives the same state.
 - Nothing locks a project. The app keeps an open project's log in memory
-  and autosave rewrites the whole file (`Autosave`, `write_changes`), so a
-  tool writing a project the app has open loses one side's changes.
+  and autosave rewrites the whole file (`Autosave`, `write_changes`), but
+  only over the log it read or wrote, and joins one another writer stored
+  in between. A tool writing a project the app has open still loses its
+  changes when it writes blindly over a log the app just stored.
 - A file with a newer format version is refused (`decode_with_version`
   in `crates/project/src/format.rs`), and one with a newer module version
   or an unknown module too (`ModuleRegistry::check_versions`), so a tool
