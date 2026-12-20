@@ -49,8 +49,11 @@ once (`App::save_now`, `saved-format.md` section 10).
   page has no way to show or export it yet, so the notice only says the old
   version is kept in this browser.
 - Two tabs saving one project keep both their edits: a tab whose write finds
-  the log another tab stored joins it (`saved-format.md` section 12). Tabs of
-  builds from before this check still write without it.
+  the log another tab stored joins it (`saved-format.md` section 12). The
+  check is on the markers the writes leave, so a log stored without one (a
+  tab of a build from before this check, or a project made again at the
+  same place from another file) is overwritten, and tabs of those builds
+  still write without it.
 
 ## Ray traced view
 

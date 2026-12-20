@@ -327,8 +327,11 @@ Step by step, with the code that does it:
    `Project::to_bytes` when it grew, and the recovery file of open drafts
    when they changed. The log write is guarded (`write_guarded`): it replaces
    only the log this autosave read or wrote (a BLAKE3 `Revision`) and first
-   keeps the stored log under `backups/` when loading upgraded it. Natively
-   the write is atomic (`crates/storage/src/fs/disk.rs`), in the browser it
+   keeps the stored log under `backups/` when loading upgraded it. While
+   that copy is due, a log that only grew by user state is not written
+   (`Autosave::log_due`). Natively the write is atomic and holds a lock on
+   `project.lock` from the read to the rename, waiting at most 200 ms
+   (`crates/storage/src/fs/disk.rs`), in the browser it
    goes to IndexedDB (`crates/storage/src/fs/browser.rs`). A log another
    window stored in between is left and reported by `take_changed`, and
    `project_io.rs` joins it with `merge_remote` or keeps its own version as a
