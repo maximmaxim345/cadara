@@ -53,6 +53,18 @@ struct GuardedPath {
     in_flight: bool,
     /// The write waiting for the one in flight, which stores what the mirror holds when it starts.
     next: Option<GuardedWrite>,
+    /// Another tab replaced the content the writes expected: later writes wait for one that
+    /// expects what that tab stored.
+    refused: Option<Refused>,
+}
+
+/// What a path holds that another tab replaced first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// Storage is being read.
+    Reading,
+    /// The content the other tab stored.
+    Stored(Revision),
 }
 
 /// What a guarded write checks and keeps besides storing the path as the mirror holds it.
@@ -645,6 +657,20 @@ pub fn write_guarded(
         if state.db.is_none() {
             return Err(io::Error::other("Browser storage is unavailable").into());
         }
+        let guard = state.guarded.entry(path.to_path_buf()).or_default();
+        match guard.refused {
+            // Stored when storage is read: the mirror holds what to write again over a stale
+            // marker, or what the other tab stored once it is read.
+            Some(Refused::Reading) => {
+                state.fs.write(path, bytes, now)?;
+                return Ok(true);
+            }
+            // Stored once the window takes in what the other tab saved and writes again. The
+            // mirror keeps what that tab stored, which a copy before an upgrade reads.
+            Some(Refused::Stored(stored)) if base != Some(stored) => return Ok(true),
+            Some(Refused::Stored(_)) => guard.refused = None,
+            None => {}
+        }
         let kept = match (backup, state.fs.read(path)) {
             (Some(backup), Ok(old)) => {
                 let made = backup
@@ -746,7 +772,7 @@ fn start_guarded(state: &mut State, path: PathBuf) {
             }
             match error {
                 None => start_guarded(state, path),
-                Some(Some(e)) if e.name() == "ConstraintError" => replaced(state, path, &write),
+                Some(Some(e)) if e.name() == "ConstraintError" => replaced(state, path, write),
                 Some(e) => {
                     let message =
                         e.map_or_else(|| "The write was aborted.".into(), |e| e.message());
@@ -771,30 +797,73 @@ fn guarded_failed(state: &mut State, path: &Path, write: GuardedWrite, error: &s
     schedule_retry(state, error, false);
 }
 
-/// Drops the writes of `path`, which another tab replaced first, and reads what it stored.
-fn replaced(state: &mut State, path: PathBuf, write: &GuardedWrite) {
-    if let Some(guard) = state.guarded.get_mut(&path) {
-        guard.next = None;
-    }
-    if let Some((backup, _)) = &write.backup {
-        let _ = state.fs.remove_file(backup);
-    }
+/// Reads what storage holds at `path`, where the marker of `write` existed. A tab replaced it
+/// first, so the writes of `path` are dropped and what it stored is reported, unless storage
+/// still holds the content `write` replaces: then the marker is stale (the same content came
+/// back, as when a project is deleted and the same file imported again), so it is removed and
+/// the write issued again.
+fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
+    state.guarded.entry(path.clone()).or_default().refused = Some(Refused::Reading);
+    // The write is not over until storage was read.
+    state.writes_in_flight += 1;
     wasm_bindgen_futures::spawn_local(async move {
-        match read_stored(&path).await {
-            Ok(stored) => STATE.with_borrow_mut(|state| {
-                let now = crate::layout::now_secs();
-                if let Err(e) = state.fs.write(&path, &stored, now) {
-                    log::error!("mirroring what another tab stored failed: {e}");
+        let stored = read_stored(&path).await;
+        STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
+            match stored {
+                Ok(stored) if write.base == Some(Revision::of(&stored)) => {
+                    retry_stale(state, path, write);
                 }
-                state.changed.push(Changed { path, stored });
-            }),
-            Err(e) => STATE.with_borrow_mut(|state| {
-                state.failure = Some(format!(
-                    "Another tab saved this project, and reading what it saved failed. {e}"
-                ));
-            }),
-        }
+                Ok(stored) => {
+                    let guard = state.guarded.entry(path.clone()).or_default();
+                    guard.next = None;
+                    guard.refused = Some(Refused::Stored(Revision::of(&stored)));
+                    if let Some((backup, _)) = &write.backup {
+                        let _ = state.fs.remove_file(backup);
+                    }
+                    let now = crate::layout::now_secs();
+                    if let Err(e) = state.fs.write(&path, &stored, now) {
+                        log::error!("mirroring what another tab stored failed: {e}");
+                    }
+                    state.changed.push(Changed { path, stored });
+                }
+                Err(e) => {
+                    state.failure = Some(format!(
+                        "Another tab saved this project, and reading what it saved failed. Reload this tab to keep saving. {e}"
+                    ));
+                }
+            }
+        });
     });
+}
+
+/// Removes the stale marker `write` met at `path` and issues it again, after the removal.
+fn retry_stale(state: &mut State, path: PathBuf, write: GuardedWrite) {
+    let Some(base) = write.base else {
+        return;
+    };
+    let removed = state.db.as_ref().map(|db| {
+        let transaction = db.transaction_with_str_and_mode(BLOBS, IdbTransactionMode::Readwrite)?;
+        transaction
+            .object_store(BLOBS)?
+            .delete(&marker(&path, base))?;
+        #[allow(deprecated)]
+        let _ = transaction.commit();
+        Ok::<_, JsValue>(())
+    });
+    if let Some(Err(e)) = removed {
+        log::error!("removing a stale marker failed: {}", describe(&e));
+    }
+    // Issued after the removal, which IndexedDB runs first since their stores overlap.
+    let guard = state.guarded.entry(path.clone()).or_default();
+    guard.refused = None;
+    guard.next = Some(match guard.next.take() {
+        Some(next) => next.after(Some(write)),
+        None => write,
+    });
+    if !guard.in_flight && state.unstored_blobs.is_empty() {
+        start_guarded(state, path);
+    }
 }
 
 /// Reads the file at `path` from `IndexedDB`, past the mirror.

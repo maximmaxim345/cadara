@@ -149,6 +149,16 @@ fn steps(bytes: &[u8], data: DataId) -> Vec<String> {
     names
 }
 
+/// What storage holds at the project folder `path`, read by a tab that loads it afresh.
+async fn in_storage(path: &Path) -> Vec<u8> {
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::load().await;
+    let stored = fs::read(&log_path(path)).unwrap();
+    fs::swap_tab(&mut reader);
+    stored
+}
+
 fn backups(path: &Path) -> Vec<PathBuf> {
     fs::list(&backups_dir(path))
         .map(|entries| entries.into_iter().map(|entry| entry.path).collect())
@@ -190,10 +200,17 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     assert_eq!(replaced.len(), 1);
     assert_eq!(replaced[0].stored, written_by_older);
     assert!(backups(&path).is_empty(), "a refused write keeps no copy");
+    newer.add_sketch("Newer again");
+    stored().await;
+    assert_eq!(
+        in_storage(&path).await,
+        written_by_older,
+        "a tab writes again only over what the other tab stored"
+    );
     newer.take_in(&replaced).unwrap();
     stored().await;
     let upgraded = fs::read(&log_path(&path)).unwrap();
-    assert_eq!(steps(&upgraded, data), ["Newer", "Older"]);
+    assert_eq!(steps(&upgraded, data), ["Newer", "Newer again", "Older"]);
     let kept = backups(&path);
     assert_eq!(kept.len(), 1);
     assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
@@ -219,4 +236,46 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     let kept = backups(&path);
     assert_eq!(kept.len(), 1);
     assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
+}
+
+#[wasm_bindgen_test]
+async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
+    wasm_libc::init();
+    fs::load().await;
+    let path = PathBuf::from(format!("/Personal/Again {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let imported = fs::read(&log_path(&path)).unwrap();
+
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("First");
+    stored().await;
+    fs::remove_dir_all(&path).unwrap();
+    stored().await;
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    assert_eq!(fs::read(&log_path(&path)).unwrap(), imported);
+
+    // The first edit left a marker for this content, which is stored here again.
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("Again");
+    stored().await;
+    assert!(fs::take_changed().is_empty(), "no other tab saved it");
+    writer.add_sketch("Later");
+    stored().await;
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::load().await;
+    let in_storage = fs::read(&log_path(&path)).unwrap();
+    fs::swap_tab(&mut other);
+    assert_eq!(steps(&in_storage, data), ["Again", "Later"]);
 }
