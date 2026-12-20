@@ -1027,6 +1027,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
+            ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
             ModelingOperation::Pattern(p) => match p.source() {
