@@ -803,7 +803,7 @@ the button's variant: the button shows its icon and its tip names it
 ("Center rectangle (R)"). A press on the button, or its key, arms that
 variant. The choice is remembered per user in the library state, like
 `Show all constraints`, so it survives a relaunch and holds in every
-document. The Draw group never collapses, and on Compact and Phone
+document. The Draw group never scrolls on its own, and on Compact and Phone
 windows the `▾` sits in the scrolling toolbar too, acting on a tap while a
 finger drag along the toolbar scrolls it. The tool gallery (`All tools`)
 shows a tile per variant in place of the button, whose label wraps onto

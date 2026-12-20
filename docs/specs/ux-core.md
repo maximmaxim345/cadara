@@ -687,7 +687,7 @@ What changes per class:
 | Design, Parts, Parameters | Left column as today, the panel button hides it | Drawer, open by default, floats over the viewport | Drawer, closed by default | Drawer, 85 % wide, closed by default | Drawer, at most 340 px, closed by default |
 | Panel button | In the title box, at the view's top left while the panels are hidden | same | Floating at the bottom left of the view | same | same |
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
-| Toolbar | Every tool, `Invalid` greyed | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
+| Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
 | History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
@@ -820,12 +820,13 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.3 Hidden tools
 
-- Medium and Compact show every tool in toolbar order and grey the ones
-  that can't run with their reason, as on Wide. Only width hides tools.
+- Wide, Medium and Compact show every tool in toolbar order and grey the
+  ones that can't run with their reason. Only width hides tools, and no
+  group folds into a menu.
   The History group stays put at the left and `All tools`, a button
   of its own, at the right, since it opens every group, not more of one.
-  It shows on Medium and Compact even when every tool fits. Phone shows no
-  toolbar.
+  It shows on Medium and Compact even when every tool fits, and Wide has
+  Search there alone. Phone shows no toolbar.
 - A group that doesn't fit scrolls its own tools sideways inside its
   border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
   touchpad, the wheel with a mouse. Groups give up width in proportion to
