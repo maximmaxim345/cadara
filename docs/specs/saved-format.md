@@ -554,7 +554,10 @@ message:
 - `crates/modeling-module/tests/settled.rs`: a change that solves stores
   what the solve settled on, at Accept from the committed step, and replay,
   undo, redo and a reopened copy apply a stored solve without the solver,
-  while a change without one still solves.
+  also after another session undoes a change below it, while a change
+  without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
+  deletes a parameter through the app and finds the stored solve in the
+  saved log.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
