@@ -515,6 +515,23 @@ pub fn dimension_for(sketch: &Sketch, picks: &[SketchPick]) -> Option<Ruler> {
     Ruler::of(sketch, constraint)
 }
 
+/// The dimension the Dimension tool's `picks` complete, measured the way a value placed at the
+/// `cursor` measures it, with where that value goes while it waits for its placement.
+#[must_use]
+pub fn waiting(
+    sketch: &Sketch,
+    picks: &[SketchPick],
+    cursor: Option<Point2D>,
+) -> Option<(Ruler, Option<Point2D>)> {
+    let ruler = dimension_for(sketch, picks)?;
+    match cursor {
+        Some(at) => {
+            Ruler::of(sketch, &placed_axis(sketch, &ruler.constraint, at)).map(|r| (r, Some(at)))
+        }
+        None => Some((ruler, None)),
+    }
+}
+
 /// The ruler of a dimensionable selection, unless that dimension exists.
 #[must_use]
 pub fn measure(sketch: &Sketch, selection: &[SketchPick]) -> Option<Ruler> {
