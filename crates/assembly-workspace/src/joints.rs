@@ -214,16 +214,28 @@ impl AssemblyWorkspace {
                 }
             }
         } else {
-            // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
-            let picked_again = field.snap(&joint).filter(|stored| {
+            let unpicked = |snap: &Snap| {
                 clicked.is_none()
-                    && !stored.oriented
                     && model
                         .as_deref()
-                        .and_then(|m| SnapPick::of(stored, m))
-                        .is_some_and(|own| !state.view.picked_snaps.contains(&own))
-            });
+                        .and_then(|m| SnapPick::of(snap, m))
+                        .is_some_and(|pick| !state.view.picked_snaps.contains(&pick))
+            };
+            // A click on the other field's marker picks a snap on that field's part.
+            if let Some(other) = field.other().snap(&joint).filter(|other| unpicked(other)) {
+                let refusal = SnapRefusal::SamePart {
+                    instance: other.instance,
+                };
+                let name = Self::instance_name(&cx.read(), other.instance);
+                cx.request(workspace::Request::Notice(refusal.message(&name)));
+                self.activate_field(&cx.read(), field);
+                return;
+            }
+            // A click on the field's own marker picks its snap again, so a snap saved before
+            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
+            let picked_again = field
+                .snap(&joint)
+                .filter(|stored| !stored.oriented && unpicked(stored));
             let Some(stored) = picked_again else {
                 self.activate_field(&cx.read(), field);
                 return;
