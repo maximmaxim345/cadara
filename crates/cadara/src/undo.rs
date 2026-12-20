@@ -65,8 +65,13 @@ impl App {
     }
 
     /// The shell's notice until its time runs out, else the workspace's
-    /// `notice`, above the notice of a long build.
-    pub(crate) fn notice(&self, notice: Option<String>) -> Option<iced::Element<'_, Message>> {
+    /// `notice`, above the notice of a long build. A `shielded` notice keeps
+    /// presses from what lies under it.
+    pub(crate) fn notice(
+        &self,
+        notice: Option<String>,
+        shielded: bool,
+    ) -> Option<iced::Element<'_, Message>> {
         let text = self
             .shell_notice
             .as_ref()
@@ -74,17 +79,20 @@ impl App {
             .map(|(text, _, _)| text.clone())
             .or(notice)
             .map(|text| {
-                icara::shield(
-                    iced::widget::container(
-                        iced::widget::text(text)
-                            .size(icara::theme::TEXT_BODY)
-                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                    )
-                    .style(icara::theme::panel_style)
-                    .padding([6, 12]),
+                let text = iced::widget::container(
+                    iced::widget::text(text)
+                        .size(icara::theme::TEXT_BODY)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
                 )
+                .style(icara::theme::panel_style)
+                .padding([6, 12]);
+                if shielded {
+                    icara::shield(text)
+                } else {
+                    text.into()
+                }
             });
-        match (text, self.build_notice()) {
+        match (text, self.build_notice(shielded)) {
             (Some(text), Some(building)) => Some(
                 iced::widget::column![text, building]
                     .spacing(8)

@@ -105,8 +105,34 @@ impl App {
             floating_lifted,
         );
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
-        let notice = self.notice(panels.notice);
+        let banner = self.file_error_banner(
+            if sheet_shown {
+                None
+            } else {
+                self.build_notice(true)
+            },
+            notice_bottom,
+        );
+        // The open drawer would cover a notice, often the one its own rows asked for, so the
+        // notice draws above it, unshielded so taps reach the rows under it.
+        let above_drawer = drawer.is_some() && banner.is_none() && !sheet_shown;
+        let notice = self.notice(panels.notice, !above_drawer);
         let (notice, sheet_notice) = if sheet_shown {
+            (None, notice)
+        } else {
+            (notice, None)
+        };
+        let notice = notice.map(|notice| -> iced::Element<'_, Message> {
+            container(notice)
+                .center_x(Fill)
+                .align_bottom(Fill)
+                .padding(iced::Padding {
+                    bottom: notice_bottom,
+                    ..iced::Padding::new(16.0)
+                })
+                .into()
+        });
+        let (notice, drawer_notice) = if above_drawer {
             (None, notice)
         } else {
             (notice, None)
@@ -117,26 +143,7 @@ impl App {
             (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
-            self.file_error_banner(
-                if sheet_shown {
-                    None
-                } else {
-                    self.build_notice()
-                },
-                notice_bottom,
-            )
-            .or_else(|| {
-                notice.map(|notice| {
-                    container(notice)
-                        .center_x(Fill)
-                        .align_bottom(Fill)
-                        .padding(iced::Padding {
-                            bottom: notice_bottom,
-                            ..iced::Padding::new(16.0)
-                        })
-                        .into()
-                })
-            }),
+            banner.or(notice),
         ];
         let mut middle = Some(bar_among_buttons(
             page,
@@ -185,8 +192,14 @@ impl App {
         below
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain(
-                [panels.view_controls.map(map), dialog, floating, drawer]
-                    .map(|layer| self.in_safe_area(layer)),
+                [
+                    panels.view_controls.map(map),
+                    dialog,
+                    floating,
+                    drawer,
+                    drawer_notice,
+                ]
+                .map(|layer| self.in_safe_area(layer)),
             )
             .chain(panels.overlays.into_iter().map(map))
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])

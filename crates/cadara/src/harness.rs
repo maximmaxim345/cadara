@@ -1384,6 +1384,32 @@ impl ShellHarness {
     /// # Panics
     /// Panics when the window shows no text `label`.
     pub fn click_text(&mut self, label: &str) {
+        let at = self
+            .text_bounds(label)
+            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+            .center();
+        self.click_at(at);
+    }
+
+    /// Where the window shows the text `label`, the first one in the order its layers stack them,
+    /// also one scrolled out of sight.
+    #[must_use]
+    pub fn text_bounds(&self, label: &str) -> Option<iced::Rectangle> {
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut find = FindText { label, found: None };
+        ui.operate(&renderer, &mut find);
+        find.found
+    }
+
+    /// Clicks the window point `at`, runs the messages the click sends and what their tasks send
+    /// at once, then draws a frame.
+    pub fn click_at(&mut self, at: iced::Point) {
         use iced::mouse::{Button, Event};
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
@@ -1394,12 +1420,6 @@ impl ShellHarness {
                 iced_runtime::user_interface::Cache::default(),
                 &mut renderer,
             );
-            let mut find = FindText { label, found: None };
-            ui.operate(&renderer, &mut find);
-            let at = find
-                .found
-                .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
-                .center();
             let events = [
                 Event::CursorMoved { position: at },
                 Event::ButtonPressed(Button::Left),
@@ -1423,15 +1443,36 @@ impl ShellHarness {
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
-        self.find_text(label).is_some()
+        self.text_bounds(label).is_some()
     }
 
-    /// The bounds of the first text `label` the window shows, also one scrolled out of sight.
-    pub fn text_bounds(&mut self, label: &str) -> Option<iced::Rectangle> {
-        self.find_text(label)
+    /// Shows the notice `text` as a workspace's request does, then draws a frame.
+    pub fn show_notice(&mut self, text: &str) {
+        self.app.show_notice(text.to_owned());
+        self.frame();
     }
 
-    fn find_text(&self, label: &str) -> Option<iced::Rectangle> {
+    /// Every text the window shows, in the order its layers stack them, bottom first.
+    #[must_use]
+    pub fn texts(&self) -> Vec<String> {
+        struct Texts(Vec<String>);
+        impl iced::advanced::widget::Operation for Texts {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.0.push(text.to_owned());
+            }
+        }
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),
@@ -1439,9 +1480,9 @@ impl ShellHarness {
             iced_runtime::user_interface::Cache::default(),
             &mut renderer,
         );
-        let mut find = FindText { label, found: None };
-        ui.operate(&renderer, &mut find);
-        find.found
+        let mut texts = Texts(Vec::new());
+        ui.operate(&renderer, &mut texts);
+        texts.0
     }
 
     /// Runs `message` and the messages its task sends without waiting.

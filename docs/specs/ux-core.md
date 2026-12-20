@@ -735,6 +735,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   title rename in it) and opening a dialog close it. Esc closes a row
   menu open in the drawer first, on its own. The tap only
   closes, it never picks.
+- On Compact and Phone every notice shows above the open drawer, the one
+  of a long build with its Stop included, so a refusal of one of its rows
+  (a step move, `design-panel.md`) is seen. A tap on a notice there
+  reaches the row under it, only Stop takes its own.
 - Selecting a row in the drawer selects in the view as on desktop. Editing
   a step from the drawer (double tap on its row) closes the drawer on
   Compact and Phone.

@@ -184,7 +184,7 @@ impl PartWorkspace {
         {
             return iced::Task::none();
         }
-        if confirmed.is_none() && self.refuses_restructure(&cx.read(), message) {
+        if confirmed.is_none() && self.refuses_restructure(cx, message) {
             if self.confirm_delete_step.is_some() {
                 cx.request(workspace::Request::ShowView);
             }
@@ -192,7 +192,6 @@ impl PartWorkspace {
         }
         match message {
             StepMessage::SelectRow(id) => {
-                self.reorder_notice = None;
                 self.tree_selected = Some(*id);
                 self.tree_focused = true;
                 self.body_selected = None;
@@ -200,7 +199,6 @@ impl PartWorkspace {
                 self.select_row_sketch(&cx.read());
             }
             StepMessage::ClearRowSelection => {
-                self.reorder_notice = None;
                 self.tree_selected = None;
                 self.tree_focused = true;
                 self.clear_parameter_selection();
@@ -344,25 +342,27 @@ impl PartWorkspace {
     }
 
     /// Refuses a reorder that breaks a reference and asks before deleting a step others use.
-    fn refuses_restructure(&mut self, cx: &ViewCx<'_>, message: &StepMessage) -> bool {
-        let steps = Self::steps(cx);
+    fn refuses_restructure(&mut self, cx: &mut Cx<'_>, message: &StepMessage) -> bool {
+        let steps = Self::steps(&cx.read());
         if let StepMessage::ReorderStep(from, to) = message {
-            let blocker = Self::persistent(cx).order_blocker(*from, *to);
-            self.reorder_notice = blocker.map(|(later, earlier)| {
-                let (later, earlier) = (&steps[later], &steps[earlier]);
-                format!(
-                    "{} uses {}, so it must stay after it.",
-                    later.name, earlier.name
-                )
-            });
-            return self.reorder_notice.is_some();
+            let blocker = Self::persistent(&cx.read()).order_blocker(*from, *to);
+            let Some((later, earlier)) = blocker else {
+                return false;
+            };
+            cx.request(workspace::Request::Notice(format!(
+                "{} uses {}, so it must stay after it.",
+                steps[later].name, steps[earlier].name
+            )));
+            return true;
         }
         let Some(index) = steps.iter().position(|s| Some(s.id) == self.tree_selected) else {
             return false;
         };
         match message {
             StepMessage::DeleteStep
-                if !Self::persistent(cx).dependents(steps[index].id).is_empty() =>
+                if !Self::persistent(&cx.read())
+                    .dependents(steps[index].id)
+                    .is_empty() =>
             {
                 self.menu = None;
                 self.confirm_delete_step = Some(steps[index].id);
@@ -694,28 +694,11 @@ impl PartWorkspace {
     }
 
     pub(crate) fn design_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{container, scrollable};
 
-        // A column lays out in order, so the notice goes above the list to keep its room under a long list.
-        // Its slot stays when empty so the list keeps its scroll position.
-        let notice = self
-            .reorder_notice
-            .as_ref()
-            .filter(|_| Self::draft(cx).is_none())
-            .map(|notice| {
-                container(
-                    text(notice.clone())
-                        .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DANGER),
-                )
-                .padding(iced::Padding::default().bottom(4))
-            });
-        let body = column![
-            column![].push(notice),
-            scrollable(self.timeline(cx))
-                .id(DESIGN_SCROLL)
-                .width(iced::Length::Fill)
-        ];
+        let body = scrollable(self.timeline(cx))
+            .id(DESIGN_SCROLL)
+            .width(iced::Length::Fill);
         icara::collapsible_panel(
             "Design",
             cx.shared.design_collapsed,

@@ -12,8 +12,9 @@ const SHOW_AFTER: Duration = Duration::from_millis(300);
 const STOP_AFTER: Duration = Duration::from_secs(2);
 
 impl App {
-    /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`].
-    pub(crate) fn build_notice(&self) -> Option<iced::Element<'_, Message>> {
+    /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`]. A `shielded`
+    /// notice keeps presses from what lies under it, its Stop takes its own either way.
+    pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
         let data = self.tab()?.data;
         let progress = self.model_cache.progress(&self.project_view, data)?;
         let running = progress.since.elapsed();
@@ -64,7 +65,11 @@ impl App {
         let notice = iced::widget::container(content)
             .style(icara::theme::panel_style)
             .padding([6, 12]);
-        Some(icara::shield(notice))
+        Some(if shielded {
+            icara::shield(notice)
+        } else {
+            notice.into()
+        })
     }
 
     /// Stops the build of the tab on screen, which builds again without the step it walked.
