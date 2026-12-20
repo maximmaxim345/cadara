@@ -25,6 +25,7 @@ pub mod step_error;
 pub mod tool;
 pub mod topo;
 pub mod transfer;
+pub mod view_state;
 mod walk;
 
 /// How far the view's triangles may stray from the model, in millimeters.
