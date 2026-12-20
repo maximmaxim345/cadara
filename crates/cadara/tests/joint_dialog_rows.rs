@@ -45,3 +45,13 @@ fn a_parameter_name_typed_into_offset_moves_no_row_below_it() {
         assembly.dump()
     );
 }
+
+#[test]
+fn clearing_a_snap_moves_no_row_below_it() {
+    let mut assembly = slider();
+    let motion = assembly.ui_text("Motion").expect("the dialog shows Motion");
+
+    assembly.msg("clear:first");
+
+    assert_eq!(assembly.ui_text("Motion"), Some(motion));
+}

@@ -868,7 +868,11 @@ impl AssemblyWorkspace {
                 );
             }
         }
-        fields = fields.push(icara::short_end(snaps));
+        // Clearing a snap or picking a shorter one keeps the rows below where they were.
+        fields = fields.push(icara::short_end(icara::held_height_top(
+            snaps,
+            joint.id.as_u64_pair().0,
+        )));
         let kind = |label, kind| {
             icara::segment_button(
                 label,
