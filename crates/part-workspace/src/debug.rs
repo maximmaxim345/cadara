@@ -747,6 +747,12 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                lines.extend(self.views.dump::<ModelingModule>(
+                    cx.view,
+                    cx.document,
+                    cx.data,
+                    cx.viewport,
+                ));
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
@@ -813,6 +819,10 @@ impl PartWorkspace {
             workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
         {
             return Some(Message::Analysis(message));
+        }
+        if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
+        {
+            return Some(Message::Views(message));
         }
         let nth_step = |n: &str| {
             let steps = Self::steps(cx);
