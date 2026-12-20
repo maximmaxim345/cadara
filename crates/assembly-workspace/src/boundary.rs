@@ -37,6 +37,7 @@ pub enum Message {
     /// A frame was drawn while the camera turns, or a menu row was hovered.
     Poll,
     Analysis(AnalysisMessage),
+    Views(workspace_kit::views::ViewsMessage),
     Animation(AnimationMessage),
     Export(ExportMessage),
     Picker(PickerMessage),
@@ -259,6 +260,7 @@ impl AssemblyWorkspace {
         use workspace_kit::parameters::ParamMessage as Param;
         use RowMessage as Row;
         match message {
+            Message::Views(views) => views.reads(),
             Message::Row(row) => matches!(
                 row,
                 Row::Select(_)
@@ -338,6 +340,7 @@ impl AssemblyWorkspace {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
             }
+            Message::Views(message) => return self.update_views(cx, message),
             Message::Animation(message) => self.update_animation(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
@@ -372,9 +375,7 @@ impl AssemblyWorkspace {
                 }
             }
             Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
-            Message::ToggleJointsPanel => {
-                cx.shared.joints_collapsed = !cx.shared.joints_collapsed;
-            }
+            Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::ToggleSectionsPanel => {
                 cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
@@ -528,7 +529,11 @@ impl AssemblyWorkspace {
         {
             return true;
         }
-        if self.analysis.close_section_menu() || self.analysis.close_view_menu() {
+        if self.analysis.close_section_menu()
+            || self.analysis.close_view_menu()
+            || self.views.close_menu()
+            || self.views.cancel_rename()
+        {
             return true;
         }
         match self.analysis.escape_section(cx.viewport) {
@@ -964,12 +969,13 @@ impl AssemblyWorkspace {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
                         .map(|menu| menu.map(Message::Analysis))
+                        .or_else(|| self.views_menu(cx))
                         .or_else(|| {
                             self.analysis.view_menu(
                                 cx.viewport,
                                 &cx.layout,
                                 false,
-                                Vec::new(),
+                                Self::views_menu_items(cx),
                                 Message::Analysis,
                             )
                         })
@@ -1051,6 +1057,7 @@ impl AssemblyWorkspace {
                     Message::ToggleSectionsPanel,
                     Message::Analysis,
                 ),
+                self.views_panel(cx),
                 Some(self.parameters_panel(cx)),
             ]
             .into_iter()
@@ -1320,12 +1327,12 @@ impl Workspace for AssemblyWorkspace {
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()
-                    .then(|| Self::history_name(cx, false))
+                    .then(|| self.history_name(cx, false))
                     .flatten()
             }),
             redo_name: draft
                 .is_none()
-                .then(|| Self::history_name(cx, true))
+                .then(|| self.history_name(cx, true))
                 .flatten(),
             export: draft
                 .is_none()
@@ -1363,6 +1370,9 @@ impl Workspace for AssemblyWorkspace {
         }
         match key.as_ref() {
             Key::Named(Named::Enter) => Some(Message::Confirm),
+            Key::Named(Named::F2) if plain && self.views.selected() => Some(Message::Views(
+                workspace_kit::views::ViewsMessage::RenameSelected,
+            )),
             Key::Named(Named::Tab)
                 if !modifiers.shift()
                     && !modifiers.control()
@@ -1418,7 +1428,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        Self::changes_name(cx, changes)
+        self.changes_name(cx, changes)
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -1429,6 +1439,8 @@ impl Workspace for AssemblyWorkspace {
         self.menu.take().is_some()
             || self.params.menu.take().is_some()
             || self.analysis.close_section_menu()
+            || self.views.close_menu()
+            || self.views.cancel_rename()
     }
 
     fn enter(&mut self, cx: &mut Cx<'_>) {
@@ -1543,6 +1555,7 @@ const fn stops_animation(message: &Message) -> bool {
             | Message::Escape
             | Message::DialogResized(..)
             | Message::Row(RowMessage::HoverJoint(_))
+            | Message::Views(_)
             | Message::Analysis(
                 AnalysisMessage::FitView
                     | AnalysisMessage::LookAt

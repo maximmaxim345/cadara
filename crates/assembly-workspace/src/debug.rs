@@ -71,6 +71,10 @@ impl AssemblyWorkspace {
         {
             return Some(Message::Analysis(message));
         }
+        if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
+        {
+            return Some(Message::Views(message));
+        }
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
@@ -229,6 +233,12 @@ impl AssemblyWorkspace {
         let mut lines = Vec::new();
         let built = self.built(cx);
         lines.extend(self.analysis.measure_dump());
+        lines.extend(self.views.dump::<assembly_module::AssemblyModule>(
+            cx.view,
+            cx.document,
+            cx.data,
+            cx.viewport,
+        ));
         lines.extend(
             self.analysis
                 .interference_dump(|id| Self::instance_name(cx, id)),

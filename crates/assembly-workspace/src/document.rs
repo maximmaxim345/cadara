@@ -416,7 +416,8 @@ impl AssemblyWorkspace {
         }
         let before = Self::assembly(&cx.read()).clone();
         let view_before = cx.view.clone();
-        let reached = Self::history_name(&cx.read(), redo);
+        let reached = self.history_name(&cx.read(), redo);
+        let setup_before = Self::views_setup(&cx.read()).cloned();
         let placed = self.built(&cx.read()).map(|built| {
             built
                 .model
@@ -458,6 +459,14 @@ impl AssemblyWorkspace {
         .or_else(|| workspace_kit::history::change_notice(undo, &joints(&before), &joints(after)))
         .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
         .or_else(|| {
+            workspace_kit::views::Views::undo_notice(
+                undo,
+                reached.as_deref(),
+                setup_before.as_ref(),
+                Self::views_setup(&cx.read()),
+            )
+        })
+        .or_else(|| {
             reached
                 .filter(|_| after.parameters() != before.parameters())
                 .map(|name| workspace_kit::history::reached_notice(undo, &name))
@@ -466,13 +475,17 @@ impl AssemblyWorkspace {
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
     }
 
-    /// What `changes` did to the assembly, as the tip of Undo names it.
+    /// What `changes` did to the assembly or its views, as the tip of Undo names it.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    pub(crate) fn changes_name(
+        &self,
+        cx: &ViewCx<'_>,
+        changes: &[project::Change],
+    ) -> Option<String> {
         use AssemblyTransaction as T;
         let assembly = Self::assembly(cx);
         let instances = assembly.instances();
@@ -636,6 +649,7 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
+        .or_else(|| self.views.history_name(changes, Self::views_setup(cx)))
     }
 }
 

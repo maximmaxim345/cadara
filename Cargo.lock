@@ -193,6 +193,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "render-setup",
  "serde",
  "serde_json",
  "storage",
