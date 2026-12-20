@@ -357,6 +357,11 @@ suggestion bar can never disagree with the toolbar.
   material along the bisector of the two faces' inward normals. At a
   concave edge the arrow points into the empty corner, so along the arrow
   is a fillet everywhere.
+- The knob sits on the edge: the middle of an arc is on the arc, not at
+  its center, and a closed edge such as a cylinder's rim has it halfway
+  along the edge from where the edge starts. The Fillet or Chamfer
+  dialog's arrow starts there too, so a size that fails moves it along
+  its arrow no farther than that size and keeps it beside the edge.
 - Dragging along the arrow sets a fillet radius, dragging against it a
   chamfer distance. The draft is one step whose kind follows the sign:
   crossing zero switches between Fillet and Chamfer, and the dialog title

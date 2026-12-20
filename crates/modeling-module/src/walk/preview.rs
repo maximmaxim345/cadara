@@ -178,7 +178,11 @@ impl WalkState<'_> {
         let Some((face, edge)) = largest(faces) else {
             return;
         };
-        let Some(corner) = edge.centroid().map(|c| coordinates(&c)) else {
+        // The centroid of a circle or arc lies off the edge, at a circle's center.
+        let Some(corner) = edge
+            .sample(3)
+            .and_then(|points| points.get(1).map(coordinates))
+        else {
             return;
         };
         if let Some(at) = nearest_on(face, corner) {
