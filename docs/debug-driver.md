@@ -66,8 +66,8 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
-  types a space into a focused field), or a character,
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `F2`, `Space`
+  (which types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
@@ -713,6 +713,17 @@ project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
 its content), the assembly holding it when it is an inline part, and the
 tab's label.
+
+`msg duplicaterow:<n>` duplicates the n-th document of the shown project,
+counted as `msg opendoc:<n>` counts, like `Duplicate` in its row menu, and
+`msg duplicate` duplicates the document of the tab on screen from its
+title menu (`docs/specs/duplicate.md`). `msg docmenu:<n>` opens the n-th
+document's row menu at the cursor and `msg filter:<text>` sets the page's
+filter (empty clears it). `dump` logs `debug dump page: selected document
+"<name>" <id> in "<folder>" filter "<text>"` on the Projects page (or the
+selected folder or inline part, or `nothing`), and `debug dump document:
+"<name>" <id> in "<folder>" duplicated <true|false>` in a document tab,
+`true` when Duplicate opened it.
 
 Inline parts on the Projects page count by assembly name, then part name.
 `msg docparts:<n>` toggles the inline parts under the n-th document,
