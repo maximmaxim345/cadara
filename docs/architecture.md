@@ -1473,8 +1473,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
    `crates/cadara/src/part.rs` and `part/`, through `WorkspaceHarness` (section
-   3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
-   recovery, export and the baselines, and `part` is a private module.
+   3.9): the other tests of `crates/cadara/tests/` cover recovery, export
+   and the baselines, those of `crates/storage/tests/` storage and
+   autosave, and `part` is a private module.
    `RefCell` caches let `view` write state (`part.rs`). Only Extrude and
    the Joint have their rules in a tool with its own tests (section 3.2).
    The other dialogs keep theirs in `part/` and `assembly/`.
@@ -2130,8 +2131,11 @@ a part or an assembly the way a dialog does drives `StepTool` or
   (`crates/project/src/lib.rs`).
 
 **Tests.** `crates/storage/tests/persistence.rs` and
-`crates/cadara/tests/library.rs` read and write projects, and `crates/cadara/tests/baselines.rs` opens `.cadara`
-files and builds them. The tool of `crates/modules/tests/common/outside_tool.rs`
+`crates/cadara/tests/library.rs` read and write projects,
+`crates/storage/tests/headless.rs` exports a project folder as `.cadara`,
+opens it, builds it and exports STL without a UI crate, and
+`crates/cadara/tests/baselines.rs` opens `.cadara` files and builds them.
+The tool of `crates/modules/tests/common/outside_tool.rs`
 reads and writes the `.cadara` zip itself, as a tool without the `storage`
 crate does. `crates/modeling-module/tests/extrude_tool.rs` and
 `crates/assembly-module/tests/joint_tool.rs` edit a project through the
