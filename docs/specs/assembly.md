@@ -244,6 +244,19 @@ Rules:
 - A snap whose geometry disappears after a source-part edit: the joint row goes
   to the error state with the reason as its tooltip, and editing it shows the
   empty field ready to repick.
+- Deleting a joint keeps the parts it held where they show, in the same undo
+  step: a part it leaves free stores where it shows as its placement, and a
+  joint whose two parts would now turn or slide against each other, anywhere
+  in a chain, stores the turn and slide they show as its `Angle` and
+  `Offset`. Joints the others still hold keep what they store, unless a part
+  hanging on them would move. A value the delete moves replaces its
+  expression, as a drag does, and one it doesn't keeps it. A value past its
+  joint's limit stores the limit, so that part moves to the limit. A joint
+  that failed beside the deleted one holds its parts by what it stores. One
+  Undo brings back the joint with the values from before.
+- Known limit: two people who at the same time each delete one of the two
+  joints holding a part move it back to its Insert placement, since each
+  still sees the part held by the other joint and stores no place for it.
 - A failed joint holds nothing: its parts stay at their Insert placement, and
   their Parts rows show the error badge with "Revolute 1 failed: " and the
   reason as their tooltip.
