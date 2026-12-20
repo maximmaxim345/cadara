@@ -105,6 +105,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   model built to its end, along the plane's normal (into the body for a
   face), and hides the side toward the camera, so the cut shows its cap
   like Fusion's.
+- Recalling a named view shows its sections as rows of their own, named
+  after the view, and hides the others (`named-views.md` section 1).
 - The row being edited greys its eye. A row shows lost only when its face
   or datum is missing from the model built to its end, not while it is
   hidden or edited.

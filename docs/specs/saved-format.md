@@ -1209,7 +1209,8 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). No module of the app has it yet (steps 22 and 25).
+  section 6). The Render setup has it (14.17), the Part and the Assembly
+  not yet (steps 22 and 25).
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it
@@ -1284,6 +1285,79 @@ bounded, in memory and in the file:
   log never waits, so the bound can delay an entry and never lose it.
 - The newest 10000 refused keys are kept. An older one is judged again
   should it arrive again.
+
+### 14.17 The Render setup module
+
+A module of the `render-setup` crate, Render setup
+(`36946b0c-3443-4d5d-8558-afb3613a8cfa`), at version 1, registered in
+`modules::registry`. Its data holds the named views of one document
+(`named-views.md`), at the fixed id of `render setup` with the document as
+owner (14.6), and is never a document's primary data. A version 2 build
+writes it only when a user saves the first view of a document: opening,
+reading and recalling write none.
+
+The first save writes two entries. The first, scoped to the render setup
+data, creates it, and no tab's Undo reaches it. The second, scoped to the
+tab's data (the document's primary data), adds the view, so Undo of the
+save removes the view and keeps the data:
+
+    {"lamport":31,"session":"A","wall_clock":...,"scope":"R1","seen":[[30,"A"]],"payload":{"Changes":[{"EnsureData":{"id":"R1","module":"36946b0c-3443-4d5d-8558-afb3613a8cfa","owner":"D1","purpose":"render setup"}}]}}
+    {"lamport":32,"session":"A","wall_clock":...,"scope":"E1","seen":[[31,"A"]],"payload":{"Changes":[{"Transaction":{"id":"R1","args":{"module":"36946b0c-3443-4d5d-8558-afb3613a8cfa","data":{"AddView":{...}}}}}]}}
+
+Later saves write only the second entry. Update, rename and delete are each
+one entry in the tab's scope. The transaction args, version 1:
+
+    {"AddView":{"view":{"id":"V1","name":"View 1","content":{"camera":{"target":[20.0,12.5,5.0],"yaw":0.785,"pitch":0.615,"roll":0.0,"distance":96.0,"orthographic":false,"window":[1440.0,900.0]},"lens":0.61086524,"frame":[292.0,64.0,1148.0,776.0],"shown":{"module":"04d338d9-b7a9-4f5a-b04d-724466f4058f","version":2,"state":{"hidden_parts":[],"sections":[{"eye":[0.0,0.0,50.0],"flip":false,"id":"S1","name":"Section 1","offset":2.5,"plane":{"World":"XY"},"shown":true}],"step_visibility":{"T2":false}}}}},"number":1}}
+    {"SetContent":{"id":"V1","content":{...}}}
+    {"Rename":{"id":"V1","name":"Front assembly"}}
+    {"Delete":"V1"}
+    {"Restore":{"id":"V1","field":{"Content":{...}}}}
+    {"Restore":{"id":"V1","field":{"Name":"Front assembly"}}}
+
+- `camera` is a `SavedView` as the user data stores it (section 6 and the
+  camera convention of section 11), its `window` always set, `face_view`
+  left out when false. `lens` is radians, vertical. `frame` is the
+  free area at save time, `[x, y, width, height]` in logical pixels of
+  `window`, left out when the whole view was free. `aim` is where the
+  point the camera looks at showed, `[x, y]` in the same pixels, left out
+  when that was the center of `frame`.
+- No number in `camera`, `lens`, `frame`, `aim` or `state` is written unless
+  it is finite. A `null` in `camera`, `lens`, `frame` or `aim` still reads,
+  and an `AddView` or `SetContent` holding one does nothing but raise
+  `last_number`.
+- `shown` is written and read only by the module of the document's
+  primary data, `module` and `version` naming it. Its `state` is that
+  module's JSON with object keys sorted: for a Part
+  `step_visibility`, `hidden_parts` and `sections` as
+  `PersistentUserData` stores them (the sections that cut, at most six),
+  for an Assembly `{"hidden":["I1"],"sections":[...]}`. A recall migrates
+  `state` with the module's own step from `version` and refuses a newer
+  one.
+- `number` is the N of the default name "View N" the save took. Applying
+  `AddView` raises the data's `last_number` to it and adds nothing when a
+  view has the id. `SetContent` and `Rename` of a missing view, and a
+  `Rename` to an empty or blank name, do nothing. `Delete` keeps
+  `last_number`. `SetContent` and `Rename` of a deleted view change what it
+  holds and leave it deleted. `Restore` brings it back with the content or
+  name it carries, and only a choice (`Resolve`) carries it.
+- The field hook names `[V1,"content"]` and `[V1,"name"]`: `SetContent`
+  and `Rename` write them, a `Delete` writes both with `null`, so two
+  updates, two renames, and a delete beside an update or a rename the
+  deleting writer had not seen show in the review, while a rename beside
+  an update does not. A choice of `null` writes `Delete`. A choice of a
+  content or a name writes `Restore` when the view is deleted where the
+  choice is made, else `SetContent` or `Rename`.
+- A copy of the document (14.8) takes the render setup at the fixed id
+  for the copy, with the same views.
+- A build that does not know the module refuses the file on open and on
+  Import with "The project uses a module this version does not know.", as
+  for every module (`ModuleRegistry::check_versions`), and so never saves
+  it without the views. Builds before format version 2 refuse it as 14.14
+  says.
+
+The persistent data serializes as `{"views":[{"id":"V1","name":"View 1","content":{...}}],"last_number":1}`
+with the deleted views in `views` too and their ids in `"deleted":["V1"]`
+once there are any, and is never stored.
 
 ## Branches and history: what the format needs now
 
