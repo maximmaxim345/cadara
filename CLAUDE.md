@@ -127,7 +127,10 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 
 The project is organized as a Cargo workspace with the following key crates:
 
-- **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, reopening kept drafts, thumbnails, import and export, debug driver) lives in `crates/cadara/src/*.rs`, the Part workspace in `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly workspace in `crates/cadara/src/assembly.rs` and `crates/cadara/src/assembly/`, Section and Measure, which both workspaces share, in `crates/cadara/src/analysis.rs`, and `crates/cadara/src/workspaces.rs` maps a module to its kind and dispatches to the workspace of a tab
+- **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, thumbnails, import, debug driver) lives in `crates/cadara/src/*.rs`, and `crates/cadara/src/workspaces.rs` lists the kinds of document the app opens and dispatches to the workspace of a tab
+- **`workspace-kit`**: What the shell and both workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
+- **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
+- **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
@@ -180,7 +183,7 @@ Workspaces define how users interact with data in the application
 (`docs/specs/document-kinds.md` section 4):
 - **Tabs**: a tab is a document, the data it edits and the workspace of that
   data's module (`Tab` in `crates/cadara/src/tabs.rs`, `WorkspaceState` in
-  `crates/cadara/src/workspaces.rs`)
+  `crates/workspace-kit/src/kinds.rs`)
 - **Boundary**: the `Workspace` trait (`crates/workspace`) gives the shell the
   workspace's viewport plugins, toolbar groups, history group, panels (the
   open dialog in `Panels::dialog`, which the shell places by size class),
@@ -191,7 +194,7 @@ Workspaces define how users interact with data in the application
   a `ViewContext` to read them while drawing. Both carry the shell's
   `workspace::Layout`, where the floating panels and the dialog lie. Requests to the shell (a file
   error, missing thumbnails, opening a tab) go through `Context::request`
-- Example: `PartWorkspace` (`crates/cadara/src/part.rs`) models a part with
+- Example: `PartWorkspace` (`crates/part-workspace/src/lib.rs`) models a part with
   sketches, steps, the Design tree and the Parts and Parameters panels
 
 #### Project System
@@ -265,7 +268,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **`expect()` messages** state the invariant being relied on (`.expect("already checked above")`), not "should never happen"
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
-- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end or view crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
+- **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
 - **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `scene`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.

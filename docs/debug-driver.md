@@ -8,8 +8,8 @@ using it are in `CLAUDE.md`.
 `msg NAME` lines in a `CADARA_DEBUG_DRIVER` command file dispatch application
 messages by name. See `debug_message` in `crates/cadara/src/debug_commands.rs`
 for the shell's messages, `run_debug_message` in
-`crates/cadara/src/part/debug.rs` for the Part workspace's and
-`debug_assembly_message` in `crates/cadara/src/assembly/debug.rs` for the
+`crates/part-workspace/src/debug.rs` for the Part workspace's and
+`debug_assembly_message` in `crates/assembly-workspace/src/debug.rs` for the
 Assembly workspace's, which the shell asks for every name it does not know. On macOS the driver keeps the system from throttling the
 app while it idles, so commands and shots stay fast with a hidden window.
 
@@ -989,7 +989,7 @@ and the hovered and selected rows (`debug dump interference: parts=4
 pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
-in Part and Assembly tabs (`crates/cadara/src/analysis.rs`).
+in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
 
 `msg export` opens the Export dialog and `msg cancel` closes it like its
 Cancel, `msg export:<step|stl|3mf>:<path>`
