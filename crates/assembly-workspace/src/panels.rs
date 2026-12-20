@@ -189,7 +189,14 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// What a Parts row shows after its name: grounded or free, and the eye.
+    /// What a Parts row shows after its name: a pencil while its part keeps an open draft,
+    /// grounded or free, and the eye.
+    /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
+    /// while it is edited in place at any of its placements or in its own tab.
+    pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
+        cx.shared.kinds.has_draft(cx.view, instance.source)
+    }
+
     fn row_marks<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -207,7 +214,10 @@ impl AssemblyWorkspace {
         } else {
             None
         };
+        let kept = Self::keeps_draft(cx, instance)
+            .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK));
         row![]
+            .push(kept)
             .push(mark)
             .push(eye)
             .spacing(6)
