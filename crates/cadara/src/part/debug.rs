@@ -1,6 +1,5 @@
 //! Debug driver dumps and messages of the part on screen.
 
-use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::part::constraint_tool::{constraint_label, ConstraintMessage};
 use crate::part::design_panel::StepMessage;
 use crate::part::glyphs::{constraint_picks, element_name};
@@ -33,6 +32,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
+use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -534,7 +534,7 @@ impl PartWorkspace {
         }
         if let Some(s) = state {
             lines.push(format!("debug dump hovered: {:?}", s.view.hovered));
-            lines.push(crate::box_select::dump(&s));
+            lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
                 s.inbox.shown_axis,
@@ -677,7 +677,9 @@ impl PartWorkspace {
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
         }
-        if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {
+        if let Some(message) =
+            workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
+        {
             return Some(Message::Analysis(message));
         }
         let nth_step = |n: &str| {
@@ -707,7 +709,7 @@ impl PartWorkspace {
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::part::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::part::export::ExportMessage::SaveTo(
-                    crate::export::Format::from_extension(format)?,
+                    workspace_kit::export::Format::from_extension(format)?,
                     path.into(),
                 ),
             }),

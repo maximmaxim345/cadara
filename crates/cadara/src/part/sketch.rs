@@ -385,17 +385,18 @@ impl PartWorkspace {
             .key(key)
         };
         let mut draw = vec![
-            crate::toolbar::select_tool(
+            workspace_kit::box_select::select_tool(
                 active_tool == SketchTool::Select,
                 Some(Message::Select),
                 Some(Message::Analysis(
-                    crate::analysis::AnalysisMessage::BoxSelect,
+                    workspace_kit::analysis::AnalysisMessage::BoxSelect,
                 )),
-                crate::box_select::waiting(cx.viewport),
+                workspace_kit::box_select::waiting(cx.viewport),
             ),
             tool(Icon::Line, "Line", "L", SketchTool::Line),
         ];
-        let mut families = cx.shared.draw_variants.buttons(active_tool, locked);
+        let mut families =
+            crate::part::draw_tools::buttons(cx.shared.draw_variants, active_tool, locked);
         let polygon = families.split_off(3);
         draw.extend(families);
         let slot = Tool::new(
@@ -565,7 +566,9 @@ impl PartWorkspace {
             return;
         }
         let root = storage::layout::projects_root();
-        if let Err(e) = crate::ui::library::set_draw_variants(&root, cx.shared.draw_variants) {
+        if let Err(e) =
+            workspace_kit::ui::library::set_draw_variants(&root, cx.shared.draw_variants)
+        {
             cx.request(workspace::Request::FileError(format!(
                 "Saving the drawing tool choice failed. {e}"
             )));

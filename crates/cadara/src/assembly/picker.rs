@@ -4,13 +4,14 @@
 
 use crate::assembly::boundary::{Message, PickerMessage};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::workspaces::Kind;
 use workspace::Read;
+use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
 use modeling_module::placement::Placement;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::picking::screen_ray;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -32,10 +33,11 @@ pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(),
     };
     assembly_module::references::insertable(view, host, source).map_err(|e| match e {
         SourceError::Loop => format!("{} already uses this assembly", owner_name()),
-        SourceError::NotInsertable => crate::assembly::inline_host(view, source).map_or_else(
-            || "Only parts and assemblies can be placed".into(),
-            |(_, part)| format!("{part} belongs to {}", owner_name()),
-        ),
+        SourceError::NotInsertable => workspace_kit::documents::inline_host(view, source)
+            .map_or_else(
+                || "Only parts and assemblies can be placed".into(),
+                |(_, part)| format!("{part} belongs to {}", owner_name()),
+            ),
         SourceError::Missing => "There is nothing to place".into(),
         e => e.to_string(),
     })
@@ -75,7 +77,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.close_analysis(&cx.read());
-        crate::box_select::end_box_next(cx.viewport);
+        workspace_kit::box_select::end_box_next(cx.viewport);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
             ..InsertPicker::default()
@@ -95,7 +97,7 @@ impl AssemblyWorkspace {
         }
         self.picker = None;
         self.close_analysis(&cx.read());
-        crate::box_select::end_box_next(cx.viewport);
+        workspace_kit::box_select::end_box_next(cx.viewport);
         let ground = at.and_then(|at| {
             let camera = &cx
                 .viewport
@@ -160,17 +162,17 @@ impl AssemblyWorkspace {
     }
 
     /// The documents the picker lists, Parts and Assemblies by name, with their folder.
-    fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, Kind)> {
+    fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, icara::Icon)> {
         let mut docs: Vec<_> = cx
             .view
             .documents()
             .filter_map(|d| {
-                let kind = Kind::of(d.kind()?)?;
+                let kind = cx.shared.kinds.of(d.kind()?)?;
                 let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
-                Some((d.name().into_owned(), d.primary(), folder, kind))
+                Some((d.name().into_owned(), d.primary(), folder, kind.icon()))
             })
             .collect();
-        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0));
+        docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0));
         docs
     }
 
@@ -183,7 +185,7 @@ impl AssemblyWorkspace {
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
-        let project = crate::home::project_name(cx.path);
+        let project = workspace_kit::ui::library::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
         let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);
@@ -194,7 +196,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .filter(|d| d.0.to_lowercase().contains(&filter))
             {
-                let location = crate::ui::library::folder_names(&folder).join(" / ");
+                let location = workspace_kit::ui::library::folder_names(&folder).join(" / ");
                 rows.push(Self::picker_row(cx, picker, data, name, kind, 0, location));
             }
         }
@@ -206,7 +208,7 @@ impl AssemblyWorkspace {
                     .into()
             },
             |data| {
-                let kind = cx.view.module_of(data).and_then(Kind::of);
+                let kind = cx.view.module_of(data).and_then(|m| cx.shared.kinds.of(m));
                 column![
                     icara::thumbnail(
                         cx.thumbnails.get(&data),
@@ -313,7 +315,11 @@ impl AssemblyWorkspace {
                 picker,
                 part.data,
                 part.name.clone(),
-                crate::workspaces::PART,
+                Kind::placeholder(
+                    cx.shared
+                        .kinds
+                        .of(project::ModuleId::from_module::<ModelingModule>()),
+                ),
                 0,
                 String::new(),
             ));
@@ -336,7 +342,8 @@ impl AssemblyWorkspace {
             .into_iter()
             .filter(|f| f.parent() == *parent)
             .collect();
-        folders.sort_by(|a, b| crate::ui::library::name_order(&a.get_name(), &b.get_name()));
+        folders
+            .sort_by(|a, b| workspace_kit::ui::library::name_order(&a.get_name(), &b.get_name()));
         for folder in folders {
             let expanded = picker.expanded.contains(&folder);
             let toggle = Message::Picker(PickerMessage::ToggleFolder(folder.clone()));
@@ -389,7 +396,7 @@ impl AssemblyWorkspace {
         picker: &InsertPicker,
         data: DataId,
         name: String,
-        kind: Kind,
+        icon: icara::Icon,
         depth: usize,
         meta: String,
     ) -> iced::Element<'static, Message> {
@@ -412,7 +419,7 @@ impl AssemblyWorkspace {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
                 cx.thumbnails.get(&data),
-                kind.icon(),
+                icon,
                 64.0,
                 40.0,
             )),

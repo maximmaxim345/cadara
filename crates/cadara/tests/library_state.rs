@@ -1,6 +1,6 @@
-use cadara_lib::ui::library::{load_state, open_state, record_opened, StateReset};
 use std::path::{Path, PathBuf};
 use storage::layout::library_dir;
+use workspace_kit::ui::library::{load_state, open_state, record_opened, StateReset};
 
 fn fresh_root() -> PathBuf {
     let root = std::env::temp_dir().join(format!("cadara-state-{}", uuid::Uuid::new_v4()));

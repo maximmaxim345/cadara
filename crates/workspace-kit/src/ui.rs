@@ -2,7 +2,7 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod download;
-pub mod example;
+pub mod draw_variants;
 pub mod library;
 pub mod numbers;
 pub mod recovery;

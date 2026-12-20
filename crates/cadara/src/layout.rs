@@ -3,6 +3,7 @@
 
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
+use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// A window shorter than this counts as one size class smaller.
 const SHORT_WINDOW: f32 = 560.0;
@@ -53,8 +54,6 @@ impl SizeClass {
     }
 }
 
-/// Gap between floating buttons and the window edges.
-pub const FLOAT_MARGIN: f32 = 12.0;
 /// Most width of the floating `Finish` button with its gap.
 pub const FINISH_WIDTH: f32 = 90.0;
 /// Gap between the tool strip and the suggestion bar under it.
@@ -470,7 +469,7 @@ impl App {
     pub(crate) fn force_touch_density(&mut self, forced: bool) {
         icara::density::set_forced(forced);
         let root = storage::layout::projects_root();
-        if let Err(e) = crate::ui::library::set_touch_density(&root, forced) {
+        if let Err(e) = workspace_kit::ui::library::set_touch_density(&root, forced) {
             self.report_file_error(format!("Saving the touch density setting failed. {e}"));
         }
     }

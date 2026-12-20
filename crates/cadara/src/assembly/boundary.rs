@@ -1,14 +1,11 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
-use crate::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
 use crate::assembly::animation::AnimationMessage;
 use crate::assembly::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
 use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
-use crate::keys::KEEPS_CHANGES;
-use crate::ui::recovery::PREVIEW_HELD;
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
@@ -25,6 +22,9 @@ use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace_kit::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
+use workspace_kit::history::KEEPS_CHANGES;
+use workspace_kit::ui::recovery::PREVIEW_HELD;
 
 /// Why the toolbar greys out while a dialog is open.
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
@@ -51,7 +51,7 @@ pub enum Message {
     Ground,
     /// Opens the Move dialog of the selected instance.
     Move,
-    Params(crate::parameters::ParamMessage),
+    Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
@@ -93,7 +93,7 @@ pub enum DraftMessage {
     NumberFocused(Number),
     NumberBlurred(Number),
     /// Takes a completion offered under a number.
-    Suggest(Number, crate::parameters::Suggestion),
+    Suggest(Number, workspace_kit::parameters::Suggestion),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
     /// A click on the value box of the joint's offset arrow.
@@ -223,7 +223,7 @@ impl AssemblyWorkspace {
             .flat_map(|o| super::joints::box_corners(o, occara::shape::Shape::bounding_box))
             .collect();
         if !corners.is_empty() {
-            crate::view_frame::request_moved_fit(
+            workspace_kit::view_frame::request_moved_fit(
                 cx.viewport,
                 &cx.layout,
                 None,
@@ -274,7 +274,7 @@ impl AssemblyWorkspace {
             }
             Message::Analysis(message) => {
                 self.update_analysis(&cx.read(), message);
-                if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
+                if let AnalysisMessage::ForceTouchDensity(forced) = message {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
             }
@@ -321,7 +321,7 @@ impl AssemblyWorkspace {
             Message::DismissJointIntro => {
                 cx.shared.joint_intro_dismissed = true;
                 let root = storage::layout::projects_root();
-                if let Err(e) = crate::ui::library::dismiss_joint_intro(&root) {
+                if let Err(e) = workspace_kit::ui::library::dismiss_joint_intro(&root) {
                     cx.request(workspace::Request::FileError(format!(
                         "Saving the dismissed hint failed. {e}"
                     )));
@@ -438,7 +438,7 @@ impl AssemblyWorkspace {
         if self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
             || self.cancel_manipulator_drag(cx)
-            || crate::box_select::cancel_box(cx.viewport)
+            || workspace_kit::box_select::cancel_box(cx.viewport)
         {
             return;
         }
@@ -466,7 +466,7 @@ impl AssemblyWorkspace {
             SectionEscape::BackedOut => return,
             SectionEscape::NotOpen => {}
         }
-        if crate::box_select::end_box_next(cx.viewport) {
+        if workspace_kit::box_select::end_box_next(cx.viewport) {
             return;
         }
         let drafting = Self::draft(&cx.read());
@@ -677,7 +677,12 @@ impl AssemblyWorkspace {
         };
         if drafted.placement != stored.placement {
             // The held press kept the new dialog from framing the scene beside it.
-            crate::view_frame::request_fit(cx.viewport, &cx.layout, Some(id), self.dialog_height);
+            workspace_kit::view_frame::request_fit(
+                cx.viewport,
+                &cx.layout,
+                Some(id),
+                self.dialog_height,
+            );
             return;
         }
         self.cancel_draft(cx);
@@ -690,12 +695,12 @@ impl AssemblyWorkspace {
             || self.analysis.section_shown()
             || self.analysis.interfering()
         {
-            crate::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
+            workspace_kit::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
-            let insets = crate::view_frame::column_insets(cx.viewport, &cx.layout);
+            let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             Some(if self.bar_shown(cx) {
                 iced::Padding {
-                    bottom: crate::view_frame::bottom_with_suggestion_bar(
+                    bottom: workspace_kit::view_frame::bottom_with_suggestion_bar(
                         &cx.layout,
                         insets.bottom,
                         false,
@@ -706,7 +711,7 @@ impl AssemblyWorkspace {
                 insets
             })
         };
-        crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, insets);
+        workspace_kit::view_frame::sync_free_frame(cx.viewport, &cx.layout, insets);
     }
 
     /// Shows the saved camera of a newly shown assembly once its view exists.
@@ -727,13 +732,18 @@ impl AssemblyWorkspace {
             .and_then(|d| d.persistent_user.view)
         {
             self.sync_free_frame(cx);
-            crate::view_frame::restore_view(cx.viewport, &cx.layout, &saved, self.bar_shown(cx));
+            workspace_kit::view_frame::restore_view(
+                cx.viewport,
+                &cx.layout,
+                &saved,
+                self.bar_shown(cx),
+            );
         }
     }
 
     /// Saves the camera for this user when it moved since the assembly opened.
     fn save_view(cx: &mut Cx<'_>) {
-        crate::view_frame::save_view::<AssemblyModule, _>(
+        workspace_kit::view_frame::save_view::<AssemblyModule, _>(
             cx,
             |user| user.view,
             UserChange::SetView,
@@ -762,11 +772,11 @@ impl AssemblyWorkspace {
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
-                crate::toolbar::select_tool(
+                workspace_kit::box_select::select_tool(
                     free && self.picker.is_none() && !self.analysis.armed(),
                     free.then_some(Message::Select),
                     free.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
-                    crate::box_select::waiting(cx.viewport),
+                    workspace_kit::box_select::waiting(cx.viewport),
                 )
                 .tip(busy_tip),
                 Tool::new(
@@ -876,7 +886,8 @@ impl AssemblyWorkspace {
                         .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
                 }),
-            crate::view_frame::drag_label(cx.viewport, UNITS).or_else(|| Self::part_drag_label(cx)),
+            workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
+                .or_else(|| Self::part_drag_label(cx)),
         ];
         let dialog = self.export_dialog().or_else(|| {
             self.draft_dialog(cx)
@@ -898,10 +909,10 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .measure_panel(UNITS, |part| match part {
-                            crate::analysis::MeasuredPart::Instance(id) => {
+                            workspace_kit::analysis::MeasuredPart::Instance(id) => {
                                 Self::instance_name(cx, id)
                             }
-                            crate::analysis::MeasuredPart::Body(_) => "Part".into(),
+                            workspace_kit::analysis::MeasuredPart::Body(_) => "Part".into(),
                         })
                         .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
                 })
@@ -925,7 +936,7 @@ impl AssemblyWorkspace {
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
                 container(self.offset_box_layer(cx)).into(),
-                container(crate::box_select::overlay(cx.viewport)).into(),
+                container(workspace_kit::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, UNITS)
@@ -962,7 +973,7 @@ impl AssemblyWorkspace {
                 && self.params.edit.is_none())
             .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(
-                crate::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
+                workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),
             dialog,
             overlays: overlays
@@ -997,7 +1008,7 @@ impl AssemblyWorkspace {
                 self.moved_corners(&read, id, occara::shape::Shape::bounding_box)
             });
             if !moved.is_empty() {
-                crate::view_frame::request_moved_fit(
+                workspace_kit::view_frame::request_moved_fit(
                     cx.viewport,
                     &cx.layout,
                     draft,
@@ -1105,7 +1116,11 @@ impl AssemblyWorkspace {
             return;
         }
         let fit = FitIfCovered {
-            covers: crate::view_frame::idle_covers(cx.viewport, &cx.layout, self.bar_shown(&read)),
+            covers: workspace_kit::view_frame::idle_covers(
+                cx.viewport,
+                &cx.layout,
+                self.bar_shown(&read),
+            ),
             pan_first: true,
             focus: moved,
             ..FitIfCovered::default()
@@ -1154,7 +1169,7 @@ impl AssemblyWorkspace {
     }
 }
 
-impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
+impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
     type Module = AssemblyModule;
     const LABEL: &'static str = "Assembly";
     const DETAIL: &'static str = "Parts placed and joined together";
@@ -1165,10 +1180,12 @@ impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
     }
 
     fn shared(
-        library: &crate::ui::library::LibraryState,
-        guards: &crate::ui::recovery::PreviewGuards,
+        kinds: &workspace_kit::kinds::Kinds,
+        library: &workspace_kit::ui::library::LibraryState,
+        guards: &workspace_kit::ui::recovery::PreviewGuards,
     ) -> Shared {
         Shared {
+            kinds: kinds.clone(),
             joint_intro_dismissed: library.joint_intro_dismissed,
             preview_guards: guards.clone(),
             ..Shared::default()
@@ -1199,7 +1216,7 @@ impl Workspace for AssemblyWorkspace {
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let draft = Self::draft(cx);
         let reopens = self.reopenable(cx).map(|d| {
-            crate::history::cancelling(&crate::assembly::document::draft_name(cx.view, d))
+            workspace_kit::history::cancelling(&crate::assembly::document::draft_name(cx.view, d))
         });
         History {
             label: "Document",
@@ -1253,9 +1270,9 @@ impl Workspace for AssemblyWorkspace {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
         use iced::keyboard::{key::Named, Key};
-        let primary = crate::keys::primary_held(modifiers);
+        let primary = workspace_kit::modifiers::primary_held(modifiers);
         let plain = !primary && !modifiers.alt() && !modifiers.shift();
-        if let Some(message) = crate::analysis::shortcut(key, modifiers) {
+        if let Some(message) = workspace_kit::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
         }
         match key.as_ref() {
@@ -1270,7 +1287,7 @@ impl Workspace for AssemblyWorkspace {
             Key::Character(c)
                 if !primary
                     && !modifiers.alt()
-                    && crate::part::keys::starts_number(c)
+                    && workspace_kit::ui::numbers::starts_number(c)
                     && self.menu.is_none()
                     && self.export.is_none()
                     && self.typing_target(cx).is_some() =>
@@ -1293,7 +1310,7 @@ impl Workspace for AssemblyWorkspace {
             iced::Subscription::none()
         } else if self.animation.is_some() {
             iced::window::frames().map(|now| Message::Animation(AnimationMessage::Frame(now)))
-        } else if crate::view_frame::animating(cx.viewport) {
+        } else if workspace_kit::view_frame::animating(cx.viewport) {
             iced::window::frames().map(|_| Message::Poll)
         } else {
             iced::Subscription::none()

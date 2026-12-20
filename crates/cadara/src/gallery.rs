@@ -1,13 +1,14 @@
 //! The tool gallery: a search field over every toolbar group with every tool, behind `All tools` and the suggestion bar's `More`.
 
-use crate::layout::{Gallery, Page, FLOAT_MARGIN};
+use crate::layout::{Gallery, Page};
 use crate::tool_search::ToolSearchMessage;
-use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message};
 use icara::shield;
 use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::widget::{column, container, scrollable, space, stack};
 use iced::Length::Fill;
+use workspace_kit::kinds::WorkspaceMessage;
+use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Width of the gallery panel on Wide and Medium.
 const PANEL_WIDTH: f32 = 520.0;

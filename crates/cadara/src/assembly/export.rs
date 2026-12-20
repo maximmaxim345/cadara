@@ -2,7 +2,7 @@
 
 use crate::assembly::boundary::Message;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::export::Choices;
+use workspace_kit::export::Choices;
 
 #[derive(Debug, Clone)]
 pub enum ExportMessage {
@@ -11,7 +11,7 @@ pub enum ExportMessage {
     Save,
     /// Writes to `path` without asking, with the open dialog's other choices.
     #[cfg(debug_driver)]
-    SaveTo(crate::export::Format, std::path::PathBuf),
+    SaveTo(workspace_kit::export::Format, std::path::PathBuf),
     Close,
 }
 
@@ -36,8 +36,8 @@ impl AssemblyWorkspace {
                     .view
                     .open_document(cx.document)
                     .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-                crate::export::assembly_product(&self.cache, cx.view, self.data)
-                    .and_then(|product| crate::export::save(&name, choices, &product))
+                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data)
+                    .and_then(|product| workspace_kit::export::save(&name, choices, &product))
             }),
             #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
@@ -45,8 +45,8 @@ impl AssemblyWorkspace {
                     format,
                     ..self.export.take().unwrap_or_default()
                 };
-                crate::export::assembly_product(&self.cache, cx.view, self.data)
-                    .and_then(|product| crate::export::write(&product, choices, &path))
+                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data)
+                    .and_then(|product| workspace_kit::export::write(&product, choices, &path))
                     .map(Some)
             }
             ExportMessage::Close => {
@@ -54,7 +54,7 @@ impl AssemblyWorkspace {
                 Ok(None)
             }
         };
-        if let Some(request) = crate::export::outcome(done) {
+        if let Some(request) = workspace_kit::export::outcome(done) {
             cx.request(request);
         }
     }
@@ -91,7 +91,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn export_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
-        Some(crate::export::dialog(
+        Some(workspace_kit::export::dialog(
             self.export?,
             |choices| Message::Export(ExportMessage::Choose(choices)),
             None,

@@ -10,7 +10,6 @@ use crate::part::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use crate::ui::recovery::PREVIEW_HELD;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
@@ -20,6 +19,7 @@ use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace_kit::ui::recovery::PREVIEW_HELD;
 
 /// A draft kept in the recovery file, or by the tab after Cancel.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -117,7 +117,7 @@ pub enum Message {
     PointerPressed,
     Draft(params::DraftMessage),
     ReferenceImage(reference_images::ImageMessage),
-    Analysis(crate::analysis::AnalysisMessage),
+    Analysis(workspace_kit::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
     /// Esc in one of the workspace's text fields.
     Escape,
@@ -173,20 +173,24 @@ impl PartWorkspace {
             Message::Select => {
                 let measured = self.analysis.measuring();
                 if !self.analysis.disarm(cx.viewport) {
-                    self.notify(crate::keys::KEEPS_CHANGES.into());
+                    self.notify(workspace_kit::history::KEEPS_CHANGES.into());
                 }
                 if measured {
                     self.release_fields(&cx.read());
                 }
             }
-            Message::Analysis(crate::analysis::AnalysisMessage::BoxSelect) => {
+            Message::Analysis(workspace_kit::analysis::AnalysisMessage::BoxSelect) => {
                 let task = self.handle(cx, Message::Select);
-                self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::BoxSelect);
+                self.update_analysis(
+                    &cx.read(),
+                    workspace_kit::analysis::AnalysisMessage::BoxSelect,
+                );
                 return task;
             }
             Message::Analysis(message) => {
                 self.update_analysis(&cx.read(), message);
-                if let crate::analysis::AnalysisMessage::ForceTouchDensity(forced) = message {
+                if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
+                {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
             }
@@ -257,10 +261,10 @@ impl PartWorkspace {
             .or_else(|| {
                 self.analysis
                     .measure_panel(Self::units(cx), |part| match part {
-                        crate::analysis::MeasuredPart::Body(body) => {
+                        workspace_kit::analysis::MeasuredPart::Body(body) => {
                             Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
                         }
-                        crate::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                        workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
@@ -293,7 +297,7 @@ impl PartWorkspace {
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
-                container(crate::box_select::overlay(cx.viewport)).into(),
+                container(workspace_kit::box_select::overlay(cx.viewport)).into(),
             ],
             empty_state: None,
             side: [
@@ -329,7 +333,7 @@ impl PartWorkspace {
     }
 }
 
-impl crate::workspaces::KindWorkspace for PartWorkspace {
+impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
     type Module = ModelingModule;
     const LABEL: &'static str = "Part";
     const DETAIL: &'static str = "One part, modeled step by step";
@@ -340,8 +344,9 @@ impl crate::workspaces::KindWorkspace for PartWorkspace {
     }
 
     fn shared(
-        library: &crate::ui::library::LibraryState,
-        guards: &crate::ui::recovery::PreviewGuards,
+        _kinds: &workspace_kit::kinds::Kinds,
+        library: &workspace_kit::ui::library::LibraryState,
+        guards: &workspace_kit::ui::recovery::PreviewGuards,
     ) -> PartSession {
         PartSession::new(library, guards.clone())
     }
@@ -400,7 +405,7 @@ impl Workspace for PartWorkspace {
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
-        if cx.shown && crate::view_frame::animating(cx.viewport) {
+        if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
         }
         iced::Subscription::batch(subscriptions)

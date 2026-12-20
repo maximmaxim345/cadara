@@ -53,7 +53,7 @@ impl PartWorkspace {
         // An image appears once its plane is picked, so it is framed then.
         // A dialog still waiting for its height frames once it has it.
         if let Some(step) = appeared.filter(|_| cx.shared.dialog_height > 0.0) {
-            crate::view_frame::request_fit(
+            workspace_kit::view_frame::request_fit(
                 cx.viewport,
                 &cx.layout,
                 Some(step),
@@ -115,6 +115,6 @@ impl PartWorkspace {
 
     /// The value of the manipulator or value handle drag next to the cursor.
     pub(crate) fn drag_label<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        crate::view_frame::drag_label(cx.viewport, Self::units(cx))
+        workspace_kit::view_frame::drag_label(cx.viewport, Self::units(cx))
     }
 }

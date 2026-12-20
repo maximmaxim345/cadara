@@ -42,10 +42,12 @@ impl AssemblyWorkspace {
             .map(|d| d.offset);
         let value = dragged.unwrap_or(offset);
         let width = self.offset_value_box(value).width();
-        let half = crate::value_box::half(width);
-        let (low, high) = crate::value_box::center_range(bounds, state.inbox.top_inset, width);
-        let spots = crate::value_box::beside_tip(tip, direction, width, (low, high));
-        let covers = crate::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
+        let half = workspace_kit::value_box::half(width);
+        let (low, high) =
+            workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
+        let spots = workspace_kit::value_box::beside_tip(tip, direction, width, (low, high));
+        let covers =
+            workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
         let moved = self
             .moved_corners(cx, joint, occara::shape::Shape::enclosing_box)
             .into_iter()
@@ -56,8 +58,10 @@ impl AssemblyWorkspace {
         let avoided: Vec<_> = covers.iter().copied().chain(moved).collect();
         let center = spots
             .into_iter()
-            .find(|&at| crate::view_frame::is_clear(at, half, &avoided))
-            .unwrap_or_else(|| crate::view_frame::clear_spot(spots, half, &covers, low, high));
+            .find(|&at| workspace_kit::view_frame::is_clear(at, half, &avoided))
+            .unwrap_or_else(|| {
+                workspace_kit::view_frame::clear_spot(spots, half, &covers, low, high)
+            });
         Some((center, value))
     }
 
@@ -80,7 +84,7 @@ impl AssemblyWorkspace {
         }
         icara::ValueBox::reading(
             Number::Offset.label(),
-            crate::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
+            workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
             unit,
             Message::Draft(DraftMessage::EditOffsetBox),
         )
@@ -95,7 +99,7 @@ impl AssemblyWorkspace {
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset);
         let value_box = self.offset_value_box(value).ready(ready);
         let width = value_box.width();
-        Some(crate::value_box::placed(center, width, value_box))
+        Some(workspace_kit::value_box::placed(center, width, value_box))
     }
 
     /// Turns the box into a text field holding the offset, `text` replacing it when given.

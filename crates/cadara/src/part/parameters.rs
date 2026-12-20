@@ -14,8 +14,8 @@ use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
 use uuid::Uuid;
 
-pub use crate::parameters::ParamMessage;
-use crate::parameters::{ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
+pub use workspace_kit::parameters::ParamMessage;
+use workspace_kit::parameters::{ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
 
 /// Per-document state of the Parameters panel and of typing into number fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -173,7 +173,7 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        crate::parameters::edit_error(
+        workspace_kit::parameters::edit_error(
             Self::persistent(cx).parameters(),
             &Self::outer_parameters(cx),
             edit,
@@ -193,7 +193,7 @@ impl PartWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved = crate::parameters::saved(
+        let saved = workspace_kit::parameters::saved(
             Self::persistent(&cx.read()).parameters(),
             edit,
             Self::units(&cx.read()),
@@ -267,7 +267,7 @@ impl PartWorkspace {
         }
         .unwrap_or(0.0);
         let units = Self::units(&cx.read());
-        let text = crate::parameters::value_parameter_text(units, unit, value);
+        let text = workspace_kit::parameters::value_parameter_text(units, unit, value);
         Self::commit_tx(
             cx,
             ModelingTransaction::SetParameter(Parameter {
@@ -319,12 +319,12 @@ impl PartWorkspace {
                 Self::units(cx).suffix(unit)
             ));
         }
-        crate::parameters::value_text(parameter, &parameters, Self::units(cx))
+        workspace_kit::parameters::value_text(parameter, &parameters, Self::units(cx))
     }
 
     /// The Parameters panel folded to its title row with the number of parameters.
     pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        crate::parameters::folded_panel(
+        workspace_kit::parameters::folded_panel(
             Self::persistent(cx).parameters().len(),
             Message::Panel(PanelMessage::OpenParamsPanel),
         )
@@ -339,13 +339,16 @@ impl PartWorkspace {
         let host = assembly_module::host_parameters(cx.view, cx.data);
         let outer = host
             .as_ref()
-            .map(|(assembly, table)| crate::parameters::Outer {
-                heading: format!("From {}", crate::assembly::source_name(cx.view, *assembly)),
+            .map(|(assembly, table)| workspace_kit::parameters::Outer {
+                heading: format!(
+                    "From {}",
+                    workspace_kit::documents::source_name(cx.view, *assembly)
+                ),
                 rows: table
                     .iter()
                     .map(|parameter| {
                         if own.iter().any(|p| p.name == parameter.name) {
-                            return crate::parameters::Row {
+                            return workspace_kit::parameters::Row {
                                 name: parameter.name.clone(),
                                 expression: expression::spaced_units(&parameter.expression.text),
                                 value: Some("hidden by own".into()),
@@ -355,20 +358,25 @@ impl PartWorkspace {
                             .view
                             .open_data_by_id::<AssemblyModule>(*assembly)
                             .map_or_else(Vec::new, |data| {
-                                crate::assembly::parameter_units(
+                                workspace_kit::documents::parameter_units(
                                     cx.view,
                                     data.persistent,
                                     &parameter.name,
                                 )
                             });
-                        crate::parameters::Row::new(parameter, table, &uses, Self::units(cx))
+                        workspace_kit::parameters::Row::new(
+                            parameter,
+                            table,
+                            &uses,
+                            Self::units(cx),
+                        )
                     })
                     .collect(),
             });
-        crate::parameters::Panel {
+        workspace_kit::parameters::Panel {
             rows: own
                 .iter()
-                .map(|parameter| crate::parameters::Row {
+                .map(|parameter| workspace_kit::parameters::Row {
                     name: parameter.name.clone(),
                     expression: Self::parameter_expression_text(cx, parameter),
                     value: Self::parameter_value_text(cx, parameter),
@@ -387,7 +395,7 @@ impl PartWorkspace {
     }
 
     pub(crate) fn parameter_menu_items(name: &str) -> Vec<icara::MenuItem<Message>> {
-        crate::parameters::menu_items(name, Message::Params)
+        workspace_kit::parameters::menu_items(name, Message::Params)
     }
 
     /// The question before deleting a parameter that steps use.
@@ -400,7 +408,7 @@ impl PartWorkspace {
             .into_iter()
             .filter_map(|id| Some(Self::step(cx, id)?.name))
             .collect();
-        Some(crate::parameters::delete_dialog(
+        Some(workspace_kit::parameters::delete_dialog(
             name,
             &names,
             Message::Params,

@@ -1,14 +1,16 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
-use crate::workspaces::WorkspaceMessage;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
 use icara::shield;
 use iced::widget::{column, container, row, space};
 use iced::Length::Fill;
+use workspace_kit::kinds::WorkspaceMessage;
+use workspace_kit::view_frame::FLOAT_MARGIN;
+use workspace_kit::view_frame::SUGGESTION_BAR_GAP;
 
 /// Inset of the panel button inside the title box, which the floating one keeps.
 const TITLE_INSET: f32 = 4.0;
@@ -23,8 +25,6 @@ const CHIP_GAP: f32 = 6.0;
 
 /// Gap between the suggestion bar and the row of floating buttons under it.
 const FLOATING_GAP: f32 = 8.0;
-/// Gap between the suggestion bar and the bottom of the viewport.
-pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.
@@ -86,7 +86,7 @@ impl App {
             page.layout().with_strip()
         };
         let notice_bottom = if panels.bar.is_some() {
-            crate::view_frame::bar_above_buttons(&layout, sheet > 0.0)
+            workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
@@ -248,7 +248,8 @@ impl App {
                 Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
             );
         }
-        let place = crate::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
+        let place =
+            workspace_kit::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
         let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
             bottom: SUGGESTION_BAR_GAP,
             left: place.x,

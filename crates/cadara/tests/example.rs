@@ -1,13 +1,13 @@
 //! The example project a fresh library starts with.
 
-use cadara_lib::ui::example::{add_to_fresh, PROJECT, PROJECT_LOG};
-use cadara_lib::ui::library::{scan, Listing};
+use cadara_lib::example::{add_to_fresh, PROJECT, PROJECT_LOG};
 use model_cache::ModelCache;
 use project::ProjectSource;
 use std::path::PathBuf;
 use std::sync::Arc;
 use storage::files::deserialize_project;
 use storage::layout::log_path;
+use workspace_kit::ui::library::{scan, Listing};
 
 const DOCUMENTS: [&str; 33] = [
     "Axle",

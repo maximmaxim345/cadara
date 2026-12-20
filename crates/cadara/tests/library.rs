@@ -1,11 +1,11 @@
-use cadara_lib::ui::library::{
-    create_collection, load_state, move_project, record_document_opened, record_opened,
-    rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
-};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use storage::files::write_project;
 use storage::layout::{library_dir, log_path};
+use workspace_kit::ui::library::{
+    create_collection, load_state, move_project, record_document_opened, record_opened,
+    rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
+};
 
 fn registry() -> project::ModuleRegistry {
     let mut reg = project::ModuleRegistry::new();

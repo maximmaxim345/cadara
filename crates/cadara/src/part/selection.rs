@@ -2469,7 +2469,7 @@ impl PartWorkspace {
             return false;
         }
         let notice = Self::session(&cx.read()).draft_notice.clone();
-        let kept = crate::ui::recovery::notice_without_hold(notice.as_deref());
+        let kept = workspace_kit::ui::recovery::notice_without_hold(notice.as_deref());
         if kept != notice {
             Self::commit_session(cx, SessionChange::NoteDraft(kept));
         }

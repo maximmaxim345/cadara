@@ -66,7 +66,8 @@ pub enum ExportError {
 }
 
 /// `products` as one product: the only one, else an assembly named `name` holding them.
-pub(crate) fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
+#[must_use]
+pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
     match products.len() {
         0 => None,
         1 => products.pop(),
@@ -78,7 +79,7 @@ pub(crate) fn bundle(name: String, mut products: Vec<Product>) -> Option<Product
 }
 
 /// `bodies` of the part `data`, each named as its Parts panel names it.
-pub(crate) fn named_bodies<'a>(
+pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
     built: &modeling_module::persistent_data::BuiltModel,
@@ -151,7 +152,7 @@ fn placed(
         .filter(|o| !hidden.contains(&o.id))
         .filter_map(|occurrence| {
             let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::assembly::instance_name(view, instances, occurrence.id);
+            let name = crate::documents::instance_name(view, instances, occurrence.id);
             let product = source_product(view, name, source, &occurrence.source)?;
             let m = occurrence.placement.to_homogeneous();
             Some((
@@ -229,7 +230,10 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
 }
 
 /// Asks where to save the file `name` and writes `product` there, or downloads it in the browser, naming the file made.
-pub(crate) fn save(
+///
+/// # Errors
+/// Returns [`ExportError`] when `product` can not be written.
+pub fn save(
     name: &str,
     choices: Choices,
     product: &Product,
@@ -260,7 +264,10 @@ pub(crate) fn save(
 }
 
 /// The model an export reads once a build away from the page made it, so exporting never waits for a build.
-pub(crate) fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportError> {
+///
+/// # Errors
+/// Returns [`ExportError`] while the model is not built yet or failed to build.
+pub fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportError> {
     match soon {
         Some(model_cache::Soon::Built(Ok(built))) => Ok(built),
         Some(model_cache::Soon::Building) => Err(ExportError::Building),
@@ -270,7 +277,8 @@ pub(crate) fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportE
 }
 
 /// The notice naming the file an export made, or the error why it made none.
-pub(crate) fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::Request> {
+#[must_use]
+pub fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::Request> {
     match saved {
         Ok(file) => file.map(|file| {
             let made = if cfg!(target_arch = "wasm32") {
@@ -285,7 +293,7 @@ pub(crate) fn outcome(saved: Result<Option<String>, ExportError>) -> Option<work
 }
 
 /// The modal Export dialog, `extra` below its format and refinement.
-pub(crate) fn dialog<'a, M: Clone + 'a>(
+pub fn dialog<'a, M: Clone + 'a>(
     choices: Choices,
     choose: impl Fn(Choices) -> M,
     extra: Option<iced::Element<'a, M>>,

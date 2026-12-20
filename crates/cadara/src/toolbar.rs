@@ -1,36 +1,16 @@
 //! The header: tab bar, the history group and the workspace's toolbar groups.
 
-use crate::layout::{Gallery, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::layout::{Gallery, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
 use iced::widget::{container, row};
+use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
-
-/// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
-/// menu holding `Box select`, checked while the next drag draws a box.
-pub fn select_tool<M: Clone>(
-    idle: bool,
-    on_press: Option<M>,
-    box_select: Option<M>,
-    boxing: bool,
-) -> Tool<M> {
-    Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
-        .pressed(idle)
-        .key("Esc")
-        .variants(vec![
-            icara::menu_item("Select", on_press)
-                .icon(icara::Icon::Select)
-                .checked(!boxing),
-            icara::menu_item("Box select", box_select)
-                .icon(icara::Icon::BoxSelect)
-                .checked(boxing),
-        ])
-}
 
 impl App {
     /// The tab bar over the toolbar groups along the top edge, the groups alone without tabs.
@@ -102,7 +82,7 @@ impl App {
                 Some(tip.filter(|_| !enabled).map_or(shortcut, String::from))
             })
         };
-        let primary = crate::keys::primary_name();
+        let primary = workspace_kit::modifiers::primary_name();
         let named = |verb: &str, name: Option<&String>| {
             name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
         };

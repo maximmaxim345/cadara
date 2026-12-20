@@ -113,7 +113,7 @@ impl PartWorkspace {
 
     /// The part's name: its document's, or the inline part's.
     pub(crate) fn document_name(cx: &ViewCx<'_>) -> String {
-        if let Some((_, name)) = crate::assembly::inline_host(cx.view, cx.data) {
+        if let Some((_, name)) = workspace_kit::documents::inline_host(cx.view, cx.data) {
             return name;
         }
         cx.view

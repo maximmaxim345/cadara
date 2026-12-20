@@ -2,10 +2,10 @@
 //! viewport and workspace while another tab shows.
 
 use crate::project_io::ErrorOn;
-use crate::workspaces::{Kind, WorkspaceState};
 use crate::{home, App, Message};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use workspace_kit::kinds::{Kind, WorkspaceState};
 
 /// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
 /// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
@@ -51,7 +51,7 @@ pub enum ShellMenu {
 impl Tab {
     /// A tab of `data` in `document`, `None` when no workspace edits it.
     fn new(
-        kinds: &crate::workspaces::Kinds,
+        kinds: &workspace_kit::kinds::Kinds,
         path: &Path,
         view: &Arc<project::ProjectView>,
         cache: &Arc<model_cache::ModelCache>,
@@ -61,7 +61,9 @@ impl Tab {
         let workspace = kinds.workspace(view, cache, data)?;
         let viewport = workspace.viewport(view);
         #[cfg(not(target_arch = "wasm32"))]
-        viewport.state.set_spawner(crate::builds::spawner());
+        viewport
+            .state
+            .set_spawner(workspace_kit::background::spawner());
         Some(Self {
             path: path.to_path_buf(),
             document,
@@ -534,7 +536,7 @@ impl App {
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(tab.data))
-            .and_then(Kind::of);
+            .and_then(crate::workspaces::kind_of);
         icara::thumbnail(
             self.thumbnails.handle(tab.data).as_ref(),
             Kind::placeholder(kind),
@@ -546,7 +548,7 @@ impl App {
     /// The inline part a tab edits: its assembly, its name and the assembly's name.
     pub(crate) fn inline_of(&self, tab: &Tab) -> Option<(project::DataId, String, String)> {
         let view = self.project_view_of(&tab.path)?;
-        let (host, name) = crate::assembly::inline_host(view, tab.data)?;
+        let (host, name) = workspace_kit::documents::inline_host(view, tab.data)?;
         let host_name = view
             .open_document(view.owner_of(host)?)?
             .name()
@@ -571,14 +573,18 @@ impl App {
 
     /// `Project / Folder` path of a tab.
     fn tab_location(&self, tab: &Tab) -> String {
-        let project = crate::home::project_name(&tab.path);
+        let project = workspace_kit::ui::library::project_name(&tab.path);
         let folder = self.project_view_of(&tab.path).and_then(|v| {
             v.open_document(tab.document)?
                 .path()
                 .map(project::Path::parent)
         });
         std::iter::once(project)
-            .chain(folder.iter().flat_map(crate::ui::library::folder_names))
+            .chain(
+                folder
+                    .iter()
+                    .flat_map(workspace_kit::ui::library::folder_names),
+            )
             .collect::<Vec<_>>()
             .join(" / ")
     }
@@ -672,7 +678,7 @@ impl App {
                 Kind::placeholder(
                     self.project_view_of(&tab.path)
                         .and_then(|view| view.module_of(tab.data))
-                        .and_then(Kind::of),
+                        .and_then(crate::workspaces::kind_of),
                 ),
                 self.tab_name(tab),
             ),
@@ -825,7 +831,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
             if status == iced::event::Status::Ignored =>
         {
-            let primary = crate::keys::primary_held(*modifiers);
+            let primary = workspace_kit::modifiers::primary_held(*modifiers);
             match key.as_ref() {
                 K::Named(Named::Escape) => TabMessage::CancelDrag,
                 K::Named(Named::Tab) if modifiers.control() => {

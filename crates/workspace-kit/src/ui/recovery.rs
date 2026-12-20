@@ -2,7 +2,7 @@
 //! kept across quitting and closing tabs until Accept (Finish for a sketch)
 //! or Cancel ends them.
 
-use crate::workspaces::Kinds;
+use crate::kinds::Kinds;
 use std::path::Path;
 use storage::recovery::KeptDraft;
 
@@ -35,14 +35,6 @@ pub fn kept_drafts(
         }
     }
     Ok(kept)
-}
-
-/// The drafts open in `view`, as the workspaces of the shell keep them.
-///
-/// # Errors
-/// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-pub fn shell_drafts(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
-    kept_drafts(&crate::workspaces::kinds(), view)
 }
 
 /// Error reopening the kept drafts.

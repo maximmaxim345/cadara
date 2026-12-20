@@ -1,0 +1,130 @@
+//! Names of documents, inline parts and instances, and the inline parts that
+//! read a parameter, which the shell and both workspaces show.
+
+use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::AssemblyModule;
+use modeling_module::number::Unit;
+use modeling_module::ModelingModule;
+use project::{DataId, ProjectView};
+use uuid::Uuid;
+
+/// The assembly holding `data` as one of its own parts, and the part's name.
+#[must_use]
+pub fn inline_host(
+    view: &project::ProjectView,
+    data: project::DataId,
+) -> Option<(project::DataId, String)> {
+    let primary = view.open_document(view.owner_of(data)?)?.primary();
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(primary)?;
+    let part = assembly
+        .persistent
+        .parts()
+        .iter()
+        .find(|p| p.data == data)?;
+    Some((primary, part.name.clone()))
+}
+
+/// The name of `source`: its document's, or the inline part's.
+#[must_use]
+pub fn source_name(view: &ProjectView, source: DataId) -> String {
+    let Some(document) = view.owner_of(source).and_then(|d| view.open_document(d)) else {
+        return "Missing part".into();
+    };
+    inline_host(view, source).map_or_else(|| document.name().into_owned(), |(_, name)| name)
+}
+
+/// The name the instance `id` of `instances` shows: its own, else its
+/// source's, numbered past the source's first placement.
+#[must_use]
+pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> String {
+    let Some(instance) = instances.iter().find(|i| i.id == id) else {
+        return "Missing part".into();
+    };
+    if !instance.name.is_empty() {
+        return instance.name.clone();
+    }
+    let name = source_name(view, instance.source);
+    match instance.number {
+        0 | 1 => name,
+        n if name.ends_with(|c: char| c.is_ascii_digit()) => format!("{name} ({n})"),
+        n => format!("{name} {n}"),
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+#[must_use]
+pub fn and_list(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    }
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
+pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
+    let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
+    let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
+        return format!("Delete {name}?");
+    };
+    let instances = host.persistent.instances();
+    let placed: Vec<Uuid> = instances
+        .iter()
+        .filter(|i| i.source == part)
+        .map(|i| i.id)
+        .collect();
+    let going: Vec<String> = placed
+        .iter()
+        .map(|id| instance_name(view, instances, *id))
+        .chain(
+            host.persistent
+                .joints()
+                .iter()
+                .filter(|j| placed.iter().any(|id| j.uses(*id)))
+                .map(|j| j.name.clone()),
+        )
+        .collect();
+    if going.is_empty() {
+        format!("Delete {name}?")
+    } else {
+        let verb = if going.len() == 1 { "goes" } else { "go" };
+        format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    }
+}
+
+/// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
+#[must_use]
+pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<DataId> {
+    assembly
+        .parts()
+        .iter()
+        .map(|p| p.data)
+        .filter(|data| {
+            view.open_data_by_id::<ModelingModule>(*data)
+                .is_some_and(|part| {
+                    let own = part.persistent.parameters();
+                    let draft = part.session_data.draft.as_ref().map(|d| &d.item);
+                    own.iter().all(|p| p.name != name)
+                        && (own.readers(name).len() > 1
+                            || !part.persistent.parameter_uses(name, draft).is_empty())
+                })
+        })
+        .collect()
+}
+
+/// The units of the numbers of `assembly` and of its inline parts that read its parameter `name`.
+#[must_use]
+pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Unit> {
+    let mut units = assembly.parameter_units(name);
+    for data in reading_parts(view, assembly, name) {
+        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
+            continue;
+        };
+        let draft = part.session_data.draft.as_ref().map(|d| &d.item);
+        for unit in part.persistent.parameter_units(name, draft) {
+            if !units.contains(&unit) {
+                units.push(unit);
+            }
+        }
+    }
+    units
+}

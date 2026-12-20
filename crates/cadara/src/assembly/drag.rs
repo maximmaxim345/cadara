@@ -366,7 +366,7 @@ impl AssemblyWorkspace {
         if Self::draft(cx).is_some() {
             return None;
         }
-        let text = |unit, value| crate::ui::numbers::value_text(UNITS, unit, value);
+        let text = |unit, value| workspace_kit::ui::numbers::value_text(UNITS, unit, value);
         let label = match drag.motion {
             PartMotion::Free { .. } => {
                 let moved = drag.shift.iter().map(|c| c * c).sum::<f64>().sqrt();

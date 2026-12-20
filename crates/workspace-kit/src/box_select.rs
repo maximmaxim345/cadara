@@ -1,6 +1,7 @@
 //! The box a drag selects with, and the hold that starts one, drawn over the view.
 
 use icara::theme::{ACCENT, INK, SUCCESS};
+use icara::Tool;
 use iced::widget::canvas::{self, path::Arc, Frame, Geometry, LineDash, Path, Stroke};
 use iced::{mouse, Color, Point, Radians, Rectangle, Renderer, Size, Theme, Vector};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -28,6 +29,7 @@ enum BoxLayer {
 }
 
 /// The box or the hold on the view of `viewport`, `None` while neither shows.
+#[must_use]
 pub fn overlay<'a, M: 'a>(viewport: &viewport::Viewport) -> Option<iced::Element<'a, M>> {
     let now = iced::time::Instant::now();
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -60,6 +62,10 @@ pub fn cancel_box(viewport: &viewport::Viewport) -> bool {
 }
 
 /// Ends Box select chosen for the next drag. `false` when it wasn't.
+#[allow(
+    clippy::must_use_candidate,
+    reason = "most callers only end it, Esc alone asks whether it waited"
+)]
 pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
@@ -70,6 +76,7 @@ pub fn end_box_next(viewport: &viewport::Viewport) -> bool {
 }
 
 /// Whether Box select waits for the next drag.
+#[must_use]
 pub fn waiting(viewport: &viewport::Viewport) -> bool {
     viewport
         .state
@@ -79,6 +86,7 @@ pub fn waiting(viewport: &viewport::Viewport) -> bool {
 
 /// The box state of `state` for the debug driver's `dump`.
 #[cfg(debug_driver)]
+#[must_use]
 pub fn dump(state: &ModelingViewportState) -> String {
     let now = iced::time::Instant::now();
     let drag = state.tools.box_drag.as_ref().map(|drag| {
@@ -178,4 +186,25 @@ fn dashed(color: Color, width: f32, segments: &'static [f32]) -> Stroke<'static>
 
 const fn faded(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
+}
+
+/// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
+/// menu holding `Box select`, checked while the next drag draws a box.
+pub fn select_tool<M: Clone>(
+    idle: bool,
+    on_press: Option<M>,
+    box_select: Option<M>,
+    boxing: bool,
+) -> Tool<M> {
+    Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
+        .pressed(idle)
+        .key("Esc")
+        .variants(vec![
+            icara::menu_item("Select", on_press)
+                .icon(icara::Icon::Select)
+                .checked(!boxing),
+            icara::menu_item("Box select", box_select)
+                .icon(icara::Icon::BoxSelect)
+                .checked(boxing),
+        ])
 }

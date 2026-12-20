@@ -123,10 +123,10 @@ fn start(model: &SharedModel, chosen: &[Uuid], kept: &mut Kept) -> Arc<Check> {
         let running = Running;
         // Closing the panel, the tab or the document drops the check, which ends the thread after its pair.
         let check = Arc::downgrade(&check);
-        crate::builds::spawner().spawn(Box::new(move || {
+        crate::background::spawner().spawn(Box::new(move || {
             let _running = running;
             while check.upgrade().is_some_and(|check| check.step()) {
-                crate::builds::wake();
+                crate::background::wake();
             }
         }));
     }
@@ -154,6 +154,7 @@ fn scope_line(
 
 impl Analysis {
     /// Whether the Interference panel is open.
+    #[must_use]
     pub const fn interfering(&self) -> bool {
         self.interference.is_some()
     }
@@ -203,17 +204,20 @@ impl Analysis {
 
     /// Whether the open Interference panel shows the first result since it opened, or since it
     /// came back from behind a draft, which frames the view beside it once.
+    #[must_use]
     pub fn interference_framed(&self) -> Option<bool> {
         self.interference.as_ref().map(|tool| tool.framed)
     }
 
     /// The parts of the hovered or selected row, which the view outlines.
+    #[must_use]
     pub fn interference_outlined(&self) -> Option<[Uuid; 2]> {
         self.interference.as_ref()?.outlined()
     }
 
     /// How many rows the open Interference panel lists and whether it shows a result, so it
     /// measures itself again when either changes.
+    #[must_use]
     pub fn interference_layout(&self) -> Option<(usize, bool)> {
         let tool = self.interference.as_ref()?;
         if tool.held {
@@ -226,6 +230,7 @@ impl Analysis {
     }
 
     /// The parts of the selected row.
+    #[must_use]
     pub fn interference_selected(&self) -> Option<[Uuid; 2]> {
         self.interference.as_ref()?.selected
     }
@@ -393,6 +398,7 @@ impl Analysis {
     /// The message a debug driver `interference` argument names: nothing toggles the panel,
     /// `hover:N` and `select:N` name the Nth row counted from 0.
     #[cfg(debug_driver)]
+    #[must_use]
     pub fn interference_debug(&self, arg: &str) -> Option<AnalysisMessage> {
         let row = |n: &str| {
             let rows = self.interference.as_ref()?.rows();

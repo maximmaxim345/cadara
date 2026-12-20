@@ -523,8 +523,8 @@ impl PartWorkspace {
                 action(
                     "Section at it",
                     Icon::Section,
-                    Message::Analysis(crate::analysis::AnalysisMessage::Section(
-                        crate::analysis::SectionMessage::Toggle,
+                    Message::Analysis(workspace_kit::analysis::AnalysisMessage::Section(
+                        workspace_kit::analysis::SectionMessage::Toggle,
                     )),
                 ),
                 Candidate::Measure,
@@ -809,7 +809,10 @@ impl PartWorkspace {
                 self.press_constraint(cx, kind);
             }
             Suggest::Measure => {
-                self.update_analysis(&cx.read(), crate::analysis::AnalysisMessage::ToggleMeasure);
+                self.update_analysis(
+                    &cx.read(),
+                    workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
+                );
             }
             Suggest::FinishAndExtrude => {
                 let Some((sketch, shown)) = Self::active_sketch(&cx.read()) else {
@@ -1012,7 +1015,7 @@ fn capitalized(text: &str) -> String {
 
 /// The name of an armed sketch tool, as its button or variant reads.
 fn tool_name(tool: SketchTool) -> &'static str {
-    crate::part::draw_tools::FAMILIES
+    workspace_kit::ui::draw_variants::FAMILIES
         .iter()
         .flat_map(|family| family.iter())
         .find(|variant| variant.tool == tool)

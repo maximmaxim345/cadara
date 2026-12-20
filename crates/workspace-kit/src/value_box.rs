@@ -6,11 +6,13 @@ const TIP_GAP_PX: f32 = 16.0;
 const ALONG_PX: f32 = 14.0;
 
 /// Half the size of a box `width` wide.
+#[must_use]
 pub fn half(width: f32) -> glam::Vec2 {
     glam::Vec2::new(width, icara::VALUE_BOX_HEIGHT) / 2.0
 }
 
 /// The range the center of a box `width` wide keeps to inside `area`, below `top_inset`.
+#[must_use]
 pub fn center_range(area: iced::Rectangle, top_inset: f32, width: f32) -> (glam::Vec2, glam::Vec2) {
     let half = half(width);
     let low = glam::Vec2::new(area.x, area.y + top_inset) + half;
@@ -20,6 +22,7 @@ pub fn center_range(area: iced::Rectangle, top_inset: f32, width: f32) -> (glam:
 
 /// The centers of a box `width` wide on either side of a handle whose tip at `tip` points
 /// along `direction`, each moved into `low` to `high`.
+#[must_use]
 pub fn beside_tip(
     tip: glam::Vec2,
     direction: glam::Vec2,

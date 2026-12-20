@@ -121,7 +121,12 @@ impl PartWorkspace {
         if !drag.at_zero {
             // The held press kept the new dialog from framing the scene beside it.
             let draft = Self::draft(&cx.read()).map(|d| d.item.id);
-            crate::view_frame::request_fit(cx.viewport, &cx.layout, draft, cx.shared.dialog_height);
+            workspace_kit::view_frame::request_fit(
+                cx.viewport,
+                &cx.layout,
+                draft,
+                cx.shared.dialog_height,
+            );
             return;
         }
         if Self::draft(&cx.read()).is_some() {

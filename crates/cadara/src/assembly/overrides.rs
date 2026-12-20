@@ -66,7 +66,12 @@ impl AssemblyWorkspace {
                 let overridden = overridden(part, &instance.overrides);
                 let value = overridden.iter().find(|p| p.id == *id).and_then(|set| {
                     let unit = parameter_unit(part, &outer, parameter);
-                    crate::parameters::value_in(set, &overridden.scoped(&outer), unit, part.units())
+                    workspace_kit::parameters::value_in(
+                        set,
+                        &overridden.scoped(&outer),
+                        unit,
+                        part.units(),
+                    )
                 });
                 Some(format!(
                     "{} {}",
@@ -239,13 +244,13 @@ impl AssemblyWorkspace {
             let value = (error.is_none() && !expression::is_literal(&shown))
                 .then(|| {
                     let set = overridden.iter().find(|p| p.id == id)?;
-                    crate::parameters::value_in(set, &scope, unit, units)
+                    workspace_kit::parameters::value_in(set, &scope, unit, units)
                 })
                 .flatten()
                 .map(|v| format!("= {v}"));
             let is_set = stored.is_some_and(|e| *e != parameter.expression);
             let own = is_set.then(|| {
-                let own = crate::parameters::value_in(parameter, &own_scope, unit, units)
+                let own = workspace_kit::parameters::value_in(parameter, &own_scope, unit, units)
                     .unwrap_or_else(|| parameter.expression.text.clone());
                 format!("{source}: {own}")
             });
@@ -290,7 +295,7 @@ fn parameter_unit(
     outer: &[Parameter],
     parameter: &Parameter,
 ) -> Option<Unit> {
-    crate::parameters::shown_unit(
+    workspace_kit::parameters::shown_unit(
         parameter,
         &part.parameters().scoped(outer),
         &part.parameter_units(&parameter.name, None),

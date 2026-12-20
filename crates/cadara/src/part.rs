@@ -96,7 +96,7 @@ pub struct PartWorkspace {
     /// Inline rename in progress in the timeline.
     renaming: Option<crate::part::design_panel::Renaming>,
     /// The Section and Measure tools.
-    analysis: crate::analysis::Analysis,
+    analysis: workspace_kit::analysis::Analysis,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<crate::part::sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -140,7 +140,7 @@ pub struct PartWorkspace {
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
     cancelled: Option<
-        crate::history::Cancelled<
+        workspace_kit::history::Cancelled<
             boundary::KeptDraft,
             std::collections::BTreeMap<crate::part::numbers::Number, String>,
         >,
@@ -154,7 +154,7 @@ pub struct PartWorkspace {
     /// A finished step whose sizes new steps start from once its model lands without its error.
     sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
     /// The dialog shown on the last refresh.
-    dialog_frame: crate::view_frame::DialogFrame<crate::part::view_controls::DialogKey>,
+    dialog_frame: workspace_kit::view_frame::DialogFrame<crate::part::view_controls::DialogKey>,
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::part::tool_fit::FitCache>,
     suggestion_cache: std::cell::RefCell<crate::part::suggestions::SuggestionCache>,
@@ -221,7 +221,7 @@ impl PartWorkspace {
             origin_planes: false,
             tree_focused: false,
             renaming: None,
-            analysis: crate::analysis::Analysis::default(),
+            analysis: workspace_kit::analysis::Analysis::default(),
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,
@@ -245,7 +245,7 @@ impl PartWorkspace {
             recheck_picks: false,
             seed_on_land: false,
             sizes_to_remember: None,
-            dialog_frame: crate::view_frame::DialogFrame::default(),
+            dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
@@ -291,7 +291,7 @@ pub struct PartSession {
     /// Every constraint glyph shows, kept in the library state for all documents.
     pub show_constraints: bool,
     /// The variant each Draw button runs, kept in the library state for all documents.
-    pub draw_variants: crate::part::draw_tools::DrawVariants,
+    pub draw_variants: workspace_kit::ui::draw_variants::DrawVariants,
     /// The side count of the next polygon drawn, kept in the library state for all documents.
     pub polygon_sides: Option<u32>,
     /// Sketches cut away the model in front of their plane, for this session.
@@ -299,14 +299,14 @@ pub struct PartSession {
     /// Drawing and point drags snap to nothing, for this session.
     pub snap_off: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
-    pub preview_guards: crate::ui::recovery::PreviewGuards,
+    pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
 }
 
 impl PartSession {
     /// The state of a new session, with the settings `library` keeps for all documents.
     pub fn new(
-        library: &crate::ui::library::LibraryState,
-        preview_guards: crate::ui::recovery::PreviewGuards,
+        library: &workspace_kit::ui::library::LibraryState,
+        preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     ) -> Self {
         Self {
             design_collapsed: false,

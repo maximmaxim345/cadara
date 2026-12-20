@@ -4,9 +4,9 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
-use crate::ui::library::{self, Collection, ProjectCard};
 use crate::{App, Message};
 use std::path::{Path, PathBuf};
+use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
 
 /// Which top-level tab is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -903,7 +903,7 @@ impl App {
             self.autosave = Some(storage::files::Autosave::new(
                 to.clone(),
                 &self.project,
-                crate::ui::recovery::shell_drafts,
+                crate::workspaces::shell_drafts,
             ));
         }
         for open in &mut self.open_projects {
@@ -911,7 +911,7 @@ impl App {
                 open.autosave = storage::files::Autosave::new(
                     to.clone(),
                     &open.project,
-                    crate::ui::recovery::shell_drafts,
+                    crate::workspaces::shell_drafts,
                 );
             }
         }
@@ -1019,8 +1019,8 @@ impl App {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
-            crate::layout::FLOAT_MARGIN,
-            crate::layout::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
+            workspace_kit::view_frame::FLOAT_MARGIN,
+            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
         ) {
             layers = layers.push(self.in_safe_area(list));
         }
@@ -1123,7 +1123,7 @@ impl App {
                 .spacing(8),
         )
         .align_bottom(Fill)
-        .padding(crate::layout::FLOAT_MARGIN)
+        .padding(workspace_kit::view_frame::FLOAT_MARGIN)
         .into();
         match side.filter(|_| open) {
             Some(side) => {
@@ -1711,7 +1711,7 @@ fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
 /// The New menu of `folder`: an entry creating a document of each of `kinds`, saying what it
 /// is, the first highlighted.
 fn new_document_menu(
-    kinds: &crate::workspaces::Kinds,
+    kinds: &workspace_kit::kinds::Kinds,
     folder: &project::FolderPath,
 ) -> Vec<icara::MenuItem<Message>> {
     new_document_items(kinds, folder, false)
@@ -1731,7 +1731,7 @@ fn new_document_menu(
 
 /// Entries creating a document of each of `kinds` in `folder`, labelled `New part here` while `here`.
 fn new_document_items(
-    kinds: &crate::workspaces::Kinds,
+    kinds: &workspace_kit::kinds::Kinds,
     folder: &project::FolderPath,
     here: bool,
 ) -> Vec<icara::MenuItem<Message>> {
@@ -1755,12 +1755,6 @@ fn new_document_items(
 
 const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
-}
-
-/// Folder name of a project path.
-pub fn project_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 
 /// A page filter field: magnifier and inline text, Esc clears it.
@@ -1841,7 +1835,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
             K::Named(Named::Escape) => HomeMessage::Escape,
             K::Named(Named::ArrowDown) => HomeMessage::Search(SearchMessage::Move(1)),
             K::Named(Named::ArrowUp) => HomeMessage::Search(SearchMessage::Move(-1)),
-            K::Character("f") if crate::keys::primary_held(*modifiers) => {
+            K::Character("f") if workspace_kit::modifiers::primary_held(*modifiers) => {
                 HomeMessage::Search(SearchMessage::Focus)
             }
             _ if status == iced::event::Status::Captured => return None,

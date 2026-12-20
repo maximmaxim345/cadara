@@ -1,13 +1,14 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
-use crate::ui::library::name_order;
-use crate::workspaces::{Kind, PART};
+use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
+use workspace_kit::kinds::Kind;
+use workspace_kit::ui::library::name_order;
 
 /// A row of the explorer tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,10 +153,16 @@ impl App {
             Item::Folder(folder) => (icara::Icon::Folder, folder.get_name().into_owned()),
             Item::Document(id) => {
                 let document = view.open_document(*id)?;
-                let kind = document.kind().and_then(Kind::of).unwrap_or(PART);
+                let kind = document
+                    .kind()
+                    .and_then(crate::workspaces::kind_of)
+                    .unwrap_or(PART);
                 (kind.icon(), document.name().into_owned())
             }
-            Item::Part(data) => (PART.icon(), crate::assembly::inline_host(view, *data)?.1),
+            Item::Part(data) => (
+                PART.icon(),
+                workspace_kit::documents::inline_host(view, *data)?.1,
+            ),
         };
         let refusal = self.landing().and_then(|(_, source)| source.err());
         Some(icara::explorer::drag_ghost(
@@ -271,7 +278,7 @@ impl App {
             E::OwnDocument(part) => {
                 let host = self
                     .project_view_of(&path)
-                    .and_then(|view| crate::assembly::inline_host(view, part));
+                    .and_then(|view| workspace_kit::documents::inline_host(view, part));
                 if let Some((host, _)) = host {
                     self.move_to_own_document(&path, host, part, None);
                 }
@@ -316,7 +323,7 @@ impl App {
                         .unwrap_or_default(),
                     Item::Part(data) => self
                         .project_view_of(&path)
-                        .and_then(|v| crate::assembly::inline_host(v, *data))
+                        .and_then(|v| workspace_kit::documents::inline_host(v, *data))
                         .map_or_default(|(_, name)| name),
                 };
                 return self.start_draft(Draft::Rename { item, name });
@@ -394,7 +401,7 @@ impl App {
             Item::Part(data) => {
                 let host = self
                     .project_view_of(&path)
-                    .and_then(|v| crate::assembly::inline_host(v, *data));
+                    .and_then(|v| workspace_kit::documents::inline_host(v, *data));
                 if let Some((host, _)) = host {
                     self.rename_inline_part(&path, host, *data, name, None);
                 }
@@ -557,7 +564,7 @@ impl App {
         self.preview_guards.forget(path, part);
         let host = self
             .project_view_of(path)
-            .and_then(|view| crate::assembly::inline_host(view, part));
+            .and_then(|view| workspace_kit::documents::inline_host(view, part));
         let Some((host, _)) = host else {
             return;
         };
@@ -612,7 +619,7 @@ impl App {
             Ok::<(), std::convert::Infallible>(())
         });
         let root = storage::layout::projects_root();
-        if let Err(e) = crate::ui::library::forget_documents(&root, path, &doomed) {
+        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
             self.report_file_error(format!("Updating the recents failed. {e}"));
         }
         self.home.selected = None;
@@ -623,7 +630,7 @@ impl App {
         self.page_project()
             .and_then(|p| self.project_view_of(p))
             .and_then(|view| view.open_document(document))
-            .is_some_and(|d| d.kind().and_then(Kind::of).is_none())
+            .is_some_and(|d| d.kind().and_then(crate::workspaces::kind_of).is_none())
     }
 
     /// Folders a document can move to, labelled by their path.
@@ -637,12 +644,15 @@ impl App {
         let current = view
             .open_document(document)
             .and_then(|d| d.path().map(DocPath::parent));
-        let root = format!("{} (top level)", crate::home::project_name(path));
+        let root = format!(
+            "{} (top level)",
+            workspace_kit::ui::library::project_name(path)
+        );
         std::iter::once((root, FolderPath::Root))
             .chain(view.folders().into_iter().map(|f| {
                 let folder = FolderPath::Path(f);
                 (
-                    crate::ui::library::folder_names(&folder).join(" / "),
+                    workspace_kit::ui::library::folder_names(&folder).join(" / "),
                     folder,
                 )
             }))
@@ -662,13 +672,13 @@ impl App {
                     [user] => format!("Delete {name}? {user} uses it."),
                     users => format!(
                         "Delete {name}? {} use it.",
-                        crate::assembly::and_list(users)
+                        workspace_kit::documents::and_list(users)
                     ),
                 }
             }
             Item::Part(part) => {
-                let (host, _) = crate::assembly::inline_host(view, *part)?;
-                crate::assembly::delete_part_question(view, host, *part)
+                let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
+                workspace_kit::documents::delete_part_question(view, host, *part)
             }
             Item::Folder(folder) => {
                 let inside: Vec<project::DocumentId> = view
@@ -689,7 +699,7 @@ impl App {
                     [user] => format!("{question} {user} uses documents in it."),
                     users => format!(
                         "{question} {} use documents in it.",
-                        crate::assembly::and_list(users)
+                        workspace_kit::documents::and_list(users)
                     ),
                 }
             }
@@ -756,7 +766,7 @@ impl App {
             .into_iter()
             .map(|(id, t)| (id, storage::layout::epoch_secs(t)))
             .collect();
-        let name = crate::home::project_name(path);
+        let name = workspace_kit::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let side = icara::panel(
@@ -1022,7 +1032,7 @@ impl Tree<'_> {
             .collect();
         docs.sort_by(|a, b| name_order(&a.1, &b.1));
         for (id, name, folder) in docs {
-            let location = crate::ui::library::folder_names(&folder).join(" / ");
+            let location = workspace_kit::ui::library::folder_names(&folder).join(" / ");
             rows.push(self.document_row(id, &name, 0, Some(location), None));
         }
         let mut parts: Vec<_> = self
@@ -1030,7 +1040,7 @@ impl Tree<'_> {
             .documents()
             .filter(|d| d.path().is_none_or(inside))
             .flat_map(|d| {
-                let location = crate::ui::library::folder_names(
+                let location = workspace_kit::ui::library::folder_names(
                     &d.path().map_or(FolderPath::Root, DocPath::parent),
                 )
                 .join(" / ");
@@ -1218,7 +1228,7 @@ impl Tree<'_> {
             .view
             .open_document(id)
             .and_then(|d| d.kind())
-            .and_then(Kind::of);
+            .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let listed = location.is_some();
         let meta = match location {

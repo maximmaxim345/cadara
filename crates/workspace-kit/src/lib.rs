@@ -1,0 +1,23 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! What the shell and every workspace share: the kinds of document and what
+//! the shell lends their workspaces, the settings of the projects folder and
+//! the drafts its recovery file reopens, background work, Section, Measure and
+//! Interference, export, the free part of the view, value boxes, the
+//! Parameters panel and undo notices.
+
+pub mod analysis;
+pub mod background;
+pub mod box_select;
+pub mod documents;
+pub mod export;
+pub mod history;
+pub mod kinds;
+pub mod modifiers;
+pub mod parameters;
+pub mod ui;
+pub mod value_box;
+pub mod view_frame;

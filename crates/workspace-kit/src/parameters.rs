@@ -43,6 +43,7 @@ pub enum Suggestion {
 }
 
 /// The word being typed at the end of `text`, empty when it is not a name.
+#[must_use]
 pub fn typed_name(text: &str) -> &str {
     let start = text
         .char_indices()
@@ -58,6 +59,7 @@ pub fn typed_name(text: &str) -> &str {
 }
 
 /// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+#[must_use]
 pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
     let word = typed_name(text);
     if word.is_empty() {
@@ -101,6 +103,7 @@ pub fn suggestion_list<'a, M: Clone + 'a>(
 }
 
 /// The expression of a new parameter holding `value` of `unit`, written in `units` when that is exact.
+#[must_use]
 pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
     let (suffix, stored) = match (unit, units.angle) {
         (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
@@ -143,6 +146,7 @@ fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
 }
 
 /// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can.
+#[must_use]
 pub fn edit_error(
     own: &[Parameter],
     outer: &[Parameter],
@@ -209,6 +213,7 @@ pub fn saved(own: &[Parameter], edit: ParamEdit, units: Units) -> Saved {
 }
 
 /// The value of `parameter` in `scope` as a row shows it, unless the expression is a plain number.
+#[must_use]
 pub fn value_text(parameter: &Parameter, scope: &[Parameter], units: Units) -> Option<String> {
     if expression::is_literal(&parameter.expression.text) {
         return None;
@@ -289,6 +294,7 @@ pub struct Row {
 
 impl Row {
     /// The row of `parameter` in `scope`, a plain number shown in the unit the numbers in `uses` read it in.
+    #[must_use]
     pub fn new(parameter: &Parameter, scope: &[Parameter], uses: &[Unit], units: Units) -> Self {
         let text = &parameter.expression.text;
         let unit = shown_unit(parameter, scope, uses);
@@ -317,6 +323,7 @@ impl Row {
 
 /// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
 /// in `uses` read it in, a length while nothing reads it.
+#[must_use]
 pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
     if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
         return match uses {
@@ -331,6 +338,7 @@ pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> 
 }
 
 /// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.
+#[must_use]
 pub fn value_in(
     parameter: &Parameter,
     scope: &[Parameter],

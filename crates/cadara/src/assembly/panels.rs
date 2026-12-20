@@ -3,11 +3,11 @@
 
 use crate::assembly::animation::{self, AnimationMessage};
 use crate::assembly::boundary::{Message, RowMessage};
-use crate::assembly::document::{and_list, delete_part_question};
 use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::workspaces::Kind;
 use workspace::Read;
+use workspace_kit::documents::{and_list, delete_part_question};
+use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
@@ -212,7 +212,10 @@ impl AssemblyWorkspace {
         for instance in instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
-            let kind = cx.view.module_of(instance.source).and_then(Kind::of);
+            let kind = cx
+                .view
+                .module_of(instance.source)
+                .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
             let note = Self::row_note(cx, &instance);

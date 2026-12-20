@@ -19,28 +19,11 @@ mod picker;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
-pub use document::{and_list, delete_part_question, instance_name, source_name};
-pub use parameters::parameter_units;
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
-
-/// The assembly holding `data` as one of its own parts, and the part's name.
-pub fn inline_host(
-    view: &project::ProjectView,
-    data: project::DataId,
-) -> Option<(project::DataId, String)> {
-    let primary = view.open_document(view.owner_of(data)?)?.primary();
-    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(primary)?;
-    let part = assembly
-        .persistent
-        .parts()
-        .iter()
-        .find(|p| p.data == data)?;
-    Some((primary, part.name.clone()))
-}
 
 /// The Assembly workspace's context while it handles a message.
 pub type Cx<'a> = workspace::Context<'a, Shared>;
@@ -51,11 +34,11 @@ pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
 pub struct AssemblyWorkspace {
     data: project::DataId,
     cache: Arc<model_cache::ModelCache>,
-    analysis: crate::analysis::Analysis,
+    analysis: workspace_kit::analysis::Analysis,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
-    export: Option<crate::export::Choices>,
+    export: Option<workspace_kit::export::Choices>,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
     /// Inline rename in progress in the Parts or Joints panel.
@@ -93,12 +76,14 @@ pub struct AssemblyWorkspace {
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
-    cancelled:
-        Option<crate::history::Cancelled<boundary::KeptDraft, BTreeMap<dialogs::Number, String>>>,
+    cancelled: Option<
+        workspace_kit::history::Cancelled<boundary::KeptDraft, BTreeMap<dialogs::Number, String>>,
+    >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
     /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
-    dialog_frame: crate::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
+    dialog_frame:
+        workspace_kit::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
     /// The instance whose Move draft the drag of its handle opened, until the drag ends.
@@ -118,7 +103,7 @@ impl AssemblyWorkspace {
         Self {
             data,
             cache,
-            analysis: crate::analysis::Analysis::default(),
+            analysis: workspace_kit::analysis::Analysis::default(),
             picker: None,
             export: None,
             menu: None,
@@ -141,7 +126,7 @@ impl AssemblyWorkspace {
             restore_pending: true,
             cancelled: None,
             reopened: None,
-            dialog_frame: crate::view_frame::DialogFrame::default(),
+            dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
             joined_fit: false,
             history_fit: None,
@@ -156,6 +141,8 @@ impl AssemblyWorkspace {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 pub struct Shared {
+    /// The app's kinds of document, which the Insert picker and the Parts panel show.
+    pub kinds: workspace_kit::kinds::Kinds,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
@@ -169,7 +156,7 @@ pub struct Shared {
     /// The Joint dialog's first-use explanation was dismissed on this machine.
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
-    pub preview_guards: crate::ui::recovery::PreviewGuards,
+    pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

@@ -136,7 +136,7 @@ impl App {
         let assembly = self
             .tab()
             .and_then(|tab| self.project_view.module_of(tab.data))
-            .and_then(crate::workspaces::Kind::of)
+            .and_then(crate::workspaces::kind_of)
             == Some(crate::workspaces::ASSEMBLY);
         let under = match self.tab().and_then(|tab| self.inline_of(tab)) {
             Some((_, _, host)) => Some(format!("in {host}")),
@@ -162,8 +162,8 @@ impl App {
         let (left, top) = if page.small() {
             let top = if page.header() { page.top() } else { 0.0 };
             (
-                crate::layout::FLOAT_MARGIN,
-                top + crate::layout::FLOAT_MARGIN,
+                workspace_kit::view_frame::FLOAT_MARGIN,
+                top + workspace_kit::view_frame::FLOAT_MARGIN,
             )
         } else {
             (crate::COLUMN_MARGIN, crate::PANEL_TOP)

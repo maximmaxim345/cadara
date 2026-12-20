@@ -356,7 +356,7 @@ impl PartWorkspace {
         let at = state.view.cursor_position;
         let height = icara::theme::TEXT_SMALL.mul_add(1.3, 6.0);
         let width = icara::text_width(&label, icara::theme::TEXT_SMALL) + 14.0;
-        let bar = crate::view_frame::suggestion_bar_cover(
+        let bar = workspace_kit::view_frame::suggestion_bar_cover(
             cx.viewport,
             &Self::dialog_layout(cx),
             Some(cx.shared.dialog_height),

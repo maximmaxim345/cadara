@@ -6,7 +6,6 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
-use cadara_lib::workspaces::{Kind, KindWorkspace, WorkspaceMessage};
 use model_cache::{KindBuild, ModelCache, Remote, Replica, Shown, Soon};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::transfer::{Reader, Writer};
@@ -15,6 +14,7 @@ use project::{ChangeBuilder, DataId, ModuleId, ProjectView, TrackedProjectView};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use workspace::{Context, History, Panels, RestoreError, ViewContext, Workspace};
+use workspace_kit::kinds::{Kind, KindWorkspace, WorkspaceMessage};
 
 #[derive(Debug, Clone, Default)]
 struct PostModule;
@@ -381,8 +381,9 @@ impl KindWorkspace for PostWorkspace {
     }
 
     fn shared(
-        _library: &cadara_lib::ui::library::LibraryState,
-        _guards: &cadara_lib::ui::recovery::PreviewGuards,
+        _kinds: &workspace_kit::kinds::Kinds,
+        _library: &workspace_kit::ui::library::LibraryState,
+        _guards: &workspace_kit::ui::recovery::PreviewGuards,
     ) -> PostShared {
         PostShared::default()
     }

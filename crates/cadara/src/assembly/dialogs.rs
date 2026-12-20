@@ -290,7 +290,7 @@ pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<
 
 /// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
 fn value_with_unit(unit: Unit, value: f64) -> String {
-    let text = crate::ui::numbers::value_text(UNITS, unit, value);
+    let text = workspace_kit::ui::numbers::value_text(UNITS, unit, value);
     match unit {
         Unit::Degree => format!("{text}\u{b0}"),
         _ => format!("{text} {}", UNITS.suffix(unit)),
@@ -352,9 +352,9 @@ impl AssemblyWorkspace {
         Self::draft(cx).map_or_default(|d| {
             number.expression(&d.draft.item).map_or_else(
                 || {
-                    number
-                        .get(&d.draft.item)
-                        .map_or_default(|v| crate::ui::numbers::value_text(UNITS, number.unit(), v))
+                    number.get(&d.draft.item).map_or_default(|v| {
+                        workspace_kit::ui::numbers::value_text(UNITS, number.unit(), v)
+                    })
                 },
                 |e| e.text.clone(),
             )
@@ -516,7 +516,7 @@ impl AssemblyWorkspace {
             Self::draft(cx)
                 .and_then(|d| number.get(&d.draft.item))
                 .map_or(typed, |v| {
-                    crate::ui::numbers::value_text(UNITS, number.unit(), v)
+                    workspace_kit::ui::numbers::value_text(UNITS, number.unit(), v)
                 })
         } else {
             typed
@@ -525,14 +525,14 @@ impl AssemblyWorkspace {
             .then(|| Self::dragged_offset(cx))
             .flatten()
             .map_or(text, |offset| {
-                crate::ui::numbers::value_text(UNITS, number.unit(), offset)
+                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), offset)
             });
         let note = (error.is_none() && number.bound().is_some() && is_expression(&text))
             .then(|| evaluate(number, &text, Self::assembly(cx).parameters()).ok())
             .flatten()
             .map(|v| format!("= {}", value_with_unit(number.unit(), v)));
         let suggestions = if self.params.typing == Some(number) && number.bound().is_some() {
-            crate::parameters::suggestions(Self::assembly(cx).parameters(), &text, true)
+            workspace_kit::parameters::suggestions(Self::assembly(cx).parameters(), &text, true)
         } else {
             Vec::new()
         };
@@ -556,9 +556,10 @@ impl AssemblyWorkspace {
             .note(note)
             .keep_note_line(false);
         iced::widget::column![field]
-            .push(crate::parameters::suggestion_list(suggestions, move |s| {
-                Message::Draft(DraftMessage::Suggest(number, s))
-            }))
+            .push(workspace_kit::parameters::suggestion_list(
+                suggestions,
+                move |s| Message::Draft(DraftMessage::Suggest(number, s)),
+            ))
             .spacing(2)
             .into()
     }

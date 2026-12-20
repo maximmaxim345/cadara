@@ -130,7 +130,7 @@ pub struct LibraryState {
     pub show_constraints: bool,
     /// The variant each Draw button of the sketch toolbar runs.
     #[serde(default)]
-    pub draw_variants: crate::part::draw_tools::DrawVariants,
+    pub draw_variants: crate::ui::draw_variants::DrawVariants,
     /// The side count of the last polygon placed, which the next one takes, `None` before any.
     #[serde(default)]
     pub polygon_sides: Option<u32>,
@@ -227,6 +227,12 @@ pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_lowercase()
         .cmp(&b.to_lowercase())
         .then_with(|| a.cmp(b))
+}
+
+/// Folder name of a project path.
+pub fn project_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 
 /// Reads the library state like [`open_state`], dropping what it says about a reset.
@@ -479,7 +485,7 @@ pub fn set_show_constraints(root: &Path, show: bool) -> Result<(), SaveStateErro
 /// Returns [`SaveStateError`] when the state can not be written.
 pub fn set_draw_variants(
     root: &Path,
-    variants: crate::part::draw_tools::DrawVariants,
+    variants: crate::ui::draw_variants::DrawVariants,
 ) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.draw_variants = variants;

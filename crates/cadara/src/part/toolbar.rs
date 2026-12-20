@@ -1,7 +1,7 @@
 //! The part's toolbar groups: step creation and inspection, and its history group.
 
-use crate::analysis::AnalysisMessage;
 use crate::part::{Message, PartWorkspace, ViewCx};
+use workspace_kit::analysis::AnalysisMessage;
 
 use crate::part::design_panel::StepMessage;
 use crate::part::export;
@@ -83,7 +83,7 @@ impl PartWorkspace {
         let open_tip = Self::open_step_tip(cx);
         let reopens = self
             .reopenable(cx)
-            .map(|d| crate::history::cancelling(&d.item.name));
+            .map(|d| workspace_kit::history::cancelling(&d.item.name));
         History {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
@@ -174,11 +174,11 @@ impl PartWorkspace {
                 ToolFit::Complete { .. } => icara::Fit::Complete,
             })
         };
-        let select = crate::toolbar::select_tool(
+        let select = workspace_kit::box_select::select_tool(
             no_draft && !self.analysis.armed(),
             no_draft.then_some(Message::Select),
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
-            crate::box_select::waiting(cx.viewport),
+            workspace_kit::box_select::waiting(cx.viewport),
         )
         .tip((!no_draft).then_some(OPEN_STEP_TIP));
         let create = ToolGroup::new(

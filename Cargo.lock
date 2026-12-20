@@ -505,6 +505,7 @@ dependencies = [
  "wasm-libc",
  "web-sys",
  "workspace",
+ "workspace-kit",
  "zip",
 ]
 
@@ -5433,6 +5434,41 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "viewport",
+]
+
+[[package]]
+name = "workspace-kit"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "computegraph",
+ "glam 0.33.1",
+ "icara",
+ "iced",
+ "js-sys",
+ "libc",
+ "log",
+ "model-cache",
+ "model-io",
+ "model-mesh",
+ "modeling-module",
+ "modeling-workspace",
+ "module",
+ "nalgebra",
+ "occara",
+ "project",
+ "rfd",
+ "scene",
+ "serde",
+ "serde_json",
+ "storage",
+ "thiserror 2.0.21",
+ "uuid",
+ "viewport",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "workspace",
 ]
 
 [[package]]

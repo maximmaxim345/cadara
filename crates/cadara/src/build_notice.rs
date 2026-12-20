@@ -25,7 +25,7 @@ impl App {
             Some(if step.part == data {
                 name
             } else {
-                let part = crate::assembly::source_name(&self.project_view, step.part);
+                let part = workspace_kit::documents::source_name(&self.project_view, step.part);
                 format!("{name} in {part}")
             })
         });
