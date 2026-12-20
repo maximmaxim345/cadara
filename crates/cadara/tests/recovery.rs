@@ -39,11 +39,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
-    let mut autosave = Autosave::new(
-        dir.clone(),
-        &project,
-        cadara_lib::ui::recovery::shell_drafts,
-    );
+    let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
     let id = Uuid::new_v4();
     let draft = Draft {
         item: Step {
@@ -107,11 +103,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
-    let mut autosave = Autosave::new(
-        dir.clone(),
-        &project,
-        cadara_lib::ui::recovery::shell_drafts,
-    );
+    let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
     let id = Uuid::new_v4();
     let draft = Draft {
         item: Step {
@@ -196,11 +188,7 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
-    let mut autosave = Autosave::new(
-        dir.clone(),
-        &project,
-        cadara_lib::ui::recovery::shell_drafts,
-    );
+    let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
     let draft = AssemblyDraft {
         draft: ItemDraft {
             item: DraftItem::Joint(Joint {
@@ -578,11 +566,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
-    let mut autosave = Autosave::new(
-        dir.clone(),
-        &project,
-        cadara_lib::ui::recovery::shell_drafts,
-    );
+    let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
     let draft = Draft {
         item: Step {
             id: Uuid::new_v4(),

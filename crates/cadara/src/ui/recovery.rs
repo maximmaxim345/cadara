@@ -37,14 +37,6 @@ pub fn kept_drafts(
     Ok(kept)
 }
 
-/// The drafts open in `view`, as the workspaces of the shell keep them.
-///
-/// # Errors
-/// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-pub fn shell_drafts(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
-    kept_drafts(&crate::workspaces::kinds(), view)
-}
-
 /// Error reopening the kept drafts.
 #[derive(Debug, thiserror::Error)]
 pub enum ReopenError {

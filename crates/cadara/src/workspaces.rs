@@ -30,6 +30,16 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
     kinds().of(module)
 }
 
+/// The drafts open in `view`, as the workspaces of the shell keep them.
+///
+/// # Errors
+/// Returns the [`serde_json::Error`] of a draft that fails to serialize.
+pub fn shell_drafts(
+    view: &project::ProjectView,
+) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
+    crate::ui::recovery::kept_drafts(&kinds(), view)
+}
+
 /// Pointer events of the workspaces, for events the debug driver replays.
 #[cfg(debug_driver)]
 pub(crate) fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {

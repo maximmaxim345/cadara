@@ -903,7 +903,7 @@ impl App {
             self.autosave = Some(storage::files::Autosave::new(
                 to.clone(),
                 &self.project,
-                crate::ui::recovery::shell_drafts,
+                crate::workspaces::shell_drafts,
             ));
         }
         for open in &mut self.open_projects {
@@ -911,7 +911,7 @@ impl App {
                 open.autosave = storage::files::Autosave::new(
                     to.clone(),
                     &open.project,
-                    crate::ui::recovery::shell_drafts,
+                    crate::workspaces::shell_drafts,
                 );
             }
         }

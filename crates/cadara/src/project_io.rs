@@ -292,7 +292,7 @@ impl App {
                 let mut autosave = storage::files::Autosave::new(
                     path.to_path_buf(),
                     &project,
-                    crate::ui::recovery::shell_drafts,
+                    crate::workspaces::shell_drafts,
                 );
                 autosave.note_kept(kept);
                 let root = storage::layout::projects_root();
