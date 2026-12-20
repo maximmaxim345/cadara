@@ -183,7 +183,7 @@ impl ModelCache {
         if let Some(next) = next.filter(|next| self.cached(next, key).is_none()) {
             self.send(&next, key);
         }
-        self.landed.notify_all();
+        self.notify_landed();
         true
     }
 
@@ -226,7 +226,7 @@ impl ModelCache {
         drop(running);
         link.remote.restart();
         self.resend_waiting();
-        self.landed.notify_all();
+        self.notify_landed();
     }
 
     /// The model `data` builds to on `view`, asking the replica or a
@@ -299,7 +299,7 @@ impl ModelCache {
             link.abandoned.store(true, Ordering::Relaxed);
         }
         self.running().retain(|_, run| run.request().is_none());
-        self.landed.notify_all();
+        self.notify_landed();
     }
 
     /// Notes the failure of `key` on `view` and sends the requests still waiting to the new replica.

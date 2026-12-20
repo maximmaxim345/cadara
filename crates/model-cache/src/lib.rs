@@ -188,6 +188,17 @@ struct Found {
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
 
+/// The shown model a view asked for last, with every read it depends on.
+type ShownReads = Option<(Shown, Option<Arc<[Read]>>)>;
+
+/// What [`ModelCache::ready_shown`] gave on `view` while the cache stood at `generation`.
+#[derive(Debug)]
+struct Answer {
+    view: Arc<ProjectView>,
+    generation: u64,
+    shown: ShownReads,
+}
+
 #[derive(Debug)]
 pub struct ModelCache {
     /// How the data of each module builds.
@@ -220,6 +231,12 @@ pub struct ModelCache {
     crashed: Mutex<HashSet<PartStep>>,
     /// Counts the background builds started, which tells a stopped one from the one replacing it.
     runs: AtomicU64,
+    /// Counts the changes to the kept builds and the running ones, which can change a shown model.
+    generation: AtomicU64,
+    /// The shown model of each data on the view asked last, so the rows of one frame check it once.
+    answers: Mutex<HashMap<(DataId, Build), Answer>>,
+    /// Counts the checks whether a kept build holds on a view.
+    checks: AtomicU64,
     /// The threads building sources of an assembly before it places them.
     #[cfg(not(target_arch = "wasm32"))]
     sources_started: AtomicUsize,
@@ -247,9 +264,18 @@ impl ModelCache {
             walking_now: Mutex::default(),
             crashed: Mutex::default(),
             runs: AtomicU64::default(),
+            generation: AtomicU64::default(),
+            answers: Mutex::default(),
+            checks: AtomicU64::default(),
             #[cfg(not(target_arch = "wasm32"))]
             sources_started: AtomicUsize::default(),
         }
+    }
+
+    /// How many times the cache checked whether a kept build holds on a view.
+    #[must_use]
+    pub fn checks(&self) -> u64 {
+        self.checks.load(Ordering::Relaxed)
     }
 
     /// How the data of each module builds.
@@ -338,6 +364,9 @@ impl ModelCache {
             .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
             .collect();
         entries.retain(|key, _| key.1 != Build::Drafted || placed.contains(key));
+        self.answers().retain(|key, _| entries.contains_key(key));
+        drop(entries);
+        self.changed();
     }
 
     /// The build of `data` its session shows, or `build` in its place.
@@ -389,6 +418,7 @@ impl ModelCache {
             .flatten()
             .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
             .collect();
+        let kept = entries.len();
         entries.retain(|key, _| match key.1 {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
@@ -402,6 +432,11 @@ impl ModelCache {
                     && plain_session(&self.kinds, view, edited).is_some()
             }
         });
+        let dropped = entries.len() != kept;
+        self.answers().retain(|key, _| {
+            plain_session(&self.kinds, view, key.0).is_some()
+                && (!dropped || entries.contains_key(key))
+        });
         drop(entries);
         self.walks()
             .retain(|data, _| view.open_data_by_id::<ModelingModule>(*data).is_some());
@@ -409,6 +444,9 @@ impl ModelCache {
             .retain(|(data, _), _| plain_session(&self.kinds, view, *data).is_some());
         self.closed()
             .retain(|data, _| plain_session(&self.kinds, view, *data).is_some());
+        if dropped {
+            self.changed();
+        }
     }
 
     /// The valid entry of `data`, else a new build, which the background readies before it is kept.
@@ -503,6 +541,7 @@ impl ModelCache {
         );
         drop_oldest(&mut entries);
         drop(entries);
+        self.changed();
         Found {
             value,
             looped: looped.is_some_and(|start| start < depth),
@@ -512,10 +551,14 @@ impl ModelCache {
 
     /// The entry at `key` when it holds on `view`, which becomes the one used last.
     fn cached(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Found> {
+        self.checks.fetch_add(1, Ordering::Relaxed);
         let mut entries = self.lock();
         valid(&self.kinds, &entries, key, view, &mut HashMap::new()).map(|(index, value)| {
             let kept = entries.get_mut(&key).expect("a valid entry is kept");
-            kept[..=index].rotate_right(1);
+            if index > 0 {
+                kept[..=index].rotate_right(1);
+                self.changed();
+            }
             kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
             Found {
                 value,
@@ -659,6 +702,17 @@ impl ModelCache {
 
     fn walks(&self) -> std::sync::MutexGuard<'_, HashMap<DataId, Arc<WalkCache>>> {
         self.walks
+            .lock()
+            .expect("no build panics while holding the lock")
+    }
+
+    /// Notes a change that can make a view's shown model another one.
+    fn changed(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn answers(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Answer>> {
+        self.answers
             .lock()
             .expect("no build panics while holding the lock")
     }

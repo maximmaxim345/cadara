@@ -19,6 +19,8 @@ struct Queue {
     landed: AtomicUsize,
     /// Makes every build panic while set.
     panics: AtomicBool,
+    /// Builds the first model of a data here too while set, an empty model standing in.
+    first_away: AtomicBool,
 }
 
 impl std::fmt::Debug for Queue {
@@ -42,6 +44,10 @@ impl Background for Queue {
 
     fn landed(&self) {
         self.landed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn first_away(&self) -> bool {
+        self.first_away.load(Ordering::SeqCst)
     }
 }
 
@@ -76,6 +82,60 @@ fn a_build_left_running_shows_the_last_model_until_it_lands() {
     assert_eq!(
         cache.shown_ready(&view, part).unwrap().model().bodies.len(),
         2
+    );
+}
+
+#[test]
+fn asking_again_on_the_same_view_checks_the_kept_builds_once() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part);
+    queue.run();
+    let _ = cache.shown_ready(&view, part);
+    let built = cache.checks();
+    for _ in 0..20 {
+        let _ = cache.shown_ready(&view, part);
+    }
+    assert_eq!(
+        cache.checks(),
+        built,
+        "a built model is checked once per view"
+    );
+
+    f.cube(part, 3.0, 3);
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part);
+    assert!(cache.building(part));
+    let running = cache.checks();
+    for _ in 0..20 {
+        let _ = cache.shown_ready(&view, part);
+    }
+    assert_eq!(
+        cache.checks(),
+        running,
+        "a running build is checked once per view until it lands"
+    );
+}
+
+#[test]
+fn a_view_of_another_project_lets_go_of_the_answers_given_on_the_last() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    queue.first_away.store(true, Ordering::SeqCst);
+    queue.panics.store(true, Ordering::SeqCst);
+    let view = f.view();
+    let _ = cache.shown_ready(&view, part);
+    assert!(cache.first_building(part));
+    queue.run();
+    let _ = cache.shown_ready(&view, part);
+    cache.retain(&Fixture::new().view());
+    assert_eq!(
+        Arc::strong_count(&view),
+        1,
+        "the answer on a part whose only build failed keeps its project's view alive"
     );
 }
 
