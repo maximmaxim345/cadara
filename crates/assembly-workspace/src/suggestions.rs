@@ -107,15 +107,19 @@ impl AssemblyWorkspace {
             Message::Row(RowMessage::ToggleGround(id)),
         );
         let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
-        let in_place = if Self::in_place_blocker(cx, id).is_none() {
-            tile(
-                "Edit in place",
-                Icon::Sketch,
-                Message::Row(RowMessage::EditInPlace(id)),
-            )
-        } else {
-            greyed("Edit in place", Icon::Sketch)
-        };
+        let in_place = Self::in_place_blocker(cx, id).map_or_else(
+            || {
+                tile(
+                    "Edit in place",
+                    Icon::Sketch,
+                    Message::Row(RowMessage::EditInPlace(id)),
+                )
+            },
+            |reason| Suggestion {
+                reason: Some(reason),
+                ..greyed("Edit in place", Icon::Sketch)
+            },
+        );
         let (label, icon) = if hidden {
             ("Show", Icon::Eye)
         } else {
@@ -163,6 +167,7 @@ fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
         label: label.to_owned(),
         icon,
         message: None,
+        reason: None,
     }
 }
 
@@ -171,5 +176,6 @@ fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
         label: label.to_owned(),
         icon,
         message: Some(message),
+        reason: None,
     }
 }

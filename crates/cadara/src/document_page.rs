@@ -244,12 +244,11 @@ impl App {
                 tiles: bar
                     .suggestions
                     .into_iter()
-                    .map(|suggestion| {
-                        (
-                            suggestion.icon,
-                            suggestion.label,
-                            suggestion.message.map(Message::Workspace),
-                        )
+                    .map(|suggestion| icara::Tile {
+                        icon: suggestion.icon,
+                        label: suggestion.label,
+                        message: suggestion.message.map(Message::Workspace),
+                        reason: suggestion.reason,
                     })
                     .collect(),
                 more,
