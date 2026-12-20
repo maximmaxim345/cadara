@@ -1,5 +1,6 @@
 mod common;
 use common::shown;
+use model_mesh::snap::SnapKind;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     OwnedShape, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -1026,6 +1027,25 @@ fn an_edge_field_clicks_on_the_model_before_the_draft() {
 
 /// Clicks each of `points` on the demo box seen from above with the Measure tool.
 fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::ModelingViewportState {
+    let at: Vec<iced::Point> = points.iter().map(|&p| screen_point(p)).collect();
+    measure_clicks_at(&demo_box(), &at)
+}
+
+/// Where `point` lies in the window through [`test_camera`].
+fn screen_point(point: Vec3) -> iced::Point {
+    let bounds = test_bounds();
+    let ndc = test_camera().view_projection_matrix().project_point3(point);
+    iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * bounds.width,
+        (1.0 - ndc.y) / 2.0 * bounds.height,
+    )
+}
+
+/// Clicks each of the window points `points` on `built` seen from above with the Measure tool.
+fn measure_clicks_at(
+    built: &BuiltModel,
+    points: &[iced::Point],
+) -> modeling_workspace::viewport::state::ModelingViewportState {
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
     use viewport::{ProjectState, ViewportEvent};
@@ -1043,7 +1063,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
     let project_state = ProjectState::Valid(tracked, 1);
 
-    let mesh = std::sync::Arc::new(rich_mesh(&demo_box()));
+    let mesh = std::sync::Arc::new(rich_mesh(built));
     let bounds = test_bounds();
     let camera = test_camera();
     let mut state = ModelingViewportState {
@@ -1059,12 +1079,7 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
         .into(),
         ..ModelingViewportState::default()
     };
-    for point in points {
-        let ndc = camera.view_projection_matrix().project_point3(*point);
-        let at = iced::Point::new(
-            (ndc.x + 1.0) / 2.0 * bounds.width,
-            (1.0 - ndc.y) / 2.0 * bounds.height,
-        );
+    for &at in points {
         for event in [
             iced::mouse::Event::CursorMoved { position: at },
             iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
@@ -1087,6 +1102,47 @@ fn measure_clicks(points: &[Vec3]) -> modeling_workspace::viewport::state::Model
         }
     }
     state
+}
+
+/// The window point `px` pixels from `from` toward `toward`, both world points.
+fn screen_step(from: Vec3, toward: Vec3, px: f32) -> iced::Point {
+    let (a, b) = (screen_point(from), screen_point(toward));
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx.hypot(dy);
+    iced::Point::new(a.x + dx / length * px, a.y + dy / length * px)
+}
+
+/// The one snap Measure picked.
+fn measured_point(
+    state: &modeling_workspace::viewport::state::ModelingViewportState,
+) -> modeling_workspace::viewport::state::SnapPick {
+    let [snap] = &state.view.picked_snaps[..] else {
+        panic!(
+            "one snap, got {:?} and the picks {:?}",
+            state.view.picked_snaps, state.view.selected
+        );
+    };
+    snap.clone()
+}
+
+#[test]
+fn measure_takes_a_corner_within_16_px_on_a_narrow_face() {
+    let corner = Vec3::new(1.0, 0.1, 0.3);
+    let built = box_data(1.0, 0.1, 0.3).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let at = screen_step(corner, Vec3::new(0.95, 0.05, 0.3), 8.0);
+    let snap = measured_point(&measure_clicks_at(&built, &[at]));
+    assert!(matches!(snap.point.kind, SnapKind::EdgeEnd(_)), "{snap:?}");
+    assert!(snap.point.at.distance(corner) < 1e-4, "{snap:?}");
+}
+
+#[test]
+fn measure_takes_a_circle_center_within_16_px_on_its_face() {
+    let center = Vec3::new(0.0, 0.0, 1.0);
+    let at = screen_step(center, Vec3::new(0.3, 0.2, 1.0), 10.0);
+    let snap = measured_point(&measure_clicks_at(&cylinder(), &[at]));
+    assert_eq!(snap.point.kind, SnapKind::CircleCenter, "{snap:?}");
+    assert!(snap.point.at.distance(center) < 1e-4, "{snap:?}");
 }
 
 #[test]

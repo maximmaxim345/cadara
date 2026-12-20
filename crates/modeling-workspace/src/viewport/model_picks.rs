@@ -458,9 +458,9 @@ fn rims(
 }
 
 /// The snap of the picked edge nearest the cursor, as `near` measures it,
-/// or the center of the picked face. `under` is the face under the cursor
-/// and `view` the direction the cursor looks along. The ends of curved edges
-/// stay out, so a click near them measures the edge.
+/// or the end or circle center of the picked face's edges nearest it. `under`
+/// is the face under the cursor and `view` the direction the cursor looks
+/// along. The ends of curved edges stay out, so a click near them measures the edge.
 fn snap_of(
     mesh: &RichMesh,
     hit: &super::picking::PickHit,
@@ -494,12 +494,9 @@ fn snap_of(
         .faces
         .iter()
         .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-    let snaps = face_snaps(mesh, face);
-    snaps
-        .iter()
-        .find(|s| s.point.kind == SnapKind::FaceCenter)
-        .cloned()
-        .or_else(|| nearest(snaps))
+    let mut snaps = face_snaps(mesh, face);
+    snaps.retain(|s| matches!(s.point.kind, SnapKind::EdgeEnd(_) | SnapKind::CircleCenter));
+    nearest(snaps)
 }
 
 pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
