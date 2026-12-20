@@ -258,6 +258,49 @@ struct Inject<'a, Message> {
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 }
 
+impl<Message> Inject<'_, Message> {
+    /// Hands `event` to the overlays first (a floating list, a menu), as the runtime does, and
+    /// returns the cursor the widgets below them see: none while it rests on an overlay.
+    #[allow(clippy::too_many_arguments)]
+    fn replay_overlay(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &iced::Rectangle,
+    ) -> iced::advanced::mouse::Cursor {
+        let Some(overlay) = self.content.as_widget_mut().overlay(
+            tree,
+            layout,
+            renderer,
+            viewport,
+            iced::Vector::ZERO,
+        ) else {
+            return cursor;
+        };
+        let mut overlay = iced::advanced::overlay::Nested::new(overlay);
+        let node = overlay.layout(renderer, layout.bounds().size());
+        let at = iced::advanced::Layout::new(&node);
+        overlay.update(event, at, cursor, renderer, clipboard, shell);
+        let over = cursor.position().is_some_and(|position| {
+            overlay.mouse_interaction(
+                at,
+                iced::advanced::mouse::Cursor::Available(position),
+                renderer,
+            ) != iced::advanced::mouse::Interaction::None
+        });
+        if over {
+            iced::advanced::mouse::Cursor::Unavailable
+        } else {
+            cursor
+        }
+    }
+}
+
 impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for Inject<'_, Message> {
     fn tag(&self) -> iced::advanced::widget::tree::Tag {
         self.content.as_widget().tag()
@@ -349,7 +392,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
             // previous synthetic one's) must not swallow the replay.
             let mut messages = Vec::new();
             let mut local = iced::advanced::Shell::new(&mut messages);
-            self.content.as_widget_mut().update(
+            let base_cursor = self.replay_overlay(
                 tree,
                 synthetic,
                 layout,
@@ -359,6 +402,18 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
                 &mut local,
                 viewport,
             );
+            if !local.is_event_captured() {
+                self.content.as_widget_mut().update(
+                    tree,
+                    synthetic,
+                    layout,
+                    base_cursor,
+                    renderer,
+                    clipboard,
+                    &mut local,
+                    viewport,
+                );
+            }
             let status = local.event_status();
             for message in self.listeners.iter().filter_map(|l| l(synthetic, status)) {
                 local.publish(message);
