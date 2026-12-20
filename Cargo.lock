@@ -521,7 +521,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shots",
- "sketch-solver",
  "storage",
  "thiserror 2.0.21",
  "tracing-subscriber",
