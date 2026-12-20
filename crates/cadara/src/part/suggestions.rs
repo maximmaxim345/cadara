@@ -1012,7 +1012,7 @@ fn capitalized(text: &str) -> String {
 
 /// The name of an armed sketch tool, as its button or variant reads.
 fn tool_name(tool: SketchTool) -> &'static str {
-    crate::part::draw_tools::FAMILIES
+    crate::ui::draw_variants::FAMILIES
         .iter()
         .flat_map(|family| family.iter())
         .find(|variant| variant.tool == tool)

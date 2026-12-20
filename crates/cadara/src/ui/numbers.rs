@@ -69,3 +69,10 @@ pub fn shown_text(units: Units, unit: Unit, shown: f64) -> String {
 pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
     shown_text(units, unit, value / units.factor(unit))
 }
+
+/// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
+#[must_use]
+pub fn starts_number(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
+}

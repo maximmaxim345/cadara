@@ -1,8 +1,9 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::kinds::Kind;
 use crate::ui::library::name_order;
-use crate::workspaces::{Kind, PART};
+use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
@@ -158,7 +159,7 @@ impl App {
                     .unwrap_or(PART);
                 (kind.icon(), document.name().into_owned())
             }
-            Item::Part(data) => (PART.icon(), crate::assembly::inline_host(view, *data)?.1),
+            Item::Part(data) => (PART.icon(), crate::documents::inline_host(view, *data)?.1),
         };
         let refusal = self.landing().and_then(|(_, source)| source.err());
         Some(icara::explorer::drag_ghost(
@@ -274,7 +275,7 @@ impl App {
             E::OwnDocument(part) => {
                 let host = self
                     .project_view_of(&path)
-                    .and_then(|view| crate::assembly::inline_host(view, part));
+                    .and_then(|view| crate::documents::inline_host(view, part));
                 if let Some((host, _)) = host {
                     self.move_to_own_document(&path, host, part, None);
                 }
@@ -319,7 +320,7 @@ impl App {
                         .unwrap_or_default(),
                     Item::Part(data) => self
                         .project_view_of(&path)
-                        .and_then(|v| crate::assembly::inline_host(v, *data))
+                        .and_then(|v| crate::documents::inline_host(v, *data))
                         .map_or_default(|(_, name)| name),
                 };
                 return self.start_draft(Draft::Rename { item, name });
@@ -397,7 +398,7 @@ impl App {
             Item::Part(data) => {
                 let host = self
                     .project_view_of(&path)
-                    .and_then(|v| crate::assembly::inline_host(v, *data));
+                    .and_then(|v| crate::documents::inline_host(v, *data));
                 if let Some((host, _)) = host {
                     self.rename_inline_part(&path, host, *data, name, None);
                 }
@@ -560,7 +561,7 @@ impl App {
         self.preview_guards.forget(path, part);
         let host = self
             .project_view_of(path)
-            .and_then(|view| crate::assembly::inline_host(view, part));
+            .and_then(|view| crate::documents::inline_host(view, part));
         let Some((host, _)) = host else {
             return;
         };
@@ -640,7 +641,7 @@ impl App {
         let current = view
             .open_document(document)
             .and_then(|d| d.path().map(DocPath::parent));
-        let root = format!("{} (top level)", crate::home::project_name(path));
+        let root = format!("{} (top level)", crate::ui::library::project_name(path));
         std::iter::once((root, FolderPath::Root))
             .chain(view.folders().into_iter().map(|f| {
                 let folder = FolderPath::Path(f);
@@ -665,13 +666,13 @@ impl App {
                     [user] => format!("Delete {name}? {user} uses it."),
                     users => format!(
                         "Delete {name}? {} use it.",
-                        crate::assembly::and_list(users)
+                        crate::documents::and_list(users)
                     ),
                 }
             }
             Item::Part(part) => {
-                let (host, _) = crate::assembly::inline_host(view, *part)?;
-                crate::assembly::delete_part_question(view, host, *part)
+                let (host, _) = crate::documents::inline_host(view, *part)?;
+                crate::documents::delete_part_question(view, host, *part)
             }
             Item::Folder(folder) => {
                 let inside: Vec<project::DocumentId> = view
@@ -692,7 +693,7 @@ impl App {
                     [user] => format!("{question} {user} uses documents in it."),
                     users => format!(
                         "{question} {} use documents in it.",
-                        crate::assembly::and_list(users)
+                        crate::documents::and_list(users)
                     ),
                 }
             }
@@ -759,7 +760,7 @@ impl App {
             .into_iter()
             .map(|(id, t)| (id, storage::layout::epoch_secs(t)))
             .collect();
-        let name = crate::home::project_name(path);
+        let name = crate::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let side = icara::panel(

@@ -71,7 +71,7 @@ impl PartWorkspace {
                 cx.shared.sketch_slice,
                 |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
             ));
-            let key = crate::keys::primary_name();
+            let key = crate::modifiers::primary_name();
             body = body.push(icara::tooltip(
                 icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
                     Message::Sketch(SketchMessage::Snap(snap))

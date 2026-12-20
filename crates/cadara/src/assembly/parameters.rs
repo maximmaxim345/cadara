@@ -3,16 +3,16 @@
 use crate::assembly::boundary::Message;
 use crate::assembly::dialogs::{Number, UNITS};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::documents::{parameter_units, reading_parts};
 use crate::parameters::{ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
-use modeling_module::number::Unit;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
-use project::{DataId, ProjectView};
+use project::DataId;
 use uuid::Uuid;
 
 /// Per-tab state of the Parameters panel and of typing names into dialog numbers.
@@ -498,40 +498,4 @@ impl AssemblyWorkspace {
             Message::Params,
         ))
     }
-}
-
-/// The inline parts of `assembly` whose steps or parameters read its parameter `name`.
-fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<DataId> {
-    assembly
-        .parts()
-        .iter()
-        .map(|p| p.data)
-        .filter(|data| {
-            view.open_data_by_id::<ModelingModule>(*data)
-                .is_some_and(|part| {
-                    let own = part.persistent.parameters();
-                    let draft = part.session_data.draft.as_ref().map(|d| &d.item);
-                    own.iter().all(|p| p.name != name)
-                        && (own.readers(name).len() > 1
-                            || !part.persistent.parameter_uses(name, draft).is_empty())
-                })
-        })
-        .collect()
-}
-
-/// The units of the numbers of `assembly` and of its inline parts that read its parameter `name`.
-pub fn parameter_units(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec<Unit> {
-    let mut units = assembly.parameter_units(name);
-    for data in reading_parts(view, assembly, name) {
-        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
-            continue;
-        };
-        let draft = part.session_data.draft.as_ref().map(|d| &d.item);
-        for unit in part.persistent.parameter_units(name, draft) {
-            if !units.contains(&unit) {
-                units.push(unit);
-            }
-        }
-    }
-    units
 }

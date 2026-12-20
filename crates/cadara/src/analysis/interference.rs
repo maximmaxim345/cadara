@@ -123,10 +123,10 @@ fn start(model: &SharedModel, chosen: &[Uuid], kept: &mut Kept) -> Arc<Check> {
         let running = Running;
         // Closing the panel, the tab or the document drops the check, which ends the thread after its pair.
         let check = Arc::downgrade(&check);
-        crate::builds::spawner().spawn(Box::new(move || {
+        crate::background::spawner().spawn(Box::new(move || {
             let _running = running;
             while check.upgrade().is_some_and(|check| check.step()) {
-                crate::builds::wake();
+                crate::background::wake();
             }
         }));
     }

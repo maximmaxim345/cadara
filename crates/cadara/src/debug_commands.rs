@@ -3,12 +3,12 @@
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
+use crate::kinds::Kind;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
-use crate::workspaces::Kind;
 use crate::{App, Message};
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::appearance::RenderStatus;

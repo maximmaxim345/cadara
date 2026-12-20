@@ -1,13 +1,11 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
+use crate::kinds::WorkspaceState;
+use crate::modifiers::primary_held;
 use crate::project_io::FileMessage;
 use crate::tool_search::ToolSearchMessage;
-use crate::workspaces::WorkspaceState;
 use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
-
-/// The notice of an Esc that leaves a changed draft open.
-pub const KEEPS_CHANGES: &str = "Press Cancel to discard the changes";
 
 impl App {
     /// Esc: drops a row dragged from Projects, closes the gallery, the switcher or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
@@ -77,34 +75,6 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
         }
         _ => crate::layout::layout_event(event),
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn on_mac() -> bool {
-    crate::web::on_mac()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-const fn on_mac() -> bool {
-    cfg!(target_os = "macos")
-}
-
-/// The key shortcuts hold where other systems hold Ctrl: Cmd on a Mac, also in a browser.
-#[allow(
-    clippy::missing_const_for_fn,
-    reason = "the web build asks the browser at run time"
-)]
-pub fn primary_name() -> &'static str {
-    if on_mac() {
-        "Cmd"
-    } else {
-        "Ctrl"
-    }
-}
-
-/// Whether the key shortcuts hold is down: Ctrl, or Cmd on a Mac, also in a browser.
-pub fn primary_held(modifiers: Modifiers) -> bool {
-    modifiers.command() || modifiers.control() || (on_mac() && modifiers.logo())
 }
 
 /// The shell's message bound to a key press.

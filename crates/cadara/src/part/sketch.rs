@@ -385,7 +385,7 @@ impl PartWorkspace {
             .key(key)
         };
         let mut draw = vec![
-            crate::toolbar::select_tool(
+            crate::box_select::select_tool(
                 active_tool == SketchTool::Select,
                 Some(Message::Select),
                 Some(Message::Analysis(

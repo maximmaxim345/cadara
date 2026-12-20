@@ -938,7 +938,7 @@ pub fn tree_key(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<TreeKey> {
     use iced::keyboard::{key::Named, Key};
-    if crate::keys::primary_held(modifiers) || modifiers.alt() || modifiers.shift() {
+    if crate::modifiers::primary_held(modifiers) || modifiers.alt() || modifiers.shift() {
         return None;
     }
     Some(match key.as_ref() {

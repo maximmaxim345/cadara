@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod analysis;
 mod assembly;
+mod background;
 mod box_select;
 mod build_notice;
 mod builds;
@@ -16,6 +17,8 @@ mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
 mod document_page;
+mod documents;
+pub mod example;
 mod explorer;
 pub mod export;
 mod gallery;
@@ -25,7 +28,9 @@ pub mod harness;
 mod history;
 mod home;
 mod keys;
+pub mod kinds;
 mod layout;
+mod modifiers;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]
@@ -44,6 +49,7 @@ mod title;
 mod tool_search;
 mod toolbar;
 pub mod ui;
+mod undo;
 mod value_box;
 mod view_frame;
 #[cfg(target_arch = "wasm32")]
@@ -156,7 +162,7 @@ enum Message {
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
     ColumnResized(iced::Size),
-    Workspace(workspaces::WorkspaceMessage),
+    Workspace(kinds::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
     OpenMenu(tabs::ShellMenu, iced::Point),
@@ -240,7 +246,7 @@ impl App {
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
         let root = storage::layout::projects_root();
-        let example = ui::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
+        let example = crate::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
             log::error!("adding the example project failed: {e}");
             None
         });
@@ -567,7 +573,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         run_app();
-        builds::exit();
+        background::exit();
     }
 }
 

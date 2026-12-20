@@ -5,6 +5,7 @@ use crate::assembly::boundary::KeptDraft;
 use crate::assembly::dialogs::Number;
 use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::documents::{instance_name, source_name};
 use crate::history::Cancelled;
 use workspace::Read;
 
@@ -596,71 +597,6 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| crate::history::rename_name(changes, cx.data))
-    }
-}
-
-/// The name of `source`: its document's, or the inline part's.
-pub fn source_name(view: &ProjectView, source: DataId) -> String {
-    let Some(document) = view.owner_of(source).and_then(|d| view.open_document(d)) else {
-        return "Missing part".into();
-    };
-    crate::assembly::inline_host(view, source)
-        .map_or_else(|| document.name().into_owned(), |(_, name)| name)
-}
-
-/// The name the instance `id` of `instances` shows: its own, else its
-/// source's, numbered past the source's first placement.
-pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> String {
-    let Some(instance) = instances.iter().find(|i| i.id == id) else {
-        return "Missing part".into();
-    };
-    if !instance.name.is_empty() {
-        return instance.name.clone();
-    }
-    let name = source_name(view, instance.source);
-    match instance.number {
-        0 | 1 => name,
-        n if name.ends_with(|c: char| c.is_ascii_digit()) => format!("{name} ({n})"),
-        n => format!("{name} {n}"),
-    }
-}
-
-/// `a`, `a and b`, `a, b and c`.
-pub fn and_list(names: &[String]) -> String {
-    match names {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.join(""),
-    }
-}
-
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
-pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
-    let name = crate::assembly::inline_host(view, part).map_or_else(String::new, |(_, n)| n);
-    let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
-        return format!("Delete {name}?");
-    };
-    let instances = host.persistent.instances();
-    let placed: Vec<Uuid> = instances
-        .iter()
-        .filter(|i| i.source == part)
-        .map(|i| i.id)
-        .collect();
-    let going: Vec<String> = placed
-        .iter()
-        .map(|id| instance_name(view, instances, *id))
-        .chain(
-            host.persistent
-                .joints()
-                .iter()
-                .filter(|j| placed.iter().any(|id| j.uses(*id)))
-                .map(|j| j.name.clone()),
-        )
-        .collect();
-    if going.is_empty() {
-        format!("Delete {name}?")
-    } else {
-        let verb = if going.len() == 1 { "goes" } else { "go" };
-        format!("Delete {name}? {} {verb} with it.", and_list(&going))
     }
 }
 

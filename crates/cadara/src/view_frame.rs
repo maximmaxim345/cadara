@@ -12,6 +12,12 @@ use workspace::DialogPlace;
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
 
+/// Gap between floating buttons and the window edges.
+pub const FLOAT_MARGIN: f32 = 12.0;
+
+/// Gap between the suggestion bar and the bottom of the viewport.
+pub const SUGGESTION_BAR_GAP: f32 = 16.0;
+
 /// Height of the view buttons under the view cube, with their gap.
 const VIEW_CONTROLS: f32 = 40.0;
 
@@ -180,7 +186,7 @@ fn shown_place(layout: &workspace::Layout) -> DialogPlace {
             width,
             collapsed: true,
         } => DialogPlace::Float {
-            at: iced::Point::new(0.0, (layout.top - crate::layout::FLOAT_MARGIN).max(0.0)),
+            at: iced::Point::new(0.0, (layout.top - FLOAT_MARGIN).max(0.0)),
             width,
         },
         place => place,
@@ -363,10 +369,7 @@ fn safe_strips(view: iced::Rectangle, safe: iced::Padding) -> Vec<iced::Rectangl
 
 /// The viewport margin the suggestion bar keeps free at the bottom, beside the dialog while `dialog` shows.
 pub const fn suggestion_bar_space(layout: &workspace::Layout, dialog: bool) -> f32 {
-    2.0f32.mul_add(
-        crate::document_page::SUGGESTION_BAR_GAP,
-        layout.bar_size(dialog).height,
-    )
+    2.0f32.mul_add(SUGGESTION_BAR_GAP, layout.bar_size(dialog).height)
 }
 
 /// The viewport margin at the bottom with room for the suggestion bar over a margin of `bottom`.
@@ -396,7 +399,7 @@ pub fn suggestion_bar_place(
     layout: &workspace::Layout,
     dialog: bool,
 ) -> iced::Rectangle {
-    let gap = crate::document_page::SUGGESTION_BAR_GAP;
+    let gap = SUGGESTION_BAR_GAP;
     let iced::Size { width, height } = layout.bar;
     let top = size.height - gap - height;
     let mut left = gap;

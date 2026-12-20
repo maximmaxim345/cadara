@@ -94,7 +94,7 @@ fn compute(source: Shape) -> Arc<OnceLock<Option<BodyProperties>>> {
         let _ = slot.set(BodyProperties::of(&source));
     };
     #[cfg(not(target_arch = "wasm32"))]
-    crate::builds::spawner().spawn(Box::new(work));
+    crate::background::spawner().spawn(Box::new(work));
     #[cfg(target_arch = "wasm32")]
     work();
     properties

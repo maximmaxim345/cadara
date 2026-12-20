@@ -1,6 +1,7 @@
 //! The window's size class and whether the shell builds its widgets at
 //! touch density.
 
+use crate::view_frame::FLOAT_MARGIN;
 use crate::{App, Message};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_SIZE};
 
@@ -53,8 +54,6 @@ impl SizeClass {
     }
 }
 
-/// Gap between floating buttons and the window edges.
-pub const FLOAT_MARGIN: f32 = 12.0;
 /// Most width of the floating `Finish` button with its gap.
 pub const FINISH_WIDTH: f32 = 90.0;
 /// Gap between the tool strip and the suggestion bar under it.

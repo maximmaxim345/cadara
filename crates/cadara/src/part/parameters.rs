@@ -340,7 +340,7 @@ impl PartWorkspace {
         let outer = host
             .as_ref()
             .map(|(assembly, table)| crate::parameters::Outer {
-                heading: format!("From {}", crate::assembly::source_name(cx.view, *assembly)),
+                heading: format!("From {}", crate::documents::source_name(cx.view, *assembly)),
                 rows: table
                     .iter()
                     .map(|parameter| {
@@ -355,7 +355,7 @@ impl PartWorkspace {
                             .view
                             .open_data_by_id::<AssemblyModule>(*assembly)
                             .map_or_else(Vec::new, |data| {
-                                crate::assembly::parameter_units(
+                                crate::documents::parameter_units(
                                     cx.view,
                                     data.persistent,
                                     &parameter.name,

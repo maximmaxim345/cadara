@@ -1,6 +1,6 @@
 //! The example project a fresh library starts with.
 
-use cadara_lib::ui::example::{add_to_fresh, PROJECT, PROJECT_LOG};
+use cadara_lib::example::{add_to_fresh, PROJECT, PROJECT_LOG};
 use cadara_lib::ui::library::{scan, Listing};
 use model_cache::ModelCache;
 use project::ProjectSource;

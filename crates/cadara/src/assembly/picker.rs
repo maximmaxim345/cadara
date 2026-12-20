@@ -4,7 +4,7 @@
 
 use crate::assembly::boundary::{Message, PickerMessage};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::workspaces::Kind;
+use crate::kinds::Kind;
 use workspace::Read;
 
 use assembly_module::assembly::{Instance, InstanceTarget};
@@ -33,7 +33,7 @@ pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(),
     };
     assembly_module::references::insertable(view, host, source).map_err(|e| match e {
         SourceError::Loop => format!("{} already uses this assembly", owner_name()),
-        SourceError::NotInsertable => crate::assembly::inline_host(view, source).map_or_else(
+        SourceError::NotInsertable => crate::documents::inline_host(view, source).map_or_else(
             || "Only parts and assemblies can be placed".into(),
             |(_, part)| format!("{part} belongs to {}", owner_name()),
         ),
@@ -184,7 +184,7 @@ impl AssemblyWorkspace {
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
-        let project = crate::home::project_name(cx.path);
+        let project = crate::ui::library::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
         let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);

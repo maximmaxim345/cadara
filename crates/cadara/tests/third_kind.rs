@@ -6,7 +6,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
-use cadara_lib::workspaces::{Kind, KindWorkspace, WorkspaceMessage};
+use cadara_lib::kinds::{Kind, KindWorkspace, WorkspaceMessage};
 use model_cache::{KindBuild, ModelCache, Remote, Replica, Shown, Soon};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::transfer::{Reader, Writer};
@@ -381,7 +381,7 @@ impl KindWorkspace for PostWorkspace {
     }
 
     fn shared(
-        _kinds: &cadara_lib::workspaces::Kinds,
+        _kinds: &cadara_lib::kinds::Kinds,
         _library: &cadara_lib::ui::library::LibraryState,
         _guards: &cadara_lib::ui::recovery::PreviewGuards,
     ) -> PostShared {

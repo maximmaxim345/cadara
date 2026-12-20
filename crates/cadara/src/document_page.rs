@@ -1,9 +1,11 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::layout::{Gallery, Page, SheetMessage, SizeClass, FLOAT_MARGIN, STRIP_GAP};
+use crate::kinds::WorkspaceMessage;
+use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
-use crate::workspaces::WorkspaceMessage;
+use crate::view_frame::FLOAT_MARGIN;
+use crate::view_frame::SUGGESTION_BAR_GAP;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
 use icara::shield;
@@ -23,8 +25,6 @@ const CHIP_GAP: f32 = 6.0;
 
 /// Gap between the suggestion bar and the row of floating buttons under it.
 const FLOATING_GAP: f32 = 8.0;
-/// Gap between the suggestion bar and the bottom of the viewport.
-pub const SUGGESTION_BAR_GAP: f32 = 16.0;
 
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.

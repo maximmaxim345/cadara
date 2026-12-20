@@ -10,8 +10,8 @@
 //! [`ShellHarness`] holds the shell itself for its own state like touch
 //! density.
 
+use crate::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 use crate::layout::{Page, SizeClass};
-use crate::workspaces::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -34,7 +34,7 @@ const SETTLE_FRAMES: usize = 8;
 pub struct Kinds {
     pub registry: ModuleRegistry,
     pub builds: model_cache::Kinds,
-    pub workspaces: crate::workspaces::Kinds,
+    pub workspaces: crate::kinds::Kinds,
 }
 
 impl Default for Kinds {
@@ -62,7 +62,7 @@ pub struct WorkspaceHarness {
     root: PathBuf,
     path: PathBuf,
     reg: ModuleRegistry,
-    workspaces: crate::workspaces::Kinds,
+    workspaces: crate::kinds::Kinds,
     project: Project,
     view: Arc<ProjectView>,
     document: DocumentId,
@@ -769,7 +769,7 @@ impl WorkspaceHarness {
 
     /// The page the workspace shows on the viewport: its annotations, its dialog where the
     /// layout floats it, then its overlays.
-    fn page(&self) -> iced::Element<'_, crate::workspaces::WorkspaceMessage> {
+    fn page(&self) -> iced::Element<'_, crate::kinds::WorkspaceMessage> {
         let panels = self.workspace.panels(self.show());
         let mut layers = panels.annotations;
         if let Some(dialog) = panels.dialog {
@@ -821,7 +821,7 @@ impl WorkspaceHarness {
             iced::Event::Mouse(_) if ignored => self.event(event, cursor),
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
-                let primary = crate::keys::primary_held(*modifiers);
+                let primary = crate::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {
                     messages.push(message);
                 } else if *key == Key::Named(Named::Escape) {
@@ -840,14 +840,14 @@ impl WorkspaceHarness {
     }
 
     /// Sends the workspace `message`, then runs what its task asks at once.
-    fn update(&mut self, message: crate::workspaces::WorkspaceMessage) {
+    fn update(&mut self, message: crate::kinds::WorkspaceMessage) {
         let task = self.with_workspace(|workspace, lend| workspace.update(lend, message));
         self.refresh();
         self.run(task);
     }
 
     /// Runs the messages and widget operations of `task` that are ready without waiting.
-    fn run(&mut self, task: iced::Task<crate::workspaces::WorkspaceMessage>) {
+    fn run(&mut self, task: iced::Task<crate::kinds::WorkspaceMessage>) {
         use iced::futures::{FutureExt, StreamExt};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;

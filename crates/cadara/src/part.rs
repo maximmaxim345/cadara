@@ -291,7 +291,7 @@ pub struct PartSession {
     /// Every constraint glyph shows, kept in the library state for all documents.
     pub show_constraints: bool,
     /// The variant each Draw button runs, kept in the library state for all documents.
-    pub draw_variants: crate::part::draw_tools::DrawVariants,
+    pub draw_variants: crate::ui::draw_variants::DrawVariants,
     /// The side count of the next polygon drawn, kept in the library state for all documents.
     pub polygon_sides: Option<u32>,
     /// Sketches cut away the model in front of their plane, for this session.

@@ -1,7 +1,8 @@
 //! Recent documents dropdown in the Projects header.
 
-use crate::home::{project_name, HomeMessage, HEADER_PADDING, HEADER_SPACING};
+use crate::home::{HomeMessage, HEADER_PADDING, HEADER_SPACING};
 use crate::search::SEARCH_WIDTH;
+use crate::ui::library::project_name;
 use crate::{App, Message};
 
 /// Width of the dropdown.
@@ -34,7 +35,7 @@ impl App {
                 return view.open_document(document).map(|d| d.name().into_owned());
             };
             let owner = view.open_document(view.owner_of(data)?)?;
-            return Some(match crate::assembly::inline_host(view, data) {
+            return Some(match crate::documents::inline_host(view, data) {
                 Some((_, name)) => format!("{name} in {}", owner.name()),
                 None => owner.name().into_owned(),
             });

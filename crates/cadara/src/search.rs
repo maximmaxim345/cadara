@@ -1,7 +1,8 @@
 //! Header search of the Projects tab: projects, folders and documents
 //! across every collection, or within the page's collection or project.
 
-use crate::home::{project_name, HomeMessage, HomeView, HEADER_PADDING};
+use crate::home::{HomeMessage, HomeView, HEADER_PADDING};
+use crate::ui::library::project_name;
 use crate::ui::library::{self, ProjectCard};
 use crate::{App, Message};
 
@@ -272,7 +273,7 @@ impl App {
         let dropdown = icara::results_dropdown(groups, "Nothing found");
         let page = self.page();
         if page.class == crate::layout::SizeClass::Phone {
-            let margin = crate::layout::FLOAT_MARGIN;
+            let margin = crate::view_frame::FLOAT_MARGIN;
             return Some(
                 iced::widget::container(icara::shield(dropdown))
                     .width(iced::Length::Fill)

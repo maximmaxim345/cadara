@@ -174,7 +174,7 @@ impl PartWorkspace {
                 ToolFit::Complete { .. } => icara::Fit::Complete,
             })
         };
-        let select = crate::toolbar::select_tool(
+        let select = crate::box_select::select_tool(
             no_draft && !self.analysis.armed(),
             no_draft.then_some(Message::Select),
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),

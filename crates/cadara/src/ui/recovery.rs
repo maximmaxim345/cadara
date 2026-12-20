@@ -2,7 +2,7 @@
 //! kept across quitting and closing tabs until Accept (Finish for a sketch)
 //! or Cancel ends them.
 
-use crate::workspaces::Kinds;
+use crate::kinds::Kinds;
 use std::path::Path;
 use storage::recovery::KeptDraft;
 

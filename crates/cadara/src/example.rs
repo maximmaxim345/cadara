@@ -7,7 +7,7 @@ use storage::files;
 pub const PROJECT: &str = "Examples";
 
 /// The example project's log, an articulated desk lamp modeled and assembled in the app.
-pub const PROJECT_LOG: &[u8] = include_bytes!("../../assets/example-project.log");
+pub const PROJECT_LOG: &[u8] = include_bytes!("../assets/example-project.log");
 
 #[derive(Debug, thiserror::Error)]
 pub enum AddExampleError {

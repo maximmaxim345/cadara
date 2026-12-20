@@ -7,7 +7,7 @@ use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
-use crate::keys::KEEPS_CHANGES;
+use crate::history::KEEPS_CHANGES;
 use crate::ui::recovery::PREVIEW_HELD;
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -762,7 +762,7 @@ impl AssemblyWorkspace {
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
-                crate::toolbar::select_tool(
+                crate::box_select::select_tool(
                     free && self.picker.is_none() && !self.analysis.armed(),
                     free.then_some(Message::Select),
                     free.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
@@ -1154,7 +1154,7 @@ impl AssemblyWorkspace {
     }
 }
 
-impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
+impl crate::kinds::KindWorkspace for AssemblyWorkspace {
     type Module = AssemblyModule;
     const LABEL: &'static str = "Assembly";
     const DETAIL: &'static str = "Parts placed and joined together";
@@ -1165,7 +1165,7 @@ impl crate::workspaces::KindWorkspace for AssemblyWorkspace {
     }
 
     fn shared(
-        kinds: &crate::workspaces::Kinds,
+        kinds: &crate::kinds::Kinds,
         library: &crate::ui::library::LibraryState,
         guards: &crate::ui::recovery::PreviewGuards,
     ) -> Shared {
@@ -1255,7 +1255,7 @@ impl Workspace for AssemblyWorkspace {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
         use iced::keyboard::{key::Named, Key};
-        let primary = crate::keys::primary_held(modifiers);
+        let primary = crate::modifiers::primary_held(modifiers);
         let plain = !primary && !modifiers.alt() && !modifiers.shift();
         if let Some(message) = crate::analysis::shortcut(key, modifiers) {
             return Some(Message::Analysis(message));
@@ -1272,7 +1272,7 @@ impl Workspace for AssemblyWorkspace {
             Key::Character(c)
                 if !primary
                     && !modifiers.alt()
-                    && crate::part::keys::starts_number(c)
+                    && crate::ui::numbers::starts_number(c)
                     && self.menu.is_none()
                     && self.export.is_none()
                     && self.typing_target(cx).is_some() =>

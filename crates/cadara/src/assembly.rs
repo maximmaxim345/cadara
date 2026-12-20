@@ -19,28 +19,11 @@ mod picker;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
-pub use document::{and_list, delete_part_question, instance_name, source_name};
-pub use parameters::parameter_units;
 pub use picker::placeable;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
-
-/// The assembly holding `data` as one of its own parts, and the part's name.
-pub fn inline_host(
-    view: &project::ProjectView,
-    data: project::DataId,
-) -> Option<(project::DataId, String)> {
-    let primary = view.open_document(view.owner_of(data)?)?.primary();
-    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(primary)?;
-    let part = assembly
-        .persistent
-        .parts()
-        .iter()
-        .find(|p| p.data == data)?;
-    Some((primary, part.name.clone()))
-}
 
 /// The Assembly workspace's context while it handles a message.
 pub type Cx<'a> = workspace::Context<'a, Shared>;
@@ -157,7 +140,7 @@ impl AssemblyWorkspace {
 #[derive(Debug, Default)]
 pub struct Shared {
     /// The app's kinds of document, which the Insert picker and the Parts panel show.
-    pub kinds: crate::workspaces::Kinds,
+    pub kinds: crate::kinds::Kinds,
     /// Parts panel collapsed to its heading.
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.

@@ -1,8 +1,9 @@
 //! Keys the part workspace takes and how Escape backs out of it.
 
 use crate::analysis::SectionEscape;
-use crate::keys::KEEPS_CHANGES;
+use crate::history::KEEPS_CHANGES;
 use crate::part::{Cx, Message, PartWorkspace};
+use crate::ui::numbers::starts_number;
 use workspace::Read;
 
 use crate::part::design_panel::StepMessage;
@@ -366,19 +367,13 @@ impl PartWorkspace {
     }
 }
 
-/// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
-pub fn starts_number(text: &str) -> bool {
-    let mut chars = text.chars();
-    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
-}
-
 /// The part's message bound to a key press no widget captured.
 pub fn shortcut(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
-    let primary = crate::keys::primary_held(modifiers);
+    let primary = crate::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),

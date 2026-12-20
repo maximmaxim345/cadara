@@ -173,7 +173,7 @@ impl PartWorkspace {
             Message::Select => {
                 let measured = self.analysis.measuring();
                 if !self.analysis.disarm(cx.viewport) {
-                    self.notify(crate::keys::KEEPS_CHANGES.into());
+                    self.notify(crate::history::KEEPS_CHANGES.into());
                 }
                 if measured {
                     self.release_fields(&cx.read());
@@ -329,7 +329,7 @@ impl PartWorkspace {
     }
 }
 
-impl crate::workspaces::KindWorkspace for PartWorkspace {
+impl crate::kinds::KindWorkspace for PartWorkspace {
     type Module = ModelingModule;
     const LABEL: &'static str = "Part";
     const DETAIL: &'static str = "One part, modeled step by step";
@@ -340,7 +340,7 @@ impl crate::workspaces::KindWorkspace for PartWorkspace {
     }
 
     fn shared(
-        _kinds: &crate::workspaces::Kinds,
+        _kinds: &crate::kinds::Kinds,
         library: &crate::ui::library::LibraryState,
         guards: &crate::ui::recovery::PreviewGuards,
     ) -> PartSession {

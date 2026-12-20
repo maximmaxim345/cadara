@@ -1,8 +1,9 @@
 //! The tool gallery: a search field over every toolbar group with every tool, behind `All tools` and the suggestion bar's `More`.
 
-use crate::layout::{Gallery, Page, FLOAT_MARGIN};
+use crate::kinds::WorkspaceMessage;
+use crate::layout::{Gallery, Page};
 use crate::tool_search::ToolSearchMessage;
-use crate::workspaces::WorkspaceMessage;
+use crate::view_frame::FLOAT_MARGIN;
 use crate::{App, Message};
 use icara::shield;
 use iced::advanced::widget::operation::{Operation, Outcome};

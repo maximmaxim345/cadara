@@ -3,10 +3,10 @@
 
 use crate::assembly::animation::{self, AnimationMessage};
 use crate::assembly::boundary::{Message, RowMessage};
-use crate::assembly::document::{and_list, delete_part_question};
 use crate::assembly::joints::SnapField;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::workspaces::Kind;
+use crate::documents::{and_list, delete_part_question};
+use crate::kinds::Kind;
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};

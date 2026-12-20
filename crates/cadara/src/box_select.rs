@@ -1,6 +1,7 @@
 //! The box a drag selects with, and the hold that starts one, drawn over the view.
 
 use icara::theme::{ACCENT, INK, SUCCESS};
+use icara::Tool;
 use iced::widget::canvas::{self, path::Arc, Frame, Geometry, LineDash, Path, Stroke};
 use iced::{mouse, Color, Point, Radians, Rectangle, Renderer, Size, Theme, Vector};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -178,4 +179,25 @@ fn dashed(color: Color, width: f32, segments: &'static [f32]) -> Stroke<'static>
 
 const fn faded(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
+}
+
+/// The `Select` button leading a workspace's first group, pressed while no tool is armed, its
+/// menu holding `Box select`, checked while the next drag draws a box.
+pub fn select_tool<M: Clone>(
+    idle: bool,
+    on_press: Option<M>,
+    box_select: Option<M>,
+    boxing: bool,
+) -> Tool<M> {
+    Tool::new(icara::Icon::Select, "Select", false, on_press.clone())
+        .pressed(idle)
+        .key("Esc")
+        .variants(vec![
+            icara::menu_item("Select", on_press)
+                .icon(icara::Icon::Select)
+                .checked(!boxing),
+            icara::menu_item("Box select", box_select)
+                .icon(icara::Icon::BoxSelect)
+                .checked(boxing),
+        ])
 }

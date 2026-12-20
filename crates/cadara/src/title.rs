@@ -162,8 +162,8 @@ impl App {
         let (left, top) = if page.small() {
             let top = if page.header() { page.top() } else { 0.0 };
             (
-                crate::layout::FLOAT_MARGIN,
-                top + crate::layout::FLOAT_MARGIN,
+                crate::view_frame::FLOAT_MARGIN,
+                top + crate::view_frame::FLOAT_MARGIN,
             )
         } else {
             (crate::COLUMN_MARGIN, crate::PANEL_TOP)

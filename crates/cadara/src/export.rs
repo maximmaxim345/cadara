@@ -151,7 +151,7 @@ fn placed(
         .filter(|o| !hidden.contains(&o.id))
         .filter_map(|occurrence| {
             let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::assembly::instance_name(view, instances, occurrence.id);
+            let name = crate::documents::instance_name(view, instances, occurrence.id);
             let product = source_product(view, name, source, &occurrence.source)?;
             let m = occurrence.placement.to_homogeneous();
             Some((

@@ -2,8 +2,8 @@
 //! or between frames in the browser from models its Web Worker builds,
 //! cached in memory and under `.library/thumbnails`.
 
+use crate::kinds::Kind;
 use crate::ui::thumbnail;
-use crate::workspaces::Kind;
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
 use iced::futures::channel::mpsc;
@@ -104,7 +104,7 @@ impl Job {
         let rendered = match unbuilt(&self.cache, &self.view, self.data) {
             Some(rendered) => rendered,
             None => loop {
-                let landed = crate::builds::landed();
+                let landed = crate::background::landed();
                 match self.cache.built_soon(&self.view, self.data) {
                     model_cache::Soon::Built(built) => break rendered(built),
                     model_cache::Soon::Failed => break Rendered::Failed,
@@ -137,7 +137,7 @@ fn worker() -> impl Stream<Item = Event> {
     let rendered = jobs
         .flat_map_unordered(RENDERS_AT_ONCE, |job| {
             let (done, result) = oneshot::channel();
-            crate::builds::spawn_kernel_work(move || {
+            crate::background::spawn_kernel_work(move || {
                 let _ = done.send(job.run());
             });
             result.into_stream()
