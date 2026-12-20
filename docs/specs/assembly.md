@@ -539,7 +539,9 @@ arrow drags. The cursor runs on, the part waits at the limit and moves
 again once the cursor comes back inside. Snapping applies inside the
 limits, and the limit itself is always reached, also when it is off the
 snap step. The label beside the cursor shows the held value and names the
-limit it reached ("Angle 110° (maximum)").
+limit it reached ("Angle 110° (maximum)"). The Joint dialog's Offset arrow
+shows no such label, its value box names the limit instead ("Offset 10 mm
+(maximum)").
 
 Drawing: while the Joint dialog is open, while a Joints row is hovered and
 while a part drag or a joint handle drag turns or slides the part, the
