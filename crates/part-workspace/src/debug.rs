@@ -625,6 +625,10 @@ impl PartWorkspace {
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
+                lines.push(format!(
+                    "debug dump parameters: selected={:?}",
+                    self.params.selected
+                ));
                 if Self::offset_text(cx).is_some() {
                     lines.push(format!("debug dump sketch offset: {:?}", self.offset_input));
                 }
