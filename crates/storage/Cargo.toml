@@ -55,3 +55,10 @@ model-io.workspace = true
 modules.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["Window"] }
+wasm-libc.workspace = true

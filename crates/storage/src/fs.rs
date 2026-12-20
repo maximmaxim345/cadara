@@ -16,6 +16,9 @@ pub use browser::{
     remove_dir_all, remove_file, rename, request_blob, take_blobs, take_changed, write_atomic,
     write_blob, write_guarded,
 };
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
+#[doc(hidden)]
+pub use browser::{swap_tab, OtherTab};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::{
     busy, create_dir, create_dir_all, exists, list, poll_writes, read, remove_dir_all, remove_file,

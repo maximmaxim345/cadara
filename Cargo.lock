@@ -4138,6 +4138,8 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "wasm-libc",
  "web-sys",
  "web-time",
  "zip",

@@ -103,6 +103,36 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::new());
 }
 
+/// The storage of another tab, which a test swaps in to act as two tabs in one page.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub struct OtherTab(State);
+
+#[cfg(debug_assertions)]
+impl OtherTab {
+    /// A tab that has not loaded storage yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(State::new())
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Default for OtherTab {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Makes `other` the tab storage calls act for, keeping the current one in its place.
+///
+/// Swap only while no write is in flight: a write lands in the tab current when it finishes.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn swap_tab(other: &mut OtherTab) {
+    STATE.with_borrow_mut(|state| std::mem::swap(state, &mut other.0));
+}
+
 fn describe(error: &JsValue) -> String {
     error
         .dyn_ref::<js_sys::Error>()

@@ -1,5 +1,6 @@
 //! Writing a project that loading upgraded from an older module version keeps its old log
 //! once, and two writers of one project folder keep each other's edits.
+#![cfg(not(target_arch = "wasm32"))]
 
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
