@@ -408,13 +408,16 @@ Converting:
 Dimension tool (constraint first): D with S empty arms Dimension. Picks follow
 section 3 rules, except that completion happens at placement: after the first
 complete input the ruler attaches to the cursor (SolidWorks and Fusion
-placement). Clicking another valid entity instead upgrades it (line length
-becomes line to point distance), also when the sketch already defines the
-upgraded dimension (a horizontal line and the Y axis make 90°): placing that
-one adds it driven (`drag-constrain.md` section 6), never refused. Clicking
-empty canvas places it and opens the field (step 2). The tool stays armed
-with P empty after each placement, like Fusion's Sketch Dimension and SolidWorks' Smart Dimension, so the next pick
-starts the next dimension and a click on it commits the open field. Esc while
+placement), with its value and unit at the cursor, measured the way a value
+placed there measures. The value lets the placing click through. Clicking
+another valid entity instead upgrades it (line length becomes line to point
+distance), also when the sketch already defines the upgraded dimension (a
+horizontal line and the Y axis make 90°): placing that one adds it driven
+(`drag-constrain.md` section 6), never refused. Clicking empty canvas places
+it and opens the field (step 2). The tool stays armed with P empty after each
+placement, like Fusion's Sketch Dimension and SolidWorks' Smart Dimension, so
+the next pick starts the next dimension and a click on it commits the open
+field. Esc while
 a dimension waits for its placement or its value cancels that dimension and
 keeps Dimension armed, the next Esc disarms it. Another tool, D again or
 Finish end it too. A Dimension started from a complete S (rule 2: D, the

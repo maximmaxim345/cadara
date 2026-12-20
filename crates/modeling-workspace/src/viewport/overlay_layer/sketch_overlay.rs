@@ -479,15 +479,12 @@ fn dimension_strokes(
             .filter(|r| !sketch.has_equivalent(&r.constraint))
             .map(|r| (r, *placed, Stroke::Dimension))
     } else if armed {
-        ruler::dimension_for(sketch, &state.tools.constraint_picks).and_then(|r| {
-            match state.tools.sketch_cursor {
-                Some(at) => {
-                    ruler::Ruler::of(sketch, &ruler::placed_axis(sketch, &r.constraint, at))
-                        .map(|r| (r, Some(at), Stroke::Ruler))
-                }
-                None => Some((r, None, Stroke::Ruler)),
-            }
-        })
+        ruler::waiting(
+            sketch,
+            &state.tools.constraint_picks,
+            state.tools.sketch_cursor,
+        )
+        .map(|(r, at)| (r, at, Stroke::Ruler))
     } else {
         ruler::measure(sketch, &state.tools.sketch_selection).map(|r| (r, None, Stroke::Ruler))
     };
