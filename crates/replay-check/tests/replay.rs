@@ -16,6 +16,7 @@
 use assembly_module::AssemblyModule;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use render_setup::RenderSetupModule;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -248,8 +249,13 @@ fn replay(log: &[u8]) -> Replay {
                                 .expect("saved data serializes to JSON"),
                         ),
                     )
+                } else if let Some(setup) = view.open_data_by_id::<RenderSetupModule>(*data) {
+                    (
+                        replay.fields(&persistent, setup.persistent),
+                        replay.part(&user, Value::Null),
+                    )
                 } else {
-                    panic!("{name} is neither a part nor an assembly");
+                    panic!("{name} is neither a part, an assembly nor a render setup");
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -406,6 +412,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    named_views: "named-views",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

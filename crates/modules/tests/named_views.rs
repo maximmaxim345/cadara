@@ -555,7 +555,7 @@ fn a_section_shown_beside_its_copy_stays_a_section_of_its_own() {
 }
 
 #[test]
-fn every_baseline_opens_without_a_render_setup() {
+fn every_baseline_but_the_one_saved_with_views_opens_without_a_render_setup() {
     let reg = modules::registry();
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -570,12 +570,51 @@ fn every_baseline_opens_without_a_render_setup() {
         let unpacked = storage::files::unarchive_project(&std::fs::read(&path).unwrap()).unwrap();
         let project = Project::from_bytes(&unpacked.project_file, &reg).unwrap();
         let view = project.create_view(&reg).unwrap();
-        assert!(
-            view.data_ids()
-                .all(|id| view.module_of(id) != Some(RENDER_SETUP_MODULE)),
-            "{path:?}"
-        );
+        let setups = view
+            .data_ids()
+            .filter(|id| view.module_of(*id) == Some(RENDER_SETUP_MODULE))
+            .count();
+        let with_views = path.file_stem().is_some_and(|stem| stem == "named-views");
+        assert_eq!(setups, if with_views { 2 } else { 0 }, "{path:?}");
         opened += 1;
     }
     assert!(opened > 0, "no baseline found");
+}
+
+#[test]
+fn the_baseline_saved_with_views_holds_two_views_in_each_document() {
+    let reg = modules::registry();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../cadara/tests/data/baselines/named-views.cadara"
+    );
+    let unpacked = storage::files::unarchive_project(&std::fs::read(path).unwrap()).unwrap();
+    let project = Project::from_bytes(&unpacked.project_file, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut names: Vec<(String, Vec<String>)> = view
+        .documents()
+        .map(|document| {
+            (
+                document.name().into_owned(),
+                views(&view, document.id)
+                    .into_iter()
+                    .map(|v| v.name)
+                    .collect(),
+            )
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            (
+                "Untitled 1".to_owned(),
+                vec!["Iso".to_owned(), "Section".to_owned()]
+            ),
+            (
+                "Untitled 2".to_owned(),
+                vec!["Iso".to_owned(), "Cut".to_owned()]
+            ),
+        ]
+    );
 }

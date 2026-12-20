@@ -514,8 +514,10 @@ camera, eyes and sections.
 10. Recall is greyed in sketch mode.
 11. A view whose hidden part was deleted by a later step recalls without
     an error and hides the part again after Undo of that step.
-12. Every baseline project opens with no render setup data and behaves as
-    before.
+12. Every baseline project saved before named views opens with no render
+    setup data and behaves as before. The baseline `named-views`, a Part
+    and an Assembly with two views each, replays alike natively and on the
+    web (`crates/replay-check`).
 13. The test kind of plan step 9 saves and recalls a view through its own
     registration, with no change in `render-setup`.
 

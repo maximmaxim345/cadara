@@ -405,6 +405,8 @@ baselines!(
     "tester-b",
 );
 
+/// Every baseline saved as format version 1 is listed, the entries the prototype models. The
+/// baselines saved as version 2 replay in `crates/replay-check`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {
@@ -414,6 +416,10 @@ fn every_baseline_is_read() {
         .expect("the baselines are listed")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter(|p| {
+            project_log(&std::fs::read(p).expect("the baseline is readable"))
+                .starts_with(b"CADARA\x01\x00")
+        })
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
         .collect();
     files.sort();

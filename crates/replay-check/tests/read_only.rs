@@ -7,6 +7,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{BranchId, Project, ProjectView, UserId, UserStateAt};
+use render_setup::RenderSetupModule;
 use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -32,17 +33,19 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
             d.data().iter().all(|id| {
                 view.open_data_by_id::<ModelingModule>(*id).is_some()
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
+                    || view.open_data_by_id::<RenderSetupModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part or an assembly"
+        "every data is a part, an assembly or a render setup"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
         && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
+        && data_of::<RenderSetupModule>(a) == data_of::<RenderSetupModule>(b)
 }
 
 fn check(name: &str, archive: &[u8]) {
@@ -162,6 +165,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    named_views: "named-views",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

@@ -3684,6 +3684,7 @@ dependencies = [
  "module",
  "modules",
  "project",
+ "render-setup",
  "serde",
  "serde_json",
  "uuid",
