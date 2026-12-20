@@ -763,7 +763,9 @@ fn drafts_on_two_branches_are_kept_and_each_reopens_on_its_branch() {
     let mut reopened =
         deserialize_project(&std::fs::read(log_path(&p.dir)).unwrap(), &p.reg).unwrap();
     reopened.set_user(project::UserId::local(), None);
-    reopened.switch_branch(tall);
+    let open = reopened.open_branch_of_user(&p.reg).unwrap();
+    assert_eq!(open, tall);
+    reopened.switch_branch(open);
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), kept, &mut guards).unwrap();
     assert_eq!(reopened.current_branch(), tall);
