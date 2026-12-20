@@ -228,6 +228,30 @@ New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
 press outside while the name can't name it.
 
+## Listing without opening projects
+
+- A card shows what the project's folder keeps in `card.cache`
+  (`saved-format.md` section 1), read from the stored log, so the Projects
+  page lists 100 projects without replaying any of them. Autosave keeps it
+  after each write, and a listing keeps it for every project it had to read.
+- A project whose log changed since, by another window, another build or
+  an outside tool, is read again on the next listing, which writes the
+  file anew. A user sees that only as a slower listing, also when every
+  `card.cache` is deleted. Two windows on one projects root each keep the
+  cards of the logs they write, and a card one kept for a log the other
+  replaced since is read again.
+- A card that can't be written, on a full disk or a browser storage that
+  refuses it, shows no error: listings read that project's log each time.
+- A project this build can't open, such as one saved by a newer CADara,
+  keeps its card saying so: the file names the versions of the build that
+  read it, and none is written for a project that can't be opened.
+- A `card.cache` that came with a folder copied in from elsewhere, was
+  made by hand or is damaged is read again from the log, since it names
+  the log hashed with a key only this projects root keeps. Someone who
+  edits the files of the root can still write a card the log does not
+  match (`saved-format.md` section 1), and opening the project shows the
+  log.
+
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
