@@ -202,7 +202,11 @@ impl PartWorkspace {
         if let Some(id) = pill_clicked {
             placement = iced::Task::batch([placement, self.edit_dimension(cx, id)]);
         }
-        placement = iced::Task::batch([placement, self.open_double_tapped(cx)]);
+        placement = iced::Task::batch([
+            placement,
+            self.open_double_tapped(cx),
+            self.keep_dimension_keyboard(),
+        ]);
         self.select_picked_body(cx);
         self.hand_back_tool(cx, tool_done || constrained);
         let (slice, snap_off) = (cx.shared.sketch_slice, cx.shared.snap_off);
