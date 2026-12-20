@@ -186,8 +186,10 @@ Reorder drag:
 - The dragged row follows the cursor at 70% opacity. A 2 px `ACCENT` insertion
   line shows between rows at the drop target.
 - A drop target that would put the step before a step it depends on, or put a
-  dependant before it, shows the line in `DANGER` and the drop is a no-op with
-  the tooltip "Extrude 1 uses Sketch 1, it must stay after it".
+  dependant before it, shows the line in `DANGER` and the drop is a no-op. A
+  notice above the suggestion bar says why ("Extrude 1 uses Sketch 1, so it
+  must stay after it.") and goes away after its time like every notice
+  (`history::notice_time`). The rows stay where they are.
 - Dropping below the cursor is allowed, the step becomes rolled back.
 - Esc during a drag cancels it. One undo entry per successful drop.
 
