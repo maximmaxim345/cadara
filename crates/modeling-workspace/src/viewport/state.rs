@@ -364,6 +364,9 @@ pub struct Inbox {
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
     pub preview: Option<(Uuid, bool)>,
+    /// The step whose faces tint and whose sketch draws hovered, the one of the Design tree row
+    /// under the pointer or else the selected one, set by the application.
+    pub step_highlight: Option<Uuid>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.

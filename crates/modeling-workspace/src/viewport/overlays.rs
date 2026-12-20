@@ -90,6 +90,7 @@ impl Highlights {
     /// The highlights of `content`'s hover, selection and tool. While a sketch is edited the
     /// model only shows what the Project tool would project.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn of(content: &OverlayContent) -> Self {
         let state = &content.state;
         let mesh = &content.mesh;
@@ -185,7 +186,8 @@ impl Highlights {
         Self {
             selected_faces: spans(&is_selected),
             hovered_faces: spans(&|name, fingerprint| {
-                is_hovered(name, fingerprint) && !is_selected(name, fingerprint)
+                (is_hovered(name, fingerprint) || state.inbox.step_highlight == Some(name.step))
+                    && !is_selected(name, fingerprint)
             }),
             previewed_faces,
             preview_subtracts,

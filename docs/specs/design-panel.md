@@ -148,8 +148,15 @@ Mouse:
 - Press on the grip `⠿` or the arrow and drag: move the cursor. It snaps to the
   gaps between rows and moves live (model rebuilds while dragging). Release
   commits the position (session state, no undo entry, as today).
-- Hover a row: the step's output highlights in the viewport (faces in
-  `HOVER_FILL` tint, sketches thickened).
+- Hover a row: the step's output highlights in the viewport. The faces the
+  step made tint like a face under the pointer, a shown sketch draws its
+  curves and regions hovered. A selected row keeps its step highlighted
+  while the pointer rests on no other row. A selected face keeps its
+  selection tint, and while a dialog is open no row highlights. A row
+  whose step goes away or moves while the pointer rests on it (Delete,
+  Undo, Redo) stops highlighting until the pointer enters a row again. The
+  highlight only draws: it builds and meshes nothing and leaves the ray
+  traced picture as it is.
 
 Context menu (NEW `context_menu`), items in this order, disabled items shown
 greyed with no tooltip needed:

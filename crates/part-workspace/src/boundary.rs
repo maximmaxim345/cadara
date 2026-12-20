@@ -447,6 +447,10 @@ impl Workspace for PartWorkspace {
         self.menu.take().is_some() || self.analysis.close_section_menu()
     }
 
+    fn side_panels_hidden(&mut self) {
+        self.forget_hovered_rows();
+    }
+
     fn enter(&mut self, cx: &mut Cx<'_>) {
         if self.restore_pending {
             Self::restore_hidden(cx);
@@ -457,6 +461,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        self.forget_hovered_rows();
         self.end_typing(cx);
         Self::disarm_preview_guard(cx);
         Self::hover_named(&cx.read(), None);

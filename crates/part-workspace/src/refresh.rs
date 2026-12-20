@@ -252,6 +252,7 @@ impl PartWorkspace {
         Self::drop_hidden_measured(&cx.read());
         self.analysis.sync_measure(cx.viewport);
         self.sync_single_pick(&cx.read());
+        self.sync_step_highlight(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());

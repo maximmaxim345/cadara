@@ -85,6 +85,8 @@ pub struct WorkspaceHarness {
     ui: Ui,
     /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
     held: Option<Arc<HeldWork>>,
+    /// The page holds the side panels in the left column, once [`Self::show_side_panels`] asked.
+    side_panels: bool,
 }
 
 /// Work of the view's background outputs, held until the harness lands it.
@@ -314,6 +316,7 @@ impl WorkspaceHarness {
             layout,
             measured: None,
             held: None,
+            side_panels: false,
             ui: Ui {
                 cache: Some(iced_runtime::user_interface::Cache::default()),
                 renderer: Some(
@@ -772,6 +775,17 @@ impl WorkspaceHarness {
     fn page(&self) -> iced::Element<'_, workspace_kit::kinds::WorkspaceMessage> {
         let panels = self.workspace.panels(self.show());
         let mut layers = panels.annotations;
+        if let Some(column) = self.layout.column.filter(|_| self.side_panels) {
+            layers.push(
+                iced::widget::container(
+                    iced::widget::column(panels.side)
+                        .spacing(workspace_kit::view_frame::COLUMN_MARGIN)
+                        .width(column.width),
+                )
+                .padding(iced::Padding::ZERO.top(self.layout.top).left(column.left))
+                .into(),
+            );
+        }
         if let Some(dialog) = panels.dialog {
             let (at, width) = match self.layout.dialog {
                 workspace::DialogPlace::Float { at, width } => (at, width),
@@ -891,6 +905,13 @@ impl WorkspaceHarness {
         };
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+    }
+
+    /// Lays the side panels out in the left column of the page from now on, so the `ui_*`
+    /// input reaches their rows.
+    pub fn show_side_panels(&mut self) {
+        self.side_panels = true;
+        self.settle();
     }
 
     /// Makes every later mesh land a frame after its model, like a mesh made away from the drawing thread.

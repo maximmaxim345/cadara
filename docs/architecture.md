@@ -1025,7 +1025,8 @@ workspace gives the shell: viewport plugins, toolbar groups, the history
 group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
-ladder, enter and leave, the draft for the recovery file
+ladder, enter and leave, a word when the side panels went off screen
+(`side_panels_hidden`), the draft for the recovery file
 (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
