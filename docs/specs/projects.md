@@ -55,8 +55,10 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   above a `New project` button, which starts the New project flow below
   for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
-  description (2 lines, ellipsis), `in <Collection>` bottom right. Click opens
-  the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  description (2 lines, ellipsis), `in <Collection>` bottom right. The card
+  follows each change of the project at once: a document created, deleted,
+  restored by Undo, renamed or moved on the project page changes its count
+  and thumbnail on the way back home. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Remove from recents`, `Delete`. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
