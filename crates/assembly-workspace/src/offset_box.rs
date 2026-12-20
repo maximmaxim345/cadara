@@ -14,8 +14,8 @@ use workspace::Read;
 const OFFSET_BOX_FIELD: &str = "joint-offset-box";
 
 impl AssemblyWorkspace {
-    /// The box's center in the view and the offset it shows, while the offset arrow shows.
-    pub(crate) fn offset_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, f64)> {
+    /// The box's center in the view, the offset it shows and the limit a drag holds it at, while the offset arrow shows.
+    pub(crate) fn offset_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, f64, &'static str)> {
         let handles = self.offset_handle(cx)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let bounds = cx.viewport.bounds();
@@ -38,10 +38,18 @@ impl AssemblyWorkspace {
             .part_drag
             .as_ref()
             .filter(|d| d.handle == Some(JointHandle::Slide))
-            .filter(|d| matches!(d.motion, PartMotion::Joint { joint: j, .. } if j == joint))
-            .map(|d| d.offset);
-        let value = dragged.unwrap_or(offset);
-        let width = self.offset_value_box(value).width();
+            .and_then(|d| match d.motion {
+                PartMotion::Joint {
+                    joint: j,
+                    offset_range,
+                    ..
+                } if j == joint => Some((d.offset, super::drag::held_at(d.offset, offset_range))),
+                _ => None,
+            });
+        let (value, held) = dragged.unwrap_or((offset, ""));
+        // The side is chosen for the box without the limit, so it grows away from the tip
+        // rather than hopping to the other side when the drag reaches a limit.
+        let width = self.offset_value_box(value, "").width();
         let half = workspace_kit::value_box::half(width);
         let (low, high) =
             workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
@@ -56,17 +64,23 @@ impl AssemblyWorkspace {
                 Some(around.map_or((at, at), |(min, max)| (min.min(at), max.max(at))))
             });
         let avoided: Vec<_> = covers.iter().copied().chain(moved).collect();
-        let center = spots
-            .into_iter()
-            .find(|&at| workspace_kit::view_frame::is_clear(at, half, &avoided))
-            .unwrap_or_else(|| {
-                workspace_kit::view_frame::clear_spot(spots, half, &covers, low, high)
-            });
-        Some((center, value))
+        let side = spots
+            .iter()
+            .position(|&at| workspace_kit::view_frame::is_clear(at, half, &avoided));
+        let center = side.map_or_else(
+            || workspace_kit::view_frame::clear_spot(spots, half, &covers, low, high),
+            |side| {
+                let width = self.offset_value_box(value, held).width();
+                let range =
+                    workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
+                workspace_kit::value_box::beside_tip(tip, direction, width, range)[side]
+            },
+        );
+        Some((center, value, held))
     }
 
-    /// The box reading `value`, or the text typed into it.
-    fn offset_value_box(&self, value: f64) -> icara::ValueBox<'_, Message> {
+    /// The box reading `value` and the limit `held` names, or the text typed into it.
+    fn offset_value_box(&self, value: f64, held: &'static str) -> icara::ValueBox<'_, Message> {
         let unit = UNITS.suffix(Unit::Millimeter);
         if self.offset_box.is_some() {
             return icara::ValueBox::typing(
@@ -82,12 +96,14 @@ impl AssemblyWorkspace {
                 Message::Draft(DraftMessage::CancelOffsetBox),
             );
         }
+        // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
             Number::Offset.label(),
             workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
             unit,
             Message::Draft(DraftMessage::EditOffsetBox),
         )
+        .note(held)
     }
 
     /// The box beside the tip of the offset arrow, while the arrow shows.
@@ -95,9 +111,9 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let (center, value) = self.offset_box_at(cx)?;
+        let (center, value, held) = self.offset_box_at(cx)?;
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset);
-        let value_box = self.offset_value_box(value).ready(ready);
+        let value_box = self.offset_value_box(value, held).ready(ready);
         let width = value_box.width();
         Some(workspace_kit::value_box::placed(center, width, value_box))
     }

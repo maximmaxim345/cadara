@@ -110,3 +110,38 @@ fn a_drag_of_the_offset_arrow_replaces_refused_text_in_the_offset_field() {
     );
     assembly.ui_release();
 }
+
+#[test]
+fn the_offset_box_names_the_limit_the_arrow_is_held_at() {
+    let mut assembly = slider();
+    assembly.msg("jlimit:minimum_offset");
+    assembly.msg("jlimit:maximum_offset");
+    assembly.msg("value:maximum_offset=5");
+    assembly.key("Tab");
+    let grab = numbers_after(
+        &dump_line(&assembly, "debug dump offset arrow:"),
+        "grab=Some((",
+    );
+    #[allow(clippy::cast_possible_truncation)]
+    let grab = Point::new(grab[0] as f32, grab[1] as f32);
+
+    assembly.ui_press(grab);
+    let mut shown = Vec::new();
+    for to in [grab.y - 300.0, grab.y + 300.0] {
+        assembly.ui_move(Point::new(grab.x, (grab.y + to) / 2.0));
+        assembly.ui_move(Point::new(grab.x, to));
+        let notes = ["mm (maximum)", "mm (minimum)"]
+            .into_iter()
+            .filter(|text| assembly.ui_text(text).is_some())
+            .collect::<Vec<_>>();
+        let boxed = numbers_after(&dump_line(&assembly, "debug dump offset box:"), "), ")[0];
+        shown.push((notes, boxed));
+    }
+    assembly.ui_release();
+
+    shown.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(
+        shown,
+        [(vec!["mm (minimum)"], 0.0), (vec!["mm (maximum)"], 5.0)]
+    );
+}

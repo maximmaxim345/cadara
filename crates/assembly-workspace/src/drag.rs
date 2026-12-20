@@ -57,7 +57,7 @@ fn range(limits: Limits, off: bool) -> [f64; 2] {
     clippy::float_cmp,
     reason = "a drag held at a limit takes the limit itself"
 )]
-fn held_at(value: f64, [low, high]: [f64; 2]) -> &'static str {
+pub fn held_at(value: f64, [low, high]: [f64; 2]) -> &'static str {
     if value == high {
         " (maximum)"
     } else if value == low {
