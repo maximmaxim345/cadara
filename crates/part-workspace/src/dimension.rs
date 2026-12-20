@@ -624,6 +624,33 @@ impl PartWorkspace {
         }
     }
 
+    /// The boxes on the sketch plane the panels and the dimension values of the active sketch cover, as the view draws them.
+    pub(crate) fn covered_with_values(cx: &ViewCx<'_>) -> Vec<(Point2D, Point2D)> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return vec![];
+        };
+        let Some(frame) = &state.view.last_sketch_frame else {
+            return vec![];
+        };
+        let bounds = cx.viewport.bounds();
+        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
+        let mut covered = dimension_layout::covered_on_plane(
+            &state.view.camera,
+            frame,
+            &state.inbox.panel_covers,
+            bounds,
+        );
+        if let Some((_, sketch)) = Self::active_sketch(cx) {
+            covered.extend(dimension_layout::value_boxes(
+                &Self::dimension_layout(cx, &sketch),
+                world_per_px,
+                &state.inbox.dimension_widths,
+                dimension_layout::pill_height_px(state.inbox.touch_density),
+            ));
+        }
+        covered
+    }
+
     /// Screen position of a dimension value placed at `placed`, or at its free default spot.
     pub(crate) fn dimension_anchor(
         cx: &ViewCx<'_>,
@@ -635,12 +662,6 @@ impl PartWorkspace {
         let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
         let placed = placed.or_else(|| {
-            let covered = dimension_layout::covered_on_plane(
-                &state.view.camera,
-                &frame,
-                &state.inbox.panel_covers,
-                bounds,
-            );
             dimension_layout::ruler_spot(
                 ruler,
                 world_per_px,
@@ -648,7 +669,7 @@ impl PartWorkspace {
                     .inbox
                     .ruler_pill
                     .unwrap_or(dimension_layout::DEFAULT_RULER_PILL),
-                &covered,
+                &Self::covered_with_values(cx),
             )
         });
         let (_, label) = ruler.layout(placed, ruler::OFFSET_PX * world_per_px);

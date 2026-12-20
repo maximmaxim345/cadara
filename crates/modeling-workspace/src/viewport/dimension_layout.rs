@@ -286,6 +286,30 @@ pub fn ruler_spot(
     }
 }
 
+/// The boxes the values of `placed` cover, their pills `widths` wide (else a default) and `pill_height_px` high.
+#[must_use]
+pub fn value_boxes(
+    placed: &[Placed],
+    world_per_px: f64,
+    widths: &[(Uuid, f64)],
+    pill_height_px: f64,
+) -> Vec<(Point2D, Point2D)> {
+    placed
+        .iter()
+        .map(|placed| {
+            let at = placed
+                .at
+                .unwrap_or_else(|| placed.ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
+            let width = widths
+                .iter()
+                .find(|(id, _)| *id == placed.id)
+                .map_or(DEFAULT_PILL_PX, |(_, w)| *w);
+            let pill = Rect::pill_sized(at, world_per_px, width, pill_height_px / 2.0);
+            (pill.min, pill.max)
+        })
+        .collect()
+}
+
 /// How high value pills are in pixels, under touch density when `touch`.
 #[must_use]
 pub const fn pill_height_px(touch: bool) -> f64 {

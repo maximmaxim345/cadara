@@ -415,6 +415,22 @@ fn dimension_segments(
     (stroke, segments)
 }
 
+/// The `covered` boxes followed by the boxes the dimension `values` cover.
+fn with_values(
+    covered: &[(Point2D, Point2D)],
+    values: &[dimension_layout::Placed],
+    world_per_px: f64,
+    state: &ModelingViewportState,
+) -> Vec<(Point2D, Point2D)> {
+    let boxes = dimension_layout::value_boxes(
+        values,
+        world_per_px,
+        &state.inbox.dimension_widths,
+        dimension_layout::pill_height_px(state.inbox.touch_density),
+    );
+    covered.iter().copied().chain(boxes).collect()
+}
+
 /// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler, and live sizes.
 fn dimension_strokes(
     active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
@@ -423,34 +439,37 @@ fn dimension_strokes(
     covered: &[(Point2D, Point2D)],
 ) -> Vec<(Stroke, Vec<Segment>)> {
     let sketch = &active.sketch;
-    let mut out: Vec<(Stroke, Vec<Segment>)> = dimension_layout::layout(
+    let pill_height = dimension_layout::pill_height_px(state.inbox.touch_density);
+    let values = dimension_layout::layout(
         sketch,
         &state.tools.drag_preview,
         &state.tools.drag_radii,
         f64::from(world_per_px),
         &state.inbox.dimension_widths,
-        dimension_layout::pill_height_px(state.inbox.touch_density),
+        pill_height,
         state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
         &state.tools.dimension_spots,
-    )
-    .into_iter()
-    .map(|placed| {
-        dimension_segments(
-            active,
-            &placed.ruler,
-            placed.at,
-            if state.tools.show_free {
-                Stroke::Faded
-            } else if sketch.is_driven(placed.id) {
-                Stroke::Ruler
-            } else {
-                Stroke::Dimension
-            },
-            world_per_px,
-        )
-    })
-    .collect();
+    );
+    let covered = &with_values(covered, &values, f64::from(world_per_px), state);
+    let mut out: Vec<(Stroke, Vec<Segment>)> = values
+        .into_iter()
+        .map(|placed| {
+            dimension_segments(
+                active,
+                &placed.ruler,
+                placed.at,
+                if state.tools.show_free {
+                    Stroke::Faded
+                } else if sketch.is_driven(placed.id) {
+                    Stroke::Ruler
+                } else {
+                    Stroke::Dimension
+                },
+                world_per_px,
+            )
+        })
+        .collect();
     let armed = matches!(
         state.tools.last_tool,
         SketchTool::Constrain(ConstraintKind::Dimension)
@@ -502,7 +521,7 @@ fn dimension_strokes(
     let spots = dimension_layout::ruler_spots(
         &rulers,
         f64::from(world_per_px),
-        dimension_layout::pill_height_px(state.inbox.touch_density),
+        pill_height,
         covered,
         state.tools.tool_state.size_side,
     );
