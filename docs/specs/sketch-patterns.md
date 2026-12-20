@@ -247,7 +247,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   of a polygon the pattern copies removes them all. The field and the
   plate's tooltip name it once ("Polygon 1"), so a hexagon alone reads
   "Polygon 1" and a hexagon with a line "2 selected". A side that is the
-  Mirror line stays out. An Offset still takes the chain of sides clicked
+  Mirror line or a Linear direction stays out, picked before or after the
+  polygon, and goes back in once another line takes its place. An Offset still takes the chain of sides clicked
   (`docs/specs/sketch-offset.md`).
 - A click inside a closed region of the sketch, away from its curves, also
   near the origin or an axis, picks the region while `Curves` is active

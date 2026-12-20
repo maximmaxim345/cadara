@@ -453,6 +453,10 @@ impl PartWorkspace {
         };
         let mut edit = before.clone();
         change(&mut edit);
+        if let Some((_, sketch)) = Self::active_sketch(&cx.read()) {
+            edit.pattern
+                .keep_polygons_whole(&sketch, &before.pattern.kind);
+        }
         if edit.pattern != before.pattern {
             Self::write_pattern(cx, edit);
         } else if edit != before {
@@ -1552,7 +1556,8 @@ fn taken_pick(
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,
             SketchPick::Entity(target),
         ) if matches!(sketch.entity(target), Some(SketchEntity::Line { .. })) => {
-            if pattern.sources.contains(&target) {
+            // A polygon's side leaves the copy, since the polygon goes into Curves whole.
+            if pattern.sources.contains(&target) && pattern.copy_set(sketch, target).len() < 2 {
                 return Err(Some(format!(
                     "{} can't also be in Curves. Remove it from Curves first.",
                     field.label()

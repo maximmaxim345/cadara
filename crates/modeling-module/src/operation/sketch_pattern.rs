@@ -436,6 +436,34 @@ impl SketchPattern {
         }
     }
 
+    /// After its references changed from those of `before`, lets the pattern copy each polygon it copied whole as a whole again, leaving out a side that is now one of its references and taking back a side that no longer is.
+    pub fn keep_polygons_whole(&mut self, sketch: &Sketch, before: &PatternKind) {
+        let earlier = before.references();
+        if matches!(self.kind, PatternKind::Offset { .. }) || self.kind.references() == earlier {
+            return;
+        }
+        for (polygon, _) in &sketch.polygons {
+            let curves = sketch.polygon_curves(*polygon);
+            let held = |c: &Uuid| self.sources.contains(c);
+            if !curves.iter().any(held) || !curves.iter().filter(|c| !earlier.contains(c)).all(held)
+            {
+                continue;
+            }
+            let whole: Vec<Uuid> = curves
+                .iter()
+                .copied()
+                .filter(|c| self.can_copy(sketch, *c))
+                .collect();
+            let at = self
+                .sources
+                .iter()
+                .position(|s| curves.contains(s))
+                .unwrap_or(self.sources.len());
+            self.sources.retain(|s| !curves.contains(s));
+            self.sources.splice(at..at, whole);
+        }
+    }
+
     /// The curves bounding a region with `boundary` that the pattern may copy, each once, a drawn curve on a projected one standing for it.
     #[must_use]
     pub fn region_curves(

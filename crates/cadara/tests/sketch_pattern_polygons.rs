@@ -672,3 +672,133 @@ fn a_dimension_on_the_copy_of_a_hexagon_centered_on_a_copy_sizes_it() {
         misplaced(&sketch, &[])
     );
 }
+
+/// The curves and the references of the pattern the open sketch holds once the dialog is
+/// accepted, each named by the polygon part it is.
+fn accepted_pattern(mut part: WorkspaceHarness) -> (Vec<String>, Vec<String>) {
+    part.msg("accept");
+    let sketch = sketch(&part);
+    assert_eq!(sketch.patterns.len(), 1, "{}", patterns(&part));
+    let pattern = &sketch.patterns[0].1;
+    let part_of = |id: &Uuid| {
+        sketch
+            .polygon_of(*id)
+            .map_or_else(|| format!("{id}"), |(_, part)| format!("{part:?}"))
+    };
+    (
+        pattern.sources.iter().map(part_of).collect(),
+        pattern.kind.references().iter().map(part_of).collect(),
+    )
+}
+
+/// The hexagon mirrored about its own side at `line`, the side picked before the hexagon.
+fn line_first(line: (f64, f64)) -> (Vec<String>, Vec<String>) {
+    let mut part = hexagon();
+    part.msg("spattern:mirror");
+    part.msg("spfield:line");
+    part.click_sketch(line.0, line.1);
+    part.msg("spfield:curves");
+    part.click_sketch(INSIDE.0, INSIDE.1);
+    accepted_pattern(part)
+}
+
+/// Drags a box from `from` to `to` in sketch millimeters.
+fn box_select(part: &mut WorkspaceHarness, from: (f64, f64), to: (f64, f64)) {
+    let from = part.sketch_on_screen(from.0, from.1);
+    let to = part.sketch_on_screen(to.0, to.1);
+    part.msg("boxselect");
+    part.move_to(from);
+    part.press();
+    for step in 1..=6u8 {
+        part.wait(30);
+        part.move_to(from + (to - from) * (f32::from(step) / 6.0));
+    }
+    part.wait(30);
+    part.release();
+}
+
+#[test]
+fn a_side_of_the_picked_hexagon_becomes_the_mirror_line_like_in_the_other_order() {
+    let want = line_first(SIDE);
+    assert_eq!(want.0.len(), 6, "five sides and the circle");
+
+    let mut clicked = hexagon();
+    clicked.msg("spattern:mirror");
+    clicked.click_sketch(INSIDE.0, INSIDE.1);
+    clicked.click_sketch(SIDE.0, SIDE.1);
+    assert_eq!(clicked.notice(), None);
+
+    let mut boxed = hexagon();
+    boxed.msg("spattern:mirror");
+    box_select(&mut boxed, (5.0, -5.0), (35.0, 25.0));
+    boxed.click_sketch(SIDE.0, SIDE.1);
+    assert_eq!(boxed.notice(), None);
+
+    let mut selected = hexagon();
+    selected.click_sketch(LAST_SIDE.0, LAST_SIDE.1);
+    selected.msg("spattern:mirror");
+    selected.wait(600);
+    selected.click_sketch(SIDE.0, SIDE.1);
+    assert_eq!(selected.notice(), None);
+
+    for (how, part) in [
+        ("click", clicked),
+        ("box", boxed),
+        ("selected first", selected),
+    ] {
+        assert_eq!(accepted_pattern(part), want, "{how}");
+    }
+}
+
+#[test]
+fn a_side_of_the_picked_hexagon_becomes_a_linear_direction_like_in_the_other_order() {
+    let mut first = hexagon();
+    first.msg("spattern:linear");
+    first.msg("spfield:direction");
+    first.click_sketch(SIDE.0, SIDE.1);
+    first.msg("spsecond");
+    first.msg("spfield:direction2");
+    first.click_sketch(LAST_SIDE.0, LAST_SIDE.1);
+    first.msg("spfield:curves");
+    first.click_sketch(INSIDE.0, INSIDE.1);
+    let want = accepted_pattern(first);
+    assert_eq!(want.0.len(), 5, "four sides and the circle");
+
+    let mut part = hexagon();
+    part.msg("spattern:linear");
+    part.click_sketch(INSIDE.0, INSIDE.1);
+    part.msg("spfield:direction");
+    part.click_sketch(SIDE.0, SIDE.1);
+    part.msg("spsecond");
+    part.msg("spfield:direction2");
+    part.click_sketch(LAST_SIDE.0, LAST_SIDE.1);
+    assert_eq!(part.notice(), None);
+    assert_eq!(accepted_pattern(part), want);
+}
+
+#[test]
+fn a_side_no_longer_the_mirror_line_goes_back_into_the_copy() {
+    let mut part = hexagon();
+    part.msg("spattern:mirror");
+    part.msg("spfield:line");
+    part.click_sketch(SIDE.0, SIDE.1);
+    part.msg("spfield:curves");
+    part.click_sketch(INSIDE.0, INSIDE.1);
+    part.msg("spattern:linear");
+    assert!(
+        patterns(&part).contains("sources=7 "),
+        "a Linear pattern without a direction copies all six sides: {}",
+        patterns(&part)
+    );
+    part.msg("spattern:mirror");
+    assert!(
+        patterns(&part).contains("sources=6 "),
+        "{}",
+        patterns(&part)
+    );
+
+    part.msg("spfield:line");
+    part.click_sketch(LAST_SIDE.0, LAST_SIDE.1);
+    assert_eq!(part.notice(), None);
+    assert_eq!(accepted_pattern(part), line_first(LAST_SIDE));
+}
