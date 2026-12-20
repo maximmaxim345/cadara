@@ -223,7 +223,7 @@ pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
 pub use references::DataReferences;
 pub use replica::{ReadChangesError, ViewChanges};
-pub use saved::{FromBytesError, ToBytesError};
+pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
 pub use tracked::TrackedDataView;

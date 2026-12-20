@@ -529,6 +529,16 @@ impl ModuleRegistry {
         Ok(())
     }
 
+    /// Raises the registered version of `module` by one, as a version step with no change to its
+    /// args would, so files saved before load as upgraded. Debug builds only, for tests and the
+    /// debug driver.
+    #[cfg(debug_assertions)]
+    pub fn pretend_newer_version(&mut self, module: ModuleId) {
+        if let Some(entry) = self.0.get_mut(&module) {
+            entry.version += 1;
+        }
+    }
+
     /// Whether every module of a saved body is registered at the version it was saved in.
     pub(crate) fn is_current(&self, modules: &ModuleVersions) -> bool {
         modules

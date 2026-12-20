@@ -79,6 +79,17 @@ impl Project {
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
     /// and damaged files.
     pub fn from_bytes(bytes: &[u8], reg: &ModuleRegistry) -> Result<Self, FromBytesError> {
+        Self::load(bytes, reg).map(|loaded| loaded.project)
+    }
+
+    /// Loads a project like [`Project::from_bytes`], telling whether it was upgraded from an
+    /// older format or module version, which builds before that version step can no longer
+    /// read once it is saved again.
+    ///
+    /// # Errors
+    /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
+    /// and damaged files.
+    pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
         let (version, json) = format::decode_with_version(bytes)?;
         let current = version == format::FORMAT_VERSION && {
             let header: Header = serde_json::from_slice(&json)?;
@@ -95,14 +106,25 @@ impl Project {
             migration::upgrade_args(&mut body, &header.modules, reg);
             with_registry(reg, || serde_json::from_value(body))?
         };
-        Ok(Self {
-            branch: body.branch,
-            lamport_clock: body.lamport_clock,
-            log: body.log,
-            uuid: body.uuid,
-            ..Self::default()
+        Ok(Loaded {
+            project: Self {
+                branch: body.branch,
+                lamport_clock: body.lamport_clock,
+                log: body.log,
+                uuid: body.uuid,
+                ..Self::default()
+            },
+            upgraded: !current,
         })
     }
+}
+
+/// A project read by [`Project::load`].
+#[derive(Debug)]
+pub struct Loaded {
+    pub project: Project,
+    /// The file was saved at an older format or module version and upgraded while loading.
+    pub upgraded: bool,
 }
 
 /// Runs `f` with `reg` reachable by the deserializers of type-erased module data.
