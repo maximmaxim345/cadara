@@ -46,6 +46,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
+| `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -76,6 +77,7 @@ flowchart TD
     cadara --> storage
     cadara --> scene
     cadara --> modules
+    cadara --> render-setup
     cadara --> assembly-module
     cadara --> modeling-module
     cadara --> icara
@@ -143,6 +145,7 @@ flowchart TD
     modules --> model-cache
     modules --> assembly-module
     modules --> modeling-module
+    modules --> render-setup
     modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
@@ -158,16 +161,20 @@ flowchart TD
     model-mesh --> modeling-module
     model-mesh --> occara
     assembly-module --> modeling-module
+    assembly-module --> render-setup
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
     modeling-module --> project
+    modeling-module --> render-setup
     modeling-module --> module
     modeling-module --> occara
     modeling-module --> sketch-solver
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
+    render-setup --> project
+    render-setup --> module
     project --> module
     occara -. build .-> opencascade-sys
 ```
@@ -561,9 +568,13 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
-and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
-`modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
+Two modules make documents: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
+and `AssemblyModule` (`crates/assembly-module/src/lib.rs`). Two hold data
+beside them: the branch list of `project` (`crates/project/src/branches.rs`)
+and the render setup of a document (`RenderSetupModule`,
+`crates/render-setup/src/lib.rs`), both at ids fixed by their purpose
+(`crates/project/src/fixed.rs`).
+`modules::registry` (`crates/modules/src/lib.rs`) registers them, and the
 app, its web worker and the tests that need both modules call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. What each keeps where:
@@ -581,6 +592,22 @@ the registry from its caller. What each keeps where:
   (`AssemblySession`, `session.rs`).
 - `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
   `AssemblyShared` are empty with `()` args.
+
+**The render setup.** `RenderSetup` (`crates/render-setup/src/data.rs`)
+holds the named views of one document in its persistent data, created by
+`EnsureData` in an entry of its own scope on the first saved view, while
+each view change is a transaction on it written into the tab's scope, so
+the tab's Undo takes it (`render_setup::plan_save`, `plan_change`). A view
+stores the camera, the free area it was saved in and a `KindView`: JSON the
+module of the document's primary data writes and recalls through its
+`ViewKind` (`crates/modeling-module/src/view_state.rs`,
+`crates/assembly-module/src/view_state.rs`), so `render-setup` names no
+kind. A recall is user state only. The model cache never reads the render
+setup, so a view change builds nothing. `FieldWrites` names a view's
+content and name as fields, and a delete competes with both. The data keeps
+what a deleted view held, so a choice in the review can bring it back.
+`kind_view` reads the views ever saved from the project's log, so what a
+recall copied into the user's data is stored as what it copies.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
