@@ -393,7 +393,8 @@ Collaboration needs: the walk solves any sketch whose stored positions break
 its constraints, shows a failed solve as a conflict in the step status, and
 the next local edit commits the solved positions as today. Every replica
 must solve the same input to the same result, so the solver has to be
-deterministic across native and wasm. No format change.
+deterministic across native and wasm, which one math library gives
+(section 13). No format change.
 
 ## 9. Library state
 
@@ -459,7 +460,9 @@ promise covers more than the bytes:
   saved input in every later version and on every platform, each floating
   point number within 1e-6 of its size (within 1e-6 below a size of 1) and
   everything else exactly, so a solver change that moves the
-  geometry of a saved project comes with a migration or is refused.
+  geometry of a saved project comes with a migration or is refused. From
+  modeling version 2 `apply` stores what it settled on in the change and
+  replays that (section 13), so only changes written before solve again.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -654,6 +657,61 @@ only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
 (two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
 real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
+
+## 13. Settled sketch positions
+
+Replay gives the same bits on every platform (plan decision 18). Two
+changes run the sketch solver when they apply (section 11, Solver
+results): `SetExpression` when it settles a plain expression of a sketch
+without projections, and `DeleteParameter` with a value for every such
+sketch. From modeling version 2 they store what the solve settled on, and
+replay applies that without running the solver.
+
+    Before  {"SetExpression":{"step_id":"S1","input":{"Dimension":"D1"},
+             "expression":{"text":"30","units":{"length":"Millimeter","angle":"Degree"}}}}
+    After   {"SetExpression":{"step_id":"S1","input":{"Dimension":"D1"},
+             "expression":{"text":"30","units":{"length":"Millimeter","angle":"Degree"}},
+             "settled":{"points":[["P1",-74.76258087236481,47.20669937133685]],"radii":[["C1",6.0]]}}}
+
+    Before  {"DeleteParameter":{"name":"w","value":"(30)"}}
+    After   {"DeleteParameter":{"name":"w","value":"(30)",
+             "settled":[{"step":"S1","points":[["P1",-74.76258087236481,47.20669937133685]]}]}}
+
+- A point is its id and its settled x and y, a radius the circle's id and
+  its value, in the order the solver gives them. Only what the solve moved
+  is listed, by the rule `converged_moves` keeps today (more than 1e-12),
+  so pattern copies and turned corners, which their sources place, never
+  are. `points` and `radii` are left out when empty.
+- Replay applies the list as `MovePoint` and `SetCircleRadius` changes,
+  with their cascades over patterns, polygons, fillets and offsets, and
+  skips a point or circle the sketch no longer holds. A sketch a
+  `DeleteParameter` list leaves out moves nothing, and `"settled":{}`
+  records a solve that moved nothing or did not converge.
+- `settled` left out means the solver runs on replay as before. Every
+  entry written before modeling version 2 is like that and is never
+  rewritten (a migration that rewrites old entries could come out
+  differently on two copies, which then could not merge). The new build
+  leaves it out only where replay does not solve either: another kind of
+  step, a sketch with projections, nothing settled.
+- The writer fills it when the change is made, from the state the change
+  applies to: a direct change from the committed data, a change batch in
+  order, a draft's edits at Accept from the committed step. Draft edits,
+  their checkpoints and the recovery file keep their form until Accept.
+- One math library: what replay computes, the solver and the sketch code
+  of `modeling-module` placing pattern copies, polygon corners, fillets
+  and offsets, takes `atan2`, `hypot`, `sin`, `cos` and `acos` from the
+  `libm` crate (Rust, the same code on every platform) instead of the
+  operating system's math library (`sketch_solver::math`), and the solver
+  adds its products unfused on every platform, where it fused them
+  natively and not on the web. `+`, `*`, `/`, `sqrt`, `%` and `mul_add`
+  are rounded as IEEE 754 says everywhere. Old entries therefore replay
+  to the same bits on every platform too, each number within the 1e-6 of
+  section 11 of what earlier builds gave on that platform.
+- Version: modeling version 2, shared with the additions of section 2,
+  since both reach users in one release. A build of section 2 without
+  this one would drop `settled` and solve instead, which no release does.
+- A peer's concurrent edit of the same sketch meets the stored positions
+  as it meets a `MovePoint` today (section 8).
 
 ## Branches and history: what the format needs now
 
