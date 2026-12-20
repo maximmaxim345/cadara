@@ -69,6 +69,35 @@ fn separate_conflicts_are_each_named() {
     assert_eq!(sys.conflicts(&every(&sys), &[]), [2, 3, 4, 6, 7, 8]);
 }
 
+#[test]
+fn perpendicular_on_lines_held_parallel_names_the_parallel() {
+    let mut sys = System::new();
+    let a = (sys.add_point(10.0, 30.0), sys.add_point(30.0, 40.0));
+    let b = (sys.add_point(10.0, -10.0), sys.add_point(30.0, 0.0));
+    sys.constrain(Constraint::Parallel { a, b });
+    // Lines lying exactly parallel give the Perpendicular no slope to start from.
+    sys.constrain(Constraint::Perpendicular { a, b });
+    assert_eq!(sys.conflicts(&[0], &[]), [0]);
+}
+
+#[test]
+fn vertical_on_a_line_at_an_angle_names_only_the_angle() {
+    let mut sys = System::new();
+    let axis = (sys.add_fixed_point(0.0, 0.0), sys.add_fixed_point(0.0, 1.0));
+    let a = (sys.add_point(0.0, 0.0), sys.add_point(20.0, 12.0));
+    let b = (sys.add_point(0.0, -20.0), sys.add_point(20.0, -8.0));
+    sys.constrain(Constraint::Parallel { a, b });
+    sys.constrain(Constraint::Angle {
+        a,
+        b: axis,
+        radians: 80_f64.to_radians(),
+    });
+    assert_eq!(sys.solve().status, SolveStatus::Converged);
+    // The solve collapses the line to bring both of these close, a start no removal converges from.
+    sys.constrain(Constraint::Vertical(a.0, a.1));
+    assert_eq!(sys.conflicts(&[0, 1], &[]), [1]);
+}
+
 /// A sketch to build again without some of its constraints, its points and radii added in the same order each time.
 struct Generated {
     points: Vec<(f64, f64, bool)>,

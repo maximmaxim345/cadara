@@ -323,17 +323,25 @@ the constraints that cause it, so nobody searches the whole sketch.
     whose equations repeat each other, are tried first, so one the failed
     solve still meets may go unnamed: a Horizontal that helps only by
     letting the longer side tilt, or one of that triangle's lengths at
-    some sizes. When no single
-    removal is enough (two separate conflicts), every conflict names a
-    smallest set of its own, each of whose constraints resolves that
-    conflict. Such a set keeps user constraints over automatic ones and
-    newer over older ones. Driven dimensions never conflict. Each group
-    of geometry sharing no free variable is searched on its own, from
-    where the solve stalled. The search has a fixed amount of solver work
-    (`WORK_BUDGET` in `conflicts.rs`), so a large sketch may name only
-    some of its conflicting constraints, or none. A Tangent touching
-    through a Coincident, Point on curve or Midpoint the search leaves out
-    takes the form it has without it (`sketch_solver::Swap`). The search
+    some sizes. When no single removal is enough (two separate conflicts),
+    every conflict names a smallest set of its own, each of whose
+    constraints resolves that conflict. Such a set keeps user constraints
+    over automatic ones and newer over older ones. Driven dimensions never
+    conflict. Each group of geometry sharing no free variable is searched
+    on its own, from where the solve stalled. When no single removal
+    solves from there, the group is tried again from where its geometry
+    lies, moved a little: a stall can shrink a line to a point (Vertical
+    on a line held at an angle) or stop where a constraint has no slope
+    (Perpendicular on two lines held Parallel lying exactly parallel). A
+    constraint whose removal the solver still can't solve from either
+    place counts as not resolving the conflict, so with two lines held
+    Parallel and one of them at 80° to the Y axis, Vertical on that line
+    can name Parallel 1 beside Angle 80° at some positions of the lines. The
+    search has a fixed amount of solver work (`WORK_BUDGET` in
+    `conflicts.rs`), so a large sketch may name only some of its
+    conflicting constraints, or none. A Tangent touching through a
+    Coincident, Point on curve or Midpoint the search leaves out takes the
+    form it has without it (`sketch_solver::Swap`). The search
     (`SketchDefinition::conflicts`, `System::conflicts`) runs once per
     sketch state, in the viewport's `SketchDefinitionNode`.
 19. Their glyphs show in `DANGER` without hover and with `Show all
@@ -350,8 +358,11 @@ the constraints that cause it, so nobody searches the whole sketch.
     and its error for projected geometry, which say the same.
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
-    (conflicts with Distance 20 mm, Vertical 2)". Their glyphs and pills
-    flash in `DANGER` with the notice, which shows for 4 s, and each glyph
+    (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
+    refused constraint joins through constraints is searched, so a repeat
+    elsewhere in the sketch (a Horizontal on a line whose ends are also
+    Symmetric about the Y axis) is not named. Their glyphs and pills flash
+    in `DANGER` with the notice, which shows for 4 s, and each glyph
     carries its name from the notice beside it.
 
 ## 4. The ruler and dimensions

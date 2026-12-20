@@ -1083,6 +1083,26 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
             for change in changes {
                 added.apply_change(change.clone());
             }
+            let (ids, seeds): (Vec<Uuid>, Vec<Vec<Uuid>>) = changes
+                .iter()
+                .filter_map(|change| match change {
+                    SketchChange::AddConstraint { id, constraint } => {
+                        Some((*id, constraint.refs()))
+                    }
+                    _ => None,
+                })
+                .unzip();
+            // Repeats elsewhere in the sketch are no part of what the changes conflict with.
+            let near = connected(&added, &seeds.concat());
+            let added = if !ids.is_empty()
+                && ids
+                    .iter()
+                    .all(|id| near.constraints.iter().any(|(c, _)| c == id))
+            {
+                near
+            } else {
+                added
+            };
             Addition::Conflicts(conflicts(&added, |id| {
                 sketch.constraints.iter().any(|(i, _)| *i == id) && !sketch.is_driven(id)
             }))

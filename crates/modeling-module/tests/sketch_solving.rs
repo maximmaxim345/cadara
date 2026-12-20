@@ -1,6 +1,6 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPlane, SketchPoint, ORIGIN, X_AXIS,
+    SketchPlane, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::{
     apply_solution, classify_addition, classify_typed, defining_driven, driving_changes,
@@ -268,6 +268,85 @@ fn a_contradicting_dimension_names_what_it_conflicts_with() {
         panic!("a second length for the bottom side contradicts the first");
     };
     assert!(conflicts.contains(&Uuid::from_u128(25)), "{conflicts:?}");
+}
+
+#[test]
+fn a_refused_constraint_names_no_repeat_of_unrelated_geometry() {
+    let point = |id, x, y| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        )
+    };
+    let line = |id, start, end| {
+        (
+            Uuid::from_u128(id),
+            SketchEntity::Line {
+                start: Uuid::from_u128(start),
+                end: Uuid::from_u128(end),
+            },
+        )
+    };
+    let (dx, dy) = (
+        20.0 * 10_f64.to_radians().cos(),
+        20.0 * 10_f64.to_radians().sin(),
+    );
+    let sketch = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![
+            point(1, 10.0, 20.0),
+            point(2, 10.0 + dx, 20.0 + dy),
+            point(3, -10.0, -20.0),
+            point(4, 10.0, -20.0),
+        ],
+        entities: vec![line(11, 1, 2), line(12, 3, 4)],
+        constraints: vec![
+            (
+                Uuid::from_u128(21),
+                SketchConstraint::Angle {
+                    a: Uuid::from_u128(11),
+                    b: Y_AXIS,
+                    radians: 80_f64.to_radians(),
+                    reversed: false,
+                },
+            ),
+            // Symmetric about the Y axis already holds the other line horizontal.
+            (
+                Uuid::from_u128(22),
+                SketchConstraint::Horizontal {
+                    line: Uuid::from_u128(12),
+                },
+            ),
+            (
+                Uuid::from_u128(23),
+                SketchConstraint::Symmetric {
+                    a: Uuid::from_u128(3),
+                    b: Uuid::from_u128(4),
+                    axis: Y_AXIS,
+                },
+            ),
+        ],
+        construction: vec![],
+        dimension_labels: vec![],
+        automatic: vec![],
+        driven: vec![],
+        patterns: vec![],
+        polygons: vec![],
+        fillets: vec![],
+    };
+    let vertical = SketchChange::AddConstraint {
+        id: Uuid::from_u128(30),
+        constraint: SketchConstraint::Vertical {
+            line: Uuid::from_u128(11),
+        },
+    };
+    assert_eq!(
+        classify_addition(&sketch, &[vertical]),
+        Addition::Conflicts(vec![Uuid::from_u128(21)])
+    );
 }
 
 #[test]
