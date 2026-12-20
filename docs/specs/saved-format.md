@@ -463,6 +463,8 @@ promise covers more than the bytes:
   geometry of a saved project comes with a migration or is refused. From
   modeling version 2 `apply` stores what it settled on in the change and
   replays that (section 13), so only changes written before solve again.
+  They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
+  so a `libm` update changes how old changes replay and is a format change.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -688,9 +690,11 @@ replay applies that without running the solver.
   are. `points` and `radii` are left out when empty.
 - Replay applies the list as `MovePoint` and `SetCircleRadius` changes,
   with their cascades over patterns, polygons, fillets and offsets, and
-  skips a point or circle the sketch no longer holds. A sketch a
-  `DeleteParameter` list leaves out moves nothing, and `"settled":{}`
-  records a solve that moved nothing or did not converge.
+  skips a point or circle the sketch no longer holds. A
+  `DeleteParameter` list holds every sketch the delete solved, one that
+  moved nothing as `{"step":"S2"}`, and `"settled":{}` records a solve
+  that moved nothing or did not converge. A sketch the list leaves out was
+  not solved when the change was made and moves nothing on replay.
 - `settled` left out means the solver runs on replay as before. Every
   entry written before modeling version 2 is like that and is never
   rewritten (a migration that rewrites old entries could come out
@@ -707,8 +711,10 @@ replay applies that without running the solver.
   `libm` crate (Rust, the same code on every platform) instead of the
   operating system's math library (`sketch_solver::math`), and the solver
   adds its products unfused on every platform, where it fused them
-  natively and not on the web. `+`, `*`, `/`, `sqrt`, `%` and `mul_add`
-  are rounded as IEEE 754 says everywhere. Old entries therefore replay
+  natively and not on the web. `+`, `*`, `/`, `sqrt` and `%` are rounded
+  as IEEE 754 says everywhere. `f64::mul_add` is not on these paths: on
+  x86_64 without the FMA feature it calls the platform's `fma` (glibc,
+  UCRT), which the replay check covers only as far as the baselines reach. Old entries therefore replay
   to the same bits on every platform too, each number within the 1e-6 of
   section 11 of what earlier builds gave on that platform.
 - Version: modeling version 2, shared with the additions of section 2,
@@ -716,6 +722,14 @@ replay applies that without running the solver.
   this one would drop `settled` and solve instead, which no release does.
 - A peer's concurrent edit of the same sketch meets the stored positions
   as it meets a `MovePoint` today (section 8).
+
+Open points:
+
+- After a concurrent edit of the same sketch, or an undone change below
+  it, the stored positions are stale: replay applies them as they are,
+  which may break constraints the other change added, and reports nothing.
+  Plan step 27 recomputes the combined sketch deterministically and
+  reports a failure.
 
 ## Branches and history: what the format needs now
 
