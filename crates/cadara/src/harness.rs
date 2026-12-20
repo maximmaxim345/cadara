@@ -1549,6 +1549,32 @@ impl ShellHarness {
         let _ = self.app.close_window(iced::window::Id::unique());
     }
 
+    /// How many tabs the tab bar holds.
+    #[must_use]
+    pub const fn tab_count(&self) -> usize {
+        self.app.tabs.len()
+    }
+
+    /// The names of the documents of the project the Projects page shows, sorted.
+    ///
+    /// # Panics
+    /// Panics when the page shows no open project.
+    #[must_use]
+    pub fn document_names(&self) -> Vec<String> {
+        let path = self
+            .app
+            .home_view
+            .project_path()
+            .expect("a project is shown");
+        let (_, view) = self
+            .app
+            .project_of(path)
+            .expect("the shown project is open");
+        let mut names: Vec<String> = view.documents().map(|d| d.name().to_string()).collect();
+        names.sort();
+        names
+    }
+
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();
@@ -1683,6 +1709,9 @@ impl ShellHarness {
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
         if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {
+            let _ = self.app.update(message);
+        }
+        if let Some(message) = crate::home::event_message(event, iced::event::Status::Ignored) {
             let _ = self.app.update(message);
         }
         self.frame();
