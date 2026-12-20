@@ -1040,7 +1040,7 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None) {
+        if let Some(banner) = self.file_error_banner(None, 16.0) {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(

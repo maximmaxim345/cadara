@@ -861,10 +861,12 @@ impl App {
         }
     }
 
-    /// Bottom-centered notice of the last failed file operation, on the page it belongs to, below `above`.
+    /// Bottom-centered notice of the last failed file operation, on the page it belongs to, below
+    /// `above` and `bottom` above the bottom of the page.
     pub(crate) fn file_error_banner<'a>(
         &'a self,
         above: Option<iced::Element<'a, Message>>,
+        bottom: f32,
     ) -> Option<iced::Element<'a, Message>> {
         let Some((error, false, tab)) = &self.file_error else {
             return None;
@@ -877,12 +879,15 @@ impl App {
         if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
             return None;
         }
+        // The message wraps before the close button, which a narrow window would squeeze out.
+        let text_width = (self.window.width - BESIDE_MESSAGE).max(120.0);
         let banner = iced::widget::row![
             if notice {
                 icara::notice_banner(error.as_str())
             } else {
                 icara::error_banner(error.as_str())
-            },
+            }
+            .max_width(text_width),
             icara::icon_pill_button(
                 icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
@@ -899,11 +904,17 @@ impl App {
                 .height(iced::Length::Fill)
                 .align_x(iced::alignment::Horizontal::Center)
                 .align_y(iced::alignment::Vertical::Bottom)
-                .padding(16)
+                .padding(iced::Padding {
+                    bottom,
+                    ..iced::Padding::new(16.0)
+                })
                 .into(),
         )
     }
 }
+
+/// Width beside a file banner's message: its margins of 16, the gap and its close button.
+const BESIDE_MESSAGE: f32 = 96.0;
 
 /// What the file banner says once the log of a project was kept at `backup` before its upgrade.
 fn upgrade_notice(backup: &std::path::Path) -> String {
