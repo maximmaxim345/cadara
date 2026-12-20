@@ -642,7 +642,9 @@ fn marker(path: &Path, base: Revision) -> JsValue {
 /// Each write adds a marker naming the content it replaced, and adding a marker that exists
 /// aborts the transaction, so of two tabs replacing the same content only the first succeeds.
 ///
-/// Always `true`, since the write only learns later whether storage still held `base`.
+/// `false` while the writes of `path` are held back, since another tab replaced the log and
+/// this one has not taken it in yet, else `true`, since the write only learns later whether
+/// storage still held `base`.
 ///
 /// # Errors
 /// Returns [`GuardedWriteError`] when browser storage is unavailable or the mirror refuses the write.
@@ -663,11 +665,11 @@ pub fn write_guarded(
             // marker, or what the other tab stored once it is read.
             Some(Refused::Reading) => {
                 state.fs.write(path, bytes, now)?;
-                return Ok(true);
+                return Ok(false);
             }
             // Stored once the window takes in what the other tab saved and writes again. The
             // mirror keeps what that tab stored, which a copy before an upgrade reads.
-            Some(Refused::Stored(stored)) if base != Some(stored) => return Ok(true),
+            Some(Refused::Stored(stored)) if base != Some(stored) => return Ok(false),
             Some(Refused::Stored(_)) => guard.refused = None,
             None => {}
         }
@@ -827,10 +829,17 @@ fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
                     }
                     state.changed.push(Changed { path, stored });
                 }
+                // Issued again on the next retry, which meets the marker and reads again.
                 Err(e) => {
-                    state.failure = Some(format!(
-                        "Another tab saved this project, and reading what it saved failed. Reload this tab to keep saving. {e}"
-                    ));
+                    state.guarded.entry(path.clone()).or_default().refused = None;
+                    guarded_failed(
+                        state,
+                        &path,
+                        write,
+                        &format!(
+                            "Another tab saved this project, and reading what it saved failed. {e}"
+                        ),
+                    );
                 }
             }
         });

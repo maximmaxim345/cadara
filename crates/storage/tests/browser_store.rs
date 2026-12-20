@@ -207,8 +207,13 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
         written_by_older,
         "a tab writes again only over what the other tab stored"
     );
+    assert!(
+        newer.autosave.held(),
+        "its writes are held, not reported as stored"
+    );
     newer.take_in(&replaced).unwrap();
     stored().await;
+    assert!(!newer.autosave.held());
     let upgraded = fs::read(&log_path(&path)).unwrap();
     assert_eq!(steps(&upgraded, data), ["Newer", "Newer again", "Older"]);
     let kept = backups(&path);
@@ -227,6 +232,13 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
             project::VersionError::Newer(_)
         ))
     ));
+    older.add_sketch("Older still");
+    stored().await;
+    assert!(
+        older.autosave.held(),
+        "a tab that can't take in the other log keeps saying its writes are held"
+    );
+    assert_eq!(in_storage(&path).await, upgraded);
 
     // A third tab finds the upgraded log and the one copy of the old log in storage.
     let mut third = OtherTab::new();

@@ -396,8 +396,12 @@ impl App {
         );
     }
 
+    /// Ends the banner of a failed save, unless a project's writes are still held back since
+    /// another window replaced its log and joining it failed.
     fn end_save_error(&mut self) {
-        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
+        let held = self.autosave.iter().any(storage::files::Autosave::held)
+            || self.open_projects.iter().any(|open| open.autosave.held());
+        if !held && matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
             self.file_error = None;
         }
     }

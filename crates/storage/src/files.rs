@@ -203,6 +203,8 @@ pub struct Autosave {
     backed_up: Option<std::path::PathBuf>,
     /// Where the copy that is due goes, chosen once so a retry keeps no second copy.
     backup_at: Option<std::path::PathBuf>,
+    /// The last log write was held back, since another writer replaced the log first.
+    held: bool,
 }
 
 impl Autosave {
@@ -237,6 +239,7 @@ impl Autosave {
             backup_due: upgraded,
             backed_up: None,
             backup_at: None,
+            held: false,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -266,8 +269,16 @@ impl Autosave {
         self.base = Some(crate::fs::Revision::of(stored));
         self.backup_due = upgraded;
         self.backup_at = None;
+        self.held = false;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
+    }
+
+    /// The last log write was held back, since another writer replaced the log first, and the
+    /// window has not taken that log in yet.
+    #[must_use]
+    pub const fn held(&self) -> bool {
+        self.held
     }
 
     /// The log has entries not written yet that call for a write. While the stored log waits
@@ -376,6 +387,7 @@ impl Autosave {
                 self.base,
                 backup.as_deref(),
             )?;
+            self.held = !wrote;
             if wrote {
                 self.base = Some(crate::fs::Revision::of(&bytes));
                 if self.backup_due {
