@@ -377,7 +377,8 @@ impl App {
     }
 
     /// Applies the changes `record` plans against the open project at `path`,
-    /// into the undo history of the data `scope`, or the project's own for `None`.
+    /// into the undo history of the data `scope`, or the project's own for `None`,
+    /// and lists it anew on the Projects page.
     ///
     /// # Errors
     /// Returns [`EditProjectError`] when the project is not open or `record` fails.
@@ -410,10 +411,11 @@ impl App {
                 .create_view(&self.reg)
                 .expect("modules of an applied change are registered"),
         );
+        self.rescan();
         Ok(())
     }
 
-    /// Steps the project-level undo history of the open project at `path`.
+    /// Steps the project-level undo history of the open project at `path` and lists it anew on the Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
@@ -436,6 +438,7 @@ impl App {
                 .create_view(&self.reg)
                 .expect("modules of an applied change are registered"),
         );
+        self.rescan();
         self.close_vanished_tabs();
     }
 
