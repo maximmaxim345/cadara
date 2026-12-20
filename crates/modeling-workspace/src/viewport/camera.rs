@@ -310,6 +310,12 @@ impl Camera {
         );
     }
 
+    /// Shifts the picture so the target shows at `at` in a window of `size`.
+    pub fn aim_at(&mut self, at: iced::Point, size: iced::Size) {
+        let at = iced::Point::new(at.x / size.width, at.y / size.height);
+        self.center_in(iced::Rectangle::new(at, iced::Size::ZERO));
+    }
+
     /// Keeps the clip planes around the target, the scene and, in orthographic, the ground grid.
     pub fn clip_to(&mut self, scene: Option<(Vec3, Vec3)>) {
         match self.projection {
