@@ -18,6 +18,10 @@ const ICON_SIZE: f32 = 18.0;
 const ICON_INSET: f32 = 6.0;
 /// Gap between a row's name and its note.
 const NOTE_GAP: f32 = 8.0;
+/// Between the icon and the name.
+const ICON_GAP: f32 = 6.0;
+/// From a row's left edge to where its name starts.
+pub const NAME_INSET: f32 = ICON_INSET + ICON_SIZE + ICON_GAP;
 
 /// Visual state of a list row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +165,7 @@ fn row_content<'a, Message: Clone + 'a>(
         NameCell::Editor(editor) => editor,
     };
     let mut content = row![icon, container(name).width(Length::Fill).clip(true)]
-        .spacing(6)
+        .spacing(ICON_GAP)
         .align_y(iced::Alignment::Center)
         .height(crate::density::height(ROW_HEIGHT))
         .push(badge);
