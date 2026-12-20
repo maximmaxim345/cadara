@@ -36,6 +36,8 @@ pub struct DimensionEdit {
     pub detached: bool,
     /// The field's label when it opened, which changes once the line it measures is deleted.
     pub name: &'static str,
+    /// A click kept the field open with text it can't read, so it takes the keyboard back.
+    pub refocus: bool,
 }
 
 /// Width of a dimension's value field with its label.
@@ -258,6 +260,7 @@ impl PartWorkspace {
             placed,
             existing,
             detached: false,
+            refocus: false,
         });
         Self::set_dimension_preview(&cx.read(), Some((constraint, placed)));
         iced::Task::batch([
@@ -338,6 +341,9 @@ impl PartWorkspace {
             return;
         };
         let Some(value) = self.parse_field(&cx.read(), Field::Dimension, &edit.input) else {
+            if let Some(open) = &mut self.dimension_edit {
+                open.refocus = true;
+            }
             return;
         };
         let (constraint, placed) = (edit.ruler.constraint_with(value), edit.placed);
@@ -393,6 +399,20 @@ impl PartWorkspace {
     pub(crate) fn finish_dimension_edit(&mut self, cx: &mut Cx<'_>) -> bool {
         self.commit_ruler(cx, false);
         self.dimension_edit.is_none()
+    }
+
+    /// Gives the keyboard back to the value field a click left open with text it can't read.
+    pub(crate) fn keep_dimension_keyboard(&mut self) -> iced::Task<Message> {
+        if self
+            .dimension_edit
+            .as_mut()
+            .is_some_and(|edit| std::mem::take(&mut edit.refocus))
+        {
+            icara::system_keyboard::focus(ruler_input_id())
+                .chain(iced::widget::operation::move_cursor_to_end(ruler_input_id()))
+        } else {
+            iced::Task::none()
+        }
     }
 
     /// Whether the open value field holds text that doesn't read.
@@ -503,6 +523,7 @@ impl PartWorkspace {
             let Some(value) = self.parse_field(&cx.read(), Field::Dimension, &edit.input) else {
                 if let Some(open) = &mut self.dimension_edit {
                     open.detached = true;
+                    open.refocus = true;
                 }
                 return;
             };
