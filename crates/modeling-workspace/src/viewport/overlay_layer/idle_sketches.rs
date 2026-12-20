@@ -160,11 +160,12 @@ pub(super) fn idle_region_fills(
             .picked_regions
             .iter()
             .any(|(s, r)| s == step && r.boundary == mesh.boundary);
-        let hovered = state
-            .view
-            .hovered_region
-            .as_ref()
-            .is_some_and(|(s, boundary)| s == step && *boundary == mesh.boundary);
+        let hovered = state.inbox.step_highlight == Some(*step)
+            || state
+                .view
+                .hovered_region
+                .as_ref()
+                .is_some_and(|(s, boundary)| s == step && *boundary == mesh.boundary);
         let selected = state.view.selected_sketch == Some(*step);
         let fill = match (picked, hovered, selected) {
             (true, _, _) => Fill::Picked,
@@ -207,6 +208,7 @@ pub(super) fn idle_pick_strokes(
         let stroke = if state.view.picked_curves.contains(id) {
             Stroke::Selected
         } else if state.view.hovered_curve.as_ref() == Some(id)
+            || state.inbox.step_highlight == Some(id.0)
             || state
                 .tools
                 .box_drag

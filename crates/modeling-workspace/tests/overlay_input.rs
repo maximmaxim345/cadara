@@ -188,3 +188,28 @@ fn a_hovered_face_that_is_selected_keeps_the_selected_tint() {
     assert_eq!(highlights.selected_faces, vec![span(face)]);
     assert!(highlights.hovered_faces.is_empty());
 }
+
+#[test]
+fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
+    let mesh = common::drawn(plate());
+    let face = top_face(&mesh);
+    let mut state = ModelingViewportState::default();
+    state.inbox.step_highlight = Some(Uuid::from_u128(200));
+    state.view.selected = std::iter::once(selected(face)).collect();
+    let highlights = Highlights::of(&content(&mesh, state.clone()));
+    let others: Vec<_> = (mesh.faces.iter())
+        .filter(|f| f.name != face.name)
+        .map(span)
+        .collect();
+    assert!(!others.is_empty());
+    assert_eq!(highlights.hovered_faces, others);
+    assert_eq!(highlights.selected_faces, vec![span(face)]);
+    assert!(highlights.edges.is_empty(), "edges draw as usual");
+
+    state.inbox.step_highlight = Some(Uuid::from_u128(100));
+    let highlights = Highlights::of(&content(&mesh, state));
+    assert!(
+        highlights.hovered_faces.is_empty(),
+        "the sketch made no faces"
+    );
+}
