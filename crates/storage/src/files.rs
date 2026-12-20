@@ -205,6 +205,8 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// The log the last write stored or issued, not yet taken.
+    written: Option<crate::fs::Revision>,
 }
 
 impl Autosave {
@@ -242,6 +244,7 @@ impl Autosave {
             backed_up: None,
             backup_at: None,
             held: false,
+            written: None,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -299,6 +302,11 @@ impl Autosave {
     pub fn unsaved(&self, project: &project::Project) -> bool {
         project.log_len() != self.saved_len
             && (self.saved_len == usize::MAX || project.changes_since(self.saved_len))
+    }
+
+    /// The log the last write stored, or issued where writes land later, once.
+    pub const fn take_written(&mut self) -> Option<crate::fs::Revision> {
+        self.written.take()
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
@@ -392,6 +400,7 @@ impl Autosave {
             self.held = !wrote;
             if wrote {
                 self.base = Some(crate::fs::Revision::of(&bytes));
+                self.written = self.base;
                 if self.backup_due {
                     self.backup_due = false;
                     self.backup_at = None;

@@ -207,6 +207,12 @@ impl Revision {
     pub fn hex(&self) -> String {
         blake3::Hash::from_bytes(self.0).to_hex().to_string()
     }
+
+    /// The hash keyed with `key`, as lowercase hex: only a holder of `key` can name it.
+    #[must_use]
+    pub fn keyed_hex(&self, key: &[u8; 32]) -> String {
+        blake3::keyed_hash(key, &self.0).to_hex().to_string()
+    }
 }
 
 /// A file another writer replaced, found by a guarded write that left it as it was.
