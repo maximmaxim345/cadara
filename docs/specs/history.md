@@ -316,7 +316,7 @@ proposal: where the text below depends on one, it names the open point.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
-  own document`, the units and `Duplicate document` in the title menu,
+  own document`, the units and `Duplicate` in the title menu,
   the row menus' writing entries, double clicks that edit, Delete and
   every shortcut that edits. A shortcut, a double click, a double tap on
   the view or a two-finger tap that would edit shows the tip as a notice

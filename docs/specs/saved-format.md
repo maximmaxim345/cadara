@@ -1096,8 +1096,9 @@ module that does not have it:
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36).
 - the remap of the references inside its persistent data for a copy, the
-  map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
-  it to Assembly for inline parts and joints).
+  map of `DuplicateDocument`. Assembly has it: a copy's placements and
+  its list of inline parts name the copied inline parts. Part has none,
+  since a Part names no other data.
 - whether its data is project wide. Branches has it, a module can never
   change it once files exist.
 - `Module::migrate_target`, the step of a `Resolve` target, beside
