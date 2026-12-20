@@ -27,6 +27,8 @@ pub enum PanelMessage {
     /// Shows only this part, or every part again when it already is the only one shown.
     IsolatePart(modeling_module::body::PartId),
     SelectPart(modeling_module::body::PartId),
+    /// The pointer entered or left the row of a part.
+    HoverPart(modeling_module::body::PartId, bool),
     ToggleParamsPanel,
     OpenParamsPanel,
 }
@@ -249,17 +251,21 @@ impl PartWorkspace {
                     part.clone(),
                 ))),
             );
+            let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
+                .trailing(iced::Element::from(eye))
+                .selected(self.part_row_selected(cx, &part, &picked))
+                .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
+                .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
+                    part.clone(),
+                ))))
+                .on_right_press({
+                    let part = part.clone();
+                    move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)
+                });
             rows = rows.push(
-                icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
-                    .trailing(iced::Element::from(eye))
-                    .selected(self.part_row_selected(cx, &part, &picked))
-                    .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
-                    .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
-                        part.clone(),
-                    ))))
-                    .on_right_press(move |at| {
-                        Message::OpenMenu(MenuTarget::Part(part.clone()), at)
-                    }),
+                iced::widget::mouse_area(row)
+                    .on_enter(Message::Panel(PanelMessage::HoverPart(part.clone(), true)))
+                    .on_exit(Message::Panel(PanelMessage::HoverPart(part, false))),
             );
         }
         let body = scrollable(container(rows).padding(iced::Padding {
@@ -306,6 +312,49 @@ impl PartWorkspace {
                 Some(model.0.body_of_face(face)?.id.clone())
             })
             .collect()
+    }
+
+    /// The place of the row of `body` in the Parts panel, `None` when no part is that body.
+    fn part_place(cx: &ViewCx<'_>, body: &BodyId) -> Option<usize> {
+        cx.viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?
+            .outbox
+            .parts
+            .iter()
+            .position(|(PartId::Body(part), _)| part == body)
+    }
+
+    /// Highlights in the view the part whose row is selected and the one whose row is hovered,
+    /// while no draft is open. A hovered row whose part went away or moved under the pointer is
+    /// forgotten: its widget then sends no exit, or the exit of another part.
+    pub(crate) fn sync_part_highlight(&mut self, cx: &ViewCx<'_>) {
+        self.hovered_part
+            .take_if(|(body, at)| Self::part_place(cx, body) != Some(*at));
+        let shown = Self::draft(cx).is_none();
+        let selected = self.body_selected.as_ref().filter(|_| shown);
+        let hovered = self
+            .hovered_part
+            .as_ref()
+            .map(|(body, _)| body)
+            .filter(|_| shown);
+        if cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| {
+                s.inbox.selected_body.as_ref() != selected
+                    || s.inbox.hovered_body.as_ref() != hovered
+            })
+        {
+            let (selected, hovered) = (selected.cloned(), hovered.cloned());
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.selected_body = selected;
+                    s.inbox.hovered_body = hovered;
+                });
+        }
     }
 
     /// Whether `part` shows selected, `picked` holding the bodies of the faces and edges selected in the view.
@@ -386,6 +435,7 @@ impl PartWorkspace {
             }
             PanelMessage::TogglePartsPanel => {
                 cx.shared.parts_collapsed = !cx.shared.parts_collapsed;
+                self.forget_hovered_rows();
             }
             PanelMessage::ToggleParamsPanel if !cx.shared.params_collapsed => {
                 cx.shared.params_collapsed = true;
@@ -423,6 +473,12 @@ impl PartWorkspace {
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
                 self.blur_tree();
                 self.body_selected = Some(body);
+            }
+            PanelMessage::HoverPart(PartId::Body(body), true) => {
+                self.hovered_part = Self::part_place(&cx.read(), &body).map(|at| (body, at));
+            }
+            PanelMessage::HoverPart(PartId::Body(body), false) => {
+                self.hovered_part.take_if(|(hovered, _)| *hovered == body);
             }
             PanelMessage::ToggleStepVisibility(step_id) => {
                 self.menu = None;
