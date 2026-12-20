@@ -404,6 +404,13 @@ impl App {
         );
     }
 
+    /// The autosave of every open project.
+    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+        self.autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+    }
+
     /// The open projects with changes autosave could not store, beyond per-user state like the
     /// camera, which closing drops.
     fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
@@ -439,16 +446,26 @@ impl App {
         }
         let mut kept = true;
         for path in unsaved {
-            let Some((project, _)) = self.project_of(&path) else {
+            let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
             let target = copy_beside(&path);
             match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => log::warn!(
-                    "kept the changes autosave could not store in {} as {}",
-                    path.display(),
-                    target.display()
-                ),
+                Ok(()) => {
+                    log::warn!(
+                        "kept the changes autosave could not store in {} as {}",
+                        path.display(),
+                        target.display()
+                    );
+                    let drafts = self
+                        .autosaves()
+                        .find(|autosave| autosave.path() == path)
+                        .map(|autosave| autosave.copy_at(target, project))
+                        .map_or(Ok(()), |mut copy| copy.flush(project, view, &self.reg));
+                    if let Err(e) = drafts {
+                        log::error!("keeping the drafts of the copy failed: {e}");
+                    }
+                }
                 Err(e) => {
                     log::error!(
                         "keeping the unsaved changes of {} failed: {e}",
@@ -486,9 +503,7 @@ impl App {
     /// Ends the banner of a failed save, unless a project's writes are still held back since
     /// another window replaced its log and joining it failed.
     fn end_save_error(&mut self) {
-        let held = self.autosave.iter().any(storage::files::Autosave::held)
-            || self.open_projects.iter().any(|open| open.autosave.held());
-        if held {
+        if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
         self.close_refused = false;
@@ -569,6 +584,7 @@ impl App {
                 // Undo must not unwind the load itself.
                 project.reset_session();
                 let mut kept = Vec::new();
+                let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
                         kept.clone_from(&read);
@@ -582,6 +598,7 @@ impl App {
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());
+                            dropped = e.dropped;
                         }
                         view = Arc::new(
                             project
@@ -602,7 +619,7 @@ impl App {
                     &stored,
                     upgraded,
                 );
-                autosave.note_kept(kept);
+                autosave.note_kept(kept, &dropped);
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {

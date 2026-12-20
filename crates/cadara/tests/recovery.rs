@@ -689,3 +689,143 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     assert_eq!(session_data.draft_notice, None);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A new sketch draft named `name`.
+fn sketch_draft(name: &str) -> Draft {
+    Draft {
+        item: Step {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            operation: ModelingOperation::Sketch(Sketch::default()),
+            part_number: None,
+            expressions: vec![],
+            suppressed: false,
+        },
+        origin: DraftOrigin::New(None),
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }
+}
+
+/// The draft of `data` on the open branch of `project`.
+fn draft_of(
+    project: &project::Project,
+    reg: &project::ModuleRegistry,
+    data: project::DataId,
+) -> Option<Draft> {
+    let view = project.create_view(reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    data.session_data.draft.clone()
+}
+
+#[test]
+fn drafts_on_two_branches_are_kept_and_each_reopens_on_its_branch() {
+    let (mut p, _) = two_parts();
+    let data = p.parts[0].1;
+    let mut autosave = Autosave::new(
+        p.dir.clone(),
+        &p.project,
+        cadara_lib::workspaces::shell_drafts,
+    );
+    let on_main = sketch_draft("Main sketch");
+    let view = session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::OpenDraft(on_main.clone()),
+    );
+    autosave.flush(&p.project, &view, &p.reg).unwrap();
+    let tall = project::BranchId::new();
+    p.project.create_branch(tall, "Tall", &p.reg).unwrap();
+    let on_tall = sketch_draft("Tall sketch");
+    let view = session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::OpenDraft(on_tall.clone()),
+    );
+    autosave.flush(&p.project, &view, &p.reg).unwrap();
+
+    let mut kept = storage::recovery::read(&p.dir, &p.reg).unwrap();
+    kept.sort_by_key(|k| k.branch != project::BranchId::main());
+    assert_eq!(
+        kept.iter().map(|k| (k.branch, k.data)).collect::<Vec<_>>(),
+        [(project::BranchId::main(), data), (tall, data)],
+        "the parked draft of Main stays in the recovery file"
+    );
+    std::fs::write(
+        opening_path(&p.dir),
+        serde_json::to_vec(&serde_json::json!([[tall, data]])).unwrap(),
+    )
+    .unwrap();
+
+    let mut reopened =
+        deserialize_project(&std::fs::read(log_path(&p.dir)).unwrap(), &p.reg).unwrap();
+    reopened.set_user(project::UserId::local(), None);
+    reopened.switch_branch(tall);
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), kept, &mut guards).unwrap();
+    assert_eq!(reopened.current_branch(), tall);
+    assert_eq!(
+        draft_of(&reopened, &p.reg, data).unwrap().item.name,
+        "Tall sketch"
+    );
+    assert!(
+        guards.is_held(&p.dir, data),
+        "the crash on Tall holds Tall's preview"
+    );
+    reopened.switch_branch(project::BranchId::main());
+    guards.open_branch(&p.dir, project::BranchId::main());
+    assert_eq!(
+        draft_of(&reopened, &p.reg, data).unwrap().item.name,
+        "Main sketch"
+    );
+    assert!(
+        !guards.is_guarded(&p.dir, data),
+        "Main's draft of the same data is not held"
+    );
+    guards.arm(&p.dir, data, None);
+    let marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(opening_path(&p.dir)).unwrap()).unwrap();
+    let mut named: Vec<_> = marker.as_array().unwrap().clone();
+    named.sort_by_key(ToString::to_string);
+    let mut expected = vec![
+        serde_json::json!([project::BranchId::main(), data]),
+        serde_json::json!([tall, data]),
+    ];
+    expected.sort_by_key(ToString::to_string);
+    assert_eq!(named, expected);
+    std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
+#[test]
+fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
+    let (mut p, _) = two_parts();
+    let data = p.parts[0].1;
+    let view = session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::OpenDraft(sketch_draft("Main sketch")),
+    );
+    let on_main = cadara_lib::workspaces::shell_drafts(&view, project::BranchId::main()).unwrap();
+    let mut gone = on_main.clone();
+    let gone_branch = project::BranchId::new();
+    gone[0].branch = gone_branch;
+    let mut reopened = p.project.as_new_project();
+    let mut guards = recovery::PreviewGuards::default();
+    let drafts = gone.into_iter().chain(on_main).collect();
+    let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
+    let error = error.expect_err("one of the two is gone");
+    assert!(matches!(
+        error.reason,
+        recovery::ReopenFailure::DocumentGone
+    ));
+    assert_eq!(error.dropped, [(gone_branch, data)]);
+    assert_eq!(
+        draft_of(&reopened, &p.reg, data).unwrap().item.name,
+        "Main sketch"
+    );
+    std::fs::remove_dir_all(&p.dir).unwrap();
+}

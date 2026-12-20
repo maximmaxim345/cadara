@@ -184,6 +184,10 @@ pub type KeepDrafts = fn(
 ) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
+///
+/// The drafts of the open branch come from `keep`, those of every other branch stay as the last
+/// write or [`Autosave::note_kept`] left them, since a parked branch's drafts do not change.
+/// [`Autosave::flush`] before a switch of branch, so the drafts of the branch left are written.
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
@@ -194,6 +198,8 @@ pub struct Autosave {
     seen_len: usize,
     /// Drafts in the recovery file.
     kept: Vec<crate::recovery::KeptDraft>,
+    /// The recovery file doesn't hold exactly `kept` yet.
+    kept_due: bool,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -253,9 +259,21 @@ impl Autosave {
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             kept: Vec::new(),
+            kept_due: false,
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
+        }
+    }
+
+    /// Tracks `project` in the project folder `path`, just written as a copy of the one this
+    /// autosave tracks, whose drafts go there with the next write.
+    #[must_use]
+    pub fn copy_at(&self, path: std::path::PathBuf, project: &project::Project) -> Self {
+        Self {
+            kept: self.kept.clone(),
+            kept_due: !self.kept.is_empty(),
+            ..Self::new(path, project, self.keep)
         }
     }
 
@@ -316,9 +334,16 @@ impl Autosave {
         self.stored.insert(id);
     }
 
-    /// Notes the drafts read back from the recovery file, which need no write.
-    pub fn note_kept(&mut self, kept: Vec<crate::recovery::KeptDraft>) {
+    /// Notes the drafts read back from the recovery file, which need no write unless some of
+    /// them are `dropped`: those leave the file with the next write.
+    pub fn note_kept(
+        &mut self,
+        mut kept: Vec<crate::recovery::KeptDraft>,
+        dropped: &[(project::BranchId, project::DataId)],
+    ) {
+        kept.retain(|draft| !dropped.contains(&(draft.branch, draft.data)));
         self.kept = kept;
+        self.kept_due = !dropped.is_empty();
     }
 
     /// Changes seen by [`Self::poll`] still wait to be written.
@@ -407,11 +432,14 @@ impl Autosave {
         if log_changed {
             self.saved_len = project.log_len();
         }
-        let kept = (self.keep)(view, project.current_branch())?;
-        let kept_changed = kept != self.kept;
+        let open = project.current_branch();
+        let mut kept = (self.keep)(view, open)?;
+        kept.extend(self.kept.iter().filter(|k| k.branch != open).cloned());
+        let kept_changed = self.kept_due || kept != self.kept;
         if kept_changed {
             crate::recovery::write(&self.path, &kept, registry)?;
             self.kept = kept;
+            self.kept_due = false;
         }
         self.seen_len = project.log_len();
         self.seen_view = std::sync::Arc::downgrade(view);

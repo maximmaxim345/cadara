@@ -167,3 +167,74 @@ fn a_log_with_an_entry_whose_history_is_missing_stays_and_the_edits_go_to_a_copy
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket here"));
 }
+
+/// The one copy beside the project `New project` in `root`.
+fn copy_in(root: &std::path::Path) -> std::path::PathBuf {
+    let copies: Vec<std::path::PathBuf> = std::fs::read_dir(root)
+        .expect("the projects folder lists")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("New project ("))
+        })
+        .collect();
+    assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
+    copies.into_iter().next().expect("counted above")
+}
+
+fn stored(folder: &std::path::Path, reg: &project::ModuleRegistry) -> project::Project {
+    let log = std::fs::read(storage::layout::log_path(folder)).expect("the project is saved");
+    storage::files::deserialize_project(&log, reg).expect("a project log")
+}
+
+/// Saves a log no window can join over that of the project in `folder`.
+fn save_a_log_no_one_can_join(folder: &std::path::Path) {
+    let mut body: serde_json::Value = serde_json::from_str(&stored_body(folder)).expect("JSON");
+    body["uuid"] = serde_json::json!("5e550000-0000-4000-8000-000000000002");
+    let other = project::format::encode(&serde_json::to_vec(&body).expect("JSON"));
+    std::fs::write(storage::layout::log_path(folder), other).expect("the folder is writable");
+}
+
+#[test]
+fn a_copy_kept_of_a_log_that_can_not_be_joined_has_the_drafts_of_every_branch() {
+    let mut window = ShellHarness::new();
+    window.resize(1280.0, 800.0);
+    window.msg("newproject:Personal");
+    window.msg("newdoc");
+    window.driver_msg("add:extrude");
+    window.msg("save");
+    window.quit();
+    let root = window.projects_dir().to_path_buf();
+    let folder = root.join("New project");
+    let reg = modules::registry();
+    let tall = project::BranchId::new();
+    let mut project = stored(&folder, &reg);
+    project.create_branch(tall, "Tall", &reg).expect("a branch");
+    storage::files::write_project(&storage::layout::log_path(&folder), &project, &reg)
+        .expect("the folder is writable");
+    let mut kept = storage::recovery::read(&folder, &reg).expect("the drafts read");
+    assert_eq!(kept.len(), 1);
+    kept.push(storage::recovery::KeptDraft {
+        branch: tall,
+        ..kept[0].clone()
+    });
+    storage::recovery::write(&folder, &kept, &reg).expect("the folder is writable");
+
+    window.restart();
+    window.resize(1280.0, 800.0);
+    window.msg("openproject:0");
+    window.msg("opendoc:0");
+    assert_eq!(window.file_banner(), None, "both drafts reopen");
+    save_a_log_no_one_can_join(&folder);
+    rename_document(&mut window, "Bracket_here");
+    window.msg("save");
+    window.quit();
+    let copied = storage::recovery::read(&copy_in(&root), &reg).expect("the drafts read");
+    let branches = |kept: &[storage::recovery::KeptDraft]| {
+        let mut branches: Vec<_> = kept.iter().map(|k| (k.branch, k.data)).collect();
+        branches.sort_unstable();
+        branches
+    };
+    assert_eq!(branches(&copied), branches(&kept));
+}
