@@ -517,6 +517,7 @@ dependencies = [
  "occara",
  "part-workspace",
  "project",
+ "render-setup",
  "rfd",
  "scene",
  "serde",
