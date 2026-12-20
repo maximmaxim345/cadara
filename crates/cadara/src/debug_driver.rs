@@ -179,6 +179,7 @@ pub fn key_press<'a>(
         "ArrowUp" => Key::Named(key::Named::ArrowUp),
         "ArrowDown" => Key::Named(key::Named::ArrowDown),
         "Space" => Key::Named(key::Named::Space),
+        "F2" => Key::Named(key::Named::F2),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {

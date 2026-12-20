@@ -66,7 +66,7 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `F2`, `Space` (which
   types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
