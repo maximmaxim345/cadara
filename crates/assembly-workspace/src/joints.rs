@@ -9,6 +9,7 @@ use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
+use model_mesh::rich_mesh::GhostMesh;
 use model_mesh::snap::SnapKind;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -16,6 +17,7 @@ use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SnapPick};
 use occara::shape::Shape;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub use assembly_module::tool::joint::SnapField;
@@ -522,7 +524,57 @@ impl AssemblyWorkspace {
                     s.inbox.outlined_parts = outlined;
                 }
             });
+        self.sync_conflict_ghost(cx);
     }
+
+    /// Shows where the drafted joint alone would place its part while it conflicts.
+    fn sync_conflict_ghost(&mut self, cx: &Cx<'_>) {
+        let wanted = Self::draft_joint(&cx.read()).and_then(|joint| {
+            let built = self
+                .built(&cx.read())
+                .filter(|b| self.field.is_none() && Self::holds_draft_joint(&cx.read(), b))?;
+            let (_, part, placement) = built.conflicts.iter().find(|(id, ..)| *id == joint.id)?;
+            let occurrence = built.model.occurrences.iter().find(|o| o.id == *part)?;
+            Some((occurrence.source.clone(), *placement))
+        });
+        let kept = match (&self.conflict_ghost, &wanted) {
+            (Some(ghost), Some((source, placement))) => {
+                Arc::ptr_eq(&ghost.source, source) && ghost.placement == *placement
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if kept {
+            return;
+        }
+        self.conflict_ghost = wanted.map(|(source, placement)| ConflictGhost {
+            mesh: Arc::new(placed_ghost(&source.shape, &placement)),
+            source,
+            placement,
+        });
+        let mesh = self.conflict_ghost.as_ref().map(|g| g.mesh.clone());
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.conflict = mesh);
+    }
+}
+
+/// The ghost of a part where a conflicting joint would place it.
+#[derive(Debug)]
+pub struct ConflictGhost {
+    source: Arc<BuiltModel>,
+    placement: nalgebra::Isometry3<f64>,
+    mesh: Arc<GhostMesh>,
+}
+
+/// The ghost of `shape` placed by `placement`.
+fn placed_ghost(shape: &Shape, placement: &nalgebra::Isometry3<f64>) -> GhostMesh {
+    let mut ghost = GhostMesh::of(std::slice::from_ref(shape));
+    let matrix = glam::DMat4::from_cols_slice(placement.to_homogeneous().as_slice()).as_mat4();
+    let place = |v: &mut glam::Vec3| *v = matrix.transform_point3(*v);
+    ghost.mesh.vertices.iter_mut().for_each(place);
+    ghost.edges.iter_mut().flatten().for_each(place);
+    ghost
 }
 
 /// The view a face with outward normal `n` faces most, as the view cube names it.

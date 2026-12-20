@@ -87,6 +87,9 @@ pub struct AssemblyWorkspace {
         assembly_module::joint::Joint,
         Vec<assembly_module::build::JointError>,
     )>,
+    /// The red ghost of where the drafted joint alone would place its part, kept with the
+    /// part's built model and that placement while they hold.
+    conflict_ghost: Option<joints::ConflictGhost>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
@@ -143,6 +146,7 @@ impl AssemblyWorkspace {
             batch: module::tool::Batches::default(),
             limit_start: None,
             checked_joint: None,
+            conflict_ghost: None,
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,
