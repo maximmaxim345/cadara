@@ -14,7 +14,12 @@ pub enum ErrorOn {
     Shell,
     /// The tab of this data, until its next notice or its closing.
     Tab(project::DataId),
+    /// Every page, until dismissed or replaced, telling of something that went well.
+    Notice,
 }
+
+/// Times a flush joins a log another window saved and writes again, in case it keeps saving.
+const MAX_JOINS: usize = 3;
 
 /// Error editing an open project.
 #[derive(Debug, thiserror::Error)]
@@ -147,6 +152,7 @@ impl App {
             );
         }
         self.receive_attachments();
+        self.receive_saves();
         for result in results {
             match result {
                 Ok(()) => self.end_save_error(),
@@ -166,8 +172,26 @@ impl App {
         }
     }
 
-    /// Writes pending changes of every open project right away.
+    /// Writes pending changes of every open project right away, also after joining a log
+    /// another window saved in between.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
+        let mut result = self.flush_open_projects();
+        for _ in 0..MAX_JOINS {
+            if !self.receive_saves() {
+                break;
+            }
+            result = self.flush_open_projects();
+        }
+        if let Err(e) = result {
+            log::error!("autosave failed: {e}");
+            self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+            return Err(e);
+        }
+        self.end_save_error();
+        Ok(())
+    }
+
+    fn flush_open_projects(&mut self) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
             a.flush(&self.project, &self.project_view, &self.reg)
         });
@@ -177,13 +201,120 @@ impl App {
                 result = flushed;
             }
         }
-        if let Err(e) = result {
-            log::error!("autosave failed: {e}");
-            self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
-            return Err(e);
+        result
+    }
+
+    /// Tells of the old logs the last writes kept before an upgrade, and takes in the logs
+    /// another window saved in place of those the open projects expected, `true` when it took
+    /// in any.
+    fn receive_saves(&mut self) -> bool {
+        let backups: Vec<std::path::PathBuf> = self
+            .autosave
+            .iter_mut()
+            .chain(self.open_projects.iter_mut().map(|open| &mut open.autosave))
+            .filter_map(storage::files::Autosave::take_backup)
+            .collect();
+        for backup in backups {
+            self.report_error_on(upgrade_notice(&backup), ErrorOn::Notice);
         }
-        self.end_save_error();
-        Ok(())
+        let changed = storage::fs::take_changed();
+        for changed in &changed {
+            if let Some(folder) = changed.path.parent() {
+                self.take_in_stored(folder, &changed.stored);
+            }
+        }
+        !changed.is_empty()
+    }
+
+    /// The open project at `path`, its view and its autosave, to change them.
+    fn open_project_mut(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Option<(
+        &mut project::Project,
+        &mut Arc<project::ProjectView>,
+        &mut storage::files::Autosave,
+    )> {
+        if self.project_path() == Some(path) {
+            let autosave = self.autosave.as_mut()?;
+            return Some((&mut self.project, &mut self.project_view, autosave));
+        }
+        self.open_projects
+            .iter_mut()
+            .find(|p| p.autosave.path() == path)
+            .map(|open| (&mut open.project, &mut open.view, &mut open.autosave))
+    }
+
+    /// Joins the log `stored`, which another window saved in the project folder `path` since this
+    /// one last read or wrote it, into the open project, so the next write keeps the edits of
+    /// both. A log this build can not join stays where it is and the open project is kept
+    /// beside it as a copy.
+    fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
+        let reg = self.reg.clone();
+        let Some((project, view, autosave)) = self.open_project_mut(path) else {
+            return;
+        };
+        let joined = project::Project::load(stored, &reg)
+            .map_err(|e| e.to_string())
+            .and_then(|loaded| {
+                project
+                    .merge_remote(&loaded.project, &reg)
+                    .map(|()| loaded.upgraded)
+                    .map_err(|e| e.to_string())
+            });
+        let upgraded = match joined {
+            Ok(upgraded) => upgraded,
+            Err(e) => {
+                log::error!("joining the project another window saved failed: {e}");
+                self.keep_as_copy(path, &e);
+                return;
+            }
+        };
+        autosave.rebase(stored, upgraded);
+        *view = Arc::new(
+            project
+                .create_view(&reg)
+                .expect("modules of a joined project are registered"),
+        );
+        let missing = project.missing_attachments();
+        let root = storage::layout::projects_root();
+        for id in missing {
+            if self.loading_attachments.insert(id) {
+                storage::fs::request_blob(&storage::layout::attachment_path(&root, id));
+            }
+        }
+        self.close_vanished_tabs();
+        self.rescan();
+        self.report_error_on(
+            "This project was also saved from another window. Its changes and yours are both kept."
+                .into(),
+            ErrorOn::Notice,
+        );
+    }
+
+    /// Writes the open project at `path` to a new project folder beside it and follows it there,
+    /// leaving the folder to the log another window saved, which reads with `error`.
+    fn keep_as_copy(&mut self, path: &std::path::Path, error: &str) {
+        let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
+        let name = format!("{} ({date} {time})", ui::library::project_name(path));
+        let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
+        let target = storage::layout::free_project_path(&dir, &name);
+        let Some((project, _)) = self.project_of(path) else {
+            return;
+        };
+        if let Err(e) = storage::files::create_project_folder(&target, project, &self.reg) {
+            self.report_error_on(
+                format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"),
+                ErrorOn::Saving,
+            );
+            return;
+        }
+        self.follow_project_copy(path, &target);
+        let copy = ui::library::project_name(&target);
+        self.report_error_on(
+            format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}"),
+            ErrorOn::Notice,
+        );
     }
 
     fn end_save_error(&mut self) {
@@ -259,7 +390,7 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, mut view)) => {
+            Ok((mut project, mut view, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
                 let mut kept = Vec::new();
@@ -289,10 +420,12 @@ impl App {
                     }
                 }
                 // Only later edits write back: opening alone leaves the file as is.
-                let mut autosave = storage::files::Autosave::new(
+                let mut autosave = storage::files::Autosave::opened(
                     path.to_path_buf(),
                     &project,
                     crate::workspaces::shell_drafts,
+                    &stored,
+                    upgraded,
                 );
                 autosave.note_kept(kept);
                 let root = storage::layout::projects_root();
@@ -446,6 +579,7 @@ impl App {
             .project_path()
             .map(std::path::Path::to_path_buf);
         let mut index = 0;
+        let mut joins = 0;
         while index < self.open_projects.len() {
             let path = self.open_projects[index].autosave.path().to_path_buf();
             let used = shown.as_ref() == Some(&path) || self.tabs.iter().any(|t| t.path == path);
@@ -456,6 +590,16 @@ impl App {
             let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
                 self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+                index += 1;
+                continue;
+            }
+            // A log another window saved is joined and written before the project goes.
+            if joins < MAX_JOINS && self.receive_saves() {
+                joins += 1;
+                continue;
+            }
+            // In the browser another tab's log turns up only once the write lands.
+            if cfg!(target_arch = "wasm32") && storage::fs::busy() {
                 index += 1;
                 continue;
             }
@@ -678,12 +822,20 @@ impl App {
         self.open_project_file(&target);
     }
 
-    /// Reads the log of a project folder and its view.
+    /// Reads the log of a project folder, its view, the bytes it was read from and whether
+    /// loading upgraded them from an older version.
     fn read_project(
         &self,
         path: &std::path::Path,
-    ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
-        self.parse_project(&storage::fs::read(&storage::layout::log_path(path))?)
+    ) -> Result<
+        (project::Project, Arc<project::ProjectView>, Vec<u8>, bool),
+        storage::files::LoadError,
+    > {
+        let stored = storage::fs::read(&storage::layout::log_path(path))?;
+        let loaded =
+            project::Project::load(&stored, &self.reg).map_err(storage::files::LoadError::from)?;
+        let view = Arc::new(loaded.project.create_view(&self.reg)?);
+        Ok((loaded.project, view, stored, loaded.upgraded))
     }
 
     fn parse_project(
@@ -717,6 +869,7 @@ impl App {
         let Some((error, false, tab)) = &self.file_error else {
             return None;
         };
+        let notice = *tab == ErrorOn::Notice;
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
@@ -725,7 +878,11 @@ impl App {
             return None;
         }
         let banner = iced::widget::row![
-            icara::error_banner(error.as_str()),
+            if notice {
+                icara::notice_banner(error.as_str())
+            } else {
+                icara::error_banner(error.as_str())
+            },
             icara::icon_pill_button(
                 icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
@@ -746,4 +903,19 @@ impl App {
                 .into(),
         )
     }
+}
+
+/// What the file banner says once the log of a project was kept at `backup` before its upgrade.
+fn upgrade_notice(backup: &std::path::Path) -> String {
+    if cfg!(target_arch = "wasm32") {
+        return "This project was upgraded for this version of CADara. Its old version is kept in this browser.".into();
+    }
+    let folder = backup.parent().and_then(std::path::Path::parent);
+    let kept = folder
+        .and_then(|folder| backup.strip_prefix(folder).ok())
+        .unwrap_or(backup);
+    format!(
+        "This project was upgraded for this version of CADara. Its old version is kept as {} in the project folder, for older versions.",
+        kept.display()
+    )
 }

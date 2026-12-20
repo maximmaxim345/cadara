@@ -899,22 +899,47 @@ impl App {
     fn follow_project_paths(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
         self.home.hovered_project = None;
-        if self.project_path() == Some(from) {
-            self.autosave = Some(storage::files::Autosave::new(
-                to.clone(),
-                &self.project,
-                crate::workspaces::shell_drafts,
-            ));
+        if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {
+            autosave.move_to(to.clone());
         }
         for open in &mut self.open_projects {
             if open.autosave.path() == from {
-                open.autosave = storage::files::Autosave::new(
-                    to.clone(),
-                    &open.project,
-                    crate::workspaces::shell_drafts,
-                );
+                open.autosave.move_to(to.clone());
             }
         }
+        self.follow_tabs(from, &to);
+    }
+
+    /// Follows the open project at `from` to the copy of it just written at `to`, leaving `from`
+    /// to the log another window saved there.
+    pub(crate) fn follow_project_copy(&mut self, from: &Path, to: &Path) {
+        let to = to.to_path_buf();
+        let reg = &self.reg;
+        let copied = |project: &project::Project| {
+            storage::files::Autosave::new(to.clone(), project, crate::workspaces::shell_drafts)
+        };
+        if self.autosave.as_ref().is_some_and(|a| a.path() == from) {
+            let mut autosave = copied(&self.project);
+            if let Err(e) = autosave.flush(&self.project, &self.project_view, reg) {
+                log::error!("keeping the drafts of the copy failed: {e}");
+            }
+            self.autosave = Some(autosave);
+        }
+        for open in &mut self.open_projects {
+            if open.autosave.path() == from {
+                open.autosave = copied(&open.project);
+                if let Err(e) = open.autosave.flush(&open.project, &open.view, reg) {
+                    log::error!("keeping the drafts of the copy failed: {e}");
+                }
+            }
+        }
+        self.follow_tabs(from, &to);
+        self.rescan();
+    }
+
+    /// Points the tabs, preview guards and pages showing the project at `from` to `to`.
+    fn follow_tabs(&mut self, from: &Path, to: &Path) {
+        let to = to.to_path_buf();
         for tab in &mut self.tabs {
             if tab.path == from {
                 tab.path.clone_from(&to);

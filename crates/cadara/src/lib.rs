@@ -222,13 +222,30 @@ enum Message {
     DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
 
+/// The modules of the app. In debug builds `CADARA_DEBUG_NEWER_VERSIONS` raises the version of
+/// the Part and Assembly modules by one, so projects saved before load as upgraded.
+fn registry() -> project::ModuleRegistry {
+    #[allow(unused_mut)]
+    let mut reg = modules::registry();
+    #[cfg(debug_assertions)]
+    if std::env::var_os("CADARA_DEBUG_NEWER_VERSIONS").is_some() {
+        reg.pretend_newer_version(project::ModuleId::from_module::<
+            modeling_module::ModelingModule,
+        >());
+        reg.pretend_newer_version(project::ModuleId::from_module::<
+            assembly_module::AssemblyModule,
+        >());
+    }
+    reg
+}
+
 impl App {
     fn new() -> Self {
         #[cfg(target_os = "macos")]
         native_pinch::install();
         #[cfg(target_os = "macos")]
         native_quit::install();
-        let reg = modules::registry();
+        let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
         let model_cache = builds::model_cache();
         let root = storage::layout::projects_root();

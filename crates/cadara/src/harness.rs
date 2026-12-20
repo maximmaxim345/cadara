@@ -1196,6 +1196,21 @@ impl ShellHarness {
         self.app = crate::App::new();
     }
 
+    /// A second window of the app, started on the same projects folder.
+    #[must_use]
+    pub fn another_window(&self) -> Self {
+        Self {
+            root: self.root.clone(),
+            app: crate::App::new(),
+        }
+    }
+
+    /// The projects folder the shell started on.
+    #[must_use]
+    pub fn projects_dir(&self) -> &std::path::Path {
+        &self.root
+    }
+
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
         if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {
