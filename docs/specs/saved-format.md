@@ -91,7 +91,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for the Modeling and Assembly modules
+  (Materials starts at 1, section 15):
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -514,6 +515,12 @@ promise covers more than the bytes:
   that shows as much as the orthographic view.
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
+- Materials (section 15): every stored value of the library and its
+  meaning, density in kg/m³, colors in linear Rec.709, roughness as the
+  perceptual roughness whose square is GGX alpha, and that an `Add` of an
+  id the library holds keeps its values. A copied built in material keeps
+  its stored values whatever a later build's built in list says. How a
+  material draws is outside the promise (`materials.md` section 2).
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries` and
@@ -617,9 +624,10 @@ message:
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
-  view unchanged and without the open branch and the clock in the body.
+- `crates/cadara/tests/format_upgrade.rs`: every baseline that is a
+  `.cadara` export of version 1 opens and saves as version 2 with its
+  entries and view unchanged and without the open branch and the clock in
+  the body.
 - `crates/project/tests/clocks.rs`: entries with hostile clocks never use
   up the clocks of a project and end the same in every order, a file with
   no next clock opens and refuses changes, and its copy shows the same and
@@ -636,6 +644,18 @@ message:
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
   (`prototype/mirror.rs`).
+- `crates/materials/tests/library.rs` and `projects.rs`: each change of
+  section 15 stores in the form shown there and applies as
+  `materials.md` section 2 says, a saved library opens the same in another
+  project and saves back to the same bytes, peers adding and editing
+  materials offline keep each other's work in both delivery orders, a
+  copy under a new id and an exported archive keep the library, a built in
+  copied by a build with other values keeps the values of the lower key,
+  and a registry without the module refuses the file.
+- The `materials` baseline (`tests/data/baselines/materials.cadara`, a
+  Part and a library with every kind of change and an Undo, written in
+  version 2): `replay.rs` records the library like a document's data,
+  natively and on the web.
 
 ## 12. Two writers of one project
 
@@ -1209,7 +1229,8 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). No module of the app has it yet (steps 22 and 25).
+  section 6). Materials has it (section 15), Modeling and Assembly not
+  yet (steps 22 and 25).
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it
@@ -1284,6 +1305,69 @@ bounded, in memory and in the file:
   log never waits, so the bound can delay an entry and never lose it.
 - The newest 10000 refused keys are kept. An older one is judged again
   should it arrive again.
+
+## 15. The Materials module
+
+The module of the material library (`materials.md`), crate `materials`,
+id `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` (14.6), version 1, registered
+in `modules::registry` with its field writes (14.15). It writes nothing
+until a material is used: a project without materials stores no entry,
+no data and no module of it, and opening one writes nothing.
+
+The first use creates the library at its fixed id (14.5, 14.6) in the
+entry that adds the material, in the library's own scope:
+
+    Before  {"modules":{"04d338d9-b7a9-4f5a-b04d-724466f4058f":2},...}
+    After   {"modules":{"04d338d9-b7a9-4f5a-b04d-724466f4058f":2,"6d8a1de6-4086-42b7-9e56-c53a4175b4f4":1},...}
+
+    {"lamport":5,"session":"A","wall_clock":...,"scope":"L","seen":[[4,"A"]],"payload":{"Changes":[
+      {"EnsureData":{"id":"L","module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","owner":null,"purpose":"material library"}},
+      {"Transaction":{"id":"L","args":{"module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","data":{"Add":{...}}}}}]}}
+
+`L` is the fixed id of `material library` under the root, for the root
+`7e57da7a-0000-4000-8000-000000000001` the test vector
+`7caba12a-a66e-5875-abf5-edce5b0526df`. Later uses and new materials are
+an `Add` alone in the library's scope. Edits and deletes are transactions
+on `L` in the scope of the data of the tab they were made in.
+
+The persistent args, version 1, one change of each kind (`P` the built in
+PLA, `0bde1447-db36-4322-9228-e4c800b784d9`, `M` a material of the
+project's own):
+
+    {"Add":{"id":"P","name":"PLA","density":1240.0,"look":{"base_color":[0.791,0.761,0.687],"base_metalness":0.0,"specular_roughness":0.45}}}
+    {"Add":{"id":"M","name":"Blue PLA","look":{"base_color":[0.8,0.8,0.8],"base_metalness":0.0,"specular_roughness":0.3}}}
+    {"Edit":{"id":"P","change":{"SetName":"PLA white"}}}
+    {"Edit":{"id":"P","change":{"SetDensity":1250.0}}}
+    {"Edit":{"id":"P","change":{"SetDensity":null}}}
+    {"Edit":{"id":"P","change":{"SetBaseColor":[0.5,0.25,0.125]}}}
+    {"Edit":{"id":"P","change":{"SetBaseMetalness":1.0}}}
+    {"Edit":{"id":"P","change":{"SetSpecularRoughness":0.2}}}
+    {"Delete":"P"}
+
+A material without a density leaves `density` out, one not deleted leaves
+`deleted` out, and a reader gives a missing `look` field its default
+(`materials.md` section 2). The persistent data is the library, never
+stored itself, `{"materials":[{"id":"P","name":"PLA","density":1250.0,"look":{...},"deleted":true}]}`.
+User, session and shared data hold nothing, `null`, with `()` args, and
+no build writes them.
+
+A field write (14.15) of an `Edit` names `["P","density"]` with the stored
+value, `1250.0`. A `Resolve` of it writes an `Edit` as its `args`:
+
+    {"Resolve":{"kind":"field","id":"L","target":["P","density"],"settles":[[9,"A"],[9,"B"]],"args":{"module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","data":{"Edit":{"id":"P","change":{"SetDensity":1240.0}}}}}}
+
+What an older build does with a project holding the library:
+
+- A build of format version 1 refuses the file by its prefix before
+  reading the body (14.14).
+- A build of format version 2 without the module refuses it on open and
+  on Import with "The project uses a module this version does not know.",
+  since the `modules` header names the module
+  (`ModuleRegistry::check_versions`). It never opens the project, so it
+  can not save it without the library. Merging such a file (`merge_remote`)
+  refuses it the same way. Which sentence shows when a newer modeling
+  module is named as well depends on the module checked first, in id
+  order (`materials.md` section 2).
 
 ## Branches and history: what the format needs now
 

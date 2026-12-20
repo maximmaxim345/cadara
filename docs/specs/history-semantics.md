@@ -735,8 +735,8 @@ Main. The tests named are in `crates/project/tests/history_semantics/`.
     7 mm without the third copy's old 20 mm, which arrives later: no item
     (`old_copies_edited_apart_and_upgraded_raise_no_item`).
 27. Today's logs. The baselines and random logs of today's crate replay
-    as today, and the list read holds every baseline in the folder
-    (section 10; `real_projects_replay_as_today`,
+    as today, and the list read holds every baseline of format version 1
+    in the folder (section 10; `real_projects_replay_as_today`,
     `logs_written_before_the_new_fields_replay_as_today`,
     `every_baseline_is_read`).
 28. Receive checks. A merge, a pin and a duplicate of B taking A's 8 mm,
@@ -1119,9 +1119,11 @@ left.
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- No module has the hooks yet (field writes, taken histories, the remap
-  of a copy), so no data has review items, a copy keeps its references
-  where section 9 remaps them, and only the branch list is project wide.
+- Only the Materials module has a hook, its field writes
+  (`saved-format.md` section 15), so no other data has review items. No
+  module has taken histories or the remap of a copy, so a copy keeps its
+  references where section 9 remaps them, and only the branch list is
+  project wide.
   Each hook lands with the module that needs it.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
