@@ -241,6 +241,13 @@ pub fn covered_on_plane(
     covers.iter().filter_map(on_plane).chain(outside).collect()
 }
 
+/// Pixels a pill of `width` by `height` reaches across the span of `ruler` from its middle.
+fn across_reach_px(ruler: &Ruler, (width, height): (f64, f64)) -> f64 {
+    let (dx, dy) = (ruler.to.x - ruler.from.x, ruler.to.y - ruler.from.y);
+    let length = dx.hypot(dy).max(1e-12);
+    (width / 2.0).mul_add(dy.abs() / length, height / 2.0 * dx.abs() / length)
+}
+
 /// Size in pixels of the value pill of a ruler before the application measured it.
 pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
 
@@ -260,13 +267,7 @@ pub fn ruler_spot(
         return None;
     }
     let (width, height) = pill;
-    let (dx, dy) = (ruler.to.x - ruler.from.x, ruler.to.y - ruler.from.y);
-    let length = dx.hypot(dy).max(1e-12);
-    let (across_x, across_y) = (dy.abs() / length, dx.abs() / length);
-    let reach_px = (width / 2.0).mul_add(
-        across_x,
-        (height / 2.0).mul_add(across_y, super::inference::ENTITY_SNAP_PX),
-    );
+    let reach_px = across_reach_px(ruler, pill) + super::inference::ENTITY_SNAP_PX;
     let offset_px = ruler::OFFSET_PX.max(reach_px);
     let offset = offset_px * world_per_px;
     let clashes = |at: Point2D| {
@@ -348,12 +349,14 @@ fn live_length_spot(
         Some(offset) if offset > 0.0 => -1.0,
         _ => 1.0,
     };
+    let reach_px = across_reach_px(ruler, (DEFAULT_PILL_PX, 2.0 * half_height_px));
     let spots = [away, -away].into_iter().flat_map(|side: f64| {
         CLEAR_PX.iter().flat_map(move |clear| {
+            let clear = clear.max(super::inference::ENTITY_SNAP_PX);
             ALONG.iter().map(move |f| {
                 ruler.placed_at(DimensionPlacement {
                     along: Some(f * ruler.span()),
-                    across: side * (half_height_px + clear) * world_per_px,
+                    across: side * (reach_px + clear) * world_per_px,
                 })
             })
         })

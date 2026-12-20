@@ -519,3 +519,56 @@ fn clicked_values_of_short_lines_side_by_side_slide_apart() {
         "{a:?} and {b:?} overlap"
     );
 }
+
+/// A line from the origin to `to` with its length dimensioned.
+fn line_to(to: Point2D) -> Sketch {
+    let mut sketch = Sketch::default();
+    let id = Uuid::from_u128;
+    for (n, pos) in [(1, Point2D::new(0.0, 0.0)), (2, to)] {
+        sketch
+            .points
+            .push((id(n), SketchPoint { pos, fixed: false }));
+    }
+    sketch.entities.push((
+        id(10),
+        SketchEntity::Line {
+            start: id(1),
+            end: id(2),
+        },
+    ));
+    sketch.constraints.push((
+        id(20),
+        SketchConstraint::Distance {
+            a: id(1),
+            b: id(2),
+            value: to.x.hypot(to.y),
+            axis: DistanceAxis::Aligned,
+        },
+    ));
+    sketch
+}
+
+#[test]
+fn a_live_length_keeps_its_pill_a_click_away_from_a_steep_line() {
+    let click_px = 6.0;
+    let (half_width, half_height) = (42.0_f64, pill_height_px(false) / 2.0);
+    for to in [
+        Point2D::new(0.0, -10.0),
+        Point2D::new(2.0, 10.0),
+        Point2D::new(-7.0, 7.0),
+        Point2D::new(10.0, 0.0),
+    ] {
+        let sketch = line_to(to);
+        let ruler = Ruler::of(&sketch, &sketch.constraints[0].1).unwrap();
+        let spot = ruler_spots(&[&ruler], WORLD_PER_PX, 2.0 * half_height, &[], None)[0];
+        let length = to.x.hypot(to.y);
+        let (nx, ny) = (-to.y / length, to.x / length);
+        let off_px = spot.x.mul_add(nx, spot.y * ny).abs() / WORLD_PER_PX;
+        let reach_px = half_width.mul_add(nx.abs(), half_height * ny.abs());
+        assert!(
+            off_px - reach_px >= click_px - 1e-9,
+            "line to {to:?}: the pill at {spot:?} is {} px from the line",
+            off_px - reach_px
+        );
+    }
+}
