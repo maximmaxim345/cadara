@@ -439,7 +439,11 @@ and then the distance values of the sketch's offsets:
   other side of its span when its usual spot lies there, and moves out
   until its pill, at the size it draws, clears the span by a curve's pick
   distance, so the second click of a double click on a steep line never
-  lands on it (`dimension_layout::ruler_spot`).
+  lands on it (`dimension_layout::ruler_spot`), also a vertical line being
+  drawn. The value of a circle's or an arc's ruler sits outside its rim,
+  its radial line run on to it. These values and the live values of a
+  shape being drawn count the values of the sketch's dimensions as covered,
+  so they never hide one (`dimension_layout::value_boxes`).
 - A value keeps its spot while the view moves, until a panel, another
   value or a curve covers it or it reaches the view's edge
   (`Tools::dimension_spots`).
