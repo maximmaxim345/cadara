@@ -266,6 +266,22 @@ impl Autosave {
         self.seen_len = usize::MAX;
     }
 
+    /// The log has entries not written yet that call for a write. While the stored log waits
+    /// for its copy, entries of per-user state alone (the camera) wait for a real change, so
+    /// opening and closing an older project leaves its file as it was.
+    fn log_due(&self, project: &project::Project) -> bool {
+        if project.log_len() == self.saved_len {
+            return false;
+        }
+        !self.backup_due || self.saved_len == usize::MAX || project.changes_since(self.saved_len)
+    }
+
+    /// Unwritten changes of `project` that a write would store.
+    #[must_use]
+    pub fn unsaved(&self, project: &project::Project) -> bool {
+        self.log_due(project)
+    }
+
     /// The copy of the old log the last writes kept before upgrading it, once.
     pub const fn take_backup(&mut self) -> Option<std::path::PathBuf> {
         self.backed_up.take()
@@ -339,7 +355,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<bool, SaveError> {
-        let log_changed = project.log_len() != self.saved_len;
+        let log_changed = self.log_due(project);
         if log_changed {
             store_attachments(project, &mut self.stored)?;
             let bytes = serialize_project(project, registry)?;
@@ -361,14 +377,16 @@ impl Autosave {
                 }
             }
         }
-        self.saved_len = project.log_len();
+        if log_changed {
+            self.saved_len = project.log_len();
+        }
         let kept = (self.keep)(view)?;
         let kept_changed = kept != self.kept;
         if kept_changed {
             crate::recovery::write(&self.path, &kept, registry)?;
             self.kept = kept;
         }
-        self.seen_len = self.saved_len;
+        self.seen_len = project.log_len();
         self.seen_view = std::sync::Arc::downgrade(view);
         self.changed = None;
         self.retry = None;

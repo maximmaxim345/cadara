@@ -5,6 +5,7 @@
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::persistent_user_data::UserChange;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
 use std::path::PathBuf;
@@ -144,6 +145,18 @@ impl Writer {
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
+    /// Hides a step for this user, as the app stores the camera and what is shown.
+    fn set_user_state(&mut self) {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        data.apply_persistent_user(
+            UserChange::SetStepVisibility(Uuid::new_v4(), Some(false)),
+            &mut cb,
+        );
+        self.project.apply_user_state(cb, &self.reg).unwrap();
+    }
+
     fn flush(&mut self) -> Result<(), SaveError> {
         let view = self.view();
         self.autosave.flush(&self.project, &view, &self.reg)
@@ -217,6 +230,44 @@ fn opening_a_project_an_upgrade_reads_changes_nothing_on_disk() {
     writer.flush().unwrap();
     assert_eq!(folder.stored(), folder.saved);
     assert_eq!(folder.files(), ["project.log"]);
+}
+
+#[test]
+fn closing_an_upgraded_project_that_only_moved_its_camera_leaves_its_file() {
+    let folder = Folder::new();
+    let mut writer = folder.open(registry(true));
+    writer.set_user_state();
+    writer.flush().unwrap();
+    assert_eq!(
+        folder.stored(),
+        folder.saved,
+        "user state alone waits for a change"
+    );
+    assert_eq!(folder.files(), ["project.log"]);
+    assert_eq!(writer.autosave.take_backup(), None);
+    assert!(!writer.autosave.unsaved(&writer.project));
+
+    writer.add_sketch("First");
+    assert!(writer.autosave.unsaved(&writer.project));
+    writer.flush().unwrap();
+    assert_eq!(std::fs::read(only_backup(&folder)).unwrap(), folder.saved);
+    let reg = registry(true);
+    let stored = Project::from_bytes(&folder.stored(), &reg).unwrap();
+    assert_eq!(
+        stored.log_len(),
+        writer.project.log_len(),
+        "the held entries go out with it"
+    );
+}
+
+#[test]
+fn user_state_of_a_current_project_is_written_at_once() {
+    let folder = Folder::new();
+    let mut writer = folder.open(registry(false));
+    writer.set_user_state();
+    writer.flush().unwrap();
+    assert_ne!(folder.stored(), folder.saved);
+    assert!(folder.backups().is_empty());
 }
 
 #[test]
