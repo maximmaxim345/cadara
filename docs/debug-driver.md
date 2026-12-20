@@ -965,7 +965,8 @@ its row menu and `msg section:delete:<n>` deletes it.
 `msg measure` (or key `u`) opens or closes the Measure panel. Its picks use
 `PickMode::Measure`: faces and edges, or a snap point when the cursor is
 within 16 px of it, except an edge's midpoint or a flat face's center,
-which pick the edge or face. A
+which pick the edge or face. On a face the snap points are the ends and
+circle centers of its edges. A
 pick after two clears them and starts a new measurement. While it is open
 `msg part:<n>` picks the n-th part as a whole or drops it when it is
 picked beside another pick, in a Part also `msg pickchoose:<n>` on the
