@@ -1021,6 +1021,21 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// What the tips of Undo and Redo name.
+    #[must_use]
+    pub fn history_names(&self) -> (Option<String>, Option<String>) {
+        let history = self.workspace.history(self.show());
+        (history.undo_name, history.redo_name)
+    }
+
+    /// Undoes, or redoes for `redo`, like `msg undo`, returning the notice naming what changed.
+    pub fn undo_notice(&mut self, redo: bool) -> Option<String> {
+        let notice = self.with_workspace(|workspace, lend| workspace.undo(lend, redo));
+        self.refresh();
+        self.settle();
+        notice
+    }
+
     /// Takes the notices the workspace asked the shell to show since the last call.
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)

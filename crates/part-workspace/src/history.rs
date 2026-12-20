@@ -117,7 +117,14 @@ impl PartWorkspace {
             .map(|name| workspace_kit::history::reached_notice(undo, &name))
             .or_else(|| workspace_kit::history::change_notice(undo, &was, &now))
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
-            .or_else(|| workspace_kit::history::moved_notice(undo, &was, &now, reached))
+            .or_else(|| workspace_kit::history::moved_notice(undo, &was, &now, reached.clone()))
+            .or_else(|| {
+                reached
+                    .filter(|_| {
+                        Self::persistent(&cx.read()).parameters() != data_before.parameters()
+                    })
+                    .map(|name| workspace_kit::history::reached_notice(undo, &name))
+            })
             .or_else(|| {
                 (*Self::persistent(&cx.read()) != data_before)
                     .then(|| workspace_kit::history::last_change_notice(undo))
@@ -163,7 +170,12 @@ impl PartWorkspace {
                     T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
                         return workspace_kit::history::deleting(name)
                     }
-                    T::SetParameter(parameter) => return parameter.name.clone(),
+                    T::SetParameter(parameter) => {
+                        return workspace_kit::history::setting(
+                            &parameter.name,
+                            &Self::parameter_expression_text(cx, parameter),
+                        )
+                    }
                     T::Reorder(Reorder { id, .. }) => {
                         if let Some(moved) = steps.iter().find(|s| s.id == *id) {
                             return workspace_kit::history::moving(&moved.name);

@@ -330,7 +330,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   reach ("Undo Extrude 1 (Cmd+Z)", a rename of a step, part, parameter,
   joint or the document "Undo renaming to Bracket", a deleted step "Undo
   deleting Extrude 1", a step moved in the Design tree "Undo moving
-  Fillet 1", a suppressed step "Undo suppressing Extrude 1", in an
+  Fillet 1", a suppressed step "Undo suppressing Extrude 1", a
+  parameter of a Part or an Assembly added or set "Undo setting width to
+  32 mm" with its value as its row shows it, in an
   Assembly "Undo inserting Leg 2", "Undo moving Leg 2", "Undo grounding
   Leg 2", "Undo turning Revolute 1", "Undo moving Leg to its own
   document" and "Undo deleting Leg 2", the name of a deleted part or joint
@@ -339,6 +341,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - An undo in the middle of a line chain moves the chain's end back to the
   last of its points left, else restarts the chain
   (`ToolState::forget_missing`).
+- The notice of an undo or redo of a parameter names it like the tip
+  ("Undid setting width to 32 mm", "Undid deleting width").
 - A sketch with nothing of its own to undo greys out Undo, and Ctrl+Z only
   shows a notice.
 
