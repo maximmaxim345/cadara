@@ -120,6 +120,10 @@ pub enum DraftMessage {
     OtherFace(SnapField),
     /// Text typed into the field of a part parameter, by its id.
     Override(Uuid, String),
+    /// A part parameter field took the focus.
+    OverrideFocused,
+    /// Enter in the field of a part parameter: keeps a typed value, else accepts the dialog.
+    SubmitOverride(Uuid),
     ResetOverride(Uuid),
 }
 
@@ -425,6 +429,15 @@ impl AssemblyWorkspace {
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
             DraftMessage::Override(id, text) => self.type_override(cx, id, text),
+            DraftMessage::OverrideFocused => self.typed_override = None,
+            DraftMessage::SubmitOverride(id) => {
+                if self.typed_override.take() == Some(id) {
+                    return iced::advanced::widget::operate(
+                        iced::advanced::widget::operation::focusable::unfocus(),
+                    );
+                }
+                self.accept_draft(cx);
+            }
             DraftMessage::ResetOverride(id) => self.reset_override(cx, id),
         }
         iced::Task::none()

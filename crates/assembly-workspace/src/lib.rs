@@ -70,6 +70,8 @@ pub struct AssemblyWorkspace {
     offset_box: Option<String>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
+    /// The parameter field typed into since it took the focus, whose Enter keeps the value.
+    typed_override: Option<Uuid>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
@@ -124,6 +126,7 @@ impl AssemblyWorkspace {
             number_target: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),
+            typed_override: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
             hovered_joint: None,

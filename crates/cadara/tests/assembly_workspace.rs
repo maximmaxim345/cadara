@@ -214,6 +214,29 @@ fn a_part_parameter_field_keeps_the_keys_after_its_value_fails_the_part() {
 }
 
 #[test]
+fn enter_in_a_part_parameter_field_keeps_the_typed_value_and_then_accepts() {
+    let mut assembly = assembly_with_a_part_parameter();
+    assembly.ui_msg("partparams:0");
+    let (placed, _) = drafted(&assembly);
+    click_last_field(&mut assembly);
+    assembly.ui_type("20");
+
+    assembly.ui_key("Enter");
+    assert_eq!(drafted(&assembly), (placed, vec!["20".to_owned()]));
+
+    assembly.ui_key("Enter");
+    assert_eq!(draft(&assembly), None, "Enter with nothing typed accepts");
+    assert_eq!(
+        instances(&assembly)[0]
+            .overrides
+            .values()
+            .map(|e| e.text.clone())
+            .collect::<Vec<_>>(),
+        ["20"]
+    );
+}
+
+#[test]
 fn a_digit_typed_in_the_parameters_dialog_moves_no_part() {
     let mut assembly = assembly_with_a_part_parameter();
     assembly.ui_msg("partparams:0");

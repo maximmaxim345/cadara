@@ -666,6 +666,9 @@ Where the user sets them:
   expression in effect and its value when it is no plain number
   ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
   60 mm") with `Reset` beside it. Typing the part's own text back or clearing the field resets it.
+  Enter in a field keeps what was typed with the dialog open, Enter with
+  nothing typed since the field took the focus accepts the dialog, as in
+  the placement numbers.
 - An override takes an expression like any number field, read in the
   part's units and with the part's other parameters, so `width * 2`
   works and a `width` that reads `length` follows an overridden

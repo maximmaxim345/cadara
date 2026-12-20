@@ -169,6 +169,7 @@ impl AssemblyWorkspace {
         let outer = model_cache::outer_parameters(cx.view, instance.source);
         let overrides = Self::typed_overrides(part, &outer, &instance, id, &text);
         self.typed_overrides.insert(id, text);
+        self.typed_override = Some(id);
         if let Ok(overrides) = overrides {
             self.set_overrides(cx, &instance, overrides, Some(Batch::Override(id)));
         }
@@ -261,7 +262,8 @@ impl AssemblyWorkspace {
             let field =
                 icara::value_field(&parameter.name, shown, unit.map_or("", |u| units.suffix(u)))
                     .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
-                    .on_submit(Message::Draft(DraftMessage::Accept))
+                    .on_focus(Message::Draft(DraftMessage::OverrideFocused))
+                    .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
                     .error(error)
                     .note(note);
             let reset = is_set.then(|| {
