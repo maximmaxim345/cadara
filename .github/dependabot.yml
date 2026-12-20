@@ -6,6 +6,9 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "build"
+    # Replay of old sketch changes computes with libm, so an update is a saved format change.
+    ignore:
+      - dependency-name: "libm"
     groups:
       cargo-dependencies:
         patterns:
