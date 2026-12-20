@@ -243,6 +243,7 @@ impl App {
                     .poll(&open.project, &open.view, &self.reg, now),
             );
         }
+        self.keep_cards();
         self.receive_attachments();
         self.receive_saves();
         for result in results {
@@ -301,7 +302,18 @@ impl App {
                 result = flushed;
             }
         }
+        self.keep_cards();
         result
+    }
+
+    /// Keeps the card of every open project whose log was just written, for the next listing.
+    fn keep_cards(&mut self) {
+        if let Some(autosave) = &mut self.autosave {
+            keep_card(autosave, &self.project, &self.project_view, &self.reg);
+        }
+        for open in &mut self.open_projects {
+            keep_card(&mut open.autosave, &open.project, &open.view, &self.reg);
+        }
     }
 
     /// Tells of the old logs the last writes kept before an upgrade, and takes in the logs
@@ -763,6 +775,7 @@ impl App {
                 index += 1;
                 continue;
             }
+            keep_card(&mut open.autosave, &open.project, &open.view, &self.reg);
             // A log another window saved is joined and written before the project goes.
             if joins < MAX_JOINS && self.receive_saves() {
                 joins += 1;
@@ -1102,4 +1115,17 @@ fn upgrade_notice(backup: &std::path::Path) -> String {
         "This project was upgraded for this version of CADara. Its old version is kept as {} in the project folder, for older versions.",
         kept.display()
     )
+}
+
+/// Keeps the card of `project` when `autosave` just wrote its log.
+fn keep_card(
+    autosave: &mut storage::files::Autosave,
+    project: &project::Project,
+    view: &project::ProjectView,
+    reg: &project::ModuleRegistry,
+) {
+    if let Some(log) = autosave.take_written() {
+        let root = storage::layout::projects_root();
+        ui::library::keep_card(&root, autosave.path(), log, project, view, reg);
+    }
 }
