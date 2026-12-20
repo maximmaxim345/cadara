@@ -801,6 +801,14 @@ the open draft as `Shown` does or before it as `BeforeDraft` does. A
 placement whose overrides change nothing shares the plain `Shown` and
 `BeforeDraft` builds. `ModelCache::hosted_placement` reads where the last
 `Hosting` build placed the edited instance, starting no build.
+`ModelCache::hosted_runs` lists the builds of the edited part to its end
+with the draft that the last `Hosting` build placed, one per set of
+overrides (`override_id`), starting no build, and `drafted_ready` the
+part's own values built with the draft, starting that build in the
+background when it is not cached. The `Hosting` build starts the latter
+beside its sources too, so it usually lands with the host. The Part
+workspace reads them for the dialog's status lines about the other
+placements and its `dump`.
 Export, thumbnails and the assembly's own tabs never ask for any of them. A
 `Hosting` build reads the edited part's session, so opening, changing,
 closing or accepting its draft builds the host again, and

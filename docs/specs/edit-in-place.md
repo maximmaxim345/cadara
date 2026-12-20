@@ -1,7 +1,7 @@
 # Editing a part in place in its assembly
 
-Status: specified in step 54 of the foundations plan, built in step 56
-except what "Not built yet" lists. Replaces the description of editing in
+Status: specified in step 54 of the foundations plan, built in step 56.
+Replaces the description of editing in
 place in `document-kinds.md` section 4 ("Nested workspaces"), which keeps
 the interfaces.
 
@@ -33,15 +33,6 @@ edited at (section 4).
 The open points of this spec were decided in step 56 as they were
 proposed. Where building one showed a nearer fit, the section says so
 under "Departures".
-
-## Not built yet
-
-- The status lines of section 3.2 for the other builds, and "Leg builds
-  with its own values." in a failed step's status.
-- The note under a dialog's number field (section 3.3).
-- Measure on the dimmed parts (section 2).
-- The pencil mark on the placement's row in the Parts panel (section 5).
-- The `dump` lines of section 8 beyond the instance edited in place.
 
 ## 1. Entering
 
@@ -104,8 +95,8 @@ under "Departures".
   and no step can pick, project or reference them, since a part
   references nothing outside itself. A click that hits only a dimmed part
   does what a click on empty ground does: it clears the selection.
-- Measure takes picks on the dimmed parts as well, since it writes
-  nothing.
+- Measure takes picks on the edited part only, like the steps
+  (Departures).
 - The camera works as everywhere: orbit, pan, zoom, the view cube and
   `View ▾`. It works in the part's own coordinates, with the part where
   its placement sits, so `View ▾` Top looks down the part's Z.
@@ -187,7 +178,11 @@ placement's build did not, before Accept:
   source's face for every placement. Leg's own tab shows the repair as
   it shows any.
 - A placement whose result fails: "With Leg 4's values: Fillet 1
-  fails.", with the reason, as its badge's tip says it.
+  fails.", with the reason, as its badge's tip says it. A placement that
+  failed before the draft was opened keeps its line in every draft, also
+  in one that changes nothing. The block names at most three placements
+  this way, one line each, and counts the rest in one line: "And 2 more
+  placements fail.".
 
 Pick again picks on the edited placement again. None of these lines
 greys Accept: after Accept the source's errors show in Leg's own tab and
@@ -248,8 +243,11 @@ the placements' badges stay, as for any committed step.
 - The Assembly comes back as it was left: its camera, selection, panels
   and toolbar, every placement drawn from the committed part, no preview.
 - The kept draft shows the pencil mark on the source part's row and tab,
-  as any kept draft does, and on the placement's row in the Parts panel. `Edit in place` on any of its placements, or opening
-  the part's tab, shows the draft and its dialog again.
+  as any kept draft does, and on the Parts rows of every placement of
+  the part, since the draft is the part's and every placement previews
+  it, also when the draft was opened in the part's own tab. `Edit in
+  place` on any of its placements, or opening the part's tab, shows the
+  draft and its dialog again.
 - Esc keeps its ladder in place (`steps.md`, Esc) and never leaves
   editing in place on its own. Only Back does.
 - Switching to another tab and back returns to editing in place.
@@ -405,7 +403,7 @@ overrides.
   interfaces (changed with this spec). Once built, section 5's instance
   row menu gains `Edit in place`.
 - `ux-core.md` section 3.2: the One part row of an Assembly gains `Edit
-  in place` after `Open`.
+  in place`, last (Departures).
 - `assembly.md` section 11: what the part's own tab shows stays, editing
   in place shows the overrides as in section 3 here.
 - `docs/debug-driver.md`: the messages of section 8.
@@ -417,5 +415,9 @@ overrides.
   side of the part the camera looks at, which is the side `View ▾` and
   the cube's faces turn to. On a copy its placement flips, the cube's
   labels can read upside down.
-- `Edit in place` on Wide joins the suggestion bar's One part row after
-  `Open`, which moves `Hide` behind `More` there.
+- `Edit in place` comes last in the suggestion bar's One part row, after
+  `Hide`, so it is the tile a short row moves behind `More` and the
+  other tiles keep their places.
+- Measure picks only on the edited part, not on the dimmed parts around
+  it. To measure between the part and the assembly, measure in the
+  Assembly tab.
