@@ -61,9 +61,10 @@ Read at ff8cdea23.
 - `merge_remote` joins two logs as a set union by key and assumes equal
   content at equal keys (`crates/project/src/merge.rs:35`). It refuses a
   log of another project id (`MergeError::DifferentProject`,
-  `crates/project/src/merge.rs:26`). It raises the clock and does not
-  start a new session, so a session that goes on
-  after it skips clocks (Open work).
+  `crates/project/src/merge.rs:26`). It raises the clock and ends the
+  current session, so the next change starts a new one and no session
+  skips a clock (`crates/project/tests/sessions.rs`). Undo after a union
+  therefore starts over, as after opening the project.
 - Undo and Redo are walked per session and scope over the whole log
   before any branch is considered (`crates/project/src/resolve.rs:48`,
   `crates/project/src/replay.rs:63`).
@@ -476,7 +477,8 @@ path, map }`, written in the project scope of the session (10.2C):
   since a load exposes its own log without the receive rules. Only
   sharing is held back: other peers hold the entries after the gap aside
   and report them as waiting (section 3). No build wrote such a file
-  (Today), but the format 1 API can (Open work).
+  (Today), and the format 1 API no longer can (`merge_remote` ends the
+  session it merged into).
 - An old entry is exposed only with the entries before it in its session
   (section 3).
 - No review item is derived from an old entry, and no order of keys is
@@ -1011,7 +1013,7 @@ branch list and shape the stored bytes too.
      it names, the number of its entries, and an entry naming an old head
      waits for that many. Stores one number per old session per device
      that upgrades, and also makes a file with gaps shareable, which no
-     build wrote but the format 1 API can (Open work).
+     build wrote and the format 1 API no longer can.
 2. User state in the history. The camera, sections and hidden parts are
    per user and never undone, and a later entry of any kind may follow
    one. Including them in the history order means every peer holds every
@@ -1040,7 +1042,8 @@ branch list and shape the stored bytes too.
      Stores a list that can be shorter, but whose content depends on the
      route rules of the writer's build.
 5. One session written in two places. A faulty writer, or a format 1
-   union that continues a session (Open work), can write two starts of
+   union that continued a session (before `merge_remote` ended it), could
+   write two starts of
    one session, or entries of one session that do not see each other,
    one of them inside the past of the other.
    - A (pick): the start with the lower key declares the session and the
@@ -1124,16 +1127,3 @@ branch list and shape the stored bytes too.
     - B: a payload of its own for creating a branch, read by every view,
       and the open branch in a field of the file body. Stores a new
       payload and a body field, which differs per device.
-
-## Open work
-
-- A format 1 union must not continue the session it merged into: today
-  `merge_remote` raises the clock and keeps the session, so an edit after
-  it skips clocks in that session. A test against the real `Project` at
-  8f1dccfd4 shows it: project `a` edits (session S1 at clocks 0 and 1),
-  `b = a.fork_replica(..)` edits twice (S2 at 2, 3 and 4),
-  `a.merge_remote(&b)` and `a` edits again, and `a.to_bytes` holds S1 at
-  0, 1 and 5. The fix is that `merge_remote` resets the session, with a
-  test that no path of the API writes a session with a gap. It is a
-  precondition of step 18a, the first caller of a union, and is not on
-  this branch, which changes nothing under `crates/*/src`.
