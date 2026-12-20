@@ -76,3 +76,27 @@ fn a_click_on_a_suggestion_leaves_the_field_so_enter_accepts() {
         "one Enter after the click accepts the dialog: {dump:#?}"
     );
 }
+
+#[test]
+fn picking_the_second_snap_moves_no_row_below_the_first() {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/recovery/four-drafts"
+    );
+    let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
+        .expect("a data id");
+    let mut assembly = WorkspaceHarness::load(std::path::Path::new(folder), data);
+    assembly.msg("joint");
+    assembly.click_world([80.0, 12.0, 10.0]);
+    let snap_2 = assembly.ui_text("Snap 2").expect("the dialog shows Snap 2");
+
+    assembly.click_world([30.0, 12.0, 10.0]);
+
+    let chip = "Untitled 1 (2): face center, moves";
+    assert!(
+        assembly.ui_text(chip).is_some(),
+        "Snap 1 names the part it moves: {:?}",
+        assembly.dump()
+    );
+    assert_eq!(assembly.ui_text("Snap 2"), Some(snap_2));
+}

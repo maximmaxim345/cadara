@@ -86,6 +86,8 @@ pub struct WorkspaceHarness {
     ui: Ui,
     /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
     held: Option<Arc<HeldWork>>,
+    /// The model builds held back until [`Self::land_builds`], once [`Self::hold_builds`] asked.
+    held_builds: Option<Arc<HeldWork>>,
     /// The page holds the side panels in the left column, once [`Self::show_side_panels`] asked.
     side_panels: bool,
 }
@@ -339,6 +341,7 @@ impl WorkspaceHarness {
             layout,
             measured: None,
             held: None,
+            held_builds: None,
             side_panels: false,
             ui: Ui {
                 cache: Some(iced_runtime::user_interface::Cache::default()),
@@ -993,6 +996,28 @@ impl WorkspaceHarness {
             .state
             .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
         self.held = Some(held);
+    }
+
+    /// Opens the document again with every later build held back until [`Self::land_builds`],
+    /// like a build that takes longer than a frame. The model built last stands in meanwhile.
+    pub fn hold_builds(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            self.cache.kinds().clone(),
+            Arc::clone(&held) as Arc<dyn model_cache::Background>,
+        ));
+        self.held_builds = Some(held);
+        self.reopen();
+    }
+
+    /// Runs the builds [`Self::hold_builds`] held back and refreshes the workspace like the shell
+    /// once they land.
+    pub fn land_builds(&mut self) {
+        while let Some(held) = self.held_builds.as_ref().filter(|_| !self.cache.idle()) {
+            held.land();
+            self.refresh();
+            self.settle();
+        }
     }
 
     /// Lets `ms` milliseconds pass before the next event.
