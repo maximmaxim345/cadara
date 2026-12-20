@@ -1,6 +1,7 @@
 //! Tangent chains and paths: drawn curves joined end to end.
 
 use super::sketch::{Point2D, Sketch, SketchEntity};
+use super::sketch_polygon::PolygonPart;
 use crate::step_error::PathError;
 use std::collections::VecDeque;
 use uuid::Uuid;
@@ -24,7 +25,7 @@ impl Sketch {
 
     /// `entity` and the drawn lines and arcs joined to it end to end, corners included, in
     /// order along the chain. A chain stops at an end shared by more than one other curve
-    /// and where it closes.
+    /// and where it closes. A chain from a polygon's side runs along that polygon's sides only.
     #[must_use]
     pub fn connected_chain(&self, entity: Uuid) -> Vec<Uuid> {
         self.chain(entity, false)
@@ -34,10 +35,15 @@ impl Sketch {
         let Some(own) = self.curve_ends(entity) else {
             return vec![entity];
         };
+        let sides = self
+            .polygon_of(entity)
+            .filter(|(_, part)| !tangent && matches!(part, PolygonPart::Side(_)))
+            .map(|(polygon, _)| self.polygon_curves(polygon));
         let ends: Vec<(Uuid, [End; 2])> = self
             .entities
             .iter()
             .filter(|(id, _)| *id != entity && !self.construction.contains(id))
+            .filter(|(id, _)| sides.as_ref().is_none_or(|sides| sides.contains(id)))
             .filter_map(|(id, _)| Some((*id, self.curve_ends(*id)?)))
             .collect();
         let mut chain = VecDeque::from([entity]);

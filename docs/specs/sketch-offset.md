@@ -54,7 +54,9 @@ Cancel.
   and leaves projected edges out says how many it left out the same way.
 - A polygon's sides (`docs/specs/sketch-polygons.md`) are picks like any
   curves, unlike in the other patterns: a click on a side takes all of them,
-  and their copies are plain copies that follow the polygon.
+  also where other curves meet its corners (a Mirror about one of its
+  sides, a line drawn from a corner), and their copies are plain copies
+  that follow the polygon.
 - `Distance` (5 mm when the dialog opens) takes expressions and parameters.
   Positive moves a closed chain outward (away from what it encloses) and an
   open chain to the left of its first picked curve's direction, as the
