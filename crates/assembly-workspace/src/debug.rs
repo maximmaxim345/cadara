@@ -1,12 +1,12 @@
 //! Debug driver messages and dumps of the Assembly workspace.
 
-use crate::assembly::animation::AnimationMessage;
-use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::assembly::dialogs::{Number, LIMITS};
-use crate::assembly::export::ExportMessage;
-use crate::assembly::joints::SnapField;
-use crate::assembly::panels::RowTarget;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::animation::AnimationMessage;
+use crate::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
+use crate::dialogs::{Number, LIMITS};
+use crate::export::ExportMessage;
+use crate::joints::SnapField;
+use crate::panels::RowTarget;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::parameters::ParamMessage;
 
@@ -306,7 +306,7 @@ impl AssemblyWorkspace {
                     |snap| {
                         format!(
                             "{} on {} {}",
-                            crate::assembly::joints::at_label(&snap.at),
+                            crate::joints::at_label(&snap.at),
                             Self::instance_name(cx, snap.instance),
                             world(snap),
                         )

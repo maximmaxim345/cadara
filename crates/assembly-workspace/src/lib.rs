@@ -1,3 +1,8 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
 //! The Assembly workspace: places parts and joins them together.
 
 mod animation;

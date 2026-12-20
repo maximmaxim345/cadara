@@ -1,8 +1,8 @@
 //! Playing joints through their motion, shown in the session and never stored.
 
-use crate::assembly::boundary::Message;
-use crate::assembly::dialogs::axis_index;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::Message;
+use crate::dialogs::axis_index;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointKind, Limits, Snap};

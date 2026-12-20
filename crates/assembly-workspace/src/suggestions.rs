@@ -1,9 +1,9 @@
 //! The Assembly's suggestion bar.
 
-use crate::assembly::animation::AnimationMessage;
-use crate::assembly::boundary::{PickerMessage, RowMessage};
-use crate::assembly::panels::joint_icon;
-use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
+use crate::animation::AnimationMessage;
+use crate::boundary::{PickerMessage, RowMessage};
+use crate::panels::joint_icon;
+use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;

@@ -1,9 +1,9 @@
 //! The Parameters group of the instance dialogs: the placed part's
 //! parameters, each overridable for this instance.
 
-use crate::assembly::boundary::{DraftMessage, Message};
-use crate::assembly::dialogs::Batch;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::{DraftMessage, Message};
+use crate::dialogs::Batch;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};

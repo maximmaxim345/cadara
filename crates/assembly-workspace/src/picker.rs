@@ -2,8 +2,8 @@
 //! Assembly documents as on the Projects page, with the ones that would
 //! close a loop greyed.
 
-use crate::assembly::boundary::{Message, PickerMessage};
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::{Message, PickerMessage};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::kinds::Kind;
 

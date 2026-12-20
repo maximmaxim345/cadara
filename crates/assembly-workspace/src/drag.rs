@@ -1,8 +1,8 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::assembly::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number, UNITS};
-use crate::assembly::overlay::OFFSET_FROM_PX;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number, UNITS};
+use crate::overlay::OFFSET_FROM_PX;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, Limits};

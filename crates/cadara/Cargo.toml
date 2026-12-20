@@ -17,6 +17,7 @@ debug-driver = [
   "modeling-workspace/debug-driver",
   "workspace-kit/debug-driver",
   "part-workspace/debug-driver",
+  "assembly-workspace/debug-driver",
 ]
 
 [dependencies]
@@ -29,6 +30,7 @@ icara.workspace = true
 workspace.workspace = true
 workspace-kit.workspace = true
 part-workspace.workspace = true
+assembly-workspace.workspace = true
 module.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true

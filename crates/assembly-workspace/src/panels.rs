@@ -1,10 +1,10 @@
 //! The Parts and Joints panels: one row per instance and per joint, their
 //! menus, inline rename, grounding, hiding and deleting.
 
-use crate::assembly::animation::{self, AnimationMessage};
-use crate::assembly::boundary::{Message, RowMessage};
-use crate::assembly::joints::SnapField;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::animation::{self, AnimationMessage};
+use crate::boundary::{Message, RowMessage};
+use crate::joints::SnapField;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{and_list, delete_part_question};
 use workspace_kit::kinds::Kind;

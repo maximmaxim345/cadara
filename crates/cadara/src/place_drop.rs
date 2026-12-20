@@ -1,10 +1,10 @@
 //! Dragging a document row from the Projects page onto an Assembly, through its tab.
 
-use crate::assembly::{self, PickerMessage};
 use crate::explorer::Item;
 use crate::home::{ActiveTab, HomeMessage};
 use crate::tabs::Tab;
 use crate::{App, Message};
+use assembly_workspace::PickerMessage;
 use project::DataId;
 use workspace_kit::kinds::WorkspaceMessage;
 
@@ -62,9 +62,9 @@ impl App {
             return Some(Err(format!("{name} has nothing to place")));
         }
         if crate::workspaces::kinds().has_draft(view, tab.data) {
-            return Some(Err(assembly::OPEN_DIALOG_TIP.into()));
+            return Some(Err(assembly_workspace::OPEN_DIALOG_TIP.into()));
         }
-        Some(assembly::placeable(view, tab.data, source).map(|()| source))
+        Some(assembly_workspace::placeable(view, tab.data, source).map(|()| source))
     }
 
     /// Notes the document tab at `index` that the dragged row entered or left.
@@ -113,11 +113,11 @@ impl App {
             Some((Landing::View, Ok(source))) => PickerMessage::InsertAt(source, self.home.cursor),
             _ => return Some(iced::Task::none()),
         };
-        Some(
-            self.update_workspace(WorkspaceMessage::of::<assembly::AssemblyWorkspace>(
-                assembly::Message::Picker(message),
-            )),
-        )
+        Some(self.update_workspace(
+            WorkspaceMessage::of::<assembly_workspace::AssemblyWorkspace>(
+                assembly_workspace::Message::Picker(message),
+            ),
+        ))
     }
 
     /// The view of `tab`, telling a dragged row where it is free of panels.
