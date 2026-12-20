@@ -1320,14 +1320,7 @@ impl ShellHarness {
     /// Panics when the window shows no text `label`.
     pub fn click_text(&mut self, label: &str) {
         use iced::mouse::{Button, Event};
-        let mut renderer = iced::futures::executor::block_on(
-            <iced::Renderer as iced::advanced::renderer::Headless>::new(
-                iced::Font::DEFAULT,
-                iced::Pixels(16.0),
-                Some("tiny-skia"),
-            ),
-        )
-        .expect("tiny-skia renders headless");
+        let mut renderer = headless_renderer();
         let mut messages = Vec::new();
         {
             let mut ui = iced_runtime::UserInterface::build(
@@ -1362,6 +1355,21 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Whether the window shows the text `label`.
+    #[must_use]
+    pub fn shows_text(&self, label: &str) -> bool {
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut find = FindText { label, found: None };
+        ui.operate(&renderer, &mut find);
+        find.found.is_some()
+    }
+
     /// Runs `message` and the messages its task sends without waiting.
     fn run(&mut self, message: crate::Message) {
         let task = self.app.update(message);
@@ -1392,6 +1400,15 @@ impl ShellHarness {
             .plugin_state::<ModelingViewportState>()
             .map(|state| state.inbox.touch_density)
     }
+}
+
+fn headless_renderer() -> iced::Renderer {
+    iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(
+        iced::Font::DEFAULT,
+        iced::Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless")
 }
 
 /// Finds the bounds of the first text reading `label`.
