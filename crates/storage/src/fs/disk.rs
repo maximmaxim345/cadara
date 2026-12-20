@@ -13,19 +13,83 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 /// Writes through a hidden temp file and a rename, so a crash never
 /// leaves a torn file.
 ///
+/// The temp file is named for this process and write, so two writers of one path never
+/// write into the same temp file.
+///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
+    static WRITES: AtomicU64 = AtomicU64::new(0);
     let mut temp_name = std::ffi::OsString::from(".");
     temp_name.push(path.file_name().unwrap_or_default());
-    temp_name.push(".tmp");
+    temp_name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    ));
     let temp = path.with_file_name(temp_name);
-    let mut file = std::fs::File::create(&temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&temp, path)
+    let written = std::fs::File::create(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// How long a write waits for another window holding the lock of the same project.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// An exclusive lock on the file `<name>.lock` beside `path`, held until it is dropped. `None`
+/// when the lock file can't be opened or the file system has no locks: the write then goes
+/// on unlocked, as before locks.
+///
+/// # Errors
+/// Returns [`io::ErrorKind::WouldBlock`] when another writer holds the lock for longer than
+/// [`LOCK_WAIT`], so this write fails and autosave tries again.
+fn lock_beside(path: &Path) -> io::Result<Option<std::fs::File>> {
+    let lock = path.with_extension("lock");
+    let file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock)
+    {
+        Ok(file) => file,
+        Err(e) => {
+            log::warn!("opening {} failed, writing unlocked: {e}", lock.display());
+            return Ok(None);
+        }
+    };
+    let until = std::time::Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                log::warn!(
+                    "{} stayed locked for {} ms, writing later",
+                    lock.display(),
+                    LOCK_WAIT.as_millis()
+                );
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "Another window is saving this project.",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                log::warn!("locking {} failed, writing unlocked: {e}", lock.display());
+                return Ok(None);
+            }
+        }
+    }
 }
 
 /// Moves the folder at `path` to the system Trash.
@@ -156,6 +220,10 @@ thread_local! {
 /// is and is reported by the next [`take_changed`]. A missing file, or no `base`, is written
 /// without a check. `false` when the file was left as it is.
 ///
+/// Writers of this build take an exclusive lock on `<name>.lock` beside it for the read, the
+/// copy and the rename, so of two writers in the same moment the second reads what the first
+/// stored.
+///
 /// # Errors
 /// Returns [`GuardedWriteError`] when reading, keeping the old version or writing fails.
 pub fn write_guarded(
@@ -164,6 +232,8 @@ pub fn write_guarded(
     base: Option<Revision>,
     backup: Option<&Path>,
 ) -> Result<bool, GuardedWriteError> {
+    // Read, compare, copy and rename as one step against other processes and windows.
+    let _lock = lock_beside(path)?;
     let stored = match std::fs::read(path) {
         Ok(stored) => Some(stored),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,

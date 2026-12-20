@@ -443,3 +443,81 @@ fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
     writer.flush().unwrap();
     assert_eq!(std::fs::read(only_backup(&folder)).unwrap(), folder.saved);
 }
+
+#[test]
+fn two_writers_saving_in_the_same_moment_never_lose_an_edit() {
+    const ROUNDS: usize = 40;
+    let folder = Arc::new(Folder::new());
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let lost = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let writers: Vec<_> = ["A", "B"]
+        .into_iter()
+        .map(|name| {
+            let folder = Arc::clone(&folder);
+            let barrier = Arc::clone(&barrier);
+            let lost = Arc::clone(&lost);
+            std::thread::spawn(move || {
+                let mut writer = folder.open(registry(false));
+                for round in 0..ROUNDS {
+                    writer.add_sketch(&format!("{name}{round:02}"));
+                    barrier.wait();
+                    writer.flush().unwrap();
+                    while writer.take_in_changes().unwrap() > 0 {
+                        writer.flush().unwrap();
+                    }
+                    barrier.wait();
+                    if name == "A" {
+                        let stored = steps(&folder.stored(), folder.data);
+                        let missing: Vec<String> = (0..=round)
+                            .flat_map(|done| [format!("A{done:02}"), format!("B{done:02}")])
+                            .filter(|edit| !stored.contains(edit))
+                            .collect();
+                        if !missing.is_empty() {
+                            lost.lock()
+                                .unwrap()
+                                .push(format!("round {round}: {missing:?}"));
+                        }
+                    }
+                    barrier.wait();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().expect("no writer panics");
+    }
+    let lost = lost.lock().unwrap();
+    assert!(
+        lost.is_empty(),
+        "saved edits missing from the file: {lost:?}"
+    );
+}
+
+#[test]
+fn a_write_waits_briefly_for_another_writer_and_fails_to_be_tried_again() {
+    let folder = Folder::new();
+    let mut writer = folder.open(registry(false));
+    writer.add_sketch("First");
+    let other = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.path.join("project.lock"))
+        .unwrap();
+    other.lock().unwrap();
+    let started = std::time::Instant::now();
+    let failed = writer.flush();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the drawing thread never waits long"
+    );
+    assert!(
+        matches!(&failed, Err(SaveError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "{failed:?}"
+    );
+    assert_eq!(folder.stored(), folder.saved);
+
+    drop(other);
+    writer.flush().unwrap();
+    assert_eq!(steps(&folder.stored(), folder.data), ["First"]);
+}
