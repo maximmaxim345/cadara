@@ -701,11 +701,48 @@ impl PartWorkspace {
             .world_to_screen([world.x(), world.y(), world.z()], bounds)
     }
 
-    /// The value field while typing a dimension, else the selection ruler's value.
+    /// The dimension the Dimension tool's picks complete, waiting for its placement, with where its value follows the cursor.
+    fn waiting_dimension(cx: &ViewCx<'_>) -> Option<(Ruler, Option<Point2D>)> {
+        if Self::armed_constraint(cx) != Some(ConstraintKind::Dimension) {
+            return None;
+        }
+        let (_, sketch) = Self::active_sketch(cx).filter(|(id, _)| Self::drafting(cx, *id))?;
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let sketch = state.tools.model_picks.onto(&sketch);
+        ruler::waiting(
+            &sketch,
+            &state.tools.constraint_picks,
+            state.tools.sketch_cursor,
+        )
+    }
+
+    /// The value of the dimension waiting for its placement, which lets the placing click through.
+    fn waiting_value<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+        let (ruler, placed) = Self::waiting_dimension(cx)?;
+        let text = Self::measure_label(cx, ruler.measure, ruler.value);
+        let at = Self::dimension_anchor(cx, &ruler, placed)? + pill_offset(&text);
+        Some(
+            iced::widget::container(icara::pill_button(text, None))
+                .padding(iced::Padding {
+                    top: at.y.max(0.0),
+                    left: at.x.max(0.0),
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
+        )
+    }
+
+    /// The value field while typing a dimension, else the selection ruler's value, else the value of the dimension waiting for its placement.
     pub(crate) fn ruler_overlay<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
+        if self.dimension_edit.is_none() {
+            if let Some(waiting) = Self::waiting_value(cx) {
+                return Some(waiting);
+            }
+        }
         let field_width = self.dimension_edit.as_ref().map(|edit| {
             let buttons = u8::from(icara::density::touch()) + u8::from(edit.existing.is_some());
             f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH)
