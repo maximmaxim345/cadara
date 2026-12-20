@@ -63,7 +63,7 @@ pub fn store_attachment(
     id: project::AttachmentId,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    fs::write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+    fs::store().write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
 }
 
 /// The bytes of an attachment from its deflated form in the store.
@@ -126,7 +126,7 @@ pub fn free_backup_path(project: &Path, date: &str) -> PathBuf {
     let dir = backups_dir(project);
     let mut candidate = dir.join(format!("{date}.log"));
     let mut n = 2;
-    while fs::exists(&candidate) {
+    while fs::store().exists(&candidate) {
         candidate = dir.join(format!("{date} ({n}).log"));
         n += 1;
     }
@@ -169,7 +169,7 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
 pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
     let mut candidate = dir.join(name);
     let mut n = 2;
-    while fs::exists(&candidate) {
+    while fs::store().exists(&candidate) {
         candidate = dir.join(format!("{name} ({n})"));
         n += 1;
     }

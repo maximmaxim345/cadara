@@ -187,7 +187,7 @@ impl App {
                 }
             }
         }
-        match storage::fs::poll_writes() {
+        match storage::fs::store().poll_writes() {
             Some(Ok(())) => self.end_save_error(),
             Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
             None => {}
@@ -242,7 +242,7 @@ impl App {
         for backup in backups {
             self.report_error_on(upgrade_notice(&backup), ErrorOn::Notice);
         }
-        let changed = storage::fs::take_changed();
+        let changed = storage::fs::store().take_changed();
         for changed in &changed {
             if let Some(folder) = changed.path.parent() {
                 self.take_in_stored(folder, &changed.stored);
@@ -305,7 +305,7 @@ impl App {
         let root = storage::layout::projects_root();
         for id in missing {
             if self.loading_attachments.insert(id) {
-                storage::fs::request_blob(&storage::layout::attachment_path(&root, id));
+                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
             }
         }
         self.close_vanished_tabs();
@@ -514,7 +514,8 @@ impl App {
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
-                        storage::fs::request_blob(&storage::layout::attachment_path(&root, id));
+                        storage::fs::store()
+                            .request_blob(&storage::layout::attachment_path(&root, id));
                     }
                 }
                 self.open_projects.push(OpenProject {
@@ -537,7 +538,7 @@ impl App {
     /// Hands the attachments storage read since the last call to the open projects missing them.
     fn receive_attachments(&mut self) {
         let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
-        for (path, read) in storage::fs::take_blobs() {
+        for (path, read) in storage::fs::store().take_blobs() {
             let Some(id) = path
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
@@ -685,7 +686,7 @@ impl App {
                 continue;
             }
             // In the browser another tab's log turns up only once the write lands.
-            if cfg!(target_arch = "wasm32") && storage::fs::busy() {
+            if cfg!(target_arch = "wasm32") && storage::fs::store().busy() {
                 index += 1;
                 continue;
             }
@@ -732,7 +733,7 @@ impl App {
             else {
                 return iced::Task::none();
             };
-            match storage::fs::read(&source) {
+            match std::fs::read(&source) {
                 Ok(bytes) => self.import_project_bytes(&source, &bytes),
                 Err(e) => {
                     self.report_file_error(format!(
@@ -774,7 +775,7 @@ impl App {
                     let mut missing = 0;
                     for id in contents.missing {
                         let path = storage::layout::attachment_path(&root, id);
-                        let blob = storage::fs::read_blob(&path).await;
+                        let blob = storage::fs::store().read_blob(&path).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));
@@ -826,7 +827,7 @@ impl App {
         if !self.ensure_open(path) {
             return None;
         }
-        let project_file = match storage::fs::read(&storage::layout::log_path(path)) {
+        let project_file = match storage::fs::store().read(&storage::layout::log_path(path)) {
             Ok(bytes) => bytes,
             Err(e) => {
                 self.report_file_error(format!(
@@ -917,7 +918,7 @@ impl App {
         (project::Project, Arc<project::ProjectView>, Vec<u8>, bool),
         storage::files::LoadError,
     > {
-        let stored = storage::fs::read(&storage::layout::log_path(path))?;
+        let stored = storage::fs::store().read(&storage::layout::log_path(path))?;
         let loaded =
             project::Project::load(&stored, &self.reg).map_err(storage::files::LoadError::from)?;
         let view = Arc::new(loaded.project.create_view(&self.reg)?);

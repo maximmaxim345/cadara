@@ -142,7 +142,7 @@ impl App {
                 .iter()
                 .any(|open| open.autosave.pending())
             || !self.loading_attachments.is_empty()
-            || storage::fs::busy()
+            || storage::fs::store().busy()
             || self
                 .home
                 .menu

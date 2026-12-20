@@ -219,6 +219,6 @@ fn writing_a_blob_replaces_a_corrupt_one() {
     let f = Fixture::new();
     let path = f.dir.join("blob");
     std::fs::write(&path, b"junk").unwrap();
-    storage::fs::write_blob(&path, b"blob").unwrap();
+    storage::fs::store().write_blob(&path, b"blob").unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"blob");
 }

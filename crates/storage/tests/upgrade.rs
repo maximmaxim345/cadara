@@ -165,7 +165,7 @@ impl Writer {
     /// Joins what another writer stored in place of the log this one expected, as the app does,
     /// returning the error of a log it can not read.
     fn take_in_changes(&mut self) -> Result<usize, project::FromBytesError> {
-        let changed = storage::fs::take_changed();
+        let changed = storage::fs::store().take_changed();
         for changed in &changed {
             let loaded = Project::load(&changed.stored, &self.reg)?;
             self.project

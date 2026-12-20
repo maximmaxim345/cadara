@@ -1,5 +1,8 @@
-//! File access of projects and library state: the file system natively,
-//! `IndexedDB` in the browser.
+//! File access of projects and library state through one [`Store`].
+//!
+//! The store is the file system natively, `IndexedDB` in the browser and
+//! memory alone in tests. The app installs the store of its platform where it
+//! starts ([`install`], [`platform`]), and every call goes to it ([`store`]).
 //!
 //! Blobs are large files written once, such as attachments. In the browser
 //! they bypass the in-memory mirror and are read from `IndexedDB` on request.
@@ -11,31 +14,45 @@ mod disk;
 mod memory;
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{
-    busy, create_dir, create_dir_all, exists, list, load, poll_writes, read, read_blob,
-    remove_dir_all, remove_file, rename, request_blob, take_blobs, take_changed, write_atomic,
-    write_blob, write_guarded, BrowserStore,
-};
+pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
 pub use browser::{swap_tab, OtherTab};
 #[cfg(not(target_arch = "wasm32"))]
-pub use disk::{
-    busy, create_dir, create_dir_all, exists, list, poll_writes, read, remove_dir_all, remove_file,
-    rename, request_blob, take_blobs, take_changed, write_atomic, write_blob, write_guarded,
-    DiskStore,
-};
+pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
 
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::OnceLock;
 
-#[cfg(target_arch = "wasm32")]
-pub use browser::remove_dir_all as discard_dir;
-#[cfg(not(target_arch = "wasm32"))]
-pub use disk::discard_dir;
+static STORE: OnceLock<Box<dyn Store>> = OnceLock::new();
+
+/// Makes `store` the one every storage call of this process goes to. Where the app starts it
+/// installs [`platform`], tests may install another first.
+///
+/// # Errors
+/// Returns `store` when a store is in use already.
+pub fn install(store: Box<dyn Store>) -> Result<(), Box<dyn Store>> {
+    STORE.set(store)
+}
+
+/// The store installed by [`install`], else the one of [`platform`].
+pub fn store() -> &'static dyn Store {
+    STORE.get_or_init(platform).as_ref()
+}
+
+/// The store of this platform: the file system natively, `IndexedDB` in the browser.
+#[must_use]
+pub fn platform() -> Box<dyn Store> {
+    #[cfg(target_arch = "wasm32")]
+    let store = BrowserStore;
+    #[cfg(not(target_arch = "wasm32"))]
+    let store = DiskStore;
+    Box::new(store)
+}
 
 /// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
 ///

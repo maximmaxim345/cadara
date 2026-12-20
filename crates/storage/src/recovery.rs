@@ -95,12 +95,12 @@ pub fn write(
 ) -> Result<(), crate::files::SaveError> {
     let path = crate::layout::recovery_path(project);
     if drafts.is_empty() {
-        if crate::fs::exists(&path) {
-            crate::fs::remove_file(&path)?;
+        if crate::fs::store().exists(&path) {
+            crate::fs::store().remove_file(&path)?;
         }
         return Ok(());
     }
-    crate::fs::write_atomic(&path, &encode(drafts, registry)?)?;
+    crate::fs::store().write_atomic(&path, &encode(drafts, registry)?)?;
     Ok(())
 }
 
@@ -113,8 +113,8 @@ pub fn read(
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<KeptDraft>, ReadRecoveryError> {
     let path = crate::layout::recovery_path(project);
-    if !crate::fs::exists(&path) {
+    if !crate::fs::store().exists(&path) {
         return Ok(Vec::new());
     }
-    decode(&crate::fs::read(&path)?, registry)
+    decode(&crate::fs::store().read(&path)?, registry)
 }

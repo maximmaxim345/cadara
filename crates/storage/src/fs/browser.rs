@@ -275,7 +275,7 @@ async fn open() -> Result<(IdbDatabase, MemoryFs), JsValue> {
 }
 
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
-pub async fn load() {
+async fn load() {
     let opened = open().await;
     STATE.with_borrow_mut(|state| match opened {
         Ok((db, fs)) => {
@@ -409,7 +409,7 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
 
 /// Writes are in flight or due again, or their outcome waits for [`poll_writes`].
 #[must_use]
-pub fn busy() -> bool {
+fn busy() -> bool {
     STATE.with_borrow(|state| {
         state.writes_in_flight > 0
             || state.next_retry.is_some()
@@ -420,7 +420,7 @@ pub fn busy() -> bool {
 
 /// Writes failed paths again when due, then reports new failures or a recovery.
 #[must_use]
-pub fn poll_writes() -> Option<Result<(), String>> {
+fn poll_writes() -> Option<Result<(), String>> {
     STATE.with_borrow_mut(|state| {
         if state.next_retry.is_some_and(|at| Instant::now() >= at) {
             state.next_retry = None;
@@ -442,7 +442,7 @@ pub fn poll_writes() -> Option<Result<(), String>> {
 
 /// # Errors
 /// Returns [`io::ErrorKind::NotFound`] when `path` is no stored file.
-pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+fn read(path: &Path) -> io::Result<Vec<u8>> {
     STATE.with_borrow(|state| state.fs.read(path))
 }
 
@@ -450,38 +450,38 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 ///
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::write`].
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let now = crate::layout::now_secs();
     change(|fs| fs.write(path, bytes, now))
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::rename`].
-pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
     change(|fs| fs.rename(from, to))
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::remove_file`].
-pub fn remove_file(path: &Path) -> io::Result<()> {
+fn remove_file(path: &Path) -> io::Result<()> {
     change(|fs| fs.remove_file(path))
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::remove_dir_all`].
-pub fn remove_dir_all(path: &Path) -> io::Result<()> {
+fn remove_dir_all(path: &Path) -> io::Result<()> {
     change(|fs| fs.remove_dir_all(path))
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::create_dir_all`].
-pub fn create_dir_all(path: &Path) -> io::Result<()> {
+fn create_dir_all(path: &Path) -> io::Result<()> {
     change(|fs| fs.create_dir_all(path))
 }
 
 /// # Errors
 /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of [`MemoryFs::create_dir_all`].
-pub fn create_dir(path: &Path) -> io::Result<()> {
+fn create_dir(path: &Path) -> io::Result<()> {
     if exists(path) {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -489,13 +489,13 @@ pub fn create_dir(path: &Path) -> io::Result<()> {
 }
 
 #[must_use]
-pub fn exists(path: &Path) -> bool {
+fn exists(path: &Path) -> bool {
     STATE.with_borrow(|state| state.fs.exists(path))
 }
 
 /// # Errors
 /// Returns [`io::ErrorKind::NotFound`] when `dir` is no stored folder.
-pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
+fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     STATE.with_borrow(|state| state.fs.list(dir))
 }
 
@@ -571,7 +571,7 @@ fn blob_failed(state: &mut State, path: PathBuf, value: JsValue, error: &str, re
 ///
 /// # Errors
 /// Returns an [`io::Error`] when browser storage is unavailable.
-pub fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
     STATE.with_borrow_mut(|state| {
         if state.db.is_none() {
             return Err(io::Error::other("Browser storage is unavailable"));
@@ -590,7 +590,7 @@ pub fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
 ///
 /// # Errors
 /// Returns [`io::ErrorKind::NotFound`] when no blob is stored at `path`, or the error of the read.
-pub async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
+async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
     let request = STATE
         .with_borrow(|state| {
             let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
@@ -610,7 +610,7 @@ pub async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Starts reading the blob at `path`, which a later [`take_blobs`] returns.
-pub fn request_blob(path: &Path) {
+fn request_blob(path: &Path) {
     let path = path.to_path_buf();
     wasm_bindgen_futures::spawn_local(async move {
         let read = read_blob(&path).await;
@@ -620,7 +620,7 @@ pub fn request_blob(path: &Path) {
 
 /// The blobs read since the last call.
 #[must_use]
-pub fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.arrived))
 }
 
@@ -648,7 +648,7 @@ fn marker(path: &Path, base: Revision) -> JsValue {
 ///
 /// # Errors
 /// Returns [`GuardedWriteError`] when browser storage is unavailable or the mirror refuses the write.
-pub fn write_guarded(
+fn write_guarded(
     path: &Path,
     bytes: &[u8],
     base: Option<Revision>,
@@ -697,7 +697,7 @@ pub fn write_guarded(
 
 /// The files guarded writes found replaced since the last call.
 #[must_use]
-pub fn take_changed() -> Vec<Changed> {
+fn take_changed() -> Vec<Changed> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
 }
 

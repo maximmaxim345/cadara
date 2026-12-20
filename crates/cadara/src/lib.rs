@@ -569,7 +569,9 @@ pub fn run_cadara() {
         }
         web::install();
         wasm_bindgen_futures::spawn_local(async {
-            storage::fs::load().await;
+            let store = storage::fs::platform();
+            store.load().await;
+            install_store(store);
             run_app();
         });
     }
@@ -577,8 +579,16 @@ pub fn run_cadara() {
     #[cfg(not(target_arch = "wasm32"))]
     {
         tracing_subscriber::fmt::init();
+        install_store(storage::fs::platform());
         run_app();
         workspace_kit::background::exit();
+    }
+}
+
+/// Makes `store` the one the projects root is read from and written to.
+fn install_store(store: Box<dyn storage::fs::Store>) {
+    if storage::fs::install(store).is_err() {
+        log::error!("a store was in use before the app started, keeping it");
     }
 }
 

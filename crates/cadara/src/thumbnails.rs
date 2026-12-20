@@ -275,7 +275,7 @@ pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
 fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> {
     let path = storage::layout::thumbnail_path(&storage::layout::projects_root(), data);
     if let Some(dir) = path.parent() {
-        storage::fs::create_dir_all(dir)?;
+        storage::fs::store().create_dir_all(dir)?;
     }
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png).write_image(
@@ -284,7 +284,7 @@ fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> 
         thumbnail::HEIGHT,
         image::ExtendedColorType::Rgba8,
     )?;
-    Ok(storage::fs::write_atomic(&path, &png)?)
+    Ok(storage::fs::store().write_atomic(&path, &png)?)
 }
 
 impl App {
@@ -416,7 +416,8 @@ impl App {
             if !self.thumbnails.looked_up.insert(data) {
                 continue;
             }
-            let decoded = storage::fs::read(&storage::layout::thumbnail_path(&root, data))
+            let decoded = storage::fs::store()
+                .read(&storage::layout::thumbnail_path(&root, data))
                 .ok()
                 .and_then(|bytes| {
                     image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()
@@ -527,7 +528,7 @@ impl App {
             }
             Rendered::Empty => {
                 self.thumbnails.handles.remove(&data);
-                let _ = storage::fs::remove_file(&storage::layout::thumbnail_path(
+                let _ = storage::fs::store().remove_file(&storage::layout::thumbnail_path(
                     &storage::layout::projects_root(),
                     data,
                 ));

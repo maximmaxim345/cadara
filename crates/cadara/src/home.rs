@@ -695,16 +695,17 @@ impl App {
         // A case-only rename finds the project itself on case-insensitive file systems, listed in its old spelling.
         let case_only =
             to.to_string_lossy().to_lowercase() == from.to_string_lossy().to_lowercase();
-        let spelled_exactly = storage::fs::list(dir)
+        let spelled_exactly = storage::fs::store()
+            .list(dir)
             .is_ok_and(|entries| entries.iter().any(|entry| entry.path == to));
-        if storage::fs::exists(&to) && (!case_only || spelled_exactly) {
+        if storage::fs::store().exists(&to) && (!case_only || spelled_exactly) {
             self.report_file_error(format!("A project named {name} already exists here."));
             return;
         }
         if self.flush_autosave().is_err() {
             return;
         }
-        if let Err(e) = storage::fs::rename(from, &to) {
+        if let Err(e) = storage::fs::store().rename(from, &to) {
             self.report_file_error(format!("Renaming the project failed: {e}."));
             return;
         }
@@ -714,7 +715,7 @@ impl App {
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
     fn delete_project(&mut self, path: &Path) {
-        if let Err(e) = storage::fs::discard_dir(path) {
+        if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(format!("Deleting the project failed: {e}."));
             return;
         }

@@ -82,10 +82,11 @@ pub fn reopen(
 
 fn read_marker(folder: &Path) -> Vec<project::DataId> {
     let path = storage::layout::opening_path(folder);
-    if !storage::fs::exists(&path) {
+    if !storage::fs::store().exists(&path) {
         return Vec::new();
     }
-    storage::fs::read(&path)
+    storage::fs::store()
+        .read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -264,15 +265,15 @@ fn named_in(guards: &GuardMap, folder: &Path) -> Vec<project::DataId> {
 fn write_marker(folder: &Path, named: &[project::DataId]) {
     let path = storage::layout::opening_path(folder);
     let written = if named.is_empty() {
-        if storage::fs::exists(&path) {
-            storage::fs::remove_file(&path)
+        if storage::fs::store().exists(&path) {
+            storage::fs::store().remove_file(&path)
         } else {
             Ok(())
         }
     } else {
         serde_json::to_vec(named)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| storage::fs::write_atomic(&path, &bytes))
+            .and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes))
     };
     if let Err(e) = written {
         log::error!("writing the draft opening marker failed: {e}");
