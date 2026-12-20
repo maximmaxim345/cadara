@@ -42,6 +42,10 @@ pub enum ViewRequest {
     AxisPicked(AxisCandidate),
     /// A face whose body the pick list chose, for the application to select.
     BodyPicked(TopoName),
+    /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the
+    /// application drops what it selected itself and the view's selection stays alone. The
+    /// Assembly workspace selects nothing of its own and leaves it unread, the outbox keeps one.
+    SelectionReplaced,
     /// The step a double tap outside sketch mode asks to open.
     OpenStep(Uuid),
     /// The placement the manipulator drag's last move produced.

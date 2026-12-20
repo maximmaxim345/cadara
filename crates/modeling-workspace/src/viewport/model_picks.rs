@@ -707,6 +707,10 @@ pub(super) fn toggle_model_pick(
     bounds: iced::Rectangle,
 ) {
     let hit = model_hit(state, sketches, mesh, state.view.cursor_position, bounds);
+    let adding = state.view.modifiers.shift() || state.view.modifiers.command();
+    if state.inbox.pick_mode == PickMode::Normal && !adding {
+        state.outbox.replace(ViewRequest::SelectionReplaced);
+    }
     apply_model_hit(state, hit, bounds);
 }
 
