@@ -552,7 +552,7 @@ fn a_placing_finger_takes_an_axis_from_farther_than_a_mouse() {
 }
 
 #[test]
-fn a_placing_click_on_an_axis_places_when_the_axis_adds_nothing() {
+fn a_placing_click_on_an_axis_upgrades_also_when_the_axis_adds_nothing() {
     let mut sketch = sketch();
     sketch.apply_change(SketchChange::AddConstraint {
         id: Uuid::from_u128(21),
@@ -571,7 +571,7 @@ fn a_placing_click_on_an_axis_places_when_the_axis_adds_nothing() {
             100.0,
             false,
         ),
-        None
+        y_axis
     );
 }
 
