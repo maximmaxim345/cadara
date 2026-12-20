@@ -384,6 +384,7 @@ impl AssemblyWorkspace {
         self.typed_number = None;
         self.offset_box = None;
         self.typed_overrides.clear();
+        self.typed_override = None;
         self.batch.end();
         self.joint_dialog = JointDialog::default();
         self.deactivate_field(&cx.read());
