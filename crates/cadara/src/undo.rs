@@ -82,20 +82,7 @@ impl App {
             .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
             .map(|(text, _, _)| text.clone())
             .or(notice)
-            .map(|text| {
-                let text = iced::widget::container(
-                    iced::widget::text(text)
-                        .size(icara::theme::TEXT_BODY)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-                if shielded {
-                    icara::shield(text)
-                } else {
-                    text.into()
-                }
-            });
+            .map(|text| notice_box(text, shielded));
         match (text, self.build_notice(shielded)) {
             (Some(text), Some(building)) => Some(
                 iced::widget::column![text, building]
@@ -105,6 +92,22 @@ impl App {
             ),
             (text, building) => text.or(building),
         }
+    }
+}
+
+/// A notice reading `text` in its panel. A `shielded` one keeps presses from what lies under it.
+fn notice_box<'a>(text: String, shielded: bool) -> iced::Element<'a, Message> {
+    let notice = iced::widget::container(
+        iced::widget::text(text)
+            .size(icara::theme::TEXT_BODY)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+    )
+    .style(icara::theme::panel_style)
+    .padding([6, 12]);
+    if shielded {
+        icara::shield(notice)
+    } else {
+        notice.into()
     }
 }
 
