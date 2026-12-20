@@ -364,6 +364,10 @@ impl AssemblyWorkspace {
             }
             DraftMessage::Suggest(number, suggestion) => {
                 self.accept_suggestion(cx, number, suggestion);
+                // A click on a suggestion ends the typing, as a click beside the field does.
+                return iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
             }
             DraftMessage::NumberFocused(number) => {
                 if self.params.typing != Some(number) {

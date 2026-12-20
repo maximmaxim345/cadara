@@ -378,13 +378,12 @@ impl PartWorkspace {
         if let Some(id) = id {
             input = input.id(id);
         }
-        iced::widget::column![input]
-            .push(workspace_kit::parameters::suggestion_list(
-                suggestions,
-                |suggestion| Message::Number(NumberMessage::Suggest(field, suggestion)),
-            ))
-            .spacing(2)
-            .into()
+        icara::drop_below(
+            input,
+            workspace_kit::parameters::suggestion_list(suggestions, |suggestion| {
+                Message::Number(NumberMessage::Suggest(field, suggestion))
+            }),
+        )
     }
 
     pub(crate) fn update_number_text(&mut self, cx: &mut Cx<'_>, field: Field, text: String) {
@@ -572,6 +571,10 @@ impl PartWorkspace {
         match message {
             NumberMessage::Suggest(field, suggestion) => {
                 self.accept_suggestion(cx, field, suggestion);
+                // A click on a suggestion ends the typing, as a click beside the field does.
+                return iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
             }
             NumberMessage::TabKey => {
                 if let Some(task) = self.tab_draw_size(&cx.read()) {

@@ -56,7 +56,10 @@ those lines drawn):
 - `uimove X Y` / `uipress` / `uirelease` / `uirpress` / `uirrelease` /
   `uiscroll DY`: synthetic mouse events replayed into the whole widget
   tree, so real buttons, pills, text inputs, and context menus are clickable
-  (use these to test UI controls end to end).
+  (use these to test UI controls end to end). Overlays such as a number
+  field's floating suggestion list take each event first, as the runtime
+  hands them, and the widgets under an overlay see no cursor; `uitouch`
+  reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
   types a space into a focused field), or a character,
