@@ -2544,6 +2544,7 @@ dependencies = [
  "model-cache",
  "model-mesh",
  "modeling-module",
+ "module",
  "occara",
  "project",
  "scene",
