@@ -1,0 +1,337 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! The Part workspace: models one part step by step, with dialogs, drafts,
+//! sketch tools, the Design tree and its panels.
+
+mod constraint_tool;
+#[cfg(debug_driver)]
+mod debug;
+mod design_panel;
+mod dialogs;
+mod dimension;
+mod document;
+mod draft;
+mod draw_size;
+mod draw_tools;
+mod export;
+mod glyphs;
+mod history;
+mod keys;
+mod manipulator;
+mod numbers;
+mod parameters;
+mod params;
+mod parts_panel;
+mod pattern_boxes;
+mod pick_list;
+mod reference_images;
+mod selection;
+mod selection_handle;
+mod sketch;
+mod sketch_dialog;
+mod sketch_fillets;
+mod sketch_patterns;
+mod sketch_plane;
+mod sketch_polygons;
+mod step_kind;
+mod suggestions;
+mod tool_fit;
+mod toolbar;
+mod value_box;
+mod view_controls;
+
+mod boundary;
+mod refresh;
+
+#[cfg(debug_driver)]
+pub use boundary::event;
+pub use boundary::Message;
+
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The Part workspace's context while it handles a message.
+pub type Cx<'a> = workspace::Context<'a, PartSession>;
+/// The Part workspace's context while it is drawn.
+pub type ViewCx<'a> = workspace::ViewContext<'a, PartSession>;
+
+/// The Part workspace of one tab.
+// Dialog and panel flags are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
+pub struct PartWorkspace {
+    data: project::DataId,
+    cache: Arc<model_cache::ModelCache>,
+    /// Open row menu and where it opens.
+    menu: Option<(design_panel::MenuTarget, iced::Point)>,
+    /// Entry of the open menu whose submenu shows.
+    menu_submenu: Option<usize>,
+    /// The open Export dialog.
+    export: Option<export::ExportDialog>,
+    /// Constraint selected via its viewport glyph.
+    selected_constraint: Option<Uuid>,
+    /// Step whose dialog is open.
+    selected_step: Option<Uuid>,
+    /// Name of the open draft, shown as its dialog title.
+    rename_draft: String,
+    /// Offset field contents of the sketch dialog.
+    value_input: String,
+    /// Draft input that viewport picks go to.
+    active_field: Option<crate::selection::PickField>,
+    /// Viewport picks the active field last read.
+    read_picks: Option<crate::selection::PickSnapshot>,
+    /// Text typed into the draft dialog's number fields.
+    numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
+    /// A number field was typed into since the dialog opened.
+    numbers_edited: bool,
+    /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
+    dialog: modeling_module::tool::StepDialog,
+    /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
+    calibration: Option<crate::reference_images::CalibrationInput>,
+    /// Row selected in the Design panel.
+    tree_selected: Option<Uuid>,
+    /// Body row selected in the Parts panel.
+    body_selected: Option<modeling_module::body::BodyId>,
+    /// The view offers the origin planes of an empty part without a tool.
+    origin_planes: bool,
+    /// The Design panel takes the tree keys, set by a press inside it.
+    tree_focused: bool,
+    /// Inline rename in progress in the timeline.
+    renaming: Option<crate::design_panel::Renaming>,
+    /// The Section and Measure tools.
+    analysis: workspace_kit::analysis::Analysis,
+    /// Sketch draft waiting for a plane picked in the view.
+    plane_pick: Option<crate::sketch_plane::PlanePick>,
+    /// Typed text of the sketch dialog's offset field.
+    offset_input: String,
+    /// The next drawn shape becomes construction geometry.
+    construction_armed: bool,
+    /// The sketch tool a double press locked, armed until it ends.
+    locked_tool: Option<modeling_module::session_data::SketchTool>,
+    /// The last press on a sketch tool's button, for telling a double press.
+    tool_press: Option<(
+        modeling_module::session_data::SketchTool,
+        iced::time::Instant,
+    )>,
+    /// Constraint message the sketch dialog shows for a while.
+    sketch_notice: Option<crate::constraint_tool::SketchNotice>,
+    /// When the prompt highlight after a rejected pick ends.
+    prompt_blink: Option<iced::time::Instant>,
+    /// Dimension whose value is being typed.
+    dimension_edit: Option<crate::dimension::DimensionEdit>,
+    /// The pick field of the open sketch pattern dialog that clicks go to.
+    pattern_field: Option<crate::sketch_patterns::PatternField>,
+    /// Clicks go to the open fillet dialog's corners.
+    fillet_picking: bool,
+    /// The curve the fillet dialog took as the first of a corner, waiting for the second.
+    fillet_curve: Option<Uuid>,
+    /// The fillet dialog number being typed into, with the dialog as typing found it.
+    fillet_typing: Option<(
+        modeling_module::operation::sketch_fillet::FilletValue,
+        modeling_module::session_data::FilletDraft,
+    )>,
+    /// The fillet dialog number Tab moved typing to.
+    fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
+    /// Constraint glyph under the cursor.
+    hovered_glyph: Option<Uuid>,
+    /// Why the last reorder of the selected step was refused.
+    reorder_notice: Option<String>,
+    /// Step waiting for the confirmation to delete it.
+    confirm_delete_step: Option<Uuid>,
+    params: crate::parameters::ParamsUi,
+    /// The saved camera and open draft of a newly shown document still wait to be shown.
+    restore_pending: bool,
+    /// The draft Cancel closed last, which Undo opens again.
+    cancelled: Option<
+        workspace_kit::history::Cancelled<
+            boundary::KeptDraft,
+            std::collections::BTreeMap<crate::numbers::Number, String>,
+        >,
+    >,
+    /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
+    reopened: Option<modeling_module::session_data::Draft>,
+    /// Picks were last checked against a model standing in for one still building.
+    recheck_picks: bool,
+    /// The active field seeds its picks once the model without the draft's preview lands.
+    seed_on_land: bool,
+    /// A finished step whose sizes new steps start from once its model lands without its error.
+    sizes_to_remember: Option<(Uuid, modeling_module::operation::ModelingOperation)>,
+    /// The dialog shown on the last refresh.
+    dialog_frame: workspace_kit::view_frame::DialogFrame<crate::view_controls::DialogKey>,
+    /// How the shown document and selection fit each tool, see `tool_fit`.
+    tool_fits: std::cell::RefCell<crate::tool_fit::FitCache>,
+    suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
+    /// The last sketch the sketch dialog showed and how its solve ended.
+    solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
+    fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The draft's number being typed into.
+    number_edit: Option<crate::value_box::NumberEdit>,
+    /// The number of the open step dialog Tab moved typing to.
+    number_target: Option<crate::numbers::Number>,
+    /// The pointer rests on the Design timeline.
+    timeline_hovered: bool,
+    /// The timeline holds back its tip how to leave the draft until the pointer leaves it.
+    finish_tip_held: bool,
+    /// The number whose dialog field has the focus.
+    focused_number: Option<crate::numbers::Number>,
+    /// The sketch pattern dialog's number whose field has the focus.
+    focused_pattern: Option<modeling_module::operation::sketch_pattern::PatternValue>,
+    /// The sketch pattern dialog's number being typed into.
+    pattern_edit: Option<crate::sketch_patterns::PatternEdit>,
+    /// The pattern value as a drag of its handle found it, which Esc puts back.
+    pattern_drag_start: Option<crate::sketch_patterns::PatternEdit>,
+    /// The sketch pattern dialog's number Tab moved typing to.
+    pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
+    /// The polygon dialog's Sides field has the focus.
+    polygon_focused: bool,
+    /// What the polygon dialog's Sides held when typing into it started.
+    polygon_typing: Option<(u32, Option<String>)>,
+    /// The drag on the selection's handle in progress.
+    selection_drag: Option<crate::selection_handle::SelectionDrag>,
+    /// How many undo steps the open draft had when the handle drag in progress first moved.
+    value_drag_history: Option<usize>,
+    /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
+    zero_rest: Option<(crate::numbers::Number, bool)>,
+    /// A typed draft number changed the model, which frames into the free view.
+    typed_fit_pending: bool,
+    /// A pick or the end of a handle drag changed the sketch pattern, which frames its copies into the free view.
+    pattern_fit_pending: bool,
+    draw_size: crate::draw_size::DrawSize,
+}
+
+impl PartWorkspace {
+    /// The workspace of the part `data`, building its models in `cache`.
+    pub fn new(data: project::DataId, cache: Arc<model_cache::ModelCache>) -> Self {
+        Self {
+            data,
+            cache,
+            menu: None,
+            menu_submenu: None,
+            export: None,
+            selected_constraint: None,
+            selected_step: None,
+            rename_draft: String::new(),
+            value_input: String::new(),
+            active_field: None,
+            read_picks: None,
+            numbers: std::collections::BTreeMap::new(),
+            numbers_edited: false,
+            dialog: modeling_module::tool::StepDialog::default(),
+            calibration: None,
+            tree_selected: None,
+            body_selected: None,
+            origin_planes: false,
+            tree_focused: false,
+            renaming: None,
+            analysis: workspace_kit::analysis::Analysis::default(),
+            plane_pick: None,
+            offset_input: String::new(),
+            construction_armed: false,
+            locked_tool: None,
+            tool_press: None,
+            sketch_notice: None,
+            prompt_blink: None,
+            dimension_edit: None,
+            pattern_field: None,
+            fillet_picking: false,
+            fillet_curve: None,
+            fillet_typing: None,
+            fillet_target: None,
+            hovered_glyph: None,
+            reorder_notice: None,
+            confirm_delete_step: None,
+            params: crate::parameters::ParamsUi::default(),
+            restore_pending: true,
+            cancelled: None,
+            reopened: None,
+            recheck_picks: false,
+            seed_on_land: false,
+            sizes_to_remember: None,
+            dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
+            tool_fits: std::cell::RefCell::default(),
+            suggestion_cache: std::cell::RefCell::default(),
+            solved_sketch: std::cell::RefCell::default(),
+            fillet_blocked: std::cell::RefCell::default(),
+            number_edit: None,
+            number_target: None,
+            timeline_hovered: false,
+            finish_tip_held: false,
+            focused_number: None,
+            focused_pattern: None,
+            pattern_edit: None,
+            pattern_drag_start: None,
+            pattern_target: None,
+            polygon_focused: false,
+            polygon_typing: None,
+            selection_drag: None,
+            zero_rest: None,
+            typed_fit_pending: false,
+            pattern_fit_pending: false,
+            draw_size: crate::draw_size::DrawSize::default(),
+            value_drag_history: None,
+        }
+    }
+}
+
+/// The part workspace's state shared by all its tabs.
+// Panel flags are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
+pub struct PartSession {
+    /// Design tree collapsed to its heading.
+    pub design_collapsed: bool,
+    /// Sections panel collapsed to its heading.
+    pub sections_collapsed: bool,
+    /// Parts panel collapsed to its heading.
+    pub parts_collapsed: bool,
+    /// Parameters panel collapsed to its heading.
+    pub params_collapsed: bool,
+    /// Parameters panel opened or worked in, so it stays open while the panels don't fit.
+    pub params_opened: bool,
+    /// Height of the open parameter dialog, for the free part of the view.
+    pub dialog_height: f32,
+    pub last_sizes: crate::draft::LastSizes,
+    /// Every constraint glyph shows, kept in the library state for all documents.
+    pub show_constraints: bool,
+    /// The variant each Draw button runs, kept in the library state for all documents.
+    pub draw_variants: workspace_kit::ui::draw_variants::DrawVariants,
+    /// The side count of the next polygon drawn, kept in the library state for all documents.
+    pub polygon_sides: Option<u32>,
+    /// Sketches cut away the model in front of their plane, for this session.
+    pub sketch_slice: bool,
+    /// Drawing and point drags snap to nothing, for this session.
+    pub snap_off: bool,
+    /// Drafts whose preview crashed the app or still waits for its first drawn build.
+    pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+}
+
+impl PartSession {
+    /// The state of a new session, with the settings `library` keeps for all documents.
+    #[must_use]
+    pub fn new(
+        library: &workspace_kit::ui::library::LibraryState,
+        preview_guards: workspace_kit::ui::recovery::PreviewGuards,
+    ) -> Self {
+        Self {
+            design_collapsed: false,
+            sections_collapsed: false,
+            parts_collapsed: false,
+            params_collapsed: false,
+            params_opened: false,
+            dialog_height: 0.0,
+            last_sizes: draft::LastSizes::default(),
+            show_constraints: library.show_constraints,
+            draw_variants: library.draw_variants,
+            polygon_sides: library.polygon_sides.filter(|sides| {
+                (modeling_module::operation::sketch_polygon::MIN_SIDES
+                    ..=modeling_module::operation::sketch_polygon::MAX_SIDES)
+                    .contains(sides)
+            }),
+            sketch_slice: true,
+            snap_off: false,
+            preview_guards,
+        }
+    }
+}

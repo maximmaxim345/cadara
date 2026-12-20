@@ -1,0 +1,1196 @@
+//! Debug driver dumps and messages of the part on screen.
+
+use crate::constraint_tool::{constraint_label, ConstraintMessage};
+use crate::design_panel::StepMessage;
+use crate::glyphs::{constraint_picks, element_name};
+use crate::numbers::NumberMessage;
+use crate::parameters::ParamMessage;
+use crate::params::{
+    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
+};
+use crate::parts_panel::PanelMessage;
+use crate::pick_list::PickListMessage;
+use crate::sketch::SketchMessage;
+use crate::step_kind::StepKind;
+use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::operation::{
+    coil::CoilSection,
+    extrude::ExtrudeMode,
+    pattern::WorldAxis,
+    sketch::{Plane, SketchConstraint, SketchPlane},
+    sweep::SweepOrientation,
+    ModelingOperation,
+};
+use modeling_module::session_data::SketchTool;
+use modeling_module::session_data::StepDraft;
+use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::constrain;
+use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
+use uuid::Uuid;
+use workspace::Read;
+use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+
+impl PartWorkspace {
+    /// Adds a parameter from `name=expression` through the panel's own row editing.
+    pub(crate) fn debug_add_parameter(&mut self, cx: &mut Cx<'_>, definition: &str) {
+        let (name, expression) = definition.split_once('=').unwrap_or((definition, ""));
+        for message in [
+            ParamMessage::Add,
+            ParamMessage::NameInput(name.into()),
+            ParamMessage::ExpressionInput(expression.into()),
+            ParamMessage::Commit,
+        ] {
+            let _ = self.update_parameters(cx, message);
+        }
+    }
+
+    /// Lists the pickable mesh of the current document: faces, edges, and
+    /// their names, for debugging picking issues.
+    pub(crate) fn debug_meshdump(cx: &ViewCx<'_>, lines: &mut Vec<String>) {
+        let built = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .unwrap()
+            .persistent
+            .build_with(&**cx.view);
+        let mesh = modeling_workspace::viewport::scene_nodes::rich_mesh(&built);
+        lines.push(format!(
+            "meshdump: faces={} edges={} unnamed_edges={} unnamed={}",
+            mesh.faces.len(),
+            mesh.edges.len(),
+            mesh.unnamed_edges.len(),
+            mesh.unnamed
+        ));
+        for edge in &mesh.edges {
+            let first = edge.polyline.first();
+            let last = edge.polyline.last();
+            lines.push(format!(
+                "meshdump edge: {:?} pts={} {first:?}..{last:?}",
+                edge.name.tag,
+                edge.polyline.len()
+            ));
+        }
+        for polyline in &mesh.unnamed_edges {
+            lines.push(format!(
+                "meshdump unnamed edge: pts={} {:?}..{:?}",
+                polyline.len(),
+                polyline.first(),
+                polyline.last()
+            ));
+        }
+    }
+
+    /// Lists the handles of the open pattern dialog, where a drag should press each and where its box sits.
+    fn dump_pattern_handles(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        s: &ModelingViewportState,
+    ) {
+        let bounds = cx.viewport.bounds();
+        let boxes = self.pattern_boxes_at(cx);
+        for handle in &modeling_workspace::viewport::pattern_handles::drawn(s) {
+            let grab = s
+                .view
+                .camera
+                .world_to_screen(handle.at(handle.value).to_array().map(f64::from), bounds);
+            let value_box = boxes
+                .iter()
+                .find(|(value, ..)| handle.target == HandleTarget::Pattern(*value))
+                .map(|(_, at, typing)| {
+                    format!(
+                        "({:.0}, {:.0}) typing={typing}",
+                        bounds.x + at.x,
+                        bounds.y + at.y
+                    )
+                });
+            lines.push(format!(
+                "debug dump pattern handle: {:?}={} grab={grab:?} hover={} drag={:?} box={value_box:?}",
+                handle.target,
+                handle.value,
+                s.tools.pattern_handle_hover == Some(handle.target),
+                s.tools.value_drag
+                    .as_ref()
+                    .filter(|d| d.handle.target == handle.target)
+                    .map(|d| (d.value, d.step)),
+            ));
+        }
+    }
+
+    /// Lists the value handle and where a drag should press it.
+    fn dump_value_handle(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        s: &ModelingViewportState,
+    ) {
+        let Some(handle) = s.tools.value_handle else {
+            return;
+        };
+        let bounds = cx.viewport.bounds();
+        let grab = handle
+            .outline(handle.value, &s.view.camera, bounds)
+            .and_then(|line| match handle.shape {
+                HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
+                HandleShape::Arc { .. } => line.last().copied(),
+                HandleShape::Knob { .. } | HandleShape::Steps { .. } => line.first().copied(),
+            })
+            .and_then(|p| {
+                s.view
+                    .camera
+                    .world_to_screen(p.to_array().map(f64::from), bounds)
+            });
+        let local = crate::value_box::local(bounds);
+        let step = handle.step_at(handle.value, handle.floor(&s.view.camera, local, false));
+        let (number, value) = handle.shown(handle.value);
+        lines.push(format!(
+            "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
+            handle.target,
+            number.label(),
+            handle.at(0.0).to_array(),
+            s.tools.value_handle_hover,
+            s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
+        ));
+        if let Some((at, editing)) = self.value_box_at(cx).or_else(|| {
+            self.pattern_boxes_at(cx)
+                .first()
+                .map(|(_, at, typing)| (*at, *typing))
+        }) {
+            let bounds = cx.viewport.bounds();
+            lines.push(format!(
+                "debug dump value box: at=({:.0}, {:.0}) editing={editing}",
+                bounds.x + at.x,
+                bounds.y + at.y,
+            ));
+        }
+    }
+
+    /// Sketch pattern messages, `None` for names the pattern dialog does not take.
+    pub(crate) fn debug_pattern_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        use crate::sketch_patterns::{PatternField, PatternMessage, PatternType as PatternKind};
+        use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
+        let open = Self::pattern_draft(cx).is_some();
+        let nth_pattern = || {
+            let (_, sketch) = Self::active_sketch(cx)?;
+            Some(sketch.patterns.get(arg.parse::<usize>().ok()?)?.0)
+        };
+        let message = |m| Some(Message::SketchPattern(m));
+        match head {
+            "spattern" => message(PatternMessage::Open(match arg {
+                "mirror" => PatternKind::Mirror,
+                "linear" => PatternKind::Linear,
+                "circular" => PatternKind::Circular,
+                "offset" => PatternKind::Offset,
+                _ => return None,
+            })),
+            "spfield" => message(PatternMessage::Activate(match arg {
+                "curves" => PatternField::Curves,
+                "direction" => PatternField::Direction,
+                "direction2" => PatternField::SecondDirection,
+                "center" => PatternField::Center,
+                "line" => PatternField::MirrorLine,
+                _ => return None,
+            })),
+            "spsecond" => message(PatternMessage::SecondDirection(arg != "off")),
+            "spspread" => message(PatternMessage::Spread(match arg {
+                "step" => AngleSpread::Step,
+                _ => AngleSpread::Total,
+            })),
+            "selpat" => {
+                nth_pattern().map(|id| Message::Constraint(ConstraintMessage::SelectConstraint(id)))
+            }
+            "editpat" => nth_pattern().and_then(|id| message(PatternMessage::Edit(id))),
+            "flip" if open => message(PatternMessage::Flip),
+            "value" | "patbox" if open => {
+                let (name, text) = arg.split_once('=').unwrap_or(("count", arg));
+                let name = if head == "patbox" { arg } else { name };
+                let value = [
+                    PatternValue::Count,
+                    PatternValue::Spacing,
+                    PatternValue::SecondCount,
+                    PatternValue::SecondSpacing,
+                    PatternValue::Angle,
+                    PatternValue::Distance,
+                ]
+                .into_iter()
+                .find(|v| v.label().eq_ignore_ascii_case(&name.replace('_', " ")))?;
+                if head == "patbox" {
+                    return message(PatternMessage::EditBox(value));
+                }
+                Some(Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::SketchPattern(value),
+                    text.into(),
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    /// Sketch fillet messages, `None` for names the fillet dialog does not take.
+    pub(crate) fn debug_fillet_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        use crate::sketch_fillets::FilletMessage;
+        use modeling_module::operation::sketch_fillet::{ChamferKind, CornerShape, FilletValue};
+        let (_, sketch) = Self::active_sketch(cx)?;
+        let index = || arg.parse::<usize>().ok();
+        let nth_fillet = || Some(sketch.fillets.get(index()?)?.0);
+        let message = |m| Some(Message::SketchFillet(m));
+        match head {
+            "sfillet" => message(FilletMessage::Open(match arg {
+                "chamfer" => CornerShape::Chamfer(ChamferKind::Equal),
+                _ => CornerShape::Fillet,
+            })),
+            "sfcorner" => message(FilletMessage::Pick(SketchPick::Point(
+                sketch.points.get(index()?)?.0,
+            ))),
+            "sfcurve" => message(FilletMessage::Pick(SketchPick::Entity(
+                sketch.entities.get(index()?)?.0,
+            ))),
+            "sfkind" => message(FilletMessage::SetKind(match arg {
+                "two" => ChamferKind::TwoDistances,
+                "angle" => ChamferKind::DistanceAngle,
+                _ => ChamferKind::Equal,
+            })),
+            "sfpick" => message(FilletMessage::Activate),
+            "sfflip" | "flip" if Self::fillet_draft(cx).is_some() => message(FilletMessage::Flip),
+            "sfaccept" => message(FilletMessage::Accept),
+            "sfcancel" => message(FilletMessage::Cancel),
+            "editfillet" => message(FilletMessage::Edit(nth_fillet()?)),
+            "releasefillet" => message(FilletMessage::Release(nth_fillet()?)),
+            "delfillet" => message(FilletMessage::Delete(nth_fillet()?)),
+            "selfillet" => Some(Message::Constraint(ConstraintMessage::SelectConstraint(
+                nth_fillet()?,
+            ))),
+            "sfvalue" | "value" if Self::fillet_draft(cx).is_some() => {
+                let (name, text) = arg.split_once('=')?;
+                let value = [
+                    FilletValue::Radius,
+                    FilletValue::Distance,
+                    FilletValue::SecondDistance,
+                    FilletValue::Angle,
+                ]
+                .into_iter()
+                .find(|v| {
+                    v.label()
+                        .replace(' ', "")
+                        .eq_ignore_ascii_case(&name.replace(['_', ' '], ""))
+                })?;
+                Some(Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::SketchFillet(value),
+                    text.into(),
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    /// Lists each reference image's corners and the calibration in progress.
+    pub(crate) fn dump_images(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
+        let Some(s) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        for (step, image) in s.view.model.iter().flat_map(|m| &m.0.images) {
+            lines.push(format!(
+                "debug dump image: {step} corners={:?} opacity={}",
+                image.corners.map(|c| [c.x, c.y, c.z]),
+                image.opacity,
+            ));
+        }
+        if let Some(calibration) = &s.tools.calibration {
+            lines.push(format!(
+                "debug dump calibration: points={:?} measured={:?} typed={:?}",
+                calibration.points,
+                calibration.measured(),
+                self.calibration.as_ref().and_then(|c| c.distance.as_ref()),
+            ));
+        }
+    }
+
+    /// Lists the open draft's name and undo and redo depth, and the sketch tool.
+    pub(crate) fn dump_draft(cx: &ViewCx<'_>, lines: &mut Vec<String>) {
+        let session = Self::session(cx);
+        lines.push(format!(
+            "debug dump draft: {:?} tool={:?} sketch={:?}",
+            session
+                .draft
+                .as_ref()
+                .map(|d| (d.item.name.clone(), d.history.len(), d.redo.len())),
+            session.active_tool,
+            session.active_sketch,
+        ));
+    }
+
+    /// Lists pick and selection state, including hover and selected names.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn dump_state(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        lines.push(format!(
+            "debug dump: active_field={:?} {}",
+            self.active_field,
+            state.as_ref().map_or_default(|s| format!(
+                "pick_mode={:?} selected={} hovered={} sketch_selection={:?} picked_regions={} pending={} picked_curves={}",
+                s.inbox.pick_mode,
+                s.view.selected.len(),
+                s.view.hovered.is_some(),
+                s.tools.sketch_selection,
+                s.view.picked_regions.len(),
+                s.tools.tool_state.pending.len(),
+                s.view.picked_curves.len(),
+            ))
+        ));
+        if let Some(draft) = Self::draft(cx) {
+            let fields: Vec<String> = crate::selection::PickField::fields(&draft.item.operation)
+                .into_iter()
+                .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
+                .collect();
+            lines.push(format!("debug dump fields: {}", fields.join(" ")));
+        }
+        let fits: Vec<String> = self
+            .tool_fits(cx)
+            .into_iter()
+            .map(|(kind, fit)| format!("{kind:?}={fit:?}"))
+            .collect();
+        lines.push(format!("debug dump tools: {}", fits.join(" ")));
+        let suppressed: Vec<String> = Self::steps(cx)
+            .into_iter()
+            .filter(|s| s.suppressed)
+            .map(|s| s.name)
+            .collect();
+        lines.push(format!("debug dump suppressed: {suppressed:?}"));
+        if let Some(s) = &state {
+            let saved = Self::steps(cx);
+            let mut steps = saved.clone();
+            if let Some(draft) = &Self::session(cx).draft {
+                draft.splice_into(&mut steps);
+            }
+            for step in &steps {
+                if self.awaits_end_face(cx, step) {
+                    continue;
+                }
+                let row = saved
+                    .iter()
+                    .position(|s| s.id == step.id)
+                    .map_or_else(|| "draft".to_string(), |i| i.to_string());
+                if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
+                    lines.push(format!(
+                        "debug dump step: {row} {} error: {error}",
+                        step.name
+                    ));
+                }
+                if let Some(warning) = s
+                    .outbox
+                    .step_warnings
+                    .iter()
+                    .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+                {
+                    lines.push(format!(
+                        "debug dump step: {row} {} warning: {}",
+                        step.name, warning.message
+                    ));
+                }
+                for note in s.outbox.step_notes.iter().filter(|n| n.step == step.id) {
+                    lines.push(format!(
+                        "debug dump step: {row} {} info: {}",
+                        step.name, note.message
+                    ));
+                }
+            }
+        }
+        if let Some(step) = self
+            .selected_step
+            .and_then(|id| Self::step(cx, id))
+            .filter(|step| !matches!(step.operation, ModelingOperation::Sketch(_)))
+        {
+            for line in self.step_dialog_lines(cx, &step) {
+                let level = match line.level() {
+                    icara::StatusLevel::Error => "error",
+                    icara::StatusLevel::Warning => "warning",
+                    icara::StatusLevel::Info => "info",
+                };
+                lines.push(format!("debug dump status: {level}: {}", line.message()));
+            }
+        }
+        if let Some(draft) = Self::draft(cx) {
+            let operation = &draft.item.operation;
+            let blocked = if self.has_invalid_number(cx, operation) {
+                Some(String::new())
+            } else {
+                self.accept_blocker(operation)
+            };
+            lines.push(format!("debug dump accept: blocked={blocked:?}"));
+        }
+        if let Some(s) = &state {
+            let dof = Self::active_sketch(cx).map(|(_, sketch)| {
+                let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
+                (solved.status, solved.state)
+            });
+            let constraints = Self::active_sketch(cx).map(|(_, sketch)| sketch.constraints.len());
+            lines.push(format!(
+                "debug dump sketch: armed={:?} picks={:?} selection={:?} hover={:?} at={:?} dof={dof:?} constraints={constraints:?} model_picks={}",
+                Self::armed_constraint(cx),
+                s.tools.constraint_picks,
+                s.tools.sketch_selection,
+                s.tools.sketch_hover,
+                s.tools.sketch_cursor,
+                Self::active_sketch(cx).map_or(0, |(_, sketch)| s.model_refs().unstored(&sketch).0.len()),
+            ));
+            let inferred: Vec<&str> = s
+                .tools
+                .tool_state
+                .hints
+                .iter()
+                .map(constraint_label)
+                .collect();
+            lines.push(format!("debug dump inferred: {inferred:?}"));
+            if let Some((_, sketch)) = Self::active_sketch(cx) {
+                let named = |constraint: &SketchConstraint| {
+                    let names: Vec<String> = constraint_picks(&sketch, constraint)
+                        .into_iter()
+                        .map(|pick| element_name(&sketch, pick))
+                        .collect();
+                    format!("{} [{}]", constraint_label(constraint), names.join(", "))
+                };
+                let points: Vec<String> = sketch
+                    .points
+                    .iter()
+                    .map(|(id, p)| {
+                        let name = element_name(&sketch, SketchPick::Point(*id));
+                        format!("{name} ({:.3}, {:.3})", p.pos.x, p.pos.y)
+                    })
+                    .collect();
+                lines.push(format!("debug dump points: {}", points.join(", ")));
+                for (i, (id, constraint)) in sketch.constraints.iter().enumerate() {
+                    let class = if sketch.is_driven(*id) {
+                        "driven".to_string()
+                    } else if let Some(snapped) = sketch.snapped(*id) {
+                        let pick = if sketch.entity(snapped).is_some() {
+                            SketchPick::Entity(snapped)
+                        } else {
+                            SketchPick::Point(snapped)
+                        };
+                        format!("auto snapped:{}", element_name(&sketch, pick))
+                    } else {
+                        "user".to_string()
+                    };
+                    let conflict = if s.outbox.sketch_conflicts.contains(id) {
+                        " conflict"
+                    } else {
+                        ""
+                    };
+                    lines.push(format!(
+                        "debug dump constraint: {i} {} {class}{conflict}",
+                        named(constraint)
+                    ));
+                }
+                lines.push(free_line(&sketch, s.tools.show_free));
+                if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.view.dragging) {
+                    let at = s
+                        .tools
+                        .drag_preview
+                        .iter()
+                        .find(|(id, _)| *id == drag.point)
+                        .map(|(_, p)| *p);
+                    let held: Vec<String> = drag.held.iter().map(|(_, c)| named(c)).collect();
+                    let broken: Vec<String> = drag
+                        .broken
+                        .iter()
+                        .filter_map(|id| sketch.constraints.iter().find(|(i, _)| i == id))
+                        .map(|(_, c)| named(c))
+                        .collect();
+                    let dropping: Vec<String> = drag
+                        .held
+                        .iter()
+                        .filter(|(id, _)| drag.dropping.contains(id))
+                        .map(|(_, c)| named(c))
+                        .collect();
+                    lines.push(format!(
+                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?}",
+                        element_name(&sketch, SketchPick::Point(drag.point)),
+                        drag.gap_px,
+                        drag.holding.as_ref().map(named),
+                    ));
+                }
+                if let Some(drag) = s.tools.curve_drag.as_ref().filter(|_| s.view.dragging) {
+                    let broken: Vec<String> = drag
+                        .broken
+                        .iter()
+                        .filter_map(|id| sketch.constraints.iter().find(|(i, _)| i == id))
+                        .map(|(_, c)| named(c))
+                        .collect();
+                    lines.push(format!(
+                        "debug dump curve drag: curve={} gap_px={:.1} broken={broken:?} holding={:?}",
+                        element_name(&sketch, SketchPick::Entity(drag.curve)),
+                        drag.gap_px,
+                        drag.holding.as_ref().map(named),
+                    ));
+                }
+            }
+        }
+        if let Some(s) = state {
+            lines.push(format!("debug dump hovered: {:?}", s.view.hovered));
+            lines.push(workspace_kit::box_select::dump(&s));
+            lines.push(format!(
+                "debug dump axis: shown={:?} hover={:?} draft={:?}",
+                s.inbox.shown_axis,
+                s.view
+                    .axis_hover
+                    .as_ref()
+                    .map(|candidate| Self::axis_label(cx, &candidate.reference())),
+                Self::draft(cx).and_then(|d| crate::selection::axis_of(&d.item.operation).cloned()),
+            ));
+            for pick in s.view.selected.iter() {
+                lines.push(format!(
+                    "debug dump selected: {:?} {:?}",
+                    pick.kind, pick.name
+                ));
+            }
+            let plane_name =
+                |candidate: &PlaneCandidate| Self::plane_candidate_label(cx, candidate);
+            lines.push(format!(
+                "debug dump datums: selected={:?} hover={:?}",
+                s.view
+                    .selected_datums
+                    .iter()
+                    .map(|id| plane_name(&PlaneCandidate::Datum(*id)))
+                    .collect::<Vec<_>>(),
+                s.view.plane_hover.as_ref().map(plane_name),
+            ));
+            if let Some((snap, near)) = s.view.hovered_snap {
+                lines.push(format!(
+                    "debug dump snap under cursor: {snap:?} filled={near}"
+                ));
+            }
+            for snap in &s.view.picked_snaps {
+                lines.push(format!("debug dump picked snap: {:?}", snap.point));
+            }
+            lines.push(format!(
+                "debug dump view cube: rect={:?} hover={:?} camera yaw={} pitch={} roll={} projection={:?}",
+                s.view_cube_rect(cx.viewport.bounds()),
+                s.view.view_cube_hover,
+                s.view.camera.yaw,
+                s.view.camera.pitch,
+                s.view.camera.roll,
+                s.view.camera.projection,
+            ));
+            lines.push(format!(
+                "debug dump manipulator: {:?} hover={:?} drag={:?}",
+                s.inbox.manipulator,
+                s.tools.manipulator_hover,
+                s.tools
+                    .manipulator_drag
+                    .as_ref()
+                    .map(|d| (d.handle, d.value)),
+            ));
+            self.dump_value_handle(cx, lines, &s);
+            self.dump_pattern_handles(cx, lines, &s);
+            let bar = self.suggestion_bar(cx);
+            let selection = bar.as_ref().map(|bar| bar.label.as_str());
+            let detail = bar.as_ref().and_then(|bar| bar.detail.as_deref());
+            let picks: Vec<String> = bar
+                .iter()
+                .flat_map(|bar| &bar.picks)
+                .map(|pick| format!("{}:{:?}", pick.label, pick.state))
+                .collect();
+            let labels: Vec<&str> = bar
+                .iter()
+                .flat_map(|bar| &bar.suggestions)
+                .map(|s| s.label.as_str())
+                .collect();
+            lines.push(format!(
+                "debug dump suggestions: selection={selection:?} detail={detail:?} {labels:?} picks={picks:?}"
+            ));
+            if let Some(list) = &s.tools.pick_list {
+                let entries = Self::candidate_labels(cx, &list.candidates);
+                lines.push(format!(
+                    "debug dump pick list: at={:?} hovered={:?} {entries:?}",
+                    list.at, list.hovered
+                ));
+            }
+        }
+    }
+
+    /// The lines the debug driver logs for `command`.
+    pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        match command {
+            "meshdump" => Self::debug_meshdump(cx, &mut lines),
+            "dump" => {
+                self.dump_state(cx, &mut lines);
+                lines.extend(self.analysis.measure_dump());
+                Self::dump_draft(cx, &mut lines);
+                lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
+                lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
+                lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
+                lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
+                if Self::offset_text(cx).is_some() {
+                    lines.push(format!("debug dump sketch offset: {:?}", self.offset_input));
+                }
+                lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
+                self.dump_images(cx, &mut lines);
+            }
+            _ => {}
+        }
+        lines
+    }
+
+    /// Runs the debug driver message `name` with `arg`, `None` for names the part does not know.
+    pub(crate) fn run_debug_message(
+        &mut self,
+        cx: &mut Cx<'_>,
+        name: &str,
+        arg: &str,
+    ) -> Option<iced::Task<Message>> {
+        match name {
+            "addparam" => self.debug_add_parameter(cx, arg),
+            "picklist" => {
+                cx.viewport
+                    .state
+                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                        s.inbox.pick_list_at = Some(s.view.cursor_position);
+                    });
+            }
+            "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            _ => {
+                let message = self.debug_part_message(&cx.read(), name, arg)?;
+                return Some(self.handle(cx, message));
+            }
+        }
+        Some(iced::Task::none())
+    }
+
+    /// Maps a debug command name to a message of the part.
+    #[allow(clippy::too_many_lines)]
+    fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) =
+            workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
+        {
+            return Some(Message::Analysis(message));
+        }
+        let nth_step = |n: &str| {
+            let steps = Self::steps(cx);
+            n.parse::<usize>()
+                .ok()
+                .and_then(|i| steps.get(i).map(|s| s.id))
+        };
+        Some(match head {
+            "add" => Message::Draft(DraftMessage::AddStep(match arg {
+                "sketch" => StepKind::Sketch,
+                "extrude" => StepKind::Extrude,
+                "fillet" => StepKind::Fillet,
+                "chamfer" => StepKind::Chamfer,
+                "hole" => StepKind::Hole,
+                "datum" => StepKind::Datum,
+                "shell" => StepKind::Shell,
+                "revolve" => StepKind::Revolve,
+                "sweep" => StepKind::Sweep,
+                "loft" => StepKind::Loft,
+                "coil" => StepKind::Coil,
+                "pattern" => StepKind::Pattern,
+                "move" => StepKind::Move,
+                "combine" => StepKind::Combine,
+                _ => return None,
+            })),
+            "export" => Message::Export(match arg.split_once(':') {
+                None => crate::export::ExportMessage::Open(None),
+                Some((format, path)) => crate::export::ExportMessage::SaveTo(
+                    workspace_kit::export::Format::from_extension(format)?,
+                    path.into(),
+                ),
+            }),
+            "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
+            "edgekind" => Message::Draft(DraftMessage::SetEdgeKind(match arg {
+                "fillet" => StepKind::Fillet,
+                "chamfer" => StepKind::Chamfer,
+                _ => return None,
+            })),
+            "ptype" => Message::Draft(DraftMessage::SetPatternKind(match arg {
+                "mirror" => crate::params::PatternKind::Mirror,
+                "linear" => crate::params::PatternKind::Linear,
+                "circular" => crate::params::PatternKind::Circular,
+                _ => return None,
+            })),
+            "dtype" => Message::Draft(DraftMessage::SetDatumType(match arg {
+                "offset" => crate::params::DatumType::Offset,
+                "angle" => crate::params::DatumType::Angle,
+                "midway" => crate::params::DatumType::Midway,
+                _ => return None,
+            })),
+            "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
+                "features" => crate::params::PatternObjects::Features,
+                "bodies" => crate::params::PatternObjects::Bodies,
+                _ => return None,
+            })),
+            "pnewbody" => Message::Draft(DraftMessage::TogglePatternNewBody),
+            "cmode" => Message::Draft(DraftMessage::SetCombineMode(match arg {
+                "join" => modeling_module::operation::combine::CombineMode::Join,
+                "cut" => modeling_module::operation::combine::CombineMode::Cut,
+                "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
+                _ => return None,
+            })),
+            "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
+            "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
+            "flip" if self.analysis.section_shown() => {
+                Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
+            }
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(d.item.operation, ModelingOperation::ReferenceImage(_))
+                }) =>
+            {
+                Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| crate::selection::axis_of(&d.item.operation).is_some()) =>
+            {
+                Message::Draft(DraftMessage::FlipAxis)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Extrude(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipExtrude)
+            }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Hole(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipHole)
+            }
+            "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
+                "simple" => HoleType::Simple,
+                "counterbore" => HoleType::Counterbore,
+                "countersink" => HoleType::Countersink,
+                _ => return None,
+            })),
+            "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
+                "distance" => HoleExtentKind::Distance,
+                "toface" => HoleExtentKind::ToFace,
+                "all" => HoleExtentKind::ThroughAll,
+                _ => return None,
+            })),
+            "htip" => Message::Draft(DraftMessage::SetHoleAngledTip(match arg {
+                "flat" => false,
+                "angle" => true,
+                _ => return None,
+            })),
+            "looksright" => Message::AcceptRepair(arg.parse().unwrap_or(0)),
+            "valuebox" if Self::pattern_draft(cx).is_some() => {
+                Message::SketchPattern(crate::sketch_patterns::PatternMessage::EditBox(
+                    modeling_module::operation::sketch_pattern::PatternValue::Distance,
+                ))
+            }
+            "valuebox" => Message::ValueBox(crate::value_box::ValueBoxMessage::Edit),
+            "suggest" if arg == "done" => self.suggestion_bar(cx)?.done?,
+            "suggest" => {
+                let n: usize = arg.parse().ok()?;
+                self.suggestion_bar(cx)?
+                    .suggestions
+                    .into_iter()
+                    .nth(n.checked_sub(1)?)?
+                    .message?
+            }
+            "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
+            "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
+            "plane" => match arg {
+                "face" => return Self::picked_face_plane(cx),
+                _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                }))),
+            },
+            "plane2" => Message::Draft(DraftMessage::SetSecondPlane(SketchPlane::World(
+                match arg {
+                    "xy" => Plane::XY,
+                    "yz" => Plane::YZ,
+                    "xz" => Plane::XZ,
+                    _ => return None,
+                },
+            ))),
+            "tool" => Message::Sketch(SketchMessage::SetTool(tool_named(arg)?)),
+            "toolbutton" => Message::Sketch(SketchMessage::ToolButton(tool_named(arg).or_else(
+                || {
+                    crate::constraint_tool::KINDS
+                        .into_iter()
+                        .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))
+                        .map(SketchTool::Constrain)
+                },
+            )?)),
+            "selecttool" => Message::Select,
+            "done" => Message::Sketch(SketchMessage::Done),
+            "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
+            "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
+            "suppress" | "unsuppress" => {
+                Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
+            }
+            "rename" => Message::Step(StepMessage::StartRename(
+                crate::design_panel::RenameTarget::Step(nth_step(arg)?),
+            )),
+            "renametext" => Message::Step(StepMessage::RenameInput(arg.replace('_', " "))),
+            "renamecommit" => Message::Step(StepMessage::CommitRename),
+            "menu" => {
+                let n: u16 = arg.parse().ok()?;
+                Message::OpenMenu(
+                    crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                    iced::Point::new(
+                        120.0,
+                        32.0f32.mul_add(f32::from(n), workspace_kit::view_frame::PANEL_TOP + 110.0),
+                    ),
+                )
+            }
+            "parammenu" => Message::OpenMenu(
+                crate::design_panel::MenuTarget::Parameter(arg.into()),
+                iced::Point::new(120.0, 600.0),
+            ),
+            "editparam" => Message::Params(ParamMessage::Edit(arg.into())),
+            "editparamvalue" => Message::Params(ParamMessage::EditValue(arg.into())),
+            "paramname" => Message::Params(ParamMessage::NameInput(arg.into())),
+            "paramexpr" => Message::Params(ParamMessage::ExpressionInput(arg.into())),
+            "paramcommit" => Message::Params(ParamMessage::Commit),
+            "delparam" => Message::Params(ParamMessage::AskDelete(arg.into())),
+            "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
+            "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
+            "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
+            "tabkey" => Message::Number(NumberMessage::TabKey),
+            "units" => {
+                let units = Self::units(cx);
+                let length = modeling_module::expression::LengthUnit::ALL
+                    .into_iter()
+                    .find(|l| l.suffix() == arg);
+                let angle = modeling_module::expression::AngleUnit::ALL
+                    .into_iter()
+                    .find(|a| {
+                        matches!(
+                            (a, arg),
+                            (modeling_module::expression::AngleUnit::Degree, "deg")
+                                | (modeling_module::expression::AngleUnit::Radian, "rad")
+                        )
+                    });
+                Message::Number(NumberMessage::SetUnits(
+                    modeling_module::expression::Units {
+                        length: length.unwrap_or(units.length),
+                        angle: angle.unwrap_or(units.angle),
+                    },
+                ))
+            }
+            "part" | "partrename" | "parthide" | "partisolate" | "partmenu" => {
+                let parts = cx
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .map_or_default(|s| s.outbox.parts.clone());
+                let part = parts.get(arg.parse::<usize>().ok()?)?.0.clone();
+                match head {
+                    "part" => Message::Panel(PanelMessage::SelectPart(part)),
+                    "partrename" => Message::Step(StepMessage::StartRename(
+                        crate::design_panel::RenameTarget::Part(part),
+                    )),
+                    "partisolate" => Message::Panel(PanelMessage::IsolatePart(part)),
+                    "partmenu" => Message::OpenMenu(
+                        crate::design_panel::MenuTarget::Part(part),
+                        iced::Point::new(120.0, 500.0),
+                    ),
+                    _ => Message::Panel(PanelMessage::TogglePartVisibility(part)),
+                }
+            }
+            "treekey" => Message::Step(StepMessage::TreeKey(match arg {
+                "up" => crate::design_panel::TreeKey::Up,
+                "down" => crate::design_panel::TreeKey::Down,
+                "enter" => crate::design_panel::TreeKey::Edit,
+                "f2" => crate::design_panel::TreeKey::Rename,
+                "delete" => crate::design_panel::TreeKey::Delete,
+                "h" => crate::design_panel::TreeKey::ToggleVisibility,
+                _ => return None,
+            })),
+            "calibrate" => {
+                Message::ReferenceImage(crate::reference_images::ImageMessage::Calibrate)
+            }
+            "value" if arg.starts_with("distance=") && self.calibration.is_some() => {
+                Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::Calibration,
+                    arg["distance=".len()..].into(),
+                ))
+            }
+            "value"
+                if arg.starts_with("offset=")
+                    && Self::draft(cx).is_some_and(|d| {
+                        matches!(d.item.operation, ModelingOperation::Sketch(_))
+                    }) =>
+            {
+                Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::SketchOffset,
+                    arg["offset=".len()..].into(),
+                ))
+            }
+            "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
+            "drawsize" => {
+                Message::DrawSize(crate::draw_size::DrawSizeMessage::Edit(arg.parse().ok()?))
+            }
+            "value" if self.analysis.section_shown() => {
+                let (_, text) = arg.split_once('=').unwrap_or(("", arg));
+                Message::Number(NumberMessage::NumberText(
+                    crate::numbers::Field::SectionOffset,
+                    text.into(),
+                ))
+            }
+            "value" => {
+                let (name, text) = arg.split_once('=').unwrap_or(("", arg));
+                Self::draft(cx)
+                    .and_then(|d| {
+                        crate::numbers::Number::of(&d.item.operation)
+                            .iter()
+                            .find(|n| {
+                                name.is_empty()
+                                    || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                            })
+                            .copied()
+                    })
+                    .map_or_else(
+                        || Message::Draft(DraftMessage::ValueInput(text.into())),
+                        |number| {
+                            Message::Number(NumberMessage::NumberText(
+                                crate::numbers::Field::Step(number),
+                                text.into(),
+                            ))
+                        },
+                    )
+            }
+            "field" | "clear" => {
+                use crate::selection::PickField;
+                let field = match arg {
+                    "profiles" => PickField::Profiles,
+                    "endface" => PickField::EndFace,
+                    "edges" => PickField::Edges,
+                    "faces" => PickField::OpenFaces,
+                    "axis" => PickField::Axis,
+                    "centers" => PickField::Centers,
+                    "references" => PickField::References,
+                    "features" => PickField::Features,
+                    "bodies" => PickField::Bodies,
+                    "plane" => PickField::Plane,
+                    "secondplane" => PickField::SecondPlane,
+                    "path" => PickField::Path,
+                    "guide" => PickField::GuideRail,
+                    "sections" => PickField::Sections,
+                    "centerline" => PickField::Centerline,
+                    "body" => PickField::MoveBody,
+                    "target" => PickField::Target,
+                    "tools" => PickField::Tools,
+                    _ => return None,
+                };
+                if head == "field" {
+                    Message::Draft(DraftMessage::ActivateField(field))
+                } else {
+                    Message::Draft(DraftMessage::ClearField(field))
+                }
+            }
+            "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
+                "blind" => ExtentKind::Blind,
+                "symmetric" => ExtentKind::Symmetric,
+                "through" => ExtentKind::ThroughAll,
+                "toface" => ExtentKind::UpToFace,
+                "tonext" => ExtentKind::UpToNext,
+                _ => return None,
+            })),
+            "rextent" => Message::Draft(DraftMessage::SetRevolveExtent(match arg {
+                "oneside" => RevolveExtentKind::OneSide,
+                "symmetric" => RevolveExtentKind::Symmetric,
+                "twosides" => RevolveExtentKind::TwoSides,
+                _ => return None,
+            })),
+            "emode" => Message::Draft(DraftMessage::SetExtrudeMode(match arg {
+                "add" => ExtrudeMode::Add,
+                "subtract" => ExtrudeMode::Subtract,
+                "newbody" => ExtrudeMode::NewBody,
+                _ => return None,
+            })),
+            "coilsize" => Message::Draft(DraftMessage::SetCoilSize(match arg {
+                "pitch" => CoilSizeKind::Pitch,
+                "height" => CoilSizeKind::Height,
+                _ => return None,
+            })),
+            "coilsection" => Message::Draft(DraftMessage::SetCoilSection(match arg {
+                "circle" => CoilSection::Circle,
+                "square" => CoilSection::Square,
+                "sketch" => CoilSection::Sketch,
+                _ => return None,
+            })),
+            "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
+                "path" => false,
+                "guide" => true,
+                _ => return None,
+            })),
+            "orientation" => Message::Draft(DraftMessage::SetSweepOrientation(match arg {
+                "perpendicular" => SweepOrientation::Perpendicular,
+                "parallel" => SweepOrientation::Parallel,
+                _ => return None,
+            })),
+            "scaling" => Message::Draft(DraftMessage::SetGuideScale(match arg {
+                "none" => false,
+                "scale" => true,
+                _ => return None,
+            })),
+            "constraint" => Message::Constraint(ConstraintMessage::ConstraintButton(
+                crate::constraint_tool::KINDS
+                    .into_iter()
+                    .find(|kind| constrain::name(*kind).eq_ignore_ascii_case(arg))?,
+            )),
+            "dim" => {
+                let (_, sketch) = Self::active_sketch(cx)?;
+                let dims: Vec<Uuid> = sketch
+                    .constraints
+                    .iter()
+                    .filter(|(_, c)| {
+                        matches!(
+                            c,
+                            SketchConstraint::Distance { .. }
+                                | SketchConstraint::PointLineDistance { .. }
+                                | SketchConstraint::Radius { .. }
+                                | SketchConstraint::Angle { .. }
+                        )
+                    })
+                    .map(|(i, _)| *i)
+                    .collect();
+                Message::Constraint(ConstraintMessage::SelectDimension(
+                    *dims.get(arg.parse::<usize>().ok()?)?,
+                ))
+            }
+            "dimdrag" => {
+                let mut args = arg.split(':');
+                let n = args.next()?.parse::<usize>().ok()?;
+                let mut next = || args.next()?.parse::<f32>().ok();
+                let (x, y) = (next()?, next()?);
+                let (_, sketch) = Self::active_sketch(cx)?;
+                let id = Self::dimension_layout(cx, &sketch).get(n)?.id;
+                Message::Constraint(ConstraintMessage::MoveDimension(id, iced::Point::new(x, y)))
+            }
+            "selcon" => {
+                let (_, sketch) = Self::active_sketch(cx)?;
+                Message::Constraint(ConstraintMessage::SelectConstraint(
+                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                ))
+            }
+            "delcon" => Message::Constraint(ConstraintMessage::DeleteConstraint),
+            "keepcon" => Message::Constraint(ConstraintMessage::KeepConstraint),
+            "hovercon" => {
+                let (_, sketch) = Self::active_sketch(cx)?;
+                Message::Sketch(SketchMessage::HoverGlyph(Some(
+                    sketch.constraints.get(arg.parse::<usize>().ok()?)?.0,
+                )))
+            }
+            "dimval" => Message::Number(NumberMessage::NumberText(
+                crate::numbers::Field::Dimension,
+                arg.into(),
+            )),
+            "dimcommit" => Message::Sketch(SketchMessage::CommitRuler),
+            "accept" | "finish" => Message::Step(StepMessage::AcceptStep),
+            "cancel" if self.export.is_some() => {
+                Message::Export(crate::export::ExportMessage::Close)
+            }
+            "cancel" => Message::Step(StepMessage::CancelStep),
+            "slice" => Message::Sketch(SketchMessage::SketchSlice(arg != "off")),
+            "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),
+            "showfree" => Message::Sketch(SketchMessage::ToggleShowFree),
+            "deletelost" => {
+                let (sketch, _) = Self::active_sketch(cx)?;
+                let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+                Message::Sketch(SketchMessage::DeleteLostProjections(
+                    state
+                        .outbox
+                        .step_errors
+                        .iter()
+                        .filter(|e| e.step == sketch && e.suppressed.is_none())
+                        .filter_map(|e| match e.error {
+                            WalkError::Sketch(SketchError::MissingProjection { entity }) => {
+                                Some(entity)
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                ))
+            }
+            "delete" => Message::Step(StepMessage::DeleteStep),
+            _ => return None,
+        })
+    }
+}
+
+/// The sketch tool `name` names in `msg tool:<name>`.
+fn tool_named(name: &str) -> Option<SketchTool> {
+    Some(match name {
+        "select" => SketchTool::Select,
+        "line" => SketchTool::Line,
+        "slot" => SketchTool::Slot,
+        "point" => SketchTool::Point,
+        "trim" => SketchTool::Trim,
+        "project" => SketchTool::Project,
+        "extend" => SketchTool::Extend,
+        "rect" => SketchTool::Rectangle,
+        "rect-center" => SketchTool::CenterRectangle,
+        "rect-3pt" => SketchTool::ThreePointRectangle,
+        "circle" => SketchTool::Circle,
+        "circle-2pt" => SketchTool::TwoPointCircle,
+        "circle-3pt" => SketchTool::ThreePointCircle,
+        "arc" => SketchTool::Arc,
+        "arc-center" => SketchTool::CenterArc,
+        "arc-tangent" => SketchTool::TangentArc,
+        "polygon" => SketchTool::Polygon,
+        "polygon-out" => SketchTool::CircumscribedPolygon,
+        _ => return None,
+    })
+}
+
+/// The free points of `sketch` with where they slide, and the groups that move together.
+fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -> String {
+    use modeling_module::operation::sketch_freedom::Slide;
+    let slide = |slide: Option<Slide>| match slide {
+        Some(Slide::Along(d)) => format!("along ({:.2}, {:.2})", d.x, d.y),
+        Some(Slide::Anywhere) => "anywhere".to_string(),
+        None => "still".to_string(),
+    };
+    let name = |id: Uuid| element_name(sketch, SketchPick::Point(id));
+    let freedom = modeling_module::operation::sketch_solve::sketch_freedom(sketch);
+    let points: Vec<String> = freedom
+        .slides
+        .iter()
+        .map(|(id, s)| format!("{} {}", name(*id), slide(Some(*s))))
+        .collect();
+    let groups: Vec<String> = freedom
+        .groups
+        .iter()
+        .map(|group| {
+            let members: Vec<String> = group.points.iter().map(|id| name(*id)).collect();
+            format!(
+                "[{}] slides {}{}",
+                members.join(", "),
+                slide(group.slide),
+                if group.turns { " turns" } else { "" }
+            )
+        })
+        .collect();
+    format!(
+        "debug dump free: shown={shown} points=[{}] groups=[{}]",
+        points.join(", "),
+        groups.join(", ")
+    )
+}
