@@ -203,6 +203,10 @@ Rules:
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one are greyed, their tooltip saying the other joints
   set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
+- The rows under the snaps keep their place while the dialog shows the
+  joint: a snap cleared or picked again with a shorter chip text, or an
+  edge snap's "On" line that leaves, leaves its space empty until the
+  dialog closes or shows another joint.
 - A new joint is named after its type ("Revolute 1"), and a joint the user
   never renamed takes the new type's name when its type changes, also
   while editing it.

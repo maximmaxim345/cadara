@@ -39,7 +39,8 @@ and the Offset and Angle of a joint.
   shows its value under it ("= 10 mm"), and text it can't take shows why.
 - Typing a name offers the parameters starting with it, Tab takes the
   first, and a new name offers "Create parameter" holding the field's
-  current value.
+  current value. The list floats over the rows below the field, so none
+  of them moves, also in a Part dialog.
 - A number that reads a parameter follows it: changing `gap` from 10 to 20
   moves the joint at once, without opening its dialog.
 - Dragging a part or a joint in the view, the manipulator of Insert and
