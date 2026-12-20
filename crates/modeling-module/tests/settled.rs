@@ -293,13 +293,13 @@ fn a_deleted_parameter_stores_each_sketch_it_solved() {
         panic!("the delete solved the sketches reading the parameter");
     };
     let steps: Vec<Uuid> = settled.iter().map(|s| s.step).collect();
-    assert_eq!(
-        steps,
-        [id(SKETCH), id(SECOND)],
-        "the third sketch solved without moving: {settled:?}"
-    );
+    assert_eq!(steps, [id(SKETCH), id(SECOND), id(THIRD)], "{settled:?}");
     assert!(settled.iter().all(|s| s.radii.is_empty()));
     assert!((settled[1].points[0].1 - 30.0).abs() < 1e-9, "{settled:?}");
+    assert!(
+        settled[2].points.is_empty(),
+        "the third sketch solved without moving and is listed empty: {settled:?}"
+    );
     assert_eq!(
         applied(before.clone(), txs.clone()).steps(),
         applied(before.clone(), vec![delete]).steps(),

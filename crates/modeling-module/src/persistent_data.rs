@@ -299,7 +299,6 @@ impl PersistentData {
         for expression in self.expressions_mut() {
             expression.text = crate::expression::replace_name(&expression.text, name, value);
         }
-        let mut solved = false;
         let mut settled = Vec::new();
         for step in &mut self.steps {
             let stored = stored.map(|stored| {
@@ -309,13 +308,10 @@ impl PersistentData {
                     .map_or_else(Settled::default, SettledStep::settled)
             });
             if let Some(moved) = step.settle_plain_expressions_to(stored.as_ref()) {
-                solved = true;
-                if !moved.is_empty() {
-                    settled.push(SettledStep::new(step.id, moved));
-                }
+                settled.push(SettledStep::new(step.id, moved));
             }
         }
-        solved.then_some(settled)
+        (!settled.is_empty()).then_some(settled)
     }
 }
 
