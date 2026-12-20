@@ -247,7 +247,9 @@ pub fn write_guarded(
             return Ok(false);
         }
     }
-    if let (Some(stored), Some(backup)) = (&stored, backup) {
+    // A retry after a failed write finds its copy kept already.
+    let kept_before = backup.is_some_and(|backup| std::fs::read(backup).ok() == stored);
+    if let (Some(stored), Some(backup), false) = (&stored, backup, kept_before) {
         let kept = backup
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)

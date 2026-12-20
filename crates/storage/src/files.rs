@@ -201,6 +201,8 @@ pub struct Autosave {
     backup_due: bool,
     /// The copy the last write kept, not yet taken.
     backed_up: Option<std::path::PathBuf>,
+    /// Where the copy that is due goes, chosen once so a retry keeps no second copy.
+    backup_at: Option<std::path::PathBuf>,
 }
 
 impl Autosave {
@@ -234,6 +236,7 @@ impl Autosave {
             base: Some(crate::fs::Revision::of(stored)),
             backup_due: upgraded,
             backed_up: None,
+            backup_at: None,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -262,6 +265,7 @@ impl Autosave {
     pub fn rebase(&mut self, stored: &[u8], upgraded: bool) {
         self.base = Some(crate::fs::Revision::of(stored));
         self.backup_due = upgraded;
+        self.backup_at = None;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
     }
@@ -359,10 +363,11 @@ impl Autosave {
         if log_changed {
             store_attachments(project, &mut self.stored)?;
             let bytes = serialize_project(project, registry)?;
-            let backup = self.backup_due.then(|| {
+            if self.backup_due && self.backup_at.is_none() {
                 let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
-                crate::layout::free_backup_path(&self.path, &date)
-            });
+                self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
+            }
+            let backup = self.backup_due.then(|| self.backup_at.clone()).flatten();
             let wrote = crate::fs::write_guarded(
                 &crate::layout::log_path(&self.path),
                 &bytes,
@@ -373,6 +378,7 @@ impl Autosave {
                 self.base = Some(crate::fs::Revision::of(&bytes));
                 if self.backup_due {
                     self.backup_due = false;
+                    self.backup_at = None;
                     self.backed_up = backup;
                 }
             }

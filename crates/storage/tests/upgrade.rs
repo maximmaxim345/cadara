@@ -324,6 +324,36 @@ fn a_failed_backup_blocks_the_write() {
 }
 
 #[test]
+#[cfg(unix)]
+fn retries_after_a_failed_write_keep_one_copy_of_the_old_log() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = Folder::new();
+    let mut writer = folder.open(registry(true));
+    std::fs::create_dir(backups_dir(&folder.path)).unwrap();
+    let writable = std::fs::metadata(&folder.path).unwrap().permissions();
+    std::fs::set_permissions(&folder.path, std::fs::Permissions::from_mode(0o555)).unwrap();
+    writer.add_sketch("First");
+    for _ in 0..4 {
+        assert!(matches!(writer.flush(), Err(SaveError::Io(_))));
+    }
+    let kept = folder.backups();
+    std::fs::set_permissions(&folder.path, writable).unwrap();
+    assert_eq!(kept.len(), 1, "one copy across the retries: {kept:?}");
+    assert_eq!(
+        writer.autosave.take_backup(),
+        None,
+        "not kept until the write goes through"
+    );
+
+    writer.flush().unwrap();
+    assert_eq!(only_backup(&folder), kept[0]);
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), folder.saved);
+    assert_eq!(writer.autosave.take_backup(), Some(kept[0].clone()));
+    assert_eq!(steps(&folder.stored(), folder.data), ["First"]);
+}
+
+#[test]
 fn two_writers_from_one_loaded_file_both_keep_their_edits() {
     let folder = Folder::new();
     let mut a = folder.open(registry(false));
