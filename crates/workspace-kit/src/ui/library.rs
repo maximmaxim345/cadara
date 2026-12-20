@@ -248,7 +248,7 @@ pub fn load_state(root: &Path) -> LibraryState {
 #[must_use]
 pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
     let path = library_dir(root).join("state.json");
-    let (state, lossy) = match storage::fs::read(&path) {
+    let (state, lossy) = match storage::fs::store().read(&path) {
         Ok(bytes) => decode_state(&bytes),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (LibraryState::default(), None)
@@ -266,12 +266,12 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
             format!("-{n}")
         };
         let candidate = library_dir(root).join(format!("state.unreadable{suffix}.json"));
-        if !storage::fs::exists(&candidate) {
+        if !storage::fs::store().exists(&candidate) {
             break candidate;
         }
         n += 1;
     };
-    let reset = match storage::fs::rename(&path, &kept) {
+    let reset = match storage::fs::store().rename(&path, &kept) {
         Ok(()) => {
             if let Err(e) = save_state(root, &state) {
                 log::warn!("Writing the readable library state failed: {e}");
@@ -363,8 +363,9 @@ fn entries<T: serde::de::DeserializeOwned>(
 /// Returns [`SaveStateError`] when serializing or writing fails.
 pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
     let dir = library_dir(root);
-    storage::fs::create_dir_all(&dir)?;
-    storage::fs::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
+    storage::fs::store().create_dir_all(&dir)?;
+    storage::fs::store()
+        .write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
     Ok(())
 }
 
@@ -546,10 +547,10 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
         return Err(CreateCollectionError::InvalidName);
     }
     let dir = root.join(name);
-    if name == PERSONAL || storage::fs::exists(&dir) {
+    if name == PERSONAL || storage::fs::store().exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    storage::fs::create_dir_all(&dir)?;
+    storage::fs::store().create_dir_all(&dir)?;
     let mut state = load_state(root);
     state
         .collections
@@ -579,7 +580,7 @@ pub fn move_project(
         .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         .map_or(name.as_str(), |(base, _)| base);
     let to = free_project_path(&collection_dir(root, collection), base);
-    storage::fs::rename(from, &to)?;
+    storage::fs::store().rename(from, &to)?;
     rename_opened(root, from, &to)?;
     Ok(to)
 }
@@ -603,12 +604,13 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
     }
     let (old, new) = (root.join(from), root.join(to));
     let case_only = from.to_lowercase() == to.to_lowercase();
-    let spelled_exactly =
-        storage::fs::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
-    if to == PERSONAL || (storage::fs::exists(&new) && (!case_only || spelled_exactly)) {
+    let spelled_exactly = storage::fs::store()
+        .list(root)
+        .is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
+    if to == PERSONAL || (storage::fs::store().exists(&new) && (!case_only || spelled_exactly)) {
         return Err(RenameCollectionError::Exists);
     }
-    storage::fs::rename(&old, &new)?;
+    storage::fs::store().rename(&old, &new)?;
     let mut state = load_state(root);
     if let Some(meta) = state.collections.remove(from) {
         state.collections.insert(to.to_string(), meta);
@@ -637,7 +639,7 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     if name == PERSONAL {
         return Err(DeleteCollectionError::Personal);
     }
-    storage::fs::discard_dir(&root.join(name))?;
+    storage::fs::store().discard_dir(&root.join(name))?;
     let mut state = load_state(root);
     state.collections.remove(name);
     let inside = |path: &str| Path::new(path).starts_with(name);
@@ -692,7 +694,7 @@ fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
 ) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
-    let bytes = storage::fs::read(&log_path(path))?;
+    let bytes = storage::fs::store().read(&log_path(path))?;
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     Ok(summarize(&project, &view))
@@ -819,14 +821,14 @@ pub fn scan(
 
 /// Visible folders inside `dir`, each with the latest write of its `project.log` or recovery file when it holds a log.
 fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
-    let Ok(entries) = storage::fs::list(dir) else {
+    let Ok(entries) = storage::fs::store().list(dir) else {
         return Vec::new();
     };
     entries
         .into_iter()
         .filter(|e| e.is_dir && !is_hidden(&e.path))
         .map(|e| {
-            let inner = storage::fs::list(&e.path).unwrap_or_default();
+            let inner = storage::fs::store().list(&e.path).unwrap_or_default();
             let modified = |name: &str| {
                 inner
                     .iter()

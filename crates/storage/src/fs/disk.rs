@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed read.
-pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+fn read(path: &Path) -> io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
@@ -18,7 +18,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -96,7 +96,7 @@ fn lock_beside(path: &Path) -> io::Result<Option<std::fs::File>> {
 ///
 /// # Errors
 /// Returns an [`io::Error`] with the Trash's error.
-pub fn discard_dir(path: &Path) -> io::Result<()> {
+fn discard_dir(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     let trash = {
         use trash::macos::{DeleteMethod, TrashContextExtMacos};
@@ -112,36 +112,36 @@ pub fn discard_dir(path: &Path) -> io::Result<()> {
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed rename.
-pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed removal.
-pub fn remove_file(path: &Path) -> io::Result<()> {
+fn remove_file(path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed removal.
-pub fn remove_dir_all(path: &Path) -> io::Result<()> {
+fn remove_dir_all(path: &Path) -> io::Result<()> {
     std::fs::remove_dir_all(path)
 }
 
 /// # Errors
 /// Returns the [`io::Error`] of the failed creation.
-pub fn create_dir_all(path: &Path) -> io::Result<()> {
+fn create_dir_all(path: &Path) -> io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
 /// # Errors
 /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of the failed creation.
-pub fn create_dir(path: &Path) -> io::Result<()> {
+fn create_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
 }
 
 #[must_use]
-pub fn exists(path: &Path) -> bool {
+fn exists(path: &Path) -> bool {
     path.exists()
 }
 
@@ -149,7 +149,7 @@ pub fn exists(path: &Path) -> bool {
 ///
 /// # Errors
 /// Returns the [`io::Error`] when `dir` can not be read.
-pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
+fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     Ok(std::fs::read_dir(dir)?
         .flatten()
         .map(|entry| {
@@ -167,32 +167,20 @@ pub fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         .collect())
 }
 
-/// Writes finish before returning, so there is never anything to report.
-#[must_use]
-pub const fn poll_writes() -> Option<Result<(), String>> {
-    None
-}
-
-/// Never busy, since writes finish before returning.
-#[must_use]
-pub const fn busy() -> bool {
-    false
-}
-
 thread_local! {
     static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Reads the blob at `path` right away, for the next [`take_blobs`].
-pub fn request_blob(path: &Path) {
+fn request_blob(path: &Path) {
     let read = std::fs::read(path);
     READ_BLOBS.with_borrow_mut(|blobs| blobs.push((path.to_path_buf(), read)));
 }
 
 /// The blobs read since the last call.
 #[must_use]
-pub fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
     READ_BLOBS.take()
 }
 
@@ -200,7 +188,7 @@ pub fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
-pub fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
         return Ok(());
     }
@@ -226,7 +214,7 @@ thread_local! {
 ///
 /// # Errors
 /// Returns [`GuardedWriteError`] when reading, keeping the old version or writing fails.
-pub fn write_guarded(
+fn write_guarded(
     path: &Path,
     bytes: &[u8],
     base: Option<Revision>,
@@ -262,6 +250,85 @@ pub fn write_guarded(
 
 /// The files guarded writes found replaced since the last call.
 #[must_use]
-pub fn take_changed() -> Vec<Changed> {
+fn take_changed() -> Vec<Changed> {
     CHANGED.take()
+}
+
+/// The files of the projects root on the file system. Every write finishes before it returns.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DiskStore;
+
+impl super::Store for DiskStore {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_atomic(path, bytes)
+    }
+
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError> {
+        write_guarded(path, bytes, base, backup)
+    }
+
+    fn take_changed(&self) -> Vec<Changed> {
+        take_changed()
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        exists(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list(dir)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        create_dir(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        create_dir_all(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        remove_file(path)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        remove_dir_all(path)
+    }
+
+    fn discard_dir(&self, path: &Path) -> io::Result<()> {
+        discard_dir(path)
+    }
+
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_blob(path, bytes)
+    }
+
+    fn request_blob(&self, path: &Path) {
+        request_blob(path);
+    }
+
+    fn take_blobs(&self) -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+        take_blobs()
+    }
+
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + 'a>> {
+        Box::pin(std::future::ready(std::fs::read(path)))
+    }
 }

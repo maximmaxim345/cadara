@@ -46,10 +46,10 @@ async fn pause() {
 /// Waits for every write of the current tab to land.
 async fn stored() {
     for _ in 0..500 {
-        if let Some(Err(e)) = fs::poll_writes() {
+        if let Some(Err(e)) = fs::store().poll_writes() {
             panic!("a write failed: {e}");
         }
-        if !fs::busy() {
+        if !fs::store().busy() {
             return;
         }
         pause().await;
@@ -60,7 +60,7 @@ async fn stored() {
 /// Waits for the current tab to learn that another one replaced what it wrote over.
 async fn changed() -> Vec<fs::Changed> {
     for _ in 0..500 {
-        let changed = fs::take_changed();
+        let changed = fs::store().take_changed();
         if !changed.is_empty() {
             return changed;
         }
@@ -79,7 +79,7 @@ struct Writer {
 
 impl Writer {
     fn open(path: &Path, data: DataId, reg: ModuleRegistry) -> Self {
-        let stored = fs::read(&log_path(path)).unwrap();
+        let stored = fs::store().read(&log_path(path)).unwrap();
         let loaded = Project::load(&stored, &reg).unwrap();
         let autosave = Autosave::opened(
             path.to_path_buf(),
@@ -153,14 +153,15 @@ fn steps(bytes: &[u8], data: DataId) -> Vec<String> {
 async fn in_storage(path: &Path) -> Vec<u8> {
     let mut reader = OtherTab::new();
     fs::swap_tab(&mut reader);
-    fs::load().await;
-    let stored = fs::read(&log_path(path)).unwrap();
+    fs::store().load().await;
+    let stored = fs::store().read(&log_path(path)).unwrap();
     fs::swap_tab(&mut reader);
     stored
 }
 
 fn backups(path: &Path) -> Vec<PathBuf> {
-    fs::list(&backups_dir(path))
+    fs::store()
+        .list(&backups_dir(path))
         .map(|entries| entries.into_iter().map(|entry| entry.path).collect())
         .unwrap_or_default()
 }
@@ -168,7 +169,7 @@ fn backups(path: &Path) -> Vec<PathBuf> {
 #[wasm_bindgen_test]
 async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once() {
     wasm_libc::init();
-    fs::load().await;
+    fs::store().load().await;
     let path = PathBuf::from(format!("/Personal/Upgrade {}", Uuid::new_v4()));
     let old = registry(false);
     let mut project = Project::new();
@@ -180,19 +181,19 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     project.apply_changes(cb, &old).unwrap();
     create_project_folder(&path, &project, &old).unwrap();
     stored().await;
-    let saved = fs::read(&log_path(&path)).unwrap();
+    let saved = fs::store().read(&log_path(&path)).unwrap();
 
     // The second tab loads storage on its own, as another page does.
     let mut other = OtherTab::new();
     fs::swap_tab(&mut other);
-    fs::load().await;
+    fs::store().load().await;
     let mut newer = Writer::open(&path, data, registry(true));
     fs::swap_tab(&mut other);
     let mut older = Writer::open(&path, data, registry(false));
 
     older.add_sketch("Older");
     stored().await;
-    let written_by_older = fs::read(&log_path(&path)).unwrap();
+    let written_by_older = fs::store().read(&log_path(&path)).unwrap();
 
     fs::swap_tab(&mut other);
     newer.add_sketch("Newer");
@@ -214,11 +215,11 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     newer.take_in(&replaced).unwrap();
     stored().await;
     assert!(!newer.autosave.held());
-    let upgraded = fs::read(&log_path(&path)).unwrap();
+    let upgraded = fs::store().read(&log_path(&path)).unwrap();
     assert_eq!(steps(&upgraded, data), ["Newer", "Newer again", "Older"]);
     let kept = backups(&path);
     assert_eq!(kept.len(), 1);
-    assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
+    assert_eq!(fs::store().read(&kept[0]).unwrap(), written_by_older);
     assert_ne!(written_by_older, saved);
 
     // The tab of the older version is refused in turn and can not read what replaced its log.
@@ -243,17 +244,17 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     // A third tab finds the upgraded log and the one copy of the old log in storage.
     let mut third = OtherTab::new();
     fs::swap_tab(&mut third);
-    fs::load().await;
-    assert_eq!(fs::read(&log_path(&path)).unwrap(), upgraded);
+    fs::store().load().await;
+    assert_eq!(fs::store().read(&log_path(&path)).unwrap(), upgraded);
     let kept = backups(&path);
     assert_eq!(kept.len(), 1);
-    assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
+    assert_eq!(fs::store().read(&kept[0]).unwrap(), written_by_older);
 }
 
 #[wasm_bindgen_test]
 async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
     wasm_libc::init();
-    fs::load().await;
+    fs::store().load().await;
     let path = PathBuf::from(format!("/Personal/Again {}", Uuid::new_v4()));
     let reg = registry(false);
     let mut project = Project::new();
@@ -265,29 +266,32 @@ async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
     project.apply_changes(cb, &reg).unwrap();
     create_project_folder(&path, &project, &reg).unwrap();
     stored().await;
-    let imported = fs::read(&log_path(&path)).unwrap();
+    let imported = fs::store().read(&log_path(&path)).unwrap();
 
     let mut writer = Writer::open(&path, data, registry(false));
     writer.add_sketch("First");
     stored().await;
-    fs::remove_dir_all(&path).unwrap();
+    fs::store().remove_dir_all(&path).unwrap();
     stored().await;
     create_project_folder(&path, &project, &reg).unwrap();
     stored().await;
-    assert_eq!(fs::read(&log_path(&path)).unwrap(), imported);
+    assert_eq!(fs::store().read(&log_path(&path)).unwrap(), imported);
 
     // The first edit left a marker for this content, which is stored here again.
     let mut writer = Writer::open(&path, data, registry(false));
     writer.add_sketch("Again");
     stored().await;
-    assert!(fs::take_changed().is_empty(), "no other tab saved it");
+    assert!(
+        fs::store().take_changed().is_empty(),
+        "no other tab saved it"
+    );
     writer.add_sketch("Later");
     stored().await;
 
     let mut other = OtherTab::new();
     fs::swap_tab(&mut other);
-    fs::load().await;
-    let in_storage = fs::read(&log_path(&path)).unwrap();
+    fs::store().load().await;
+    let in_storage = fs::store().read(&log_path(&path)).unwrap();
     fs::swap_tab(&mut other);
     assert_eq!(steps(&in_storage, data), ["Again", "Later"]);
 }

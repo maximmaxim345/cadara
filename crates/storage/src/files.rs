@@ -72,7 +72,7 @@ pub fn write_project(
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
-    crate::fs::write_atomic(path, &serialize_project(project, registry)?)?;
+    crate::fs::store().write_atomic(path, &serialize_project(project, registry)?)?;
     Ok(())
 }
 
@@ -85,11 +85,11 @@ pub fn create_project_folder(
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
-    crate::fs::create_dir_all(path)?;
+    crate::fs::store().create_dir_all(path)?;
     let written = write_project(&crate::layout::log_path(path), project, registry);
     if written.is_err() {
         // A folder without a log would list as a collection.
-        let _ = crate::fs::remove_dir_all(path);
+        let _ = crate::fs::store().remove_dir_all(path);
     }
     written
 }
@@ -216,7 +216,9 @@ impl Autosave {
     /// keeping the drafts `keep` finds.
     #[must_use]
     pub fn new(path: std::path::PathBuf, project: &project::Project, keep: KeepDrafts) -> Self {
-        let stored = crate::fs::read(&crate::layout::log_path(&path)).ok();
+        let stored = crate::fs::store()
+            .read(&crate::layout::log_path(&path))
+            .ok();
         let base = stored.as_deref().map(crate::fs::Revision::of);
         Self {
             base,
@@ -381,7 +383,7 @@ impl Autosave {
                 self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
             }
             let backup = self.backup_due.then(|| self.backup_at.clone()).flatten();
-            let wrote = crate::fs::write_guarded(
+            let wrote = crate::fs::store().write_guarded(
                 &crate::layout::log_path(&self.path),
                 &bytes,
                 self.base,

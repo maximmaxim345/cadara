@@ -98,7 +98,7 @@ fn a_project_folder_exported_as_cadara_opens_builds_and_exports_as_stl() {
     let folder = root.join("Block");
     std::fs::create_dir_all(&root).unwrap();
     create_project_folder(&folder, &project, &reg).unwrap();
-    let log = storage::fs::read(&log_path(&folder)).unwrap();
+    let log = storage::fs::store().read(&log_path(&folder)).unwrap();
     let archive = archive_project(&log, std::iter::empty()).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 
