@@ -963,8 +963,16 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
-                        .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
+                        .or_else(|| {
+                            self.analysis.view_menu(
+                                cx.viewport,
+                                &cx.layout,
+                                false,
+                                Vec::new(),
+                                Message::Analysis,
+                            )
+                        })
                 }),
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| Self::part_drag_label(cx)),

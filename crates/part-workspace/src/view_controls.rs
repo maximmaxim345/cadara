@@ -325,12 +325,12 @@ impl PartWorkspace {
 
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Vec::new(),
+            Message::Analysis,
+        )
     }
 }
