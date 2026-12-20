@@ -316,7 +316,11 @@ impl PartWorkspace {
         let text = text.into();
         let unit = self.field_unit(field);
         let evaluated = self.evaluate_field(cx, field, &text);
-        let is_expression = Self::typed_expression(cx, &text).is_some();
+        let typed = Self::typed_expression(cx, &text);
+        let is_expression = typed.is_some();
+        let placed_note = typed
+            .as_ref()
+            .and_then(|expression| Self::field_placement_note(cx, expression, unit));
         let note = match &evaluated {
             Ok(value) if is_expression => Some(format!(
                 "= {} {}",
@@ -357,6 +361,7 @@ impl PartWorkspace {
             })
             .ready(ready)
             .note(note)
+            .caption(placed_note)
             .keep_note_line(field != Field::Dimension);
         let error = evaluated.err().filter(|_| checked);
         // These dialogs list the hint above their footer, so their rows stay in place.

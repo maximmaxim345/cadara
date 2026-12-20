@@ -33,6 +33,7 @@ pub struct ValueField<'a, Message> {
     invalid: bool,
     note: Option<Cow<'a, str>>,
     note_line: NoteLine,
+    caption: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
     ready: bool,
 }
@@ -57,6 +58,7 @@ pub fn value_field<'a, Message>(
         invalid: false,
         note: None,
         note_line: NoteLine::None,
+        caption: None,
         id: None,
         ready: false,
     }
@@ -129,6 +131,14 @@ impl<'a, Message> ValueField<'a, Message> {
         if self.note_line == NoteLine::None {
             self.note_line = NoteLine::Kept;
         }
+        self
+    }
+
+    /// Shows `caption` in muted ink on a line of its own under the field, inside the field's
+    /// mark as a number, so a short bottom sheet shows it with the field.
+    #[must_use]
+    pub fn caption(mut self, caption: Option<impl Into<Cow<'a, str>>>) -> Self {
+        self.caption = caption.map(Into::into);
         self
     }
 
@@ -231,7 +241,10 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         let below = field
             .error
             .map(|hint| text(hint).size(TEXT_CAPTION).color(DANGER));
-        crate::first_input::number(column![line].push(below).spacing(2))
+        let caption = field
+            .caption
+            .map(|caption| text(caption).size(TEXT_SMALL).color(DISABLED_INK));
+        crate::first_input::number(column![line].push(below).push(caption).spacing(2))
     }
 }
 

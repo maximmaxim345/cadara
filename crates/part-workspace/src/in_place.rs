@@ -29,6 +29,29 @@ impl PartWorkspace {
         )
     }
 
+    /// The placement edited in place, `None` in the part's own tab.
+    pub(crate) fn edited_placement(cx: &ViewCx<'_>) -> Option<Placement> {
+        Self::placements(cx)?.into_iter().find(|p| p.edited)
+    }
+
+    /// The note under a dialog's number field reading `expression` in `unit` while the part is
+    /// edited in place, naming the edited placement's value where it differs from the part's.
+    pub(crate) fn field_placement_note(
+        cx: &ViewCx<'_>,
+        expression: &modeling_module::expression::Expression,
+        unit: modeling_module::number::Unit,
+    ) -> Option<String> {
+        let edited = Self::edited_placement(cx)?;
+        placements::field_note(
+            expression,
+            unit,
+            Self::persistent(cx).parameters(),
+            &Self::outer_parameters(cx),
+            &edited,
+            Self::units(cx),
+        )
+    }
+
     /// The notes under the Parameters row of `parameter` naming its value at each placement.
     pub(crate) fn parameter_notes(cx: &ViewCx<'_>, parameter: &Parameter) -> Vec<String> {
         let Some(placements) = Self::placements(cx) else {
