@@ -40,7 +40,7 @@ web-time.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"
-metal = "0.32"
+metal = "0.33"
 objc2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
