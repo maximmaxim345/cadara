@@ -112,16 +112,16 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   radius, so an edge crossing an axis takes the click.
 - While a dimension waits for its placement an axis takes the click only
   within 2 px (10 px for a finger, a mouse keeps 2 px under touch density)
-  and when the dimension it makes takes freedom
-  (`constrain::placing_pick`), else the click places it. A curve or point
+  (`constrain::placing_pick`), else the click places it. Within that
+  distance it upgrades the dimension also when the sketch already defines
+  the one it makes, which is then added driven. A curve or point
   under a placing click joins the picks only when the dimension it makes
   is complete, else the click places it, also on a picked curve.
 - Dimension and the Constrain tools pick model vertices and edges in the
   snap zones of drawing (`constrain::model_pick`), after the sketch's own
   geometry and the origin and before the axes, only those the armed
   constraint takes, and like an axis only within that distance of a
-  placing click and when the dimension constrains. They hover and draw
-  like projected geometry. The constraint stores what it uses as a
+  placing click. They hover and draw like projected geometry. The constraint stores what it uses as a
   projection in its undo step (`Tools::model_picks`), and
   a hover, Esc or a cancelled dimension store nothing. Select picks no
   model geometry.
