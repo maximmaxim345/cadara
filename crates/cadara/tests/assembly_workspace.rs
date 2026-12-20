@@ -265,3 +265,22 @@ fn the_insert_filter_keeps_the_keys_after_its_first_hides_the_own_parts() {
         assembly.dump().last()
     );
 }
+
+#[test]
+fn the_parts_rows_of_one_frame_check_the_built_assembly_once() {
+    let mut assembly = WorkspaceHarness::assembly();
+    for _ in 0..20 {
+        assembly.msg("insertsrc:1");
+        assembly.msg("accept");
+    }
+    assembly.show_side_panels();
+    let before = assembly.build_checks();
+
+    assert!(assembly.ui_text("Parts").is_some(), "the Parts panel shows");
+
+    let checks = assembly.build_checks() - before;
+    assert!(
+        checks <= 4,
+        "one frame of 20 rows checked the kept builds {checks} times"
+    );
+}
