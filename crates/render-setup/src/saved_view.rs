@@ -20,6 +20,17 @@ pub struct SavedView {
 }
 
 impl SavedView {
+    /// Whether every number can be written as JSON.
+    #[must_use]
+    pub fn is_finite(&self) -> bool {
+        let numbers = [self.yaw, self.pitch, self.roll, self.distance];
+        self.target
+            .iter()
+            .chain(&numbers)
+            .chain(self.window.iter().flatten())
+            .all(|n| n.is_finite())
+    }
+
     /// Whether both show the same view, ignoring the rounding a restored camera adds and the window.
     #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
