@@ -632,7 +632,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                Self::commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
+                self.delete_joint(cx, id);
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
