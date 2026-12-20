@@ -90,6 +90,28 @@ fn a_mouse_press_drags_only_past_four_pixels() {
 }
 
 #[test]
+fn a_mouse_press_held_long_and_released_within_the_slop_still_taps() {
+    let mut r = Recognizer::default();
+    let start = Instant::now();
+    let left = mouse::Button::Left;
+    let redraw = |at| iced::Event::Window(iced::window::Event::RedrawRequested(at));
+    let mut kinds = feed(&mut r, start, &[moved(100.0, 100.0), pressed(left)]);
+    for ms in (0..=1500).step_by(100) {
+        let at = start + Duration::from_millis(ms);
+        kinds.extend(feed(&mut r, at, &[redraw(at), moved(102.0, 101.0)]));
+    }
+    kinds.extend(feed(
+        &mut r,
+        start + Duration::from_millis(1500),
+        &[moved(103.0, 101.0), released(left)],
+    ));
+    assert_eq!(
+        kinds,
+        [GestureKind::Hover, GestureKind::LongPress, GestureKind::Tap]
+    );
+}
+
+#[test]
 fn a_finger_taps_within_ten_pixels() {
     let mut r = Recognizer::default();
     let kinds = feed(
