@@ -1,5 +1,6 @@
 use glam::Vec3;
 use modeling_module::number::Number;
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -182,6 +183,71 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         );
         assert!((at.z - 0.5).abs() < 1e-3, "{at}");
     }
+}
+
+/// A cylinder of radius 15 and height 20 standing on the origin.
+fn cylinder() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let circle = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(
+            Uuid::from_u128(10),
+            SketchPoint {
+                pos: Point2D::new(0.0, 0.0),
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(20),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(10),
+                radius: 15.0,
+            },
+        )],
+        ..unit_square()
+    };
+    for (id, operation) in [
+        (SKETCH, ModelingOperation::Sketch(circle)),
+        (
+            2,
+            extrude(ExtrudeExtent::Blind { depth: 20.0 }, Some(ExtrudeMode::Add)),
+        ),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: String::new(),
+            operation,
+            part_number: None,
+        }));
+    }
+    pd
+}
+
+#[test]
+fn a_chamfer_arrow_of_a_circular_edge_starts_on_the_edge() {
+    let pd = cylinder();
+    let rim = rich_mesh(&pd.build())
+        .edges
+        .into_iter()
+        .find(|e| e.polyline.iter().all(|p| (p.z - 20.0).abs() < 1e-3))
+        .expect("the cylinder has a top rim");
+    let operation = ModelingOperation::Chamfer(Chamfer {
+        distance: 5.0,
+        target: ChamferTarget::Edges(vec![TopoRef {
+            name: rim.name,
+            selector: RefSelector::Single,
+            fingerprint: rim.fingerprint,
+            adjacency: vec![],
+        }]),
+    });
+    let handle = handle_of(&pd, &operation);
+    let start = handle.at(0.0);
+    assert!((start.truncate().length() - 15.0).abs() < 1e-3, "{start}");
+    assert!((start.z - 20.0).abs() < 1e-3, "{start}");
+    // A failing size keeps this anchor, so a size of 25 stays within 25 mm of the edge.
+    let far = handle.at(25.0);
+    assert!(far.distance(start) <= 25.0, "{far}");
 }
 
 #[test]
