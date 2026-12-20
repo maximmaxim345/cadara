@@ -51,9 +51,40 @@ impl State {
     }
 }
 
+/// Which entries of the log a replay reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upto {
+    /// Every entry.
+    Tip,
+    /// The entries with a Lamport clock at or below this one.
+    Clock(u64),
+    /// The entries with a key at or below this one.
+    Key(Key),
+}
+
+impl Upto {
+    fn admits(self, entry: &LogEntry) -> bool {
+        match self {
+            Self::Tip => true,
+            Self::Clock(as_of) => entry.lamport <= as_of,
+            Self::Key(key) => (entry.lamport, entry.session) <= key,
+        }
+    }
+
+    /// The Lamport clock the merges that branch visibility follows reach at most.
+    const fn clock(self) -> u64 {
+        match self {
+            Self::Tip => u64::MAX,
+            Self::Clock(as_of) => as_of,
+            Self::Key((lamport, _)) => lamport,
+        }
+    }
+}
+
 /// The [`State`] a replay of the log leaves, with what it needs to replay entries appended later.
 ///
-/// [`Replay::extend`] relies on a replay of the whole log, built with `as_of` `u64::MAX`.
+/// [`Replay::extend`] relies on a replay of the whole log, built up to [`Upto::Tip`], or on one
+/// up to [`Upto::Key`] standing for a log of exactly the entries it read, in key order.
 #[derive(Debug)]
 pub struct Replay {
     pub state: State,
@@ -74,22 +105,23 @@ pub struct Replay {
 }
 
 impl Replay {
-    /// Replays the entries of `log` up to `as_of` that `branch` sees, for the user `viewer`,
+    /// Replays the entries of `log` `upto` allows that `branch` sees, for the user `viewer`,
     /// starting from the newest snapshot of `line` it can, and offering it snapshots on the way.
     pub fn full(
         log: &[LogEntry],
         reg: &ModuleRegistry,
         viewer: UserId,
         branch: BranchId,
-        as_of: u64,
+        upto: Upto,
         line: &mut Line,
     ) -> Result<Self, ProjectViewError> {
+        let as_of = upto.clock();
         let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
         let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
 
         // TODO: keep self.log sorted on write so views can skip this O(N log N) sort.
         // merge_remote could use a 2-pointer merge between sorted halves.
-        let mut ordered: Vec<&LogEntry> = log.iter().filter(|e| e.lamport <= as_of).collect();
+        let mut ordered: Vec<&LogEntry> = log.iter().filter(|e| upto.admits(e)).collect();
         ordered.sort_by_key(|e| (e.lamport, e.session));
 
         // First pass: register sessions so apply_change can resolve UserTransaction.
@@ -139,7 +171,7 @@ impl Replay {
             .collect();
 
         // Walk them in global order from the newest snapshot this walk can start from.
-        if as_of != u64::MAX {
+        if upto != Upto::Tip {
             line.viewed(ordered.len());
         }
         let (start, mut state, mut trail) = line.base(&keys, &applies);
@@ -152,7 +184,7 @@ impl Replay {
                     apply_change(change, &mut state, &sessions, viewer, entry.session, reg)?;
                 }
             }
-            // The entries up to `as_of` come first in key order, so this is also the number of
+            // The entries `upto` admits come first in key order, so this is also the number of
             // entries of the whole log at or below this one.
             let count = index + 1;
             if line.keeps(count, log.len()) {
@@ -164,7 +196,11 @@ impl Replay {
         Ok(Self {
             state,
             branch,
-            len: log.len(),
+            len: if matches!(upto, Upto::Key(_)) {
+                ordered.len()
+            } else {
+                log.len()
+            },
             last: keys.last().copied(),
             sessions,
             session_branch,

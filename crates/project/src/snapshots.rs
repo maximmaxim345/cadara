@@ -102,7 +102,7 @@ impl std::hash::Hasher for Feed<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Snapshot {
     /// The number of entries at or below its key when it was taken. Entries that land below it
     /// later leave it short, which only changes which snapshots [`Line::thin`] keeps.
@@ -112,7 +112,7 @@ struct Snapshot {
 }
 
 /// The snapshots of one branch and viewer.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Line {
     modules: Vec<ModuleId>,
     kept: BTreeMap<Key, Snapshot>,
@@ -224,26 +224,75 @@ impl Line {
 /// A view takes its line out for the replay and puts it back after. A second view of the same
 /// line meanwhile starts from an empty one and replays from the start, and the line put back last
 /// stays. That is slower, never wrong; the app opens views on one thread.
+///
+/// Copies of the project for browsing its history keep lines of their own, so their views at
+/// points far from the tip never drop the snapshots that views of the project start from.
 #[derive(Debug, Default)]
-pub struct Snapshots(Vec<(BranchId, UserId, Line)>);
+pub struct Snapshots {
+    lines: Lines,
+    browsing: Lines,
+}
 
 impl Snapshots {
     /// Takes out the snapshots of `branch` and `viewer`, none when they were taken with other modules.
     pub fn take(&mut self, branch: BranchId, viewer: UserId, reg: &ModuleRegistry) -> Line {
+        self.lines
+            .take(branch, viewer, reg)
+            .unwrap_or_else(|| Line::empty(reg))
+    }
+
+    /// Puts back the snapshots of `branch` and `viewer`, as the most recently used.
+    pub fn put(&mut self, branch: BranchId, viewer: UserId, line: Line) {
+        self.lines.put(branch, viewer, line);
+    }
+
+    /// Takes out the snapshots for browsing the history of `branch` for `viewer`, a copy of those
+    /// of its views while none are kept.
+    pub fn take_browsing(
+        &mut self,
+        branch: BranchId,
+        viewer: UserId,
+        reg: &ModuleRegistry,
+    ) -> Line {
+        self.browsing.take(branch, viewer, reg).unwrap_or_else(|| {
+            let line = self.take(branch, viewer, reg);
+            let copy = line.clone();
+            self.put(branch, viewer, line);
+            copy
+        })
+    }
+
+    /// Puts back the snapshots for browsing the history of `branch` for `viewer`.
+    pub fn put_browsing(&mut self, branch: BranchId, viewer: UserId, line: Line) {
+        self.browsing.put(branch, viewer, line);
+    }
+}
+
+impl Line {
+    fn empty(reg: &ModuleRegistry) -> Self {
+        Self {
+            modules: modules(reg),
+            ..Self::default()
+        }
+    }
+}
+
+/// Lines by branch and viewer, the least recently used dropped past [`LINES`].
+#[derive(Debug, Default)]
+struct Lines(Vec<(BranchId, UserId, Line)>);
+
+impl Lines {
+    /// The line of `branch` and `viewer`, `None` when there is none or it was taken with other modules.
+    fn take(&mut self, branch: BranchId, viewer: UserId, reg: &ModuleRegistry) -> Option<Line> {
         let modules = modules(reg);
         self.0
             .iter()
             .position(|(b, v, _)| *b == branch && *v == viewer)
             .map(|at| self.0.remove(at).2)
             .filter(|line| line.modules == modules)
-            .unwrap_or_else(|| Line {
-                modules,
-                ..Line::default()
-            })
     }
 
-    /// Puts back the snapshots of `branch` and `viewer`, as the most recently used.
-    pub fn put(&mut self, branch: BranchId, viewer: UserId, line: Line) {
+    fn put(&mut self, branch: BranchId, viewer: UserId, line: Line) {
         self.0.retain(|(b, v, _)| *b != branch || *v != viewer);
         self.0.push((branch, viewer, line));
         if self.0.len() > LINES {

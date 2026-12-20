@@ -1,0 +1,133 @@
+//! A copy of a project at a point of its log, to look at without changing the project, see
+//! [`Project::read_only_at`].
+
+use crate::history::LogKey;
+use crate::oplog::{LogEntry, LogPayload};
+use crate::replay::{Replay, Upto};
+use crate::snapshots::Key;
+use crate::{ModuleRegistry, Project, ProjectViewError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Which per user state a copy made by [`Project::read_only_at`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserStateAt {
+    /// The state as it is now, such as the sections and the shown and hidden steps and parts.
+    Present,
+    /// The state as it was right after the point.
+    Point,
+}
+
+impl Project {
+    /// A copy of this project right after the entry at `point`, or as it is now while `None`,
+    /// holding only what the log holds: no open draft, no session and no shared data.
+    ///
+    /// Its log holds the entries up to `point` in key order, followed with
+    /// [`UserStateAt::Present`] by the per user state entries after it and the sessions that wrote
+    /// them. Changes written to the copy never reach this project: the copy has a project id of
+    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other.
+    ///
+    /// Copies start from replay snapshots kept for them apart from those of views of this project,
+    /// first taken from those, so stepping from one point to the next replays the entries between
+    /// them and never drops the snapshots the views of this project start from.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn read_only_at(
+        &self,
+        reg: &ModuleRegistry,
+        point: Option<LogKey>,
+        user_state: UserStateAt,
+    ) -> Result<Self, ProjectViewError> {
+        let key_of = |entry: &LogEntry| (entry.lamport, entry.session);
+        let cut: Option<Key> = point
+            .map(|point| (point.lamport, point.session))
+            .or_else(|| self.log.iter().map(key_of).max());
+        let mut log: Vec<LogEntry> = self
+            .log
+            .iter()
+            .filter(|entry| cut.is_some_and(|cut| key_of(entry) <= cut))
+            .cloned()
+            .collect();
+        log.sort_by_key(key_of);
+        let replay = match cut {
+            Some(cut) => {
+                let mut line = self
+                    .snapshots
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take_browsing(self.branch, self.user, reg);
+                let replay = Replay::full(
+                    &self.log,
+                    reg,
+                    self.user,
+                    self.branch,
+                    Upto::Key(cut),
+                    &mut line,
+                );
+                self.snapshots
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .put_browsing(self.branch, self.user, line);
+                Some(replay?)
+            }
+            None => None,
+        };
+        if user_state == UserStateAt::Present {
+            let mut later: Vec<LogEntry> = self
+                .log
+                .iter()
+                .filter(|entry| cut.is_some_and(|cut| key_of(entry) > cut))
+                .filter(|entry| {
+                    matches!(
+                        entry.payload,
+                        LogPayload::NewSession { .. } | LogPayload::UserState(_)
+                    )
+                })
+                .cloned()
+                .collect();
+            later.sort_by_key(key_of);
+            log.extend(later);
+        }
+        Ok(Self {
+            user: self.user,
+            session: None,
+            branch: self.branch,
+            lamport_clock: self.lamport_clock,
+            log,
+            shared_data: HashMap::new(),
+            session_data: HashMap::new(),
+            attachments: Arc::clone(&self.attachments),
+            uuid: uuid::Uuid::new_v4(),
+            history: Mutex::default(),
+            replay: Mutex::new(replay),
+            snapshots: Mutex::default(),
+        })
+    }
+
+    /// Takes over what `from`, a copy at another point, kept for the user past its first
+    /// `since` entries: its per user state entries with the sessions that wrote them, and its
+    /// shared data. Its session data, where an open draft lives, stays behind.
+    ///
+    /// A copy holds no change of its own, so what it takes over applies after everything it holds.
+    pub fn carry_view_state(&mut self, from: &Self, since: usize) {
+        let carried: Vec<LogEntry> = from
+            .log
+            .get(since..)
+            .unwrap_or_default()
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.payload,
+                    LogPayload::NewSession { .. } | LogPayload::UserState(_)
+                )
+            })
+            .cloned()
+            .collect();
+        if let Some(last) = carried.iter().map(|entry| entry.lamport).max() {
+            self.lamport_clock = self.lamport_clock.max(last + 1);
+        }
+        self.log.extend(carried);
+        self.shared_data.clone_from(&from.shared_data);
+    }
+}
