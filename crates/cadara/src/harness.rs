@@ -1274,6 +1274,29 @@ impl ShellHarness {
     /// # Panics
     /// Panics when something still runs after 30 s.
     pub fn settle(&mut self) {
+        self.settle_but(|_| false, false);
+    }
+
+    /// Like [`Self::settle`], but every frame also computes what the view draws, as the window
+    /// does before it renders. Only then does the view of a part edited in place run its host's
+    /// chain, and with it the builds to the end the host starts with the draft.
+    ///
+    /// # Panics
+    /// Panics when something still runs after 30 s or the view fails to compute.
+    pub fn settle_drawn(&mut self) {
+        self.settle_but(|_| false, true);
+    }
+
+    /// Like [`Self::settle`], but without waiting for the camera. A sketch's camera waits for
+    /// the free area of the view, which only a window that lays out its panels reports.
+    ///
+    /// # Panics
+    /// Panics when a build still runs after 30 s.
+    pub fn settle_builds(&mut self) {
+        self.settle_but(|running| running == "the camera animation", false);
+    }
+
+    fn settle_but(&mut self, ignored: impl Fn(&str) -> bool, draw: bool) {
         let start = std::time::Instant::now();
         let mut quiet = 0;
         while quiet < 3 {
@@ -1284,9 +1307,16 @@ impl ShellHarness {
             );
             self.run(crate::Message::ModelLanded);
             self.frame();
+            if draw {
+                if let Some(tab) = self.app.tab() {
+                    tab.viewport
+                        .compute_primitive()
+                        .expect("the view of the tab on screen computes");
+                }
+            }
             // Without a GPU the Projects page draws no thumbnails, so nothing waits for them.
             let mut busy = self.app.debug_busy();
-            busy.retain(|running| !running.starts_with("thumbnails"));
+            busy.retain(|running| !running.starts_with("thumbnails") && !ignored(running));
             quiet = if busy.is_empty() {
                 quiet + 1
             } else {
@@ -1509,6 +1539,18 @@ impl ShellHarness {
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            self.event(&event);
+        }
+    }
+
+    /// Presses the key `name` with Cmd on macOS and Ctrl elsewhere, as for `Ctrl/Cmd+Z`.
+    pub fn command_key(&mut self, name: &str) {
+        let command = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        for event in crate::debug_driver::key_press(name, std::iter::once(command)) {
             self.event(&event);
         }
     }

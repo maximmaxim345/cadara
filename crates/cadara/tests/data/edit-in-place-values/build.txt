@@ -1,0 +1,153 @@
+# Builds the project of `Legs` with the debug driver (docs/debug-driver.md, Picture comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/legs crates/cadara/tests/data/edit-in-place-values/build.txt
+#
+# then copy `/tmp/legs/driver/projects/New project/project.log` to `Legs/project.log`. It makes
+# the Part `Untitled 1`: a block of 20 x 10 mm extruded by its parameter `length` of 60 mm,
+# three of its edges (two of the top face and one upright, which the clicks at its top corners pick)
+# rounded by `radius` of 1 mm and the block copied by a linear pattern of
+# `count` 2 copies 30 mm apart, with `width` reading `length / 10`. The Assembly `Untitled 2`
+# places it four times 150 mm apart, the second overriding `length` with 80 mm and `count` with
+# 4, the third overriding `radius` with 20 mm, which its fillet can't take, and an inline part
+# `Part 1`, a 30 x 30 x 5 mm plate, twice, the second joined to the first by a revolute joint.
+
+resize 1440 900
+msg newproject:Personal
+msg newdoc
+wait
+
+msg addparam:length=60
+wait
+msg addparam:width=length / 10
+wait
+msg addparam:radius=1
+wait
+msg addparam:count=2
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -10 -5
+
+click sketch 10 5
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:length
+msg accept
+wait
+
+msg view:iso
+msg fit
+wait
+msg add:fillet
+wait
+msg field:edges
+click world 10 5 30
+tick 3
+click world -10 5 30
+tick 3
+click world 10 -5 30
+tick 3
+click world -10 -5 30
+tick 3
+msg value:radius
+msg accept
+wait
+
+msg add:pattern
+wait
+msg ptype:linear
+msg psource:bodies
+click world 0 -5 30
+tick 3
+msg axis:x
+msg value:count=count
+msg value:spacing=30
+msg accept
+wait
+msg fit
+wait
+
+msg newassembly
+wait
+msg insertsrc:0
+wait
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=150
+msg override:length=80
+msg override:count=4
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=300
+msg override:radius=20
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=450
+msg accept
+wait
+msg fit
+wait
+dump
+
+msg newpart
+wait
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -15 -15
+
+click sketch 15 15
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg tab:2
+wait
+msg place:0
+wait
+msg value:x=0
+msg value:y=150
+msg accept
+wait
+msg view:iso
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world 500 0 5
+tick 5
+click world 0 150 5
+tick 5
+msg jtype:revolute
+tick 3
+msg accept
+wait
+tick 3
+msg fit
+wait
+dump
+msg save
