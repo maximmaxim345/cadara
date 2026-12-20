@@ -23,9 +23,11 @@ pub enum DeletePartError {
     NotInlinePart,
 }
 
-/// Plans a new inline part of `assembly` named `Part N`, numbered past
-/// every part already named so, placed once at `placement` and grounded
-/// when it is the assembly's first instance, as one entry.
+/// Plans a new inline part of `assembly`, placed once at `placement`, as one entry.
+///
+/// It is named `Part N`, numbered past every inline part, placed part and
+/// document beside the assembly already named so, and grounded when it is
+/// the assembly's first instance.
 ///
 /// # Errors
 /// Returns [`NewPartError::Gone`] when `assembly` is not an assembly in a document.
@@ -45,11 +47,26 @@ pub fn new_inline_part(
         .owner_of(assembly)
         .and_then(|d| view.open_document(d))
         .ok_or(NewPartError::Gone)?;
+    let folder = document.path().map(project::Path::parent);
+    let placed = host.persistent.instances().iter().filter_map(|i| {
+        if !i.name.is_empty() {
+            return Some(i.name.clone());
+        }
+        let source = view.open_document(view.owner_of(i.source)?)?;
+        (source.primary() == i.source).then(|| source.name().into_owned())
+    });
+    let beside = view
+        .documents()
+        .filter(|d| d.path().map(project::Path::parent) == folder)
+        .map(|d| d.name().into_owned());
     let last = host
         .persistent
         .parts()
         .iter()
-        .filter_map(|p| p.name.strip_prefix("Part ")?.parse::<u32>().ok())
+        .map(|p| p.name.clone())
+        .chain(placed)
+        .chain(beside)
+        .filter_map(|name| name.strip_prefix("Part ")?.parse::<u32>().ok())
         .max()
         .unwrap_or(0);
     let part = document.create_data::<ModelingModule>(cb).id;

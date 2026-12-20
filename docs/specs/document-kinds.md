@@ -376,7 +376,10 @@ impl ProjectView {
   with its origin where Insert places a part, 10 mm past the parts already
   placed on +X (the origin in an empty assembly, grounded when it is the
   first instance), as one undo step. The part opens in its own tab ("Part
-  1 (in Table)").
+  1 (in Table)"). N counts on past every `Part N` the assembly lists as
+  its own part, every name its Parts rows show and every document in its
+  folder, so a part moved to its own document ("Part 1") and the next new
+  part ("Part 2") never share a name.
 - It can have any number of instances in its assembly, and can't be placed
   in any other assembly (rule above). The assembly holding it can still be
   placed elsewhere: Table with an inline Leg placed in Room is fine.

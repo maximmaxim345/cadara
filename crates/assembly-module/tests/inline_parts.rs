@@ -104,3 +104,48 @@ fn one_undo_brings_a_deleted_inline_part_back_with_its_joints() {
     assert_eq!(assembly.persistent, kept.persistent);
     assert_eq!(view.owner_of(part), before.owner_of(part));
 }
+
+fn part_names(f: &Fixture, assembly: DataId) -> Vec<String> {
+    let view = f.view();
+    let host = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    host.persistent
+        .parts()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect()
+}
+
+#[test]
+fn a_new_part_is_numbered_past_a_part_moved_to_its_own_document() {
+    let mut f = Fixture::new();
+    let (table, part) = f.table();
+    f.apply(|view, cb| {
+        assembly_module::move_to_own_document(view, cb, table, part).unwrap();
+    });
+
+    f.apply(|view, cb| {
+        new_inline_part(view, cb, table, Placement::default()).unwrap();
+    });
+
+    assert_eq!(part_names(&f, table), ["Part 2"]);
+}
+
+#[test]
+fn a_new_part_is_numbered_past_a_document_beside_the_assembly() {
+    let mut f = Fixture::new();
+    let mut table = None;
+    f.apply(|view, cb| {
+        let _part = view.create_document::<ModelingModule>(cb, "/Part 1".try_into().unwrap());
+        table = Some(
+            view.create_document::<AssemblyModule>(cb, "/Table".try_into().unwrap())
+                .primary,
+        );
+    });
+    let table = table.unwrap();
+
+    f.apply(|view, cb| {
+        new_inline_part(view, cb, table, Placement::default()).unwrap();
+    });
+
+    assert_eq!(part_names(&f, table), ["Part 2"]);
+}
