@@ -1,0 +1,37 @@
+[package]
+name = "assembly-workspace"
+description = "The Assembly workspace of CADara: places parts and joins them together"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[features]
+# Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
+debug-driver = ["modeling-workspace/debug-driver", "workspace-kit/debug-driver"]
+
+[dependencies]
+iced.workspace = true
+icara.workspace = true
+viewport.workspace = true
+workspace.workspace = true
+workspace-kit.workspace = true
+module.workspace = true
+modeling-workspace.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+model-cache.workspace = true
+model-mesh.workspace = true
+occara.workspace = true
+project.workspace = true
+storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+glam.workspace = true
+nalgebra.workspace = true

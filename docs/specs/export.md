@@ -1,7 +1,7 @@
 # Export
 
 Scope: exporting a Part or an Assembly as STEP, STL or 3MF from the
-document's Export dialog (`crates/cadara/src/export.rs`). Where Export sits
+document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
 export in `attachments-and-step-import.md`.
 

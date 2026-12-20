@@ -177,6 +177,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "assembly-workspace"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "glam 0.33.1",
+ "icara",
+ "iced",
+ "model-cache",
+ "model-mesh",
+ "modeling-module",
+ "modeling-workspace",
+ "module",
+ "nalgebra",
+ "occara",
+ "project",
+ "serde",
+ "serde_json",
+ "storage",
+ "uuid",
+ "viewport",
+ "workspace",
+ "workspace-kit",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -463,6 +488,7 @@ name = "cadara"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "assembly-workspace",
  "block2 0.6.2",
  "computegraph",
  "console_error_panic_hook",
@@ -495,7 +521,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shots",
- "sketch-solver",
  "storage",
  "thiserror 2.0.21",
  "tracing-subscriber",

@@ -606,9 +606,10 @@ pub struct History<M> {
   because iced draws through `view(&self)`, `Shared` holds what all tabs of
   a workspace share (panel collapse, last sizes, the preview guards for the
   Part workspace) so the shell keeps no workspace fields of its own, and the
-  workspace's dispatch in `cadara` is `WorkspaceState` with `Lend` and
-  `Show`. The Part workspace lives in `crates/cadara/src/part.rs` and
-  `part/`.
+  workspace's dispatch is `WorkspaceState` with `Lend` and `Show`
+  (`crates/workspace-kit/src/kinds.rs`). The Part workspace lives in
+  `crates/part-workspace` and the Assembly workspace in
+  `crates/assembly-workspace`.
 - The shell's Undo always goes through `undo`: the Part workspace steps its
   draft, else the data's history, and keeps its rollback across the step.
 - The workspace's state is the former `DocState` minus what the shell keeps.
@@ -621,7 +622,7 @@ pub struct History<M> {
   (tabs, Ctrl+Z, Ctrl+Y, Ctrl+S, Esc, Ctrl+W). F and O stay with the camera
   in the viewport plugin and the Part workspace.
 - Section and Measure are shared analysis tools that both workspaces offer,
-  since both show a `BuiltModel` (`crates/cadara/src/analysis.rs`,
+  since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
 
 What stays in `cadara` (the shell): the window, the Projects page and its

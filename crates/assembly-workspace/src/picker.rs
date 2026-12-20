@@ -2,8 +2,8 @@
 //! Assembly documents as on the Projects page, with the ones that would
 //! close a loop greyed.
 
-use crate::assembly::boundary::{Message, PickerMessage};
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::{Message, PickerMessage};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::kinds::Kind;
 
@@ -21,7 +21,11 @@ use uuid::Uuid;
 
 const INSERT_FILTER_ID: &str = "insert-filter";
 
-/// Why `source` can't be placed in the assembly `host`.
+/// Checks whether `source` can be placed in the assembly `host`.
+///
+/// # Errors
+///
+/// Returns why it can't, as a sentence the app shows.
 pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(), String> {
     if source == host {
         return Err("An assembly can't be placed in itself".into());

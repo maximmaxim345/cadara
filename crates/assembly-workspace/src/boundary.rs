@@ -1,11 +1,11 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
-use crate::assembly::animation::AnimationMessage;
-use crate::assembly::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
-use crate::assembly::export::ExportMessage;
-use crate::assembly::joints::SnapField;
-use crate::assembly::panels::RowTarget;
-use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
+use crate::animation::AnimationMessage;
+use crate::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
+use crate::export::ExportMessage;
+use crate::joints::SnapField;
+use crate::panels::RowTarget;
+use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
@@ -1101,16 +1101,14 @@ impl AssemblyWorkspace {
                 .model
                 .occurrences
                 .iter()
-                .any(|o| o.shown && crate::assembly::export::has_body(&o.source)),
+                .any(|o| o.shown && crate::export::has_body(&o.source)),
         );
         let moved: Vec<glam::Vec3> = built
             .model
             .occurrences
             .iter()
             .filter(|o| o.shown && !placed.contains(&(o.id, o.placement)))
-            .flat_map(|o| {
-                crate::assembly::joints::box_corners(o, occara::shape::Shape::bounding_box)
-            })
+            .flat_map(|o| crate::joints::box_corners(o, occara::shape::Shape::bounding_box))
             .collect();
         if moved.is_empty() {
             return;
@@ -1215,9 +1213,9 @@ impl Workspace for AssemblyWorkspace {
 
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
         let draft = Self::draft(cx);
-        let reopens = self.reopenable(cx).map(|d| {
-            workspace_kit::history::cancelling(&crate::assembly::document::draft_name(cx.view, d))
-        });
+        let reopens = self
+            .reopenable(cx)
+            .map(|d| workspace_kit::history::cancelling(&crate::document::draft_name(cx.view, d)));
         History {
             label: "Document",
             can_undo: draft.map_or_else(

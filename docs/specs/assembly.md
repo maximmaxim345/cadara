@@ -212,7 +212,7 @@ Rules:
 - The axis line goes through Snap 2 moved by the joint's offset, in the
   dialog and on a Joints row hover. The chip of the part the build moves
   says "moves", and that part is outlined in `ACCENT`.
-- A value box beside the Offset arrow's tip (`assembly/offset_box.rs`,
+- A value box beside the Offset arrow's tip (`crates/assembly-workspace/src/offset_box.rs`,
   `AssemblyWorkspace::offset_handle`) reads the Offset with its sign, live
   while the arrow drags, as the dialog's Offset field does, and takes
   typing like a step's value box: a click opens it, a digit typed while
@@ -323,7 +323,7 @@ rows are drag sources for Path B. Collapses after a drop.
 
 Like Fusion, a part drags along the motion its joints leave it, and the
 drag edits the assembly in place (`viewport/part_drag.rs`,
-`assembly/drag.rs`). This replaces the Alt-drag of section 2
+`crates/assembly-workspace/src/drag.rs`). This replaces the Alt-drag of section 2
 and decision 3 below, as `joint-alignment.md` section 6 decided.
 
 When: no dialog is open (Insert, Move, Joint, Measure, Section, the

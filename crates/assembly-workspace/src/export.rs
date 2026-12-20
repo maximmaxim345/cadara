@@ -1,7 +1,7 @@
 //! The Export dialog of an assembly: its shown instances in place.
 
-use crate::assembly::boundary::Message;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::Message;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::export::Choices;
 
 #[derive(Debug, Clone)]

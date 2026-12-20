@@ -1,9 +1,9 @@
 //! The value box beside the tip of the open joint's offset arrow: it reads the Offset with its
 //! sign, and a click types into it.
 
-use crate::assembly::boundary::{DraftMessage, Message};
-use crate::assembly::dialogs::{Number, UNITS};
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::{DraftMessage, Message};
+use crate::dialogs::{Number, UNITS};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::JointHandle;
 use modeling_workspace::viewport::part_drag::PartMotion;

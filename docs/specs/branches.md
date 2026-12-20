@@ -56,7 +56,7 @@ names the open point.
   (`crates/project/src/lib.rs:744`). Section 8 resumes it instead.
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
-  `crates/cadara/src/history.rs:11`). A tab's Undo steps its own data.
+  `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
 - A merge doesn't freeze what it took, and nothing records where both
   sides changed the same thing (plan, "The project log").
 - A kept draft in the recovery file names its document and data, not a

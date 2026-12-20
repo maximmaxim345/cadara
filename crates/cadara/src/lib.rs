@@ -6,7 +6,6 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
-mod assembly;
 mod build_notice;
 mod builds;
 #[cfg(debug_driver)]

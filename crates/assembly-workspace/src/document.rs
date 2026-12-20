@@ -1,10 +1,10 @@
 //! The edited assembly: its instances and joints as built, their names, and
 //! committing changes and drafts to it.
 
-use crate::assembly::boundary::KeptDraft;
-use crate::assembly::dialogs::Number;
-use crate::assembly::joints::SnapField;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::KeptDraft;
+use crate::dialogs::Number;
+use crate::joints::SnapField;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{instance_name, source_name};
 use workspace_kit::history::Cancelled;
@@ -215,7 +215,7 @@ impl AssemblyWorkspace {
     pub(crate) fn edit_draft(
         &mut self,
         cx: &mut Cx<'_>,
-        batch: Option<crate::assembly::dialogs::Batch>,
+        batch: Option<crate::dialogs::Batch>,
         edits: Vec<AssemblyTransaction>,
     ) {
         if Self::draft(&cx.read()).is_none() || edits.is_empty() {

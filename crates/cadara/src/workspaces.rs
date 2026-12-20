@@ -1,9 +1,9 @@
 //! The kinds of document the app opens, and what the shell lends the
 //! workspace of the tab on screen.
 
-use crate::assembly::AssemblyWorkspace;
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
+use assembly_workspace::AssemblyWorkspace;
 use part_workspace::PartWorkspace;
 use project::ModuleId;
 use std::path::Path;

@@ -1,8 +1,8 @@
 //! Joints between instances: picking their snaps in the view, the face an
 //! edge snap sits on, and what the Joint dialog says about them.
 
-use crate::assembly::dialogs::{edit_joint, Number, LIMITS};
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::dialogs::{edit_joint, Number, LIMITS};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};

@@ -1,8 +1,8 @@
 //! Snap triads and the joint axis drawn over the viewport.
 
-use crate::assembly::dialogs::{axis_color, axis_index};
-use crate::assembly::joints::{kind_label, SnapField};
-use crate::assembly::{AssemblyWorkspace, Message, ViewCx};
+use crate::dialogs::{axis_color, axis_index};
+use crate::joints::{kind_label, SnapField};
+use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, Limits};
 

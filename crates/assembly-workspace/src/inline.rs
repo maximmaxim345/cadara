@@ -1,7 +1,7 @@
 //! The assembly's own parts: making a new one and opening it in its tab,
 //! moving one into a document of its own and deleting one.
 
-use crate::assembly::{AssemblyWorkspace, Cx};
+use crate::{AssemblyWorkspace, Cx};
 use modeling_module::placement::Placement;
 use project::ChangeBuilder;
 use std::sync::Arc;
@@ -62,7 +62,7 @@ impl AssemblyWorkspace {
     }
 
     /// Whether `source` is one of this assembly's own parts.
-    pub(crate) fn is_inline(cx: &crate::assembly::ViewCx<'_>, source: project::DataId) -> bool {
+    pub(crate) fn is_inline(cx: &crate::ViewCx<'_>, source: project::DataId) -> bool {
         Self::assembly(cx).parts().iter().any(|p| p.data == source)
     }
 }

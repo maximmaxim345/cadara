@@ -389,7 +389,7 @@ handle colors of step drafts.
   press outside keeps what was typed, Esc puts back what it held before.
   While its value takes typing (the dialog's first number, Count) the box
   is outlined and a digit typed where no field takes it types into the box,
-  like the Offset's box (`part/pattern_boxes.rs` draws both). A box keeps
+  like the Offset's box (`crates/part-workspace/src/pattern_boxes.rs` draws both). A box keeps
   clear of the panels, of the handles' knobs and of the boxes placed before
   it, taking the other side of its handle where that is clear. It hides
   while its handle's tip lies outside the view or under a panel, or no spot

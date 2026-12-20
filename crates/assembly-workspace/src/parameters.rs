@@ -1,8 +1,8 @@
 //! The assembly's Parameters panel, and the parameter completions of its dialog numbers.
 
-use crate::assembly::boundary::Message;
-use crate::assembly::dialogs::{Number, UNITS};
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::Message;
+use crate::dialogs::{Number, UNITS};
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{parameter_units, reading_parts};
 use workspace_kit::parameters::{

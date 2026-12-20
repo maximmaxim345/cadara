@@ -1,7 +1,7 @@
 # Section and Measure
 
 Scope: the Section and Measure tools, which both workspaces share with the
-view controls (`crates/cadara/src/analysis.rs`). How sections are saved is
+view controls (`crates/workspace-kit/src/analysis.rs`). How sections are saved is
 in `saved-format.md` section 6, how edges behind a cap pick in
 `picking.md`.
 

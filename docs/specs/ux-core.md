@@ -11,7 +11,7 @@ branches `feat/gestures`, `feat/selection-handles`, `feat/touch-widgets`
 and `feat/responsive-layout`.
 
 Builds on: the tool fits of `refactor/pick-fields`
-(`crates/cadara/src/part/tool_fit.rs`) and the preselection
+(`crates/part-workspace/src/tool_fit.rs`) and the preselection
 (`selection::Preselection`), the draft handles of `feat/preview-diff`
 (`ToolPreview::handle`, `value_handle.rs`), the pick list of
 `feat/pick-polish`, the `Workspace` boundary (`crates/workspace`) and the
@@ -63,7 +63,7 @@ on every size.
   enabled and the tip names what the selection drops. Nothing uses
   `Complete` yet.
 - Under the view cube sit Home, Fit and the projection toggle, Look at and
-  Fit in sketch mode (`part/view_controls.rs`).
+  Fit in sketch mode (`crates/part-workspace/src/view_controls.rs`).
 - The layout has one size. Side panels sit in a left column, dialogs float
   next to them, the header holds tabs and the toolbar groups, and groups
   that don't fit collapse into a `Tools` menu (`icara::toolbar_band`).
@@ -370,7 +370,7 @@ suggestion bar can never disagree with the toolbar.
   `value_handle.rs`) shows a value box next to its tip: the field's label,
   the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`.
   The snap step is not shown, it shows in how the value moves.
-- The box (`part/value_box.rs`) sits 16 px beside the tip, on the side
+- The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
   clear of the panels and floating buttons like the Joint's Offset box
   (`view_frame::box_covers`). On touch it sits above the finger.
@@ -475,8 +475,8 @@ suggestion bar can never disagree with the toolbar.
 
 ### 3.1 Place
 
-- The bar (`Panels::bar`, filled by `part/suggestions.rs` and
-  `assembly/suggestions.rs`) is a floating panel at the bottom of the view,
+- The bar (`Panels::bar`, filled by `crates/part-workspace/src/suggestions.rs` and
+  `crates/assembly-workspace/src/suggestions.rs`) is a floating panel at the bottom of the view,
   16 px above its bottom edge, centred in the width right of the left
   column and, while one is open, a floating dialog, whatever their heights
   (`view_frame::suggestion_bar_place`). It never follows the cursor.

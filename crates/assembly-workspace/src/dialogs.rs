@@ -1,9 +1,9 @@
 //! The dialogs of an open draft: Insert and Move with the placement fields,
 //! and Joint with its snaps, motion and axis.
 
-use crate::assembly::boundary::{turned_about, DraftMessage, Message};
-use crate::assembly::joints::SnapField;
-use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
+use crate::boundary::{turned_about, DraftMessage, Message};
+use crate::joints::SnapField;
+use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
@@ -918,7 +918,7 @@ impl AssemblyWorkspace {
             joint.flip,
             Some(Message::Draft(DraftMessage::ToggleFlip))
         )]
-        .push(crate::assembly::animation::OFFERED.then(|| self.animate_button(cx)))
+        .push(crate::animation::OFFERED.then(|| self.animate_button(cx)))
         .push(self.seat_note(cx, joint).map(|note| {
             iced::widget::text(note)
                 .size(icara::theme::TEXT_ROW)
