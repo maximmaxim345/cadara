@@ -760,9 +760,12 @@ impl AssemblyWorkspace {
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
+        // The kept failure takes the prompt's place, so the footer stays where it was.
+        let kept_failure = !self.drafted_joint_errors(cx).is_empty();
         let prompt = matches!(draft.draft.item, DraftItem::Joint(_))
             .then_some(self.field)
             .flatten()
+            .filter(|_| !kept_failure)
             .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
         let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
@@ -807,7 +810,7 @@ impl AssemblyWorkspace {
             }) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
-            for error in status.joint_errors {
+            for error in self.drafted_joint_errors(cx) {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.input_errors {

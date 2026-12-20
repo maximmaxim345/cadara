@@ -81,6 +81,12 @@ pub struct AssemblyWorkspace {
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
     limit_start: Option<(f64, [f64; 3])>,
+    /// The drafted joint as the last build with it stood, with that build's errors of it, which
+    /// hold while a snap field picks and the view builds without the joint.
+    checked_joint: Option<(
+        assembly_module::joint::Joint,
+        Vec<assembly_module::build::JointError>,
+    )>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
@@ -136,6 +142,7 @@ impl AssemblyWorkspace {
             typed_override: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
+            checked_joint: None,
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,

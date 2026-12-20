@@ -5,9 +5,10 @@ use crate::dialogs::{edit_joint, Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
+use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
-use assembly_module::tool::joint::SnapRefusal;
+use assembly_module::tool::joint::{JointBlocker, SnapRefusal};
 use model_mesh::snap::SnapKind;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -423,12 +424,59 @@ impl AssemblyWorkspace {
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.
     pub(crate) fn joint_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
-        let blocker = Self::tool(cx).joint_blocker(self.built(cx).as_deref())?;
+        let blocker = Self::tool(cx).joint_blocker(None).or_else(|| {
+            (!self.drafted_joint_errors(cx).is_empty()).then_some(JointBlocker::Failed)
+        })?;
         Some(icara::pointer::tap_word(blocker.message()).into())
     }
 
+    /// The errors of the drafted joint in the last build that held it. While a field picks, the
+    /// view builds without the joint, so they hold only as long as the joint stands as it did then.
+    pub(crate) fn drafted_joint_errors(&self, cx: &ViewCx<'_>) -> Vec<JointError> {
+        let (Some(joint), Some(draft)) = (Self::draft_joint(cx), Self::draft(cx)) else {
+            return Vec::new();
+        };
+        self.checked_now(cx)
+            .or_else(|| self.checked_joint.clone())
+            .filter(|(checked, _)| {
+                checked.id == joint.id && (draft.draft.preview || checked == joint)
+            })
+            .map_or_default(|(_, errors)| errors)
+    }
+
+    /// Whether `built` holds the drafted joint. An edited joint keeps its id, so a build of the
+    /// stored joint, which stands in while a slow build of the draft runs, is not one of the draft.
+    fn holds_draft_joint(cx: &ViewCx<'_>, built: &BuiltAssembly) -> bool {
+        Self::draft_joint(cx)
+            .zip(built.drafted_joint.as_ref())
+            .is_some_and(|(joint, held)| joint.id == held.id)
+    }
+
+    /// The drafted joint as the shown build holds it, with its errors there.
+    fn checked_now(&self, cx: &ViewCx<'_>) -> Option<(Joint, Vec<JointError>)> {
+        let built = self.built(cx).filter(|b| Self::holds_draft_joint(cx, b))?;
+        let joint = built.drafted_joint.clone()?;
+        let errors = built
+            .joint_errors
+            .iter()
+            .filter(|(id, _)| *id == joint.id)
+            .map(|(_, e)| e.clone())
+            .collect();
+        Some((joint, errors))
+    }
+
+    /// Notes the drafted joint and its errors whenever a build with it shows.
+    fn note_checked_joint(&mut self, cx: &ViewCx<'_>) {
+        if Self::draft_joint(cx).is_none() {
+            self.checked_joint = None;
+        } else if let Some(checked) = self.checked_now(cx) {
+            self.checked_joint = Some(checked);
+        }
+    }
+
     /// Joint snaps, preview and markers follow the open draft after every message.
-    pub(crate) fn sync_joint_draft(&self, cx: &mut Cx<'_>) {
+    pub(crate) fn sync_joint_draft(&mut self, cx: &mut Cx<'_>) {
+        self.note_checked_joint(&cx.read());
         let picking = self.field.is_some();
         if let Some(draft) = Self::draft(&cx.read()) {
             let joint = matches!(draft.draft.item, DraftItem::Joint(_));
