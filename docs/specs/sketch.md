@@ -332,7 +332,11 @@ the constraints that cause it, so nobody searches the whole sketch.
     solves from there, the group is tried again from where its geometry
     lies, moved a little: a stall can shrink a line to a point (Vertical
     on a line held at an angle) or stop where a constraint has no slope
-    (Perpendicular on two lines held Parallel lying exactly parallel). The
+    (Perpendicular on two lines held Parallel lying exactly parallel). A
+    constraint whose removal the solver still can't solve from either
+    place counts as not resolving the conflict, so with two lines held
+    Parallel and one of them at 80° to the Y axis, Vertical on that line
+    can name Parallel 1 beside Angle 80° at some positions of the lines. The
     search has a fixed amount of solver work (`WORK_BUDGET` in
     `conflicts.rs`), so a large sketch may name only some of its
     conflicting constraints, or none. A Tangent touching through a
