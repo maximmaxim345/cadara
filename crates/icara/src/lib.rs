@@ -71,7 +71,7 @@ pub use card_row::card_row;
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
-pub use ellipsized::{ellipsized, ellipsized_middle, text_width};
+pub use ellipsized::{ellipsized, ellipsized_before, ellipsized_middle, text_width};
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;

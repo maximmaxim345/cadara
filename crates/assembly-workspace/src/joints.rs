@@ -368,23 +368,26 @@ impl AssemblyWorkspace {
             .map_or_else(Vec::new, |occurrence| box_corners(occurrence, around))
     }
 
-    /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves.
+    /// What a snap chip shows: the part, where on it, and "moves" for the part the joint moves,
+    /// with the length of its end a cut keeps, the part's instance number and all after it.
     pub(crate) fn snap_summary(
         &self,
         cx: &ViewCx<'_>,
         joint: &Joint,
         field: SnapField,
-    ) -> Option<String> {
+    ) -> Option<(String, usize)> {
         let snap = field.snap(joint)?;
         let at = at_label(&snap.at);
         let name = Self::instance_name(cx, snap.instance);
         let moves = self.moved_by(cx, joint.id) == Some(snap.instance)
             && field.other().snap(joint).is_some();
-        Some(if moves {
+        let summary = if moves {
             format!("{name}: {at}, moves")
         } else {
             format!("{name}: {at}")
-        })
+        };
+        let kept = summary.len() - name.len() + number_suffix(&name).len();
+        Some((summary, kept))
     }
 
     /// The name of the face an edge or vertex snap of `field` sits on, by where it faces in its part.
@@ -575,6 +578,19 @@ fn placed_ghost(shape: &Shape, placement: &nalgebra::Isometry3<f64>) -> GhostMes
     ghost.mesh.vertices.iter_mut().for_each(place);
     ghost.edges.iter_mut().flatten().for_each(place);
     ghost
+}
+
+/// The instance number ending `name`, " (2)" or " 2" with its space, else nothing.
+fn number_suffix(name: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(open) = name.strip_suffix(')').and_then(|rest| rest.rfind(" (")) {
+        if digits(&name[open + 2..name.len() - 1]) {
+            return &name[open..];
+        }
+    }
+    name.rfind(' ')
+        .filter(|space| digits(&name[space + 1..]))
+        .map_or("", |space| &name[space..])
 }
 
 /// The view a face with outward normal `n` faces most, as the view cube names it.

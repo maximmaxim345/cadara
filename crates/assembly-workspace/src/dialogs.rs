@@ -893,15 +893,15 @@ impl AssemblyWorkspace {
         }
         let mut snaps = column![].spacing(6);
         for field in [SnapField::First, SnapField::Second] {
+            let (summary, kept) = self
+                .snap_summary(cx, joint, field)
+                .map_or((None, 0), |(summary, kept)| (Some(summary), kept));
             snaps = snaps.push(
-                icara::selection_field(
-                    field.label(),
-                    self.snap_summary(cx, joint, field),
-                    "Pick a face, edge or circle",
-                )
-                .active(self.field == Some(field))
-                .on_activate(Message::Draft(DraftMessage::Activate(field)))
-                .on_clear(Message::Draft(DraftMessage::Clear(field))),
+                icara::selection_field(field.label(), summary, "Pick a face, edge or circle")
+                    .kept_end(kept)
+                    .active(self.field == Some(field))
+                    .on_activate(Message::Draft(DraftMessage::Activate(field)))
+                    .on_clear(Message::Draft(DraftMessage::Clear(field))),
             );
             if let Some(face) = Self::snap_face_name(cx, joint, field) {
                 snaps = snaps.push(
