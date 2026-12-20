@@ -480,8 +480,9 @@ impl PartWorkspace {
     }
 
     /// Forgets the rows under the pointer once they leave the screen, which sends them no exit.
-    pub(crate) const fn forget_hovered_rows(&mut self) {
+    pub(crate) fn forget_hovered_rows(&mut self) {
         self.hovered_row = None;
+        self.hovered_part = None;
     }
 
     /// The place of the row of the step `id` in the timeline without a draft, counting the

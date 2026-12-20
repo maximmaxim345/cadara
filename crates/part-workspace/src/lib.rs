@@ -176,6 +176,9 @@ pub struct PartWorkspace {
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
     /// timeline when the pointer entered it.
     hovered_row: Option<(Uuid, usize)>,
+    /// The body whose Parts row the pointer rests on, with the place of that row when the
+    /// pointer entered it.
+    hovered_part: Option<(modeling_module::body::BodyId, usize)>,
     /// The timeline holds back its tip how to leave the draft until the pointer leaves it.
     finish_tip_held: bool,
     /// The number whose dialog field has the focus.
@@ -262,6 +265,7 @@ impl PartWorkspace {
             number_target: None,
             timeline_hovered: false,
             hovered_row: None,
+            hovered_part: None,
             finish_tip_held: false,
             focused_number: None,
             focused_pattern: None,

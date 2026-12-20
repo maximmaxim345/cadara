@@ -56,20 +56,29 @@ impl PartWorkspace {
         }
     }
 
-    /// Selects the Parts row of the body the pick list chose.
+    /// Drops the Parts row selection a plain click in the view replaced, then selects the Parts row
+    /// of the body the pick list chose.
     fn select_picked_body(&mut self, cx: &mut Cx<'_>) {
-        let face = cx
+        let (replaced, face) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.outbox
+                let replaced = s
+                    .outbox
+                    .withdraw(|request| matches!(request, ViewRequest::SelectionReplaced));
+                let face = s
+                    .outbox
                     .take(|request| match request {
                         ViewRequest::BodyPicked(face) => Some(face.clone()),
                         _ => None,
                     })
-                    .pop()
+                    .pop();
+                (replaced, face)
             })
-            .flatten();
+            .unwrap_or_default();
+        if replaced {
+            self.body_selected = None;
+        }
         if let Some(body) = face.and_then(|face| Self::body_of(&cx.read(), &face)) {
             self.update_panels(cx, PanelMessage::SelectPart(PartId::Body(body)));
         }
@@ -253,6 +262,7 @@ impl PartWorkspace {
         self.analysis.sync_measure(cx.viewport);
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
+        self.sync_part_highlight(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());

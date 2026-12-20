@@ -527,6 +527,20 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Clicks the world point `at` like [`Self::click_world`] while `modifiers` are held.
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    pub fn click_world_holding(&mut self, at: [f64; 3], modifiers: iced::keyboard::Modifiers) {
+        use iced::keyboard::Event::ModifiersChanged;
+        let point = self.on_screen(at);
+        self.event(&iced::Event::Keyboard(ModifiersChanged(modifiers)), point);
+        self.click_world(at);
+        let none = iced::keyboard::Modifiers::empty();
+        self.event(&iced::Event::Keyboard(ModifiersChanged(none)), point);
+        self.settle();
+    }
+
     /// Clicks the sketch region at the world point `at` like [`Self::click_world`], then keeps
     /// `probe`, in the sketch's coordinates, as the point inside it the pick holds. A click holds
     /// where its ray met the sketch plane, which differs between platforms in the last digits.

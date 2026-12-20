@@ -367,6 +367,12 @@ pub struct Inbox {
     /// The step whose faces tint and whose sketch draws hovered, the one of the Design tree row
     /// under the pointer or else the selected one, set by the application.
     pub step_highlight: Option<Uuid>,
+    /// The body whose faces tint selected, the one of the selected Parts row, set by the
+    /// application.
+    pub selected_body: Option<modeling_module::body::BodyId>,
+    /// The body whose faces tint hovered, the one of the Parts row under the pointer, set by
+    /// the application.
+    pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.

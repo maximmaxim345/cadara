@@ -213,3 +213,133 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
         "the sketch made no faces"
     );
 }
+
+/// A sketch of the rectangle from `from` to `to` on XY, its point and line ids counted from
+/// `first`.
+fn rectangle(first: u128, from: (f64, f64), to: (f64, f64)) -> Sketch {
+    let corners = [from, (to.0, from.1), to, (from.0, to.1)];
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (corners.iter().enumerate())
+            .map(|(i, (x, y))| {
+                (
+                    Uuid::from_u128(first + i as u128),
+                    SketchPoint {
+                        pos: Point2D::new(*x, *y),
+                        fixed: false,
+                    },
+                )
+            })
+            .collect(),
+        entities: (0..4u128)
+            .map(|i| {
+                (
+                    Uuid::from_u128(first + 10 + i),
+                    SketchEntity::Line {
+                        start: Uuid::from_u128(first + i),
+                        end: Uuid::from_u128(first + (i + 1) % 4),
+                    },
+                )
+            })
+            .collect(),
+        ..Sketch::default()
+    }
+}
+
+/// The plate of [`plate`] cut in two by a slot across it.
+fn halved_plate() -> BuiltModel {
+    let extrude = |sketch: u128, depth: f64, mode: ExtrudeMode| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(sketch),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(mode),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        })
+    };
+    let mut pd = PersistentData::default();
+    for (id, operation) in [
+        (
+            100,
+            ModelingOperation::Sketch(rectangle(1, (0.0, 0.0), (60.0, 40.0))),
+        ),
+        (200, extrude(100, DEPTH, ExtrudeMode::Add)),
+        (
+            300,
+            ModelingOperation::Sketch(rectangle(31, (25.0, -5.0), (35.0, 45.0))),
+        ),
+        (400, extrude(300, 2.0 * DEPTH, ExtrudeMode::Subtract)),
+    ] {
+        pd.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(id),
+            before: None,
+            name: "step".into(),
+            operation,
+            part_number: None,
+        }));
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+}
+
+/// The faces of `mesh` that lie in its body `body`, by the body of their first corner.
+fn body_spans(mesh: &RichMesh, body: u32) -> Vec<std::ops::Range<u32>> {
+    (mesh.faces.iter())
+        .filter(|f| mesh.bodies[mesh.mesh.indices[f.start] as usize] == body)
+        .map(span)
+        .collect()
+}
+
+#[test]
+fn a_selected_part_tints_its_faces_selected_and_a_hovered_one_hovered() {
+    let mesh = common::drawn(plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let body = model.shape_bodies()[0].id.clone();
+    let all: Vec<_> = mesh.faces.iter().map(span).collect();
+    let mut state = ModelingViewportState::default();
+    state.inbox.selected_body = Some(body.clone());
+    let highlights = Highlights::of(&content(&mesh, state.clone()));
+    assert_eq!(highlights.selected_faces, all);
+    assert!(highlights.hovered_faces.is_empty());
+    assert!(
+        highlights.edges.is_empty(),
+        "edges draw as usual, so the body keeps its shape"
+    );
+
+    state.inbox.selected_body = None;
+    state.inbox.hovered_body = Some(body);
+    let highlights = Highlights::of(&content(&mesh, state));
+    assert_eq!(highlights.hovered_faces, all);
+    assert!(highlights.selected_faces.is_empty());
+}
+
+#[test]
+fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
+    let mut mesh = (*common::drawn(halved_plate())).clone();
+    let model = mesh.model.clone().expect("drawn attaches its model").0;
+    let bodies = model.shape_bodies();
+    assert_eq!(bodies.len(), 2, "the slot cuts the plate in two");
+    // The halves of a cut get names of their own, so the test gives every face one name, as
+    // faces of two bodies that only their fingerprints tell apart.
+    let name = mesh.faces[0].name.clone();
+    for face in &mut mesh.faces {
+        face.name.clone_from(&name);
+    }
+    let mesh = Arc::new(mesh);
+    for (index, body) in bodies.iter().enumerate() {
+        let index = u32::try_from(index).expect("two bodies");
+        let own = body_spans(&mesh, index);
+        assert!(!own.is_empty() && own.len() < mesh.faces.len());
+        let mut state = ModelingViewportState::default();
+        state.inbox.selected_body = Some(body.id.clone());
+        let highlights = Highlights::of(&content(&mesh, state.clone()));
+        assert_eq!(highlights.selected_faces, own);
+        state.inbox.selected_body = None;
+        state.inbox.hovered_body = Some(body.id.clone());
+        let highlights = Highlights::of(&content(&mesh, state));
+        assert_eq!(highlights.hovered_faces, own);
+    }
+}

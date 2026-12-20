@@ -275,7 +275,16 @@ Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
 - Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint). Ctrl/Cmd+click and Shift+click as in Design.
+  it get the selection tint, its edges keep their line). Ctrl/Cmd+click and
+  Shift+click as in Design. Esc, a click on empty space in the view or a
+  click on a face or edge there ends the selection, the face or edge taking
+  its place. A click with Shift or Ctrl/Cmd held adds the face or edge to
+  the selected part. A part matches by its body, so of two bodies whose
+  faces share names only the selected one highlights.
+- Hover a row: the part's faces tint like a face under the pointer, as for
+  a hovered Design row. A selected face or part keeps its selection tint, a
+  hidden part shows nothing, and while a dialog is open no part
+  highlights. The highlight only draws: it builds and meshes nothing.
 - The Design and Parts panels share one selection: a click on a row of one
   ends the selection in the other, so only one panel shows a selected row
   and Delete acts on it.
