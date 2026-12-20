@@ -555,13 +555,12 @@ impl AssemblyWorkspace {
             .invalid(error.is_some())
             .note(note)
             .keep_note_line(false);
-        iced::widget::column![field]
-            .push(workspace_kit::parameters::suggestion_list(
-                suggestions,
-                move |s| Message::Draft(DraftMessage::Suggest(number, s)),
-            ))
-            .spacing(2)
-            .into()
+        icara::drop_below(
+            field,
+            workspace_kit::parameters::suggestion_list(suggestions, move |s| {
+                Message::Draft(DraftMessage::Suggest(number, s))
+            }),
+        )
     }
 
     /// Why the text typed into `number` is no value, and where a limit held the value it reads.
