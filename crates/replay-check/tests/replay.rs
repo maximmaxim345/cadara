@@ -10,7 +10,8 @@
 //! the list of its `f64` numbers. A native run with `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test replay`) writes
 //! them and then fails, so a recording run never passes. A new baseline needs
-//! its record file to exist before it compiles, `{}` will do.
+//! its record file to exist before it compiles, `{}` will do. The copy of a baseline
+//! that `tests/upgrade.rs` upgraded is checked the same way.
 
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
@@ -102,14 +103,19 @@ fn hash(value: &Value) -> Value {
     hash.to_string().into()
 }
 
+/// Replays a `.cadara` archive, or the project log of one.
 fn replay(archive: &[u8]) -> Replay {
     wasm_libc::init();
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip archive");
     let mut log = Vec::new();
-    zip.by_name("project.log")
-        .expect("the archive holds a project")
-        .read_to_end(&mut log)
-        .expect("the project unpacks");
+    if archive.starts_with(b"CADARA") {
+        log.extend_from_slice(archive);
+    } else {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a zip archive");
+        zip.by_name("project.log")
+            .expect("the archive holds a project")
+            .read_to_end(&mut log)
+            .expect("the project unpacks");
+    }
     let reg = modules::registry();
     let project = project::Project::from_bytes(&log, &reg).expect("the baseline loads");
     let view = project.create_view(&reg).expect("the baseline replays");
@@ -295,4 +301,21 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+}
+
+/// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes
+/// store what their solves settled on, so it replays without the solver.
+#[wasm_bindgen_test(unsupported = test)]
+fn upgraded_settled_sketch() {
+    check(
+        "upgraded-settled-sketch",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/upgraded/settled-sketch.log"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/replay/upgraded-settled-sketch.json"
+        )),
+    );
 }

@@ -3669,6 +3669,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
  "zip",
