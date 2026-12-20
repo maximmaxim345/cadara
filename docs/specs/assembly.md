@@ -693,6 +693,9 @@ What the user sees:
   configuration beside the instance name).
 - The part's own tab, Parameters panel and thumbnail keep the part's
   values. The Insert picker's preview shows the part's values too.
+- Editing the part in place at an instance (`edit-in-place.md`) builds
+  it with that instance's overrides, and an open draft previews at every
+  instance with its own overrides (`edit-in-place.md` section 3).
 
 What is stored:
 - Per instance in the assembly's persistent data,

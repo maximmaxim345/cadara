@@ -563,10 +563,12 @@ constraints) have their own checks.
 | Any other sketch selection | Construction, Delete |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
-| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show |
+| One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Edit in place (greyed with its reason, `edit-in-place.md` section 1), Hide or Show |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
 
+- A greyed tile that has a reason gives it as its tip, as the row menu
+  does (`Edit in place` on a placed assembly).
 - A line already held horizontal or vertical gets neither Horizontal nor
   Vertical. Dimension shows while more picks can still complete it, so one
   point offers it.

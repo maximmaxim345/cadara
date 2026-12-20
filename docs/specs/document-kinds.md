@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 (`sketch.md`, `saved-format.md` section 7), `assembly.md` for the joint and
 manipulator UX that stays.
 
-Not in 0.1: editing in place with the rest of the assembly dimmed (right
-after 0.1, only its interfaces are built now, `edit-in-place.md`), flexible sub-assemblies,
+Editing a part in place with the rest of the assembly dimmed is in
+`edit-in-place.md`. Not in 0.1: flexible sub-assemblies,
 drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
@@ -649,21 +649,40 @@ else from the shell. It never hosts or is hosted.
 The UI-free tool layer after 0.1 sits below this trait: tools become state
 machines a workspace drives, the trait stays the frontend boundary.
 
-### Nested workspaces (interfaces only in 0.1)
+### Nested workspaces
 
 ```rust
 // crates/workspace/src/embedding.rs
-pub struct Embedding { pub placement: Isometry3<f64>, pub mode: DrawMode }
+pub struct Embedding {
+    pub placement: Isometry3<f64>,
+    pub mode: DrawMode,
+    pub hosting: Option<Hosting>,
+    pub in_place: Option<InPlace>,
+}
 pub enum DrawMode { Normal, Dimmed }
+pub struct InPlace { pub host: DataId, pub instance: Uuid }
 ```
 
 - What editing in place does for the user is in `edit-in-place.md`. It
-  is a tab whose `host` is set: the host assembly's plugins draw with
-  `DrawMode::Dimmed`, with the edited instance hidden through the host's
-  session. The part workspace's plugins draw the edited data's `shown`
-  build at the instance's placement (`Embedding.placement`), the shell's
-  title box carries Back, and the host's workspace state stays in the
-  tab for Back.
+  is a tab whose `host` is set: the tab's data, document, workspace and
+  viewport are the part's, and `Tab::host` keeps the Assembly's (its
+  data, document, workspace and viewport with its camera) for Back.
+  `Tab::home` is the Assembly's, which the tab strip, the tab's name and
+  opening a document go by.
+- `Request::EditInPlace { instance }` asks the shell to enter, and
+  `Context::in_place` and `ViewContext::in_place` tell the part's
+  workspace which placement it edits. The part's workspace keeps its
+  saved camera out of it, so Back returns to the Assembly's camera.
+- The view has two chains (`ViewportPipeline::set_host`): the Assembly's
+  plugins draw `Dimmed` with the edited instance hidden through the
+  `Hosting` build, and the part's plugins draw the edited data's
+  `InPlace` build, the part with the instance's overrides, in the part's
+  own coordinates. The Assembly is moved by the inverse of the
+  placement, so picks, the camera and the view cube work in the part's
+  coordinates.
+- The shell reads the placement from the `Hosting` build each refresh.
+  When the joints move the instance, the camera moves with it, so the
+  Assembly stays put on screen.
 - A `shown` build stops at the open draft's step (`Plan::drafted`), so it
   can't stand in for the other placements or for the joints: with Leg's
   first sketch open it holds no Extrude. While a draft is open in place
@@ -674,12 +693,9 @@ pub enum DrawMode { Normal, Dimmed }
   build places every instance of the edited data, the edited one too,
   from those, and solves its joints on them (`edit-in-place.md` section
   3.1).
-- In 0.1 every plugin takes an `Embedding` (identity, `Normal`), `Tab.host`
-  exists and is always `None`, except in a tab the debug driver's
-  `embedpart` opens (`docs/debug-driver.md`), the test hook of editing in
-  place: there the host's plugins draw `Dimmed` in a second chain of the
-  same viewport, faded and without the edited instance, around the part's
-  plugins, which keep the part's own coordinates.
+- Outside editing in place every plugin takes an `Embedding` with the
+  identity, `Normal` and neither `hosting` nor `in_place`, and `Tab.host`
+  is `None`.
 
 ## 5. UI
 
@@ -706,6 +722,9 @@ Assembly tab:
   assembly", inline parts without instances greyed with `Place`), `Joints`
   panel (one row per joint, glyph per type, hover highlights both snaps,
   error state). No Design timeline, no Parameters panel.
+- A Parts row's menu holds `Rename`, `Move`, `Parameters`, `Ground`,
+  `Open`, `Edit in place` (`edit-in-place.md` section 1), `Move to own
+  document` for an inline part, and `Delete`.
 - Parts rows: pin when grounded, `free` for a part no joint or grounding
   holds, an error badge with the reasons as its tip (its own and "Revolute
   1 failed: ..." per failed joint on it), eye, a name and note too long for
