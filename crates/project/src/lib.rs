@@ -182,6 +182,7 @@ mod migration;
 mod module_data;
 mod oplog;
 mod project;
+mod read_only;
 mod references;
 mod replay;
 mod replica;
@@ -221,6 +222,7 @@ pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
+pub use read_only::UserStateAt;
 pub use references::DataReferences;
 pub use replica::{ReadChangesError, ViewChanges};
 pub use saved::{FromBytesError, ToBytesError};
@@ -331,6 +333,18 @@ impl ChangeBuilder {
             changes: Vec::new(),
             uuid: view.uuid(),
         }
+    }
+
+    /// Whether applying these changes writes an entry to the log, holding more than session and
+    /// shared data.
+    #[must_use]
+    pub fn writes_log(&self) -> bool {
+        self.changes.iter().any(|change| {
+            !matches!(
+                change,
+                PendingChange::SessionTransaction { .. } | PendingChange::SharedTransaction { .. }
+            )
+        })
     }
 
     /// Plans adding `bytes` as an attachment, stored with the changes once applied.
@@ -529,7 +543,14 @@ impl Project {
                 replay.extend(&self.log, reg, self.user, &mut line)?;
                 replay
             }
-            _ => replay::Replay::full(&self.log, reg, self.user, branch, as_of, &mut line)?,
+            _ => {
+                let upto = if latest {
+                    replay::Upto::Tip
+                } else {
+                    replay::Upto::Clock(as_of)
+                };
+                replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
+            }
         };
         self.snapshots
             .lock()

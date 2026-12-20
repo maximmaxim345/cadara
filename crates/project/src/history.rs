@@ -11,7 +11,7 @@ use crate::document::Document;
 use crate::module_data::{ModuleId, ModuleRegistry, ModuleRegistryEntry};
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::references::ReferenceFns;
-use crate::replay::Replay;
+use crate::replay::{Replay, Upto};
 use crate::snapshots::Line;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId, DocumentId, Project, ProjectViewError};
@@ -179,7 +179,7 @@ impl LightReplay {
         branch: BranchId,
         mut line: Line,
     ) -> Result<Self, ProjectViewError> {
-        let replay = Replay::full(prefix, light, viewer, branch, u64::MAX, &mut line)?;
+        let replay = Replay::full(prefix, light, viewer, branch, Upto::Tip, &mut line)?;
         Ok(Self(replay, line))
     }
 

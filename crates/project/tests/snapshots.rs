@@ -3,7 +3,8 @@
 
 use module::{DataSection, Module};
 use project::{
-    BranchId, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, ProjectViewError, UserId,
+    BranchId, ChangeBuilder, DataId, LogKey, ModuleRegistry, Project, ProjectView,
+    ProjectViewError, UserId, UserStateAt,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -406,6 +407,37 @@ fn views_near_the_tip_or_the_last_view_replay_few_entries() {
     project.undo();
     let undo = applied_by(|| view(&project, u64::MAX));
     assert!(undo <= 32, "an Undo at the tip applied {undo} records");
+}
+
+#[test]
+fn stepping_read_only_copies_replays_few_entries() {
+    let _counting = COUNTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reg = registry();
+    let (project, _) = long_history(&reg, 2000);
+    let keys: Vec<LogKey> = project
+        .history(&reg)
+        .expect("registered")
+        .entries()
+        .iter()
+        .map(|entry| entry.key)
+        .collect();
+    let copy = |position: usize| {
+        let copy = project
+            .read_only_at(&reg, Some(keys[position]), UserStateAt::Point)
+            .expect("registered");
+        drop(copy.create_view(&reg).expect("registered"));
+    };
+    drop(project.create_view(&reg));
+    for position in (1980..keys.len()).rev().chain((1000..1020).rev()) {
+        copy(position);
+        let previous = applied_by(|| copy(position - 1));
+        assert!(
+            previous <= 2 * 16,
+            "the copy before {position} applied {previous} records"
+        );
+    }
 }
 
 #[test]
