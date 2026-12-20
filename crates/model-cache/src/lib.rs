@@ -203,6 +203,14 @@ impl Build {
     }
 }
 
+/// A build of a part to its end with its open draft, placed behind the part edited in place.
+#[derive(Debug, Clone)]
+pub struct DraftedRun {
+    /// The [`override_id`] of the overrides it builds with, `None` for the part's own values.
+    pub overrides: Option<Uuid>,
+    pub value: Result<Arc<BuiltModel>, SourceError>,
+}
+
 /// An instance of an assembly at which a part is edited in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Placed {
@@ -452,6 +460,39 @@ impl ModelCache {
         self.ready_shown(view, data, build).map(|(found, _)| found)
     }
 
+    /// The assembly `host` drawn behind its `instance` of `edited` edited in place as it was last
+    /// built, `None` before its first build lands. Starts no build.
+    #[must_use]
+    pub fn hosted(&self, host: DataId, instance: Uuid, edited: DataId) -> Option<Shown> {
+        self.last_used((host, Build::Hosting { instance, edited }))?
+            .ok()
+    }
+
+    /// The builds of `edited` to its end with its open draft that the last build of [`Self::hosted`]
+    /// placed. Empty while no draft is open. Starts no build.
+    #[must_use]
+    pub fn hosted_runs(&self, host: DataId, instance: Uuid, edited: DataId) -> Vec<DraftedRun> {
+        let sources = self
+            .lock()
+            .get(&(host, Build::Hosting { instance, edited }))
+            .and_then(|kept| kept.first())
+            .map_or_default(|entry| entry.sources.clone());
+        sources
+            .into_iter()
+            .filter_map(|((data, build), value)| {
+                let id = match build {
+                    Build::Drafted => None,
+                    Build::DraftedOverridden(id) => Some(id),
+                    _ => return None,
+                };
+                (data == edited).then(|| DraftedRun {
+                    overrides: id,
+                    value: value.map(|shown| Arc::clone(shown.model())),
+                })
+            })
+            .collect()
+    }
+
     /// Where the assembly `host` drawn behind its `instance` of `edited` edited in place placed
     /// that instance when it was last built, `None` before its first build lands. Starts no build.
     #[must_use]
@@ -461,10 +502,7 @@ impl ModelCache {
         instance: Uuid,
         edited: DataId,
     ) -> Option<nalgebra::Isometry3<f64>> {
-        let shown = self
-            .last_used((host, Build::Hosting { instance, edited }))?
-            .ok()?;
-        shown
+        self.hosted(host, instance, edited)?
             .model()
             .occurrences
             .iter()
@@ -740,10 +778,11 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         host: DataId,
         assembly: &assembly_module::assembly::Assembly,
+        showing: Option<DataId>,
         place: impl FnOnce() -> T,
     ) -> T {
         #[cfg(target_arch = "wasm32")]
-        let _ = (view, host, assembly);
+        let _ = (view, host, assembly, showing);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(background) = self
             .background
@@ -754,13 +793,24 @@ impl ModelCache {
             for instance in assembly.instances() {
                 let key = (
                     instance.source,
-                    source_build(view, instance.source, &instance.overrides),
+                    shown_source_build(view, instance.source, &instance.overrides, showing),
                 );
                 if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
                     sources.push((key, &instance.overrides));
+                }
+            }
+            // The part edited in place also builds with its own values, the check of its draft.
+            let own = ParameterOverrides::new();
+            if let Some(edited) = showing {
+                let key = (edited, drafted_build(view, edited));
+                if key.1 == Build::Drafted
+                    && sources.iter().all(|(started, _)| *started != key)
+                    && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
+                {
+                    sources.push((key, &own));
                 }
             }
             if sources.len() > 1 {
@@ -966,6 +1016,39 @@ fn drafted_build(view: &ProjectView, data: DataId) -> Build {
         Build::Drafted
     } else {
         Build::Built
+    }
+}
+
+/// How `data` builds as a source with `overrides` in an assembly placing `showing` with its
+/// open draft at every instance: [`source_build`], with the draft spliced in for `showing`.
+fn shown_source_build(
+    view: &ProjectView,
+    data: DataId,
+    overrides: &ParameterOverrides,
+    showing: Option<DataId>,
+) -> Build {
+    let build = source_build(view, data, overrides);
+    if showing != Some(data) {
+        return build;
+    }
+    match (build, drafted_build(view, data)) {
+        (Build::Overridden(id), Build::Drafted) => Build::DraftedOverridden(id),
+        (_, drafted) if build == Build::Built => drafted,
+        _ => build,
+    }
+}
+
+/// The id the overrides of an instance of `data` build under, which equal overrides share,
+/// `None` when they change nothing and the instance builds with the part's own values.
+#[must_use]
+pub fn override_id(
+    view: &ProjectView,
+    data: DataId,
+    overrides: &ParameterOverrides,
+) -> Option<Uuid> {
+    match source_build(view, data, overrides) {
+        Build::Overridden(id) => Some(id),
+        _ => None,
     }
 }
 

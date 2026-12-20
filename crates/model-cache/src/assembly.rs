@@ -39,11 +39,13 @@ impl Kind for AssemblyKind {
             shown.hidden = &hidden;
         }
         let persistent = assembly.persistent();
-        let assembly =
-            cx.cache
-                .with_sources_started(cx.view.untracked(), cx.data, persistent, || {
-                    persistent.build_shown(session, cx.inputs)
-                });
+        let assembly = cx.cache.with_sources_started(
+            cx.view.untracked(),
+            cx.data,
+            persistent,
+            cx.hosted_part(),
+            || persistent.build_shown(session, cx.inputs),
+        );
         Ok(shown_of(assembly))
     }
 

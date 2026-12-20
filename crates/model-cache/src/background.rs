@@ -177,6 +177,23 @@ impl ModelCache {
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
+    /// The part `data` built to its end with its open draft spliced in and its own values, as
+    /// placed behind it edited in place, `None` without a draft. While the build runs in the
+    /// background, the one built last stands in, `None` before the first lands.
+    #[must_use]
+    pub fn drafted_ready(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Arc<BuiltModel>> {
+        let key = (data, crate::drafted_build(view, data));
+        if key.1 != Build::Drafted {
+            return None;
+        }
+        let (found, _) = self.ready(view, key, || self.last_used(key));
+        found.value.ok().map(|shown| Arc::clone(shown.model()))
+    }
+
     /// Whether no build runs in the background.
     #[must_use]
     pub fn idle(&self) -> bool {
