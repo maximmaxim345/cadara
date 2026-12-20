@@ -135,6 +135,16 @@ impl App {
         iced::Task::batch(tasks)
     }
 
+    /// What still runs that the debug driver's `wait` waits for.
+    pub(crate) fn debug_busy(&self) -> Vec<String> {
+        self.still_running(LineWait {
+            limit: std::time::Duration::from_secs(5),
+            camera: true,
+            refined: false,
+            sketch: false,
+        })
+    }
+
     /// What still runs that a waiting line waits for: background builds, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,

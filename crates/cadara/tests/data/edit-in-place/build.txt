@@ -1,0 +1,78 @@
+# Builds the project of `Pair` with the debug driver (docs/debug-driver.md, Picture comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/pair crates/cadara/tests/data/edit-in-place/build.txt
+#
+# then copy `/tmp/pair/driver/projects/New project/project.log` to `Pair/project.log`. It makes
+# the Part `Untitled 1`, a plate of 80 x 50 mm with two holes extruded by its parameter
+# `thickness` of 8 mm, and the Assembly `Untitled 2` placing it twice, the second turned 90
+# degrees, overriding `thickness` with 4 mm and joined to the first by a revolute joint.
+
+resize 1440 900
+msg newproject:Personal
+msg newdoc
+wait
+
+msg addparam:thickness=8
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -40 -25
+
+click sketch 40 25
+
+msg tool:circle
+
+click sketch -25 10
+
+click sketch -21 10
+
+msg tool:circle
+
+click sketch 25 10
+
+click sketch 29 10
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:thickness
+msg accept
+wait
+
+msg newassembly
+wait
+msg insertsrc:0
+wait
+msg accept
+wait
+msg insertsrc:0
+wait
+msg value:x=100
+msg value:y=20
+msg value:rotate_z=90
+msg override:thickness=4
+msg accept
+wait
+msg view:iso
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world 29 10 8
+tick 5
+click world 90 -1 4
+tick 5
+msg jtype:revolute
+tick 3
+msg accept
+wait
+tick 3
+msg save

@@ -13,6 +13,7 @@
 use crate::layout::{Page, SizeClass};
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, DocumentId, ModuleId, ModuleRegistry, Project, ProjectView};
 use std::any::Any;
@@ -1251,6 +1252,200 @@ impl ShellHarness {
         }
     }
 
+    /// Starts the shell on a copy of the projects folder `projects`, as the app starts on a
+    /// folder of projects saved before.
+    ///
+    /// # Panics
+    /// Panics when the temporary folder cannot be created or `projects` cannot be copied.
+    #[must_use]
+    pub fn with_projects(projects: &std::path::Path) -> Self {
+        let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
+        copy_folder(projects, &root);
+        std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        Self {
+            root,
+            app: crate::App::new(),
+        }
+    }
+
+    /// Lets the shell run until no build runs and the tab on screen draws what landed, like the
+    /// debug driver's `wait`.
+    ///
+    /// # Panics
+    /// Panics when something still runs after 30 s.
+    pub fn settle(&mut self) {
+        let start = std::time::Instant::now();
+        let mut quiet = 0;
+        while quiet < 3 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(30),
+                "the shell still runs {:?}",
+                self.app.debug_busy()
+            );
+            self.run(crate::Message::ModelLanded);
+            self.frame();
+            // Without a GPU the Projects page draws no thumbnails, so nothing waits for them.
+            let mut busy = self.app.debug_busy();
+            busy.retain(|running| !running.starts_with("thumbnails"));
+            quiet = if busy.is_empty() {
+                quiet + 1
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                0
+            };
+        }
+    }
+
+    /// Runs the debug driver's `msg NAME`: the shell's message of that name, else the
+    /// workspace's on screen.
+    ///
+    /// # Panics
+    /// Panics when neither has a message of that name.
+    pub fn driver_msg(&mut self, name: &str) {
+        if self.app.debug_message(name).is_some() {
+            self.msg(name);
+        } else {
+            self.workspace_msg(name);
+        }
+    }
+
+    /// Clicks the view of the tab on screen at `at`, the pointer moving 1 px between press and
+    /// release as a touchpad's does, then runs what the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn click_view(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let moved = iced::Point::new(at.x + 1.0, at.y);
+        for (event, cursor) in [
+            (Event::CursorMoved { position: at }, at),
+            (Event::ButtonPressed(Button::Left), at),
+            (Event::CursorMoved { position: moved }, moved),
+            (Event::ButtonReleased(Button::Left), moved),
+        ] {
+            let changed = self
+                .app
+                .tab()
+                .expect("a tab is on screen")
+                .viewport
+                .update_at(
+                    &iced::Event::Mouse(event),
+                    bounds,
+                    iced::mouse::Cursor::Available(cursor),
+                    iced::time::Instant::now(),
+                );
+            if changed {
+                self.run(crate::Message::ViewportChanged);
+            }
+        }
+        self.frame();
+    }
+
+    /// The height along Z of what the view of the tab on screen draws of its own model: its
+    /// shape with what an open draft adds. `None` before the view has a model.
+    #[must_use]
+    pub fn drawn_height(&self) -> Option<f64> {
+        let state = self
+            .app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let model = &state.view.model.as_ref()?.0;
+        let added = model.preview.iter().flat_map(|preview| &preview.added);
+        let (low, high) = std::iter::once(&model.shape)
+            .chain(added)
+            .filter_map(occara::shape::Shape::bounding_box)
+            .fold((f64::MAX, f64::MIN), |(low, high), (min, max)| {
+                (low.min(min[2]), high.max(max[2]))
+            });
+        (low <= high).then_some(high - low)
+    }
+
+    /// The instance the tab on screen edits in place, with its assembly.
+    #[must_use]
+    pub fn in_place(&self) -> Option<workspace::InPlace> {
+        self.app.tab()?.in_place()
+    }
+
+    /// The data the tab on screen edits, the part while it edits one in place.
+    #[must_use]
+    pub fn tab_data(&self) -> Option<DataId> {
+        self.app.tab().map(|tab| tab.data)
+    }
+
+    /// The camera of the view of the tab on screen.
+    #[must_use]
+    pub fn camera(&self) -> Option<Camera> {
+        self.app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|state| state.view.camera.clone())
+    }
+
+    /// The project the tab on screen shows, as it stands.
+    #[must_use]
+    pub fn project_view(&self) -> Option<std::sync::Arc<project::ProjectView>> {
+        self.app.project_view_of(&self.app.tab()?.path).cloned()
+    }
+
+    /// The shell's notice, as the tab on screen shows it.
+    #[must_use]
+    pub fn notice(&self) -> Option<String> {
+        self.app
+            .shell_notice
+            .as_ref()
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .map(|(text, _, _)| text.clone())
+    }
+
+    /// The text of the delete confirm on the Projects page, `None` while none is open.
+    #[must_use]
+    pub fn delete_question(&self) -> Option<String> {
+        let mut texts = Vec::new();
+        let dialog = self.app.delete_dialog()?;
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            dialog,
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        ui.operate(&renderer, &mut Texts(&mut texts));
+        texts.into_iter().find(|text| text.starts_with("Delete "))
+    }
+
+    /// Applies `change` to the assembly `assembly` of the project on screen outside its tab,
+    /// as another person's change arrives, then runs what follows it.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or the change does not apply.
+    pub fn change_assembly(
+        &mut self,
+        assembly: DataId,
+        change: assembly_module::assembly::AssemblyTransaction,
+    ) {
+        let path = self.app.tab().expect("a tab is on screen").path.clone();
+        self.app
+            .edit_project(&path, None, |view, cb| {
+                view.open_data_by_id::<assembly_module::AssemblyModule>(assembly)
+                    .expect("the project holds the assembly")
+                    .apply_persistent(change, cb);
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .expect("the change applies");
+        self.run(crate::Message::Poll);
+        self.frame();
+    }
+
+    /// Closes the window like its close button, writing pending changes and kept drafts.
+    pub fn quit(&mut self) {
+        let _ = self.app.close_window(iced::window::Id::unique());
+    }
+
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();
@@ -1418,7 +1613,25 @@ impl ShellHarness {
     /// Clicks the window point `at`, runs the messages the click sends and what their tasks send
     /// at once, then draws a frame.
     pub fn click_at(&mut self, at: iced::Point) {
-        use iced::mouse::{Button, Event};
+        self.press_at(at, iced::mouse::Button::Left);
+    }
+
+    /// Clicks the middle of the text `label` with the right button, as to open its menu.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn right_click_text(&mut self, label: &str) {
+        let at = self
+            .text_bounds(label)
+            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+            .center();
+        self.press_at(at, iced::mouse::Button::Right);
+    }
+
+    /// Presses and releases `button` at the window point `at`, runs the messages it sends and
+    /// what their tasks send at once, then draws a frame.
+    fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button) {
+        use iced::mouse::Event;
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
         {
@@ -1430,8 +1643,8 @@ impl ShellHarness {
             );
             let events = [
                 Event::CursorMoved { position: at },
-                Event::ButtonPressed(Button::Left),
-                Event::ButtonReleased(Button::Left),
+                Event::ButtonPressed(button),
+                Event::ButtonReleased(button),
             ]
             .map(iced::Event::Mouse);
             let _ = ui.update(
@@ -1532,6 +1745,33 @@ fn headless_renderer() -> iced::Renderer {
         Some("tiny-skia"),
     ))
     .expect("tiny-skia renders headless")
+}
+
+/// Copies the folder `from` with everything in it to `to`.
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("the temporary folder is writable");
+    for entry in std::fs::read_dir(from).expect("the folder reads") {
+        let entry = entry.expect("the folder reads");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("the folder reads").is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("the file copies");
+        }
+    }
+}
+
+/// Collects every text the widget tree shows.
+struct Texts<'a>(&'a mut Vec<String>);
+
+impl iced::advanced::widget::Operation for Texts<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, _bounds: iced::Rectangle, text: &str) {
+        self.0.push(text.to_owned());
+    }
 }
 
 /// Finds the bounds of the first text reading `label`.
