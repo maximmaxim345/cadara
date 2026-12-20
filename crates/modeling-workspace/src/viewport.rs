@@ -79,7 +79,9 @@ impl Eq for SharedCache {}
 pub struct ModelingViewportPlugin {
     pub data_uuid: project::DataId,
     pub cache: SharedCache,
-    /// Ignored until a host draws this plugin's model inside its own.
+    /// A [`workspace::DrawMode::Dimmed`] plugin is a host: it hands its geometry to the plugin
+    /// in front of it, which draws it around its own model moved by the inverse of its
+    /// placement, so that plugin's picks, overlays and handles stay in its model's own frame.
     pub embedding: workspace::Embedding,
 }
 
@@ -95,6 +97,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             scene_nodes::ModelNode {
                 data_uuid: self.data_uuid,
                 cache: self.cache.clone(),
+                hosting: self.embedding.hosting,
             },
             "model".to_string(),
         )
@@ -159,6 +162,23 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .expect("just created the nodes");
     graph
         .connect(geometry_node.output(), render_node.input_geometry())
+        .expect("just created the nodes");
+    let host_backdrop_node = graph
+        .add_node(
+            scene_nodes::HostBackdropNode {
+                placement: self.embedding.placement,
+            },
+            "host_backdrop".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(host_backdrop_node.output(), render_node.input_backdrop())
+        .expect("just created the nodes");
+    let backdrop_out_node = graph
+        .add_node(scene_nodes::BackdropOutNode {}, "backdrop_out".to_string())
+        .unwrap();
+    graph
+        .connect(geometry_node.output(), backdrop_out_node.input_geometry())
         .expect("just created the nodes");
     let sketch_overlay_node = graph
         .add_node(
@@ -289,21 +309,24 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         .add_node(scene_nodes::InitStateNode {}, "init".to_string())
         .unwrap();
 
-    (
-        SceneGraphBuilder {
-            graph,
-            initial_state: init_node.output(),
-            render_node: RenderNodePorts {
-                state_in: render_node.input_state(),
-                primitive_out: render_node.output(),
-            },
-            update_node: UpdateNodePorts {
-                event_in: update_node.input_event(),
-                state_in: update_node.input_state(),
-                state_out: update_node.output(),
-            },
-        }
-        .into(),
-        ModelingViewportPluginOutput {},
-    )
+    let scene: viewport::SceneGraph = SceneGraphBuilder {
+        graph,
+        initial_state: init_node.output(),
+        render_node: RenderNodePorts {
+            state_in: render_node.input_state(),
+            primitive_out: render_node.output(),
+        },
+        update_node: UpdateNodePorts {
+            event_in: update_node.input_event(),
+            state_in: update_node.input_state(),
+            state_out: update_node.output(),
+        },
+    }
+    .into();
+    let scene = if self.embedding.mode == workspace::DrawMode::Dimmed {
+        scene.with_backdrop(backdrop_out_node.output())
+    } else {
+        scene
+    };
+    (scene, ModelingViewportPluginOutput {})
 }

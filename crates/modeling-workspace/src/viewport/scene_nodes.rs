@@ -100,17 +100,24 @@ fn run(
 pub struct ModelNode {
     pub data_uuid: project::DataId,
     pub cache: super::SharedCache,
+    /// The instance edited in place in front of this model, which the model leaves out.
+    pub hosting: Option<workspace::Hosting>,
 }
 
 #[node(ModelNode)]
 fn run(&self, project: &ProjectState) -> SharedModel {
-    self.cache
-        .0
-        .shown_tracked(project, self.data_uuid)
-        .map_or_else(
-            || SharedModel(std::sync::Arc::new(PersistentData::default().build()), true),
-            |(shown, settled)| SharedModel(std::sync::Arc::clone(shown.model()), settled),
-        )
+    let shown = self.hosting.map_or_else(
+        || self.cache.0.shown_tracked(project, self.data_uuid),
+        |hosting| {
+            self.cache
+                .0
+                .hosting_tracked(project, self.data_uuid, hosting.instance, hosting.source)
+        },
+    );
+    shown.map_or_else(
+        || SharedModel(std::sync::Arc::new(PersistentData::default().build()), true),
+        |(shown, settled)| SharedModel(std::sync::Arc::clone(shown.model()), settled),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,11 +211,49 @@ pub fn run(&self, mesh: &std::sync::Arc<RichMesh>) -> SceneGeometry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackdropOutNode {}
+
+#[node(BackdropOutNode)]
+/// The geometry a host hands to the part edited in place in front of it.
+#[must_use]
+pub fn run(&self, geometry: &SceneGeometry) -> SceneGeometry {
+    geometry.clone()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostBackdropNode {
+    /// Where this plugin's model sits in its host.
+    pub placement: nalgebra::Isometry3<f64>,
+}
+
+#[node(HostBackdropNode)]
+/// The geometry of the host, moved into this model's own frame, where everything this
+/// plugin draws and picks lives.
+#[must_use]
+pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
+    let geometry = backdrop.get::<SceneGeometry>()?;
+    let into_part = self.placement.inverse();
+    let rotation = into_part.rotation.into_inner().coords;
+    let translation = into_part.translation.vector;
+    Some(scene::Backdrop {
+        geometry: std::sync::Arc::clone(&geometry.geometry),
+        transform: glam::DAffine3::from_rotation_translation(
+            glam::DQuat::from_xyzw(rotation.x, rotation.y, rotation.z, rotation.w),
+            glam::DVec3::new(translation.x, translation.y, translation.z),
+        ),
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderNode {}
 
 #[node(RenderNode -> !)]
 /// The frame to draw, sharing the parts of the view state and the meshes by reference count.
 #[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "every input port of the node is an argument"
+)]
 pub fn run(
     &self,
     state: &ModelingViewportState,
@@ -217,6 +262,7 @@ pub fn run(
     before_draft: &Option<std::sync::Arc<RichMesh>>,
     sketch: &std::sync::Arc<SketchDrawData>,
     images: &ImageDrawData,
+    backdrop: &Option<scene::Backdrop>,
 ) -> Box<dyn ErasedPrimitive> {
     let mut appearance = state.view.appearance.clone();
     // Give the sketch plane a clear background without changing the tab's preference.
@@ -228,6 +274,7 @@ pub fn run(
             materials: std::sync::Arc::clone(&geometry.materials),
             clip: state.clip(mesh),
             view: state.view.camera.view(),
+            backdrop: backdrop.clone(),
         },
         overlays: OverlayContent {
             state: state.clone(),

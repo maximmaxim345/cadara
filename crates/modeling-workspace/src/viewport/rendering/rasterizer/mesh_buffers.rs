@@ -3,6 +3,7 @@ use std::sync::Arc;
 use iced::wgpu::{self, util::DeviceExt};
 
 use crate::viewport::rendering::{normals::pack_normal, vertex_bytes};
+use glam::DAffine3;
 use scene::{Geometry, Occurrence};
 
 #[derive(Debug)]
@@ -45,13 +46,40 @@ impl MeshBuffers {
                 !occurrence.world.vertices.is_empty() && !occurrence.world.indices.is_empty()
             })
             .map(|occurrence| {
-                let buffers = kept(occurrence.key)
-                    .unwrap_or_else(|| Arc::new(PieceBuffers::build(device, geometry, occurrence)));
+                let buffers = kept(occurrence.key).unwrap_or_else(|| {
+                    Arc::new(PieceBuffers::build(device, geometry, occurrence, None))
+                });
                 Piece {
                     buffers,
                     index_count: u32::try_from(occurrence.world.indices.len())
                         .expect("the piece fits in a draw call"),
                 }
+            })
+            .collect();
+        Self {
+            pieces,
+            id: geometry.id(),
+        }
+    }
+
+    /// The buffers of each occurrence of `geometry` with its positions and normals moved by
+    /// `transform`, sharing none with other meshes.
+    pub(super) fn moved(device: &wgpu::Device, geometry: &Geometry, transform: DAffine3) -> Self {
+        let pieces = geometry
+            .occurrences()
+            .iter()
+            .filter(|occurrence| {
+                !occurrence.world.vertices.is_empty() && !occurrence.world.indices.is_empty()
+            })
+            .map(|occurrence| Piece {
+                buffers: Arc::new(PieceBuffers::build(
+                    device,
+                    geometry,
+                    occurrence,
+                    Some(transform),
+                )),
+                index_count: u32::try_from(occurrence.world.indices.len())
+                    .expect("the piece fits in a draw call"),
             })
             .collect();
         Self {
@@ -83,10 +111,22 @@ impl MeshBuffers {
 }
 
 impl PieceBuffers {
-    /// The triangles of `occurrence` in `geometry`.
-    fn build(device: &wgpu::Device, geometry: &Geometry, occurrence: &Occurrence) -> Self {
+    /// The triangles of `occurrence` in `geometry`, moved by `moved` when given.
+    fn build(
+        device: &wgpu::Device,
+        geometry: &Geometry,
+        occurrence: &Occurrence,
+        moved: Option<DAffine3>,
+    ) -> Self {
         let run = &occurrence.world;
         let positions = &geometry.world_positions()[run.vertices.clone()];
+        let moved_positions: Option<Vec<glam::Vec3>> = moved.map(|transform| {
+            positions
+                .iter()
+                .map(|p| transform.transform_point3(p.as_dvec3()).as_vec3())
+                .collect()
+        });
+        let positions = moved_positions.as_deref().unwrap_or(positions);
         #[allow(clippy::cast_possible_truncation, reason = "indices are u32")]
         let first = run.vertices.start as u32;
         let indices: Vec<u32> = geometry.world_indices()[run.indices.clone()]
@@ -105,7 +145,11 @@ impl PieceBuffers {
         });
         let normals: Vec<u32> = geometry.world_normals()[run.vertices.clone()]
             .iter()
-            .map(|&normal| pack_normal(normal))
+            .map(|&normal| {
+                pack_normal(moved.map_or(normal, |transform| {
+                    transform.transform_vector3(normal.as_dvec3()).as_vec3()
+                }))
+            })
             .collect();
         let normal = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Normal Buffer"),

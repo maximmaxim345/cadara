@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use glam::Vec3;
-use scene::{Clip, ClipPlane, Geometry, Look, Material, Scene};
+use scene::{Backdrop, Clip, ClipPlane, Geometry, Look, Material, Scene};
 
 mod common;
 use common::{assembly, looking_from, shown, sources};
@@ -15,6 +15,7 @@ fn the_revision_changes_with_what_a_renderer_reads_and_only_then() {
         geometry: Arc::clone(&geometry),
         clip: Clip::default(),
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
+        backdrop: None,
     };
     let same = Scene {
         materials: vec![None; geometry.body_count() as usize].into(),
@@ -49,9 +50,24 @@ fn the_revision_changes_with_what_a_renderer_reads_and_only_then() {
         geometry: Arc::new(Geometry::of(&shown(&built))),
         ..scene.clone()
     };
+    let hosted = Scene {
+        backdrop: Some(Backdrop {
+            geometry: Arc::clone(&geometry),
+            transform: glam::DAffine3::IDENTITY,
+        }),
+        ..scene.clone()
+    };
+    let hosted_elsewhere = Scene {
+        backdrop: Some(Backdrop {
+            geometry: Arc::clone(&geometry),
+            transform: glam::DAffine3::from_translation(glam::DVec3::X),
+        }),
+        ..scene.clone()
+    };
 
     assert_eq!(scene.revision(), same.revision());
-    for changed in [moved, cut, steel, rebuilt] {
+    assert_ne!(hosted.revision(), hosted_elsewhere.revision());
+    for changed in [moved, cut, steel, rebuilt, hosted] {
         assert_ne!(scene.revision(), changed.revision());
     }
 }

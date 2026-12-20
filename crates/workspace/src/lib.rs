@@ -17,7 +17,7 @@ mod layout;
 mod panels;
 
 pub use context::{Context, Read, Request, ViewContext};
-pub use embedding::{DrawMode, Embedding};
+pub use embedding::{DrawMode, Embedding, Hosting};
 pub use layout::{Column, DialogPlace, Layout};
 pub use panels::{Dialog, History, Panels, Suggestion, SuggestionBar};
 

@@ -208,6 +208,7 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
             materials: geometry.materials,
             view: state.view.camera.view(),
             clip: Clip::default(),
+            backdrop: None,
         },
         appearance: state.view.appearance.clone(),
         overlays: OverlayContent {
@@ -825,4 +826,86 @@ fn the_modeling_view_shades_faces_with_their_vertex_normals() {
         "the face shades by the normal it was given: {tilted:?} against {:?}",
         modeling_shade(normal)
     );
+}
+
+/// The plate seen from above with a second plate as its backdrop, moved by `x` and `z` mm.
+fn hosted_plate(x: f64, z: f64, ray_traced: bool) -> RenderPrimitive {
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.ray_traced = ray_traced;
+    part.scene.backdrop = Some(scene::Backdrop {
+        geometry: Arc::new(Geometry::of(&fixture::shown(&Arc::new(
+            fixture::plate().build(),
+        )))),
+        transform: glam::DAffine3::from_translation(glam::DVec3::new(x, 0.0, z)),
+    });
+    part
+}
+
+/// Prepares `primitive` until its surface settles, so a traced frame no longer refines.
+fn settled_pixels(gpu: &mut Gpu, primitive: &RenderPrimitive) -> RgbaImage {
+    for _ in 0..256 {
+        if !matches!(
+            gpu.prepare(primitive),
+            RenderStatus::Tracing { refining: true, .. }
+        ) {
+            break;
+        }
+    }
+    gpu.pixels(primitive)
+}
+
+/// Checks the plate's backdrop, a second plate 6 mm to the right: where the backdrop lies in
+/// front it hides the plate faded, where it lies behind the plate shows as without it, and
+/// beside the plate the backdrop shows faded on its own. At 12 pixels per mm, the row at y 100
+/// crosses the plate at x 2 mm (pixel 88), both at x 8 mm (160) and the backdrop alone at x
+/// 14 mm (232), away from edges, holes and the view cube.
+fn check_backdrop(gpu: &mut Gpu, ray_traced: bool) {
+    let mut alone = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    alone.appearance.ray_traced = ray_traced;
+    let alone = settled_pixels(gpu, &alone);
+    let above = settled_pixels(gpu, &hosted_plate(6.0, 1.0, ray_traced));
+    let below = settled_pixels(gpu, &hosted_plate(6.0, -1.0, ray_traced));
+    let at = |image: &RgbaImage, x: u32| *image.get_pixel(x, 100);
+    let lightness = |p: image::Rgba<u8>| p.0[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+    let faded = at(&above, 232);
+    assert_ne!(
+        faded,
+        at(&alone, 232),
+        "the backdrop shows beside the plate"
+    );
+    assert!(
+        lightness(faded) > lightness(at(&alone, 160)),
+        "the backdrop is lighter than the plate: {faded:?}"
+    );
+    assert_eq!(
+        at(&above, 160),
+        faded,
+        "the backdrop in front hides the plate"
+    );
+    assert_eq!(
+        at(&below, 160),
+        at(&alone, 160),
+        "the plate in front hides the backdrop"
+    );
+    for image in [&above, &below] {
+        assert_eq!(
+            at(image, 88),
+            at(&alone, 88),
+            "the plate away from the backdrop"
+        );
+    }
+}
+
+#[test]
+fn a_backdrop_draws_faded_around_the_model_against_its_depth() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    check_backdrop(&mut gpu, false);
+}
+
+#[test]
+fn the_traced_view_draws_the_backdrop_against_the_traced_depth() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    check_backdrop(&mut gpu, true);
 }

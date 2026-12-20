@@ -45,6 +45,10 @@ pub(super) struct Rasterizer {
     kept_meshes: Vec<MeshBuffers>,
     /// A plane cuts the model.
     cutting: bool,
+    /// Draws the scene's backdrop, faded and without caps.
+    backdrop_pipeline: wgpu::RenderPipeline,
+    /// The scene's backdrop moved into its world, with the transform it was moved by.
+    backdrop: Option<(MeshBuffers, glam::DAffine3)>,
 }
 
 pub(super) const SHADER: &str = concat!(
@@ -109,6 +113,37 @@ impl Rasterizer {
             multiview: None,
             cache: None,
         });
+        let backdrop_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("backdrop"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_face"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Vertex::desc(), BODY_LAYOUT, NORMAL_LAYOUT],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_backdrop"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
         Self {
             layout,
             pipeline,
@@ -119,6 +154,8 @@ impl Rasterizer {
             mesh: None,
             kept_meshes: Vec::new(),
             cutting: false,
+            backdrop_pipeline,
+            backdrop: None,
         }
     }
 
@@ -233,6 +270,21 @@ impl Rasterizer {
             }
         }
 
+        self.backdrop = scene
+            .backdrop
+            .as_ref()
+            .map(|backdrop| match self.backdrop.take() {
+                Some((mesh, moved))
+                    if mesh.id == backdrop.geometry.id() && moved == backdrop.transform =>
+                {
+                    (mesh, moved)
+                }
+                _ => (
+                    MeshBuffers::moved(device, &backdrop.geometry, backdrop.transform),
+                    backdrop.transform,
+                ),
+            });
+
         // A cut shows the inner sides of the model as caps, which need the nearest kept faces.
         self.cutting = !clip.planes().is_empty();
         self.front_depth.fit(
@@ -244,6 +296,18 @@ impl Rasterizer {
             },
             clip.planes().len() > 1,
         );
+    }
+}
+
+impl Rasterizer {
+    /// Draws the scene's backdrop into the pass the surface drew in, against its depth.
+    pub(super) fn draw_backdrop(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        if let Some((mesh, _)) = self.backdrop.as_ref().filter(|(mesh, _)| mesh.drawable()) {
+            render_pass.set_pipeline(&self.backdrop_pipeline);
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            render_pass.set_bind_group(1, &self.front_depth.bind_group, &[]);
+            mesh.draw(render_pass);
+        }
     }
 }
 

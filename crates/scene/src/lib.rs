@@ -73,8 +73,8 @@
 //!
 //! [`Scene::revision`] tells a renderer that keeps work between frames, such as one that
 //! accumulates samples, when to start over. Two scenes have the same revision when they hold
-//! the same world mesh, materials, clipping planes and view, and a different one, but for a
-//! hash collision, when any of them differs. A revision is compared within one run of the
+//! the same world mesh, materials, clipping planes, view and backdrop, and a different one, but
+//! for a hash collision, when any of them differs. A revision is compared within one run of the
 //! app and never stored, since the hash may change between builds of it. It changes when a
 //! build lands a new mesh (also one holding the same triangles), a material, a section or the
 //! camera changes, or the lens shift follows the panels. It does not change while a build
@@ -92,9 +92,19 @@
 //! [`depth`], which the overlay layer draws against. The overlay layer reads nothing else of a
 //! renderer.
 //!
+//! # Backdrop
+//!
+//! While a part is edited in place, [`Scene::backdrop`] holds the surface of the assembly
+//! around it, in its own world and placed into the scene's by [`Backdrop::transform`], since
+//! the scene's world is then the part's own frame. A renderer draws it dimmed in its own look,
+//! depth tested against the scene's geometry and clipped by [`Scene::clip`]. Picking and the
+//! overlay layer never read it, so the depth image the overlay layer draws against holds the
+//! backdrop where it lies in front.
+//!
 //! A renderer reads [`Scene::clip`] and nothing else of [`clip`]: [`clip::section_clip`] and
 //! [`ClipPlane::slice`] are how the view resolves a section or a sketch to a plane.
 
+mod backdrop;
 pub mod clip;
 pub mod depth;
 mod geometry;
@@ -104,6 +114,7 @@ pub mod view;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+pub use backdrop::Backdrop;
 pub use clip::{Clip, ClipPlane};
 pub use geometry::{Geometry, Occurrence, Run, SourceMesh};
 pub use material::{Look, Material};
@@ -120,6 +131,8 @@ pub struct Scene {
     pub materials: Arc<[Option<Material>]>,
     pub clip: Clip,
     pub view: View,
+    /// The assembly around a part edited in place, `None` for a view of its own.
+    pub backdrop: Option<Backdrop>,
 }
 
 /// Fingerprint of everything a renderer reads from a [`Scene`].
@@ -127,7 +140,7 @@ pub struct Scene {
 pub struct Revision(u64);
 
 impl Scene {
-    /// A fingerprint of the world mesh, materials, clipping planes and view.
+    /// A fingerprint of the world mesh, materials, clipping planes, view and backdrop.
     #[must_use]
     pub fn revision(&self) -> Revision {
         let mut hasher = std::hash::DefaultHasher::new();
@@ -166,6 +179,12 @@ impl Scene {
         }
         floats(&[view.near, view.far], &mut hasher);
         floats(&view.lens_shift.to_array(), &mut hasher);
+        if let Some(backdrop) = &self.backdrop {
+            backdrop.geometry.id().hash(&mut hasher);
+            for value in backdrop.transform.to_cols_array() {
+                value.to_bits().hash(&mut hasher);
+            }
+        }
         Revision(hasher.finish())
     }
 }
