@@ -482,6 +482,7 @@ impl App {
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
+                self.debug_dump_branches();
                 self.debug_dump_data();
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
@@ -917,6 +918,31 @@ impl App {
         }
     }
 
+    /// Logs the branches of the project of the tab on screen, else of the one the Projects page
+    /// shows, the open one marked.
+    fn debug_dump_branches(&self) {
+        let path = match self.active_tab {
+            crate::home::ActiveTab::Document => self.tab().map(|tab| tab.path.as_path()),
+            crate::home::ActiveTab::Projects => self.home_view.project_path(),
+        };
+        let Some((project, _)) = path.and_then(|p| self.project_of(p)) else {
+            return;
+        };
+        let Ok(branches) = project.branches(&self.reg) else {
+            return;
+        };
+        let open = project.current_branch();
+        let lines: Vec<_> = branches
+            .iter()
+            .map(|b| {
+                let mark = if b.id == open { "*" } else { "" };
+                let by = b.author_name.as_deref().unwrap_or("-");
+                format!("{mark}{} by {by}", b.name)
+            })
+            .collect();
+        log::error!("debug dump branches: {}", lines.join(", "));
+    }
+
     fn debug_dump_attachments(&self) {
         let Some((project, _)) = self
             .home_view
@@ -1090,9 +1116,23 @@ impl App {
             "escape" => Message::Escape,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
+            "branch" => debug_branch_message(arg)?,
             _ => return self.debug_project_message(head, arg),
         })
     }
+}
+
+/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+fn debug_branch_message(arg: &str) -> Option<Message> {
+    use crate::branch_switch::BranchMessage;
+    let (action, name) = arg.split_once(':')?;
+    let name = name.replace('_', " ");
+    Some(Message::Branch(match action {
+        "new" => BranchMessage::New(name),
+        "switch" => BranchMessage::Switch(name),
+        "merge" => BranchMessage::Merge(name),
+        _ => return None,
+    }))
 }
 
 /// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.

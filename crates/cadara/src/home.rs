@@ -937,6 +937,13 @@ impl App {
     /// Points the tabs, preview guards and pages showing the project at `from` to `to`.
     fn follow_tabs(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
+        self.closed_by_switch = std::mem::take(&mut self.closed_by_switch)
+            .into_iter()
+            .map(|((path, branch), tabs)| {
+                let path = if path == from { to.clone() } else { path };
+                ((path, branch), tabs)
+            })
+            .collect();
         for tab in &mut self.tabs {
             if tab.path == from {
                 tab.path.clone_from(&to);
