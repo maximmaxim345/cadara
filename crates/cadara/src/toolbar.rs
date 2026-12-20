@@ -137,10 +137,6 @@ impl App {
         let (target, position) = tab.menu?;
         let items = match target {
             ShellMenu::Title => self.title_menu_items(title_entries),
-            ShellMenu::Toolbar(icara::Dropdown::Group(group)) => self
-                .toolbar_groups(false)
-                .get(group)?
-                .menu_items(|m| Message::MenuPick(Box::new(m))),
             ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }) => self
                 .toolbar_groups(false)
                 .get(group)?

@@ -1,15 +1,15 @@
 //! Toolbar strips holding groups of buttons.
 
-use crate::button::{sized_tool_button, tool_button, tool_label, Look, STRIP_TOOL, TOUCH_TOOL};
+use crate::button::{sized_tool_button, tool_label, Look, STRIP_TOOL, TOUCH_TOOL};
 use crate::icon::{inline_icon, Icon};
-use crate::menu::{menu_item, MenuItem};
-use crate::overflow::{anchored, overflow};
+use crate::menu::MenuItem;
+use crate::overflow::anchored;
 use crate::share_row::{share_row, Cell};
 use crate::side_scroll::{side_scroll, side_scroll_fill};
 use crate::theme::{
     button_style, toolbar_group_style, INVERSE_INK, RADIUS_MD, TEXT_CAPTION, TOOL_ICON,
 };
-use iced::widget::{container, row, scrollable, text};
+use iced::widget::{container, row, text};
 use iced::{Element, Point};
 
 /// Fewest tools a group that scrolls keeps in view.
@@ -184,21 +184,19 @@ impl<Message> Tool<Message> {
     }
 }
 
-/// A dropdown a toolbar band opens.
+/// A dropdown a toolbar opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dropdown {
-    /// The tools of a collapsed group.
-    Group(usize),
     /// The variants of the tool at index `tool` of the group at index `group`.
     Variants { group: usize, tool: usize },
 }
 
-/// A captioned group of toolbar buttons that collapses into a dropdown when space is short.
+/// A captioned group of toolbar buttons that scrolls its tools sideways when space is short.
 #[derive(Debug, Clone)]
 pub struct ToolGroup<Message> {
     pub caption: String,
     pub tools: Vec<Tool<Message>>,
-    /// Stays expanded however narrow the toolbar gets.
+    /// Keeps all its tools in view however narrow the toolbar gets.
     pub pinned: bool,
 }
 
@@ -224,19 +222,6 @@ impl<Message: Clone> ToolGroup<Message> {
             tools: self.tools.into_iter().map(|tool| tool.map(&f)).collect(),
             pinned: self.pinned,
         }
-    }
-
-    fn expanded<'a>(
-        &self,
-        on_open: impl Fn(usize, Point) -> Message + Clone + 'a,
-    ) -> Element<'a, Message>
-    where
-        Message: 'a,
-    {
-        captioned_group(
-            self.caption.clone(),
-            row(self.buttons(on_open, TOUCH_TOOL)).spacing(3),
-        )
     }
 
     /// A button per tool, in toolbar order, at least `touch_size` under touch density, with a
@@ -344,50 +329,6 @@ impl<Message: Clone> ToolGroup<Message> {
             minimum,
         }
     }
-
-    fn collapsed<'a>(&self, on_open: impl Fn(Point) -> Message + 'a) -> Element<'a, Message>
-    where
-        Message: 'a,
-    {
-        let icon = self.tools.first().map_or(Icon::ChevronDown, |t| t.icon);
-        let active = self.tools.iter().any(|t| t.active);
-        let label = row![tool_label("Tools"), inline_icon(Icon::ChevronDown, 10.0)]
-            .spacing(2)
-            .align_y(iced::Alignment::Center);
-        let button = tool_button(
-            inline_icon(icon, TOOL_ICON),
-            label.into(),
-            Look::from_flags(active, false),
-            Some(on_open(Point::ORIGIN)),
-        );
-        let button = anchored(button, on_open);
-        let button = if self.tools.iter().all(|tool| tool.inert) {
-            crate::inert(button)
-        } else {
-            button
-        };
-        captioned_group(self.caption.clone(), button)
-    }
-
-    /// The group's tools as dropdown entries sending `wrap` of their message, a tool's variants as its submenu.
-    pub fn menu_items(&self, wrap: impl Fn(Message) -> Message) -> Vec<MenuItem<Message>> {
-        self.tools
-            .iter()
-            .map(|tool| {
-                let on_press = tool
-                    .on_press
-                    .clone()
-                    .filter(|_| tool.variants.is_empty())
-                    .map(&wrap);
-                menu_item(tool.label.clone(), on_press).submenu(
-                    tool.variants
-                        .iter()
-                        .map(|item| item.clone().map(&wrap))
-                        .collect(),
-                )
-            })
-            .collect()
-    }
 }
 
 /// Lays out `groups` in a row whose groups scroll their tools sideways
@@ -456,39 +397,4 @@ pub fn tool_strip<'a, Message: Clone + 'a>(
         .width(width)
         .height(TOOL_STRIP_HEIGHT)
         .into()
-}
-
-/// Lays out `groups` in a row that collapses them into dropdowns until it fits.
-///
-/// Groups with the most tools collapse first, pinned ones never, and a row
-/// that still does not fit scrolls sideways. `on_open` receives the dropdown
-/// and where it opens.
-pub fn toolbar_band<'a, Message: Clone + 'a>(
-    groups: &[ToolGroup<Message>],
-    on_open: impl Fn(Dropdown, Point) -> Message + Clone + 'a,
-) -> Element<'a, Message> {
-    let mut by_size: Vec<usize> = (0..groups.len()).filter(|&i| !groups[i].pinned).collect();
-    by_size.sort_by_key(|&i| std::cmp::Reverse(groups[i].tools.len()));
-    let stage = |collapsed: &[usize]| -> Element<'a, Message> {
-        let cells = groups.iter().enumerate().map(|(index, group)| {
-            let on_open = on_open.clone();
-            if collapsed.contains(&index) {
-                group.collapsed(move |at| on_open(Dropdown::Group(index), at))
-            } else {
-                group.expanded(move |tool, at| {
-                    on_open(Dropdown::Variants { group: index, tool }, at)
-                })
-            }
-        });
-        row(cells).spacing(10).into()
-    };
-    let mut band = scrollable(stage(&by_size))
-        .direction(scrollable::Direction::Horizontal(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
-        .into();
-    for count in (0..by_size.len()).rev() {
-        band = overflow(stage(&by_size[..count]), band);
-    }
-    band
 }
