@@ -13,6 +13,7 @@ use modeling_module::expression::{Expression, ExpressionError, Parameter, Units}
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
 use nalgebra::Vector3;
+use uuid::Uuid;
 
 /// A number field of the open dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -625,16 +626,51 @@ impl AssemblyWorkspace {
             })
     }
 
-    /// The number of the open dialog that typing goes to: the one Tab moved to, else the first.
+    /// The number of the open dialog that typing goes to: the one entered or Tabbed to last, else
+    /// the first, none while a part parameter field takes typing.
     pub(crate) fn typing_target(&self, cx: &ViewCx<'_>) -> Option<Number> {
+        if self.override_target(cx).is_some() {
+            return None;
+        }
         let numbers = self.live_numbers(cx);
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to its first.
+    /// The part parameter field of the open Insert or Parameters dialog that typing goes to.
+    pub(crate) fn override_target(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
+        self.override_target
+            .filter(|id| Self::override_ids(cx).contains(id))
+    }
+
+    /// The parameters of the drafted instance's part, in the order its dialog shows their fields.
+    fn override_ids(cx: &ViewCx<'_>) -> Vec<Uuid> {
+        Self::draft_instance(cx)
+            .and_then(|instance| Self::placed_part(cx, instance.source))
+            .map_or_default(|part| part.parameters().iter().map(|p| p.id).collect())
+    }
+
+    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to
+    /// its first, from a part parameter field to the next one, after the last to the first number.
     pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
+        if let Some(current) = self.override_target(cx) {
+            let ids = Self::override_ids(cx);
+            let next = ids
+                .iter()
+                .position(|id| *id == current)
+                .and_then(|i| ids.get(i + 1));
+            self.override_target = next.copied();
+            if next.is_none() {
+                self.number_target = None;
+            }
+            if self.focused_override.take().is_some() {
+                return iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
+            }
+            return iced::Task::none();
+        }
         let numbers = self.live_numbers(cx);
         if numbers.is_empty() {
             return iced::Task::none();
@@ -655,6 +691,18 @@ impl AssemblyWorkspace {
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
+        if let Some(id) = self.override_target(&cx.read()) {
+            let text = match self.typed_overrides.get(&id) {
+                Some(typed) if self.focused_override == Some(id) => format!("{typed}{text}"),
+                _ => text,
+            };
+            self.focused_override = Some(id);
+            self.type_override(cx, id, text);
+            cx.request(workspace::Request::ShowDialogInputs);
+            let id = crate::overrides::override_field_id(id);
+            return icara::system_keyboard::focus(id.clone())
+                .chain(iced::widget::operation::move_cursor_to_end(id));
+        }
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };

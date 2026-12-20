@@ -59,8 +59,12 @@ pub struct AssemblyWorkspace {
     joint_dialog: assembly_module::tool::joint::JointDialog,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
-    /// The number of the open dialog Tab moved typing to.
+    /// The number of the open dialog typing goes to, the one entered or Tabbed to last.
     number_target: Option<dialogs::Number>,
+    /// The part parameter field typing goes to in place of a number, the one entered last.
+    override_target: Option<Uuid>,
+    /// The part parameter field that has the focus, or takes it for a key typed into it.
+    focused_override: Option<Uuid>,
     /// The number whose dialog field has the focus, or takes it for a key typed into it.
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
@@ -125,6 +129,8 @@ impl AssemblyWorkspace {
             typed_from: None,
             offset_box: None,
             number_target: None,
+            override_target: None,
+            focused_override: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,

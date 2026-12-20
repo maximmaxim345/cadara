@@ -261,9 +261,12 @@ impl AssemblyWorkspace {
             };
             let field =
                 icara::value_field(&parameter.name, shown, unit.map_or("", |u| units.suffix(u)))
+                    .id(override_field_id(id))
                     .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
-                    .on_focus(Message::Draft(DraftMessage::OverrideFocused))
+                    .on_focus(Message::Draft(DraftMessage::OverrideFocused(id)))
+                    .on_blur(Message::Draft(DraftMessage::OverrideBlurred(id)))
                     .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
+                    .ready(self.focused_override.is_none() && self.override_target == Some(id))
                     .error(error)
                     .note(note);
             let reset = is_set.then(|| {
@@ -282,6 +285,11 @@ impl AssemblyWorkspace {
         }
         Some(fields.into())
     }
+}
+
+/// The widget id of the field of part parameter `id`.
+pub fn override_field_id(id: Uuid) -> iced::widget::Id {
+    iced::widget::Id::from(format!("assembly-override-{id}"))
 }
 
 /// The parameters of `part` with `overrides` in place of their own expressions.

@@ -384,6 +384,8 @@ impl AssemblyWorkspace {
     pub(crate) fn close_dialog_state(&mut self, cx: &Cx<'_>) {
         self.numbers.clear();
         self.number_target = None;
+        self.override_target = None;
+        self.focused_override = None;
         self.focused_number = None;
         self.typed_number = None;
         self.offset_box = None;

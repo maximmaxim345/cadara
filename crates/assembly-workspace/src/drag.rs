@@ -2,7 +2,7 @@
 
 use crate::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number, UNITS};
 use crate::overlay::OFFSET_FROM_PX;
-use crate::{AssemblyWorkspace, Cx, ViewCx};
+use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, Limits};
@@ -163,10 +163,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step.
-    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) {
+    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step,
+    /// moving typing to the Offset, also away from a number field that kept the focus.
+    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let Some(joint) = Self::draft_joint(&cx.read()).map(|j| j.id) else {
-            return;
+            return iced::Task::none();
         };
         let Some(drag) = cx
             .viewport
@@ -184,14 +185,23 @@ impl AssemblyWorkspace {
             })
             .flatten()
         else {
-            return;
+            return iced::Task::none();
         };
         let edits = Self::drag_edits(&cx.read(), &drag);
         if Self::session(&cx.read()).drag.is_some() {
             Self::commit_session(cx, SessionChange::Drag(None));
         }
         self.numbers.remove(&Number::Offset);
+        self.number_target = Some(Number::Offset);
+        self.override_target = None;
+        self.typed_number = None;
         self.edit_draft(cx, None, edits);
+        if self.focused_number.take().is_some() {
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
+        iced::Task::none()
     }
 
     /// Drops the live part drag, like Esc, once its part no longer moves the way the drag started.
