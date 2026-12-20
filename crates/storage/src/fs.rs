@@ -23,6 +23,7 @@ pub use browser::{swap_tab, OtherTab};
 pub use disk::{
     busy, create_dir, create_dir_all, exists, list, poll_writes, read, remove_dir_all, remove_file,
     rename, request_blob, take_blobs, take_changed, write_atomic, write_blob, write_guarded,
+    DiskStore,
 };
 pub use memory::{Change, MemoryFs, Node};
 
@@ -133,7 +134,10 @@ pub trait Store: Send + Sync {
     fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)>;
 
     /// Reads the blob at `path`.
-    fn read_blob(&self, path: &Path) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>>;
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + 'a>>;
 
     /// Writes failed writes again when due, then reports new failures or a recovery.
     fn poll_writes(&self) -> Option<Result<(), String>> {

@@ -265,3 +265,82 @@ pub fn write_guarded(
 pub fn take_changed() -> Vec<Changed> {
     CHANGED.take()
 }
+
+/// The files of the projects root on the file system. Every write finishes before it returns.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DiskStore;
+
+impl super::Store for DiskStore {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_atomic(path, bytes)
+    }
+
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError> {
+        write_guarded(path, bytes, base, backup)
+    }
+
+    fn take_changed(&self) -> Vec<Changed> {
+        take_changed()
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        exists(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list(dir)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        create_dir(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        create_dir_all(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        remove_file(path)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        remove_dir_all(path)
+    }
+
+    fn discard_dir(&self, path: &Path) -> io::Result<()> {
+        discard_dir(path)
+    }
+
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_blob(path, bytes)
+    }
+
+    fn request_blob(&self, path: &Path) {
+        request_blob(path);
+    }
+
+    fn take_blobs(&self) -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+        take_blobs()
+    }
+
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + 'a>> {
+        Box::pin(std::future::ready(std::fs::read(path)))
+    }
+}
