@@ -1,8 +1,8 @@
 //! The baseline projects of `crates/cadara/tests/data/baselines` replay to the
-//! saved data recorded natively, on every platform and on the web. Replaying
-//! runs the sketch solver for some changes (`settle_plain_expressions`) and
-//! recomputes pattern copies, both with the platform's math, so every `f64`
-//! compares within [`TOLERANCE`] and everything else exactly.
+//! saved data recorded natively, bit for bit on every platform and on the web.
+//! Replaying runs the sketch solver for some changes (`settle_plain_expressions`)
+//! and recomputes pattern copies, both with `sketch_solver::math`, which gives
+//! the same bits everywhere (`docs/specs/saved-format.md` section 13).
 //!
 //! Each baseline has its record `data/replay/<name>.json`: per data, every
 //! field of its persistent data, every item of a list field on its own, and
@@ -11,10 +11,6 @@
 //! (`CADARA_RECORD=1 cargo nextest run -p replay-check --test replay`) writes
 //! them and then fails, so a recording run never passes. A new baseline needs
 //! its record file to exist before it compiles, `{}` will do.
-//!
-//! `CADARA_EXACT_REPLAY=1` compares the numbers bit for bit instead, which
-//! holds only on the machine that recorded them, since the math library
-//! comes with the operating system.
 
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
@@ -23,9 +19,6 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
 use wasm_bindgen_test::wasm_bindgen_test;
-
-/// Relative to the number and absolute below 1, like `crates/cadara/tests/baselines.rs`, since replay math differs by platform.
-const TOLERANCE: f64 = 1e-6;
 
 /// The replayed data as recorded, and the path of every number it holds by record path.
 struct Replay {
@@ -169,24 +162,8 @@ fn replay(archive: &[u8]) -> Replay {
     replay
 }
 
-/// Whether `a` and `b` agree, within [`TOLERANCE`] or bit for bit when `exact`.
-fn close(a: f64, b: f64, exact: bool) -> bool {
-    if exact {
-        a.to_bits() == b.to_bits()
-    } else {
-        (a - b).abs() <= TOLERANCE * a.abs().max(b.abs()).max(1.0)
-    }
-}
-
 /// Where `now` differs from `recorded`, numbers named by their path in the replayed data.
-fn differences(
-    at: &str,
-    recorded: &Value,
-    now: &Value,
-    replay: &Replay,
-    exact: bool,
-    out: &mut Vec<String>,
-) {
+fn differences(at: &str, recorded: &Value, now: &Value, replay: &Replay, out: &mut Vec<String>) {
     match (recorded, now) {
         (Value::Object(a), Value::Object(b)) if b.contains_key("numbers") => {
             if a.get("shape") != b.get("shape") {
@@ -203,7 +180,7 @@ fn differences(
             };
             let paths = &replay.paths[at];
             for (index, (a, b)) in numbers(a).into_iter().zip(numbers(b)).enumerate() {
-                if !close(a, b, exact) {
+                if a.to_bits() != b.to_bits() {
                     let diff = b - a;
                     out.push(format!(
                         "{at}{}: recorded {a:?}, now {b:?}, off by {diff:e}",
@@ -224,14 +201,13 @@ fn differences(
                     a.get(key).unwrap_or(&Value::Null),
                     b.get(key).unwrap_or(&Value::Null),
                     replay,
-                    exact,
                     out,
                 );
             }
         }
         (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
             for (index, (a, b)) in a.iter().zip(b).enumerate() {
-                differences(&format!("{at}[{index}]"), a, b, replay, exact, out);
+                differences(&format!("{at}[{index}]"), a, b, replay, out);
             }
         }
         (a, b) if a != b => out.push(format!("{at}: recorded {a}, now {b}")),
@@ -241,10 +217,6 @@ fn differences(
 
 fn check(name: &str, archive: &[u8], recorded: &str) {
     let now = replay(archive);
-    #[cfg(target_arch = "wasm32")]
-    let exact = false;
-    #[cfg(not(target_arch = "wasm32"))]
-    let exact = std::env::var_os("CADARA_EXACT_REPLAY").is_some_and(|v| v == "1");
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var_os("CADARA_RECORD").is_some_and(|v| v == "1") {
         let path = format!(
@@ -257,7 +229,7 @@ fn check(name: &str, archive: &[u8], recorded: &str) {
     }
     let recorded: Value = serde_json::from_str(recorded).expect("the record is JSON");
     let mut out = Vec::new();
-    differences("", &recorded, &now.record, &now, exact, &mut out);
+    differences("", &recorded, &now.record, &now, &mut out);
     assert!(
         out.is_empty(),
         "{name} replays differently, {} differences:\n{}",
