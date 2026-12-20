@@ -283,7 +283,8 @@ impl AssemblyWorkspace {
                     .align_y(iced::Alignment::Center),
             );
         }
-        Some(fields.into())
+        // A field's error line that leaves keeps its place, so the footer stays under the pointer.
+        Some(icara::held_height_top(fields, instance.id.as_u64_pair().0))
     }
 }
 
