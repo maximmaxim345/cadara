@@ -1608,10 +1608,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
     a feature belongs to one of them: inline parts (`explorer.rs`,
-    `thumbnails.rs`), export, the title, dropping a part into
-    an assembly (`place_drop.rs`), `analysis/section.rs` (`UserSections`)
-    and the debug driver's pointer events, sent to every tab as Part
-    messages (`workspaces::event`). `KindWorkspace` lives in
+    `thumbnails.rs`), the title, dropping a part into an assembly
+    (`place_drop.rs`) and the debug driver's pointer events, sent to every
+    tab as Part messages (`workspaces::event`). So do five files of
+    `workspace-kit`, which names both modules: `export.rs`, `documents.rs`,
+    `analysis.rs`, `analysis/interference.rs` and `analysis/section.rs`
+    (`UserSections`). `KindWorkspace` lives in
     `workspace-kit` beside `LibraryState` and `PreviewGuards`, which its
     `shared` takes, while the files of the projects folder are in `storage`.
     And the project on screen lives in `App` fields, with
@@ -1895,9 +1897,9 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   `read_written` carry it to the page from the web worker.
 - Its `Kind` in `workspaces::kinds` (section 7.4), which puts it into the
   New menus and the empty state of the Projects page and the recovery file.
-- Shell files that name a kind for a feature of its own (debt 11), when
-  the new kind takes part: `export.rs`, `place_drop.rs` and
-  `analysis/section.rs` of `workspace-kit` (`UserSections`).
+- Files that name a kind for a feature of its own (debt 11), when the new
+  kind takes part: the shell's `place_drop.rs`, and `export.rs` and
+  `analysis/section.rs` (`UserSections`) of `workspace-kit`.
 
 **Tests.**
 
