@@ -893,3 +893,96 @@ async fn read_stored(path: &Path) -> io::Result<Vec<u8>> {
         _ => Err(io::ErrorKind::NotFound.into()),
     }
 }
+
+/// The files of the projects root in the browser's `IndexedDB`, read through a mirror in memory
+/// that [`load`] fills. Writes land later and report through [`poll_writes`] and
+/// [`take_changed`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BrowserStore;
+
+impl super::Store for BrowserStore {
+    fn load(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>> {
+        Box::pin(load())
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_atomic(path, bytes)
+    }
+
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError> {
+        write_guarded(path, bytes, base, backup)
+    }
+
+    fn take_changed(&self) -> Vec<Changed> {
+        take_changed()
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        exists(path)
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list(dir)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        create_dir(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        create_dir_all(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        rename(from, to)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        remove_file(path)
+    }
+
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        remove_dir_all(path)
+    }
+
+    fn discard_dir(&self, path: &Path) -> io::Result<()> {
+        remove_dir_all(path)
+    }
+
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        write_blob(path, bytes)
+    }
+
+    fn request_blob(&self, path: &Path) {
+        request_blob(path);
+    }
+
+    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+        take_blobs()
+    }
+
+    fn read_blob<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + 'a>> {
+        Box::pin(read_blob(path))
+    }
+
+    fn poll_writes(&self) -> Option<Result<(), String>> {
+        poll_writes()
+    }
+
+    fn busy(&self) -> bool {
+        busy()
+    }
+}

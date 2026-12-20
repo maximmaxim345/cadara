@@ -14,7 +14,7 @@ mod memory;
 pub use browser::{
     busy, create_dir, create_dir_all, exists, list, load, poll_writes, read, read_blob,
     remove_dir_all, remove_file, rename, request_blob, take_blobs, take_changed, write_atomic,
-    write_blob, write_guarded,
+    write_blob, write_guarded, BrowserStore,
 };
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
