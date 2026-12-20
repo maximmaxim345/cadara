@@ -166,6 +166,8 @@ pub struct HomeState {
     pub project_drag: Option<ProjectDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
+    /// The notice at the bottom of the page until the time it goes.
+    pub notice: Option<(String, iced::time::Instant)>,
 }
 
 /// Interactions of the Projects tab.
@@ -1043,6 +1045,8 @@ impl App {
         }
         if let Some(banner) = self.file_error_banner(None, 16.0) {
             layers = layers.push(self.in_safe_area(banner));
+        } else if let Some(notice) = self.page_notice() {
+            layers = layers.push(self.in_safe_area(notice));
         }
         if let Some(list) = self.switcher_list(
             workspace_kit::view_frame::FLOAT_MARGIN,
@@ -1083,6 +1087,7 @@ impl App {
                         self.home.drag.as_ref().is_some_and(|d| d.touch)
                             || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
                     ))
+                    .id(crate::duplicate::PAGE_SCROLL_ID)
                     .height(iced::Length::Fill),
                 ),
         )
@@ -1683,6 +1688,7 @@ impl App {
                 vec![
                     menu_item("Open", explorer(E::Activate(item.clone()))).shortcut("Enter"),
                     menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
+                    menu_item("Duplicate", explorer(E::Duplicate(*document))),
                     menu_item("Move to", None).submenu(targets),
                     menu_item("Delete", explorer(E::AskDelete(item.clone()))).shortcut("Del"),
                 ]

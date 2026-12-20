@@ -31,6 +31,8 @@ pub struct Tab {
     pub notice: Option<String>,
     /// The earlier state the tab shows in History, `None` in the present.
     pub history: Option<Box<crate::history_mode::HistoryMode>>,
+    /// Duplicate of the title menu opened it.
+    pub duplicated: bool,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -110,6 +112,7 @@ impl Tab {
             menu: None,
             notice: None,
             history: None,
+            duplicated: false,
         })
     }
 }

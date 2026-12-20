@@ -36,6 +36,8 @@ pub enum ExplorerMessage {
     OpenFolder(DocPath),
     StartRename(Item),
     MoveTo(project::DocumentId, FolderPath),
+    /// Copies a document beside it and selects the copy.
+    Duplicate(project::DocumentId),
     /// Moves an inline part into a Part document of its own.
     OwnDocument(project::DataId),
     AskDelete(Item),
@@ -329,6 +331,7 @@ impl App {
                 return self.start_draft(Draft::Rename { item, name });
             }
             E::MoveTo(document, folder) => self.move_document(&path, document, folder),
+            E::Duplicate(document) => return self.duplicate(&path, document, false),
             E::AskDelete(item) => self.home.confirm_delete = Some(item),
             E::CancelDelete => self.home.confirm_delete = None,
             E::ConfirmDelete => {
@@ -1291,6 +1294,13 @@ impl Tree<'_> {
             .open_document(id)
             .and_then(|d| d.path().map(DocPath::parent))
             .unwrap_or(FolderPath::Root);
+        let row = if self.app.home.selected.as_ref() == Some(&item) {
+            iced::widget::container(row)
+                .id(crate::duplicate::SELECTED_ROW_ID)
+                .into()
+        } else {
+            row
+        };
         drop_area(row, item, folder)
     }
 }

@@ -57,6 +57,16 @@ impl Thumbnails {
         &self.handles
     }
 
+    /// Shows `handle` for `data` until a render of its own lands.
+    pub fn show_until_rendered(
+        &mut self,
+        data: project::DataId,
+        handle: iced::widget::image::Handle,
+    ) {
+        self.looked_up.insert(data);
+        self.handles.insert(data, handle);
+    }
+
     fn submit(&mut self, job: Job) {
         match &self.queue {
             Some(Queue(queue)) => {

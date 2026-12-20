@@ -491,6 +491,7 @@ impl App {
                 for line in self.debug_history_dump() {
                     log::error!("{line}");
                 }
+                self.debug_dump_document();
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -641,7 +642,7 @@ impl App {
     }
 
     /// Imports the STEP `file` into the project and folder the Projects tab shows.
-    fn debug_import_step(&mut self, file: &std::path::Path) {
+    pub(crate) fn debug_import_step(&mut self, file: &std::path::Path) {
         let crate::home::HomeView::Project { path, folder } = self.home_view.clone() else {
             log::error!("debug importstep: no project is shown");
             return;
@@ -767,6 +768,63 @@ impl App {
             tab.data.uuid(),
             self.tab_name(tab)
         );
+    }
+
+    /// Logs [`App::document_dump`].
+    fn debug_dump_document(&self) {
+        if let Some(line) = self.document_dump() {
+            log::error!("{line}");
+        }
+    }
+
+    /// The selected row of the Projects page and its folder, else the document on screen, its
+    /// folder and whether Duplicate opened its tab.
+    pub(crate) fn document_dump(&self) -> Option<String> {
+        let folder = |view: &project::ProjectView, document| {
+            view.open_document(document)
+                .and_then(|d| {
+                    d.path().map(|p| match p.parent() {
+                        project::FolderPath::Root => "/".to_string(),
+                        project::FolderPath::Path(folder) => folder.to_string(),
+                    })
+                })
+                .unwrap_or_default()
+        };
+        if self.active_tab == crate::home::ActiveTab::Projects {
+            let view = self
+                .home_view
+                .project_path()
+                .and_then(|p| self.project_view_of(p))?;
+            let selected = match &self.home.selected {
+                Some(crate::explorer::Item::Document(id)) => {
+                    view.open_document(*id).map_or_default(|d| {
+                        format!(
+                            "document {:?} {} in {:?}",
+                            d.name(),
+                            id.uuid(),
+                            folder(view, *id)
+                        )
+                    })
+                }
+                Some(crate::explorer::Item::Folder(f)) => format!("folder {:?}", f.to_string()),
+                Some(crate::explorer::Item::Part(data)) => format!("part {}", data.uuid()),
+                None => "nothing".into(),
+            };
+            return Some(format!(
+                "debug dump page: selected {selected} filter {:?}",
+                self.home.filter
+            ));
+        }
+        let tab = self.tab()?;
+        let view = self.project_view_of(&tab.path)?;
+        Some(format!(
+            "debug dump document: {:?} {} in {:?} duplicated {}",
+            view.open_document(tab.document)
+                .map_or_default(|d| d.name().into_owned()),
+            tab.document.uuid(),
+            folder(view, tab.document),
+            tab.duplicated
+        ))
     }
 
     /// Logs where a row dragged from the Projects page would land.
@@ -997,6 +1055,20 @@ impl App {
         ))
     }
 
+    /// Maps the debug commands of Duplicate, the document row menu and the filter to their
+    /// message.
+    fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
+        Some(match head {
+            "duplicate" => Message::Title(TitleMessage::Duplicate),
+            "duplicaterow" => explorer(ExplorerMessage::Duplicate(self.debug_document(arg)?)),
+            "docmenu" => Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
+                crate::explorer::Item::Document(self.debug_document(arg)?),
+            ))),
+            "filter" => Message::Home(HomeMessage::Filter(arg.replace('_', " "))),
+            _ => return None,
+        })
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
@@ -1115,9 +1187,12 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
 }
 
 impl App {
-    /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
+    /// as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) = debug_collection_message(head, arg) {
+        if let Some(message) =
+            debug_collection_message(head, arg).or_else(|| self.debug_row_message(head, arg))
+        {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
@@ -1136,7 +1211,7 @@ impl App {
     }
 
     /// The `n`-th document of the shown project by name.
-    fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
+    pub(crate) fn debug_document(&self, n: &str) -> Option<project::DocumentId> {
         let path = self.home_view.project_path()?;
         let mut docs: Vec<(String, project::DocumentId)> = self
             .project_view_of(path)?
