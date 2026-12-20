@@ -4,8 +4,11 @@
 //! system's math library, which differs between macOS, Linux, Windows and the
 //! web in the last bits. Replaying a saved sketch change runs the solver and
 //! the transforms placing pattern copies, so they take these from `libm`,
-//! the same Rust code everywhere. Operations IEEE 754 rounds exactly (`+`,
-//! `*`, `sqrt`, `%`) need no wrapper.
+//! the same Rust code everywhere, pinned to one version since an update
+//! changes how old changes replay. Operations IEEE 754 rounds exactly (`+`,
+//! `*`, `/`, `sqrt`, `%`) need no wrapper. `f64::mul_add` stays off these
+//! paths: on `x86_64` without the FMA feature it calls the platform's `fma`
+//! (glibc, UCRT), so its bits rest on that being correctly rounded.
 
 /// The four quadrant arctangent of `y / x`.
 #[must_use]
