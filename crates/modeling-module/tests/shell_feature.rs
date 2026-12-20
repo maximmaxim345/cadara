@@ -660,3 +660,201 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
     assert_eq!(errors(true), [WalkError::Shell(ShellError::Kernel)]);
     assert_eq!(errors(false), []);
 }
+
+/// A cylinder of radius 20 and height 30 on the XY plane, its top opened by a shell `thickness` thick inward.
+fn shelled_cylinder(thickness: f64) -> (f64, BuiltModel) {
+    let mut sketch = half_disc();
+    sketch.points.truncate(1);
+    sketch.entities = vec![(
+        Uuid::from_u128(20),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(10),
+            radius: 20.0,
+        },
+    )];
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    add(
+        &mut pd,
+        EXTRUDE,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(SKETCH),
+            extent: ExtrudeExtent::Blind { depth: 30.0 },
+            picked_mode: Some(ExtrudeMode::Add),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        }),
+    );
+    let solid = pd.build().shape.volume();
+    let face = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -thickness,
+            faces: vec![face],
+        }),
+    );
+    (solid, pd.build())
+}
+
+#[test]
+fn shell_walls_thicker_than_a_round_body_are_too_thick() {
+    for wall in [20.5, 22.0, 25.0] {
+        let (solid, built) = shelled_cylinder(wall);
+        let errors: Vec<WalkError> = built.errors.into_iter().map(|e| e.error).collect();
+        assert_eq!(errors, [WalkError::Shell(ShellError::TooThick)], "{wall}");
+        assert!((built.shape.volume() - solid).abs() < 1e-6, "{wall}");
+    }
+}
+
+#[test]
+fn shell_walls_just_below_the_radius_of_a_round_body_build() {
+    for wall in [1.0, 10.0, 19.0, 19.9] {
+        let (solid, built) = shelled_cylinder(wall);
+        assert!(built.errors.is_empty(), "{wall}: {:?}", built.errors);
+        let r = 20.0 - wall;
+        let hollow = std::f64::consts::PI * r * r * (30.0 - wall);
+        let volume = built.shape.volume();
+        assert!(
+            (volume - (solid - hollow)).abs() < 1e-6 * solid,
+            "{wall}: {volume} against {}",
+            solid - hollow
+        );
+    }
+}
+
+/// A rectangle from `(-w/2, -h/2)` to `(w/2, h/2)` whose corners are arcs of radius `r`.
+fn rounded_rectangle(w: f64, h: f64, r: f64) -> Sketch {
+    let (x, y) = (w / 2.0, h / 2.0);
+    let point = |id: u128, px: f64, py: f64| {
+        (
+            Uuid::from_u128(id),
+            SketchPoint {
+                pos: Point2D::new(px, py),
+                fixed: false,
+            },
+        )
+    };
+    let corners = [
+        (x - r, y - r),
+        (-x + r, y - r),
+        (-x + r, -y + r),
+        (x - r, -y + r),
+    ];
+    let ends = [
+        [(x, y - r), (x - r, y)],
+        [(-x + r, y), (-x, y - r)],
+        [(-x, -y + r), (-x + r, -y)],
+        [(x - r, -y), (x, -y + r)],
+    ];
+    let mut points = Vec::new();
+    let mut entities = Vec::new();
+    for (i, (center, [start, end])) in corners.iter().zip(ends).enumerate() {
+        let base = 10 * i as u128;
+        points.push(point(base + 1, center.0, center.1));
+        points.push(point(base + 2, start.0, start.1));
+        points.push(point(base + 3, end.0, end.1));
+        entities.push((
+            Uuid::from_u128(base + 4),
+            SketchEntity::Arc {
+                center: Uuid::from_u128(base + 1),
+                start: Uuid::from_u128(base + 2),
+                end: Uuid::from_u128(base + 3),
+            },
+        ));
+        let next = 10 * ((i as u128 + 1) % 4);
+        entities.push((
+            Uuid::from_u128(base + 5),
+            SketchEntity::Line {
+                start: Uuid::from_u128(base + 3),
+                end: Uuid::from_u128(next + 2),
+            },
+        ));
+    }
+    Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points,
+        entities,
+        ..rect_sketch(SketchPlane::World(Plane::XY), 0, (0.0, 0.0), (1.0, 1.0))
+    }
+}
+
+#[test]
+fn shell_walls_inside_and_outside_rounded_corners_build() {
+    for wall in [1.0, 1.9, -3.0] {
+        let built = shelled_top(rounded_rectangle(40.0, 30.0, 2.0), wall);
+        assert!(built.errors.is_empty(), "{wall}: {:?}", built.errors);
+        assert_eq!(
+            built.shape.faces().count(),
+            if wall > 0.0 { 19 } else { 27 }
+        );
+    }
+}
+
+/// A plate 120 x 60 x 10 with 30 holes of radius 3 through it, its top opened by a shell 1 thick.
+fn shelled_plate_with_holes() -> (f64, BuiltModel) {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    add(
+        &mut pd,
+        SKETCH,
+        ModelingOperation::Sketch(rect_sketch(xy.clone(), 0, (0.0, 0.0), (120.0, 60.0))),
+    );
+    let extrude = |sketch: u128, depth: f64, mode: ExtrudeMode| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(sketch),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(mode),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        })
+    };
+    add(&mut pd, EXTRUDE, extrude(SKETCH, 10.0, ExtrudeMode::Add));
+    let mut holes = Sketch {
+        plane: xy,
+        ..Sketch::default()
+    };
+    for i in 0..30u128 {
+        let (column, row) = ((i % 6) as f64, (i / 6) as f64);
+        holes.points.push((
+            Uuid::from_u128(1000 + i),
+            SketchPoint {
+                pos: Point2D::new(10.0 + 20.0 * column, 6.0 + 12.0 * row),
+                fixed: false,
+            },
+        ));
+        holes.entities.push((
+            Uuid::from_u128(2000 + i),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1000 + i),
+                radius: 3.0,
+            },
+        ));
+    }
+    add(&mut pd, 600, ModelingOperation::Sketch(holes));
+    add(&mut pd, 601, extrude(600, 10.0, ExtrudeMode::Subtract));
+    let solid = pd.build().shape.volume();
+    let face = top_cap_ref(&pd.build());
+    add(
+        &mut pd,
+        SHELL,
+        ModelingOperation::Shell(Shell {
+            thickness: -1.0,
+            faces: vec![face],
+        }),
+    );
+    (solid, pd.build())
+}
+
+#[test]
+fn shell_hollows_a_plate_with_holes() {
+    let (solid, built) = shelled_plate_with_holes();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume = built.shape.volume();
+    assert!(volume > 0.0 && volume < solid / 2.0, "{volume} of {solid}");
+}
