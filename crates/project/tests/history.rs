@@ -364,7 +364,6 @@ fn interleaved_sessions_keep_their_users_and_their_own_undo() {
     edit(&mut b, &reg, &[(part, Edit::Set(2))]);
     a.merge_remote(&b, &reg).unwrap();
     edit(&mut a, &reg, &[(part, Edit::Set(3))]);
-    b.merge_remote(&a, &reg).unwrap();
     b.undo_in(part);
     a.merge_remote(&b, &reg).unwrap();
     let history = a.history(&reg).unwrap();
@@ -1022,6 +1021,13 @@ fn an_undo_and_redo_of_a_merge_count_like_the_merge() {
 }
 
 #[test]
+/// Today `merge_remote` ends B's session, so B has nothing to undo after the union and the
+/// side's Undo of its brought edit can't happen. Plan step 21 resumes a session across a
+/// union; then B's Undo lands after main's merge and this test asserts again what it did
+/// before: in `a.history`, "Set to 1" < the merge into main < "Undo set to 1" < "Set to 2",
+/// and `marks_via(data[0])` is `[(1, Direct, None), (set, Direct, Some(merge)),
+/// (merge, Direct, None), (undo, Direct, None), (later, Direct, None)]`, since the side's Undo
+/// takes the merged edit out of main where it lands.
 fn an_undo_on_another_branch_of_a_brought_edit_counts_where_it_lands() {
     let reg = registry();
     let (mut a, data) = documents(&reg, &["Part"]);
@@ -1034,28 +1040,29 @@ fn an_undo_on_another_branch_of_a_brought_edit_counts_where_it_lands() {
     a.merge_remote(&b, &reg).unwrap();
     a.merge_branch(side, main);
     b.merge_remote(&a, &reg).unwrap();
+    assert!(!b.can_undo_in(data[0]), "the union ended B's session");
     b.undo_in(data[0]);
     a.merge_remote(&b, &reg).unwrap();
     edit(&mut a, &reg, &[(data[0], Edit::Set(2))]);
     let history = a.history(&reg).unwrap();
-    let at = |label: &str| labels(&history).iter().position(|l| *l == label).unwrap();
-    let (set, undo, later) = (at("Set to 1"), at("Undo set to 1"), at("Set to 2"));
+    let at = |label: &str| labels(&history).iter().position(|l| *l == label);
+    assert_eq!(at("Undo set to 1"), None, "B's Undo did nothing");
+    let (set, later) = (at("Set to 1").unwrap(), at("Set to 2").unwrap());
     let merge = history
         .entries()
         .iter()
         .position(|e| matches!(e.kind, EntryKind::Merge { into, .. } if into == main))
         .unwrap();
-    assert!(set < merge && merge < undo && undo < later);
+    assert!(set < merge && merge < later);
     assert_eq!(
         marks_via(&history, data[0]),
         [
             (1, Relation::Direct, None),
             (set, Relation::Direct, Some(merge)),
             (merge, Relation::Direct, None),
-            (undo, Relation::Direct, None),
             (later, Relation::Direct, None),
         ],
-        "the side's Undo takes the merged edit out of main where it lands"
+        "the merged edit stays in main"
     );
 }
 
@@ -1244,6 +1251,11 @@ fn user_state_and_sessions_are_not_marks() {
 }
 
 #[test]
+/// Today `merge_remote` ends B's session, so B has nothing to undo after the union. Plan step
+/// 21 resumes a session across a union; then this test asserts again what it did before: in
+/// `a.history`, "Undo merge" comes before "Undo set to 1", and no mark of `data[0]` sits on
+/// "Undo set to 1", since main took the merge back before the side's Undo, which changes only
+/// the side.
 fn an_undo_on_another_branch_after_main_undid_the_merge_is_not_a_mark() {
     let reg = registry();
     let (mut a, data) = documents(&reg, &["Part"]);
@@ -1257,25 +1269,26 @@ fn an_undo_on_another_branch_after_main_undid_the_merge_is_not_a_mark() {
     a.merge_branch(side, main);
     a.undo();
     b.merge_remote(&a, &reg).unwrap();
+    assert!(!b.can_undo_in(data[0]), "the union ended B's session");
     b.undo_in(data[0]);
     a.merge_remote(&b, &reg).unwrap();
     let history = a.history(&reg).unwrap();
-    let undo = labels(&history)
-        .iter()
-        .position(|l| *l == "Undo set to 1")
-        .unwrap();
-    let undo_merge = labels(&history)
-        .iter()
-        .position(|l| *l == "Undo merge")
-        .unwrap();
-    assert!(undo_merge < undo);
+    let at = |label: &str| labels(&history).iter().position(|l| *l == label);
+    assert_eq!(at("Undo set to 1"), None, "B's Undo did nothing");
+    let undo_merge = at("Undo merge").unwrap();
     assert!(
-        marks(&history, data[0]).iter().all(|(p, _)| *p != undo),
-        "main took the merge back before the side's Undo, which changes only the side"
+        marks(&history, data[0])
+            .iter()
+            .all(|(p, _)| *p <= undo_merge),
+        "nothing after main took the merge back marks the part"
     );
 }
 
 #[test]
+/// Today `merge_remote` ends B's session, so B has nothing to redo after the union. Plan step
+/// 21 resumes a session across a union; then this test asserts again what it did before:
+/// `marks(data[0])` is `[(1, Direct), (merge, Other), (redo, Direct)]` with `redo` the
+/// position of "Redo set to 1", since the side's Redo brings the edit to main at once.
 fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
     let reg = registry();
     let (mut a, data) = documents(&reg, &["Part"]);
@@ -1289,10 +1302,12 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
     a.merge_remote(&b, &reg).unwrap();
     a.merge_branch(side, main);
     b.merge_remote(&a, &reg).unwrap();
+    assert!(!b.can_redo_in(data[0]), "the union ended B's session");
     b.redo_in(data[0]);
     a.merge_remote(&b, &reg).unwrap();
     let history = a.history(&reg).unwrap();
-    let at = |label: &str| labels(&history).iter().position(|l| *l == label).unwrap();
+    let at = |label: &str| labels(&history).iter().position(|l| *l == label);
+    assert_eq!(at("Redo set to 1"), None, "B's Redo did nothing");
     let merge = history
         .entries()
         .iter()
@@ -1304,11 +1319,7 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
     );
     assert_eq!(
         marks(&history, data[0]),
-        [
-            (1, Relation::Direct),
-            (merge, Relation::Other),
-            (at("Redo set to 1"), Relation::Direct),
-        ],
-        "the side's Redo brings the edit to main at once"
+        [(1, Relation::Direct), (merge, Relation::Other)],
+        "the edit stays undone on the side and out of main"
     );
 }

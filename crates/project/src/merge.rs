@@ -15,7 +15,8 @@ pub enum MergeError {
 impl Project {
     /// Merge another replica's log into this one. The two `Project`s must
     /// have the same `uuid`. Idempotent: merging an already-merged log is a
-    /// no-op.
+    /// no-op. The next change starts a new session, since the merge may raise
+    /// the clock past the current session's last entry.
     ///
     /// # Errors
     /// Returns `MergeError::DifferentProject` if the replicas have different uuids.
@@ -52,6 +53,7 @@ impl Project {
         if let Some(m) = other.log.iter().map(|e| e.lamport).max() {
             self.lamport_clock = self.lamport_clock.max(m + 1);
         }
+        self.reset_session();
         Ok(())
     }
 }
