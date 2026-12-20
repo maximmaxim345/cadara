@@ -464,12 +464,18 @@ the file format.
   of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
   `rules.rs` reads each branch's history from what the entries name, the
   imports it routes and the entries in effect, and `review.rs` lists the
-  writes that compete (`Project::review_items`, `choose`).
+  writes that compete (`Project::review_items`, `choose`). A
+  `DuplicateDocument` replays the history of its source it took, which
+  `Apply::source` keeps by branch and history, so a copy of a copy replays
+  each source once per view.
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records. `branches.rs` is the module of
   the project wide branch list and writes forks (`create_branch`),
   `duplicate.rs` writes the copy of a document, and `hooks.rs` holds the
-  optional module hooks a review and a copy use.
+  optional module hooks a review and a copy use. Assembly registers the
+  remap of a copy (`RemapReferences` in
+  `crates/assembly-module/src/references.rs`), which points a copy's
+  placements and inline part list at its own inline parts.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -1131,7 +1137,10 @@ a tab's `Kind` and its workspace as a `Box<dyn Dispatch>`, which calls the
 message of another kind goes nowhere, logged in debug builds. `App` holds one shared state per
 kind (`App::shared`, by module), so tabs of a kind share it. Drafts for
 the recovery file of a data without an open tab go through
-`Kinds::has_draft`, `kept_draft` and `restore_draft`.
+`Kinds::has_draft`, `kept_draft` and `restore_draft`. A copy's user
+state goes through `Kinds::copy_user_state`, which writes the changes
+`KindWorkspace::user_changes` plans from the original's (the modules'
+`changes()`).
 
 **Part workspace** (`crates/part-workspace`).
 `PartWorkspace` is one struct implemented across most files of the crate.
@@ -1305,6 +1314,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   workspaces, reopens them and guards a draft whose preview crashed the
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
+- **Duplicate.** `duplicate.rs` copies a document from its row menu or
+  title menu: the name, `Project::duplicate_document`, the user state
+  and thumbnails of the copy, revealing its row with a widget operation
+  that scrolls the page, and `kept_copy`, which `undo_redo_project`
+  asks before the project's Undo takes back a copy that was changed or
+  has a draft (`Project::edited_in`). Spec: `docs/specs/duplicate.md`.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
