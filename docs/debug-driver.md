@@ -939,6 +939,21 @@ accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 
+`msg embedpart:<n>` is the test hook of editing in place (plan step 56)
+until `Edit in place` exists: it opens the part the n-th instance places in
+a new tab, closing a tab of that part already open, with the assembly drawn
+dimmed around it from a second plugin chain (`ViewportPipeline::set_host`).
+The part's own chain draws, picks and sketches in the part's coordinates,
+the assembly lies around it moved by the inverse of the instance's
+placement at the time of the message, without that instance. Its other
+instances of the part that override none of its parameters show the
+part's open draft built to the end, also a draft opened, changed or closed
+after the message, the others the committed part with their overrides.
+The host takes no clicks.
+`dump` adds where the tab's data is embedded (`debug dump data: <uuid>
+kind Part embedded in Assembly <uuid> at instance <id> tab Leg`). Nothing
+goes back to the assembly: closing the tab ends it.
+
 ## Reference images
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,

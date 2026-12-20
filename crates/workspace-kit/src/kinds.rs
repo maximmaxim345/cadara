@@ -509,13 +509,46 @@ impl WorkspaceState {
     #[must_use]
     pub fn viewport(&self, view: &Arc<ProjectView>) -> viewport::Viewport {
         let mut viewport = viewport::Viewport::new(Arc::clone(view));
-        for plugin in self.viewport_plugins(&Embedding::default()) {
-            viewport
-                .pipeline
+        viewport.pipeline = self.pipeline(&Embedding::default());
+        viewport
+    }
+
+    /// A viewport of `view` drawing this workspace's data in its own frame at `placement`
+    /// inside the data of `host`, which draws dimmed around it without `hosting.instance`.
+    ///
+    /// # Panics
+    /// Panics when a pipeline refuses a workspace's plugins.
+    #[cfg(debug_driver)]
+    #[must_use]
+    pub fn embedded_viewport(
+        &self,
+        view: &Arc<ProjectView>,
+        host: &Self,
+        hosting: workspace::Hosting,
+        placement: nalgebra::Isometry3<f64>,
+    ) -> viewport::Viewport {
+        let mut viewport = viewport::Viewport::new(Arc::clone(view));
+        viewport.pipeline = self.pipeline(&Embedding {
+            placement,
+            ..Embedding::default()
+        });
+        viewport.pipeline.set_host(Some(host.pipeline(&Embedding {
+            mode: workspace::DrawMode::Dimmed,
+            hosting: Some(hosting),
+            ..Embedding::default()
+        })));
+        viewport
+    }
+
+    /// A pipeline of this workspace's plugins drawing with `embedding`.
+    fn pipeline(&self, embedding: &Embedding) -> viewport::ViewportPipeline {
+        let mut pipeline = viewport::ViewportPipeline::default();
+        for plugin in self.viewport_plugins(embedding) {
+            pipeline
                 .add_dynamic_plugin(plugin)
                 .expect("a fresh pipeline accepts the plugins of one workspace");
         }
-        viewport
+        pipeline
     }
 
     #[must_use]

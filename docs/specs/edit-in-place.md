@@ -41,9 +41,11 @@ point, which is not decided yet.
   inline part's tab ("Leg (in Table)").
 - The tab already has a place for the assembly it is edited inside
   (`Tab::host`), and every viewport plugin takes an `Embedding` with a
-  placement and a draw mode, `Normal` or `Dimmed`. Nothing sets them yet.
+  placement and a draw mode, `Normal` or `Dimmed`. Only the debug
+  driver's `embedpart` sets them, the test hook of editing in place
+  (`docs/debug-driver.md`).
 - An assembly draws the committed model of its parts, never an open
-  draft of them.
+  draft of them, except behind a part `embedpart` opened.
 
 ## 1. Entering
 

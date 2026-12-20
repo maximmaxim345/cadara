@@ -2,7 +2,8 @@
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -12,6 +13,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::placement::Placement;
+use modeling_module::session_data;
 use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
@@ -236,6 +238,45 @@ impl Fixture {
         let mut cb = ChangeBuilder::from(&data);
         data.apply_session(change, &mut cb);
         self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// Opens a draft of the step `step` of `part` and types `depth` mm into its depth.
+    pub fn open_depth_draft(&mut self, part: DataId, step: Uuid, depth: f64) {
+        let item = self
+            .view()
+            .open_data_by_id::<ModelingModule>(part)
+            .unwrap()
+            .persistent
+            .steps()
+            .iter()
+            .find(|item| item.id == step)
+            .unwrap()
+            .clone();
+        self.session::<ModelingModule>(
+            part,
+            session_data::SessionChange::OpenDraft(session_data::Draft {
+                item,
+                origin: session_data::DraftOrigin::Edit { edits: vec![] },
+                preview: true,
+                history: vec![],
+                redo: vec![],
+            }),
+        );
+        self.type_depth(part, step, depth);
+    }
+
+    /// Types `depth` mm into the depth of the step `step` in the open draft of `part`, as one
+    /// undo step of the draft.
+    pub fn type_depth(&mut self, part: DataId, step: Uuid, depth: f64) {
+        self.session::<ModelingModule>(part, session_data::SessionChange::CheckpointDraft);
+        self.session::<ModelingModule>(
+            part,
+            session_data::SessionChange::EditDraft(ModelingTransaction::SetExpression {
+                step_id: step,
+                input: Input::Number(Number::Depth),
+                expression: Some(Expression::new(format!("{depth} mm"), Units::default())),
+            }),
+        );
     }
 
     /// Places `source` in `assembly` at `x` as instance `id`.

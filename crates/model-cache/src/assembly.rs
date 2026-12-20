@@ -28,11 +28,16 @@ impl Kind for AssemblyKind {
             .view
             .open_data_by_id::<AssemblyModule>(cx.data)
             .ok_or(SourceError::Missing)?;
-        let session = if cx.shown() {
+        let mut session = if cx.shown() {
             session(cx.view.untracked(), cx.data)
         } else {
             None
         };
+        let hidden;
+        if let (Some(shown), Some(instance)) = (session.as_mut(), cx.hosted_instance()) {
+            hidden = shown.hidden.iter().copied().chain([instance]).collect();
+            shown.hidden = &hidden;
+        }
         let persistent = assembly.persistent();
         let assembly =
             cx.cache

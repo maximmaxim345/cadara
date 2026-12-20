@@ -20,8 +20,12 @@ pub struct Tab {
     /// The data the tab edits.
     pub data: project::DataId,
     pub workspace: WorkspaceState,
-    /// The assembly this data is edited inside, always `None` before editing in place.
-    #[expect(dead_code, reason = "editing in place sets it")]
+    /// The assembly this data is edited inside, set only by the debug driver's `embedpart`
+    /// before editing in place.
+    #[cfg_attr(
+        not(debug_driver),
+        expect(dead_code, reason = "editing in place sets it")
+    )]
     pub host: Option<Box<Host>>,
     pub viewport: viewport::Viewport,
     /// Draft in the document title's rename field, `None` while idle.
@@ -31,7 +35,10 @@ pub struct Tab {
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
-#[expect(dead_code, reason = "editing in place builds it")]
+#[cfg_attr(
+    not(debug_driver),
+    expect(dead_code, reason = "editing in place builds it")
+)]
 pub struct Host {
     pub data: project::DataId,
     pub instance: uuid::Uuid,
@@ -204,6 +211,60 @@ impl App {
         self.switch_tab(self.tabs.len() - 1);
     }
 
+    /// Opens `data` of `document` in a new tab, drawn in its own frame at `placement` in front
+    /// of `host`, which draws dimmed without `instance`, closing a tab of `data` already open.
+    /// The test hook of the debug driver's `embedpart` for editing in place.
+    #[cfg(debug_driver)]
+    pub(crate) fn open_embedded(
+        &mut self,
+        path: &Path,
+        document: project::DocumentId,
+        data: project::DataId,
+        host: project::DataId,
+        instance: uuid::Uuid,
+        placement: nalgebra::Isometry3<f64>,
+    ) {
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && t.data == data)
+        {
+            self.close_tab(index);
+        }
+        let (Some(view), Some(cache)) = (
+            self.project_view_of(path).cloned(),
+            self.model_cache_of(path).cloned(),
+        ) else {
+            return;
+        };
+        let kinds = crate::workspaces::kinds();
+        let (Some(mut tab), Some(host_workspace)) = (
+            Tab::new(&kinds, path, &view, &cache, document, data),
+            kinds.workspace(&view, &cache, host),
+        ) else {
+            log::error!("debug embedpart: no workspace edits the part or its assembly");
+            return;
+        };
+        let hosting = workspace::Hosting {
+            instance,
+            source: data,
+        };
+        tab.viewport = tab
+            .workspace
+            .embedded_viewport(&view, &host_workspace, hosting, placement);
+        #[cfg(not(target_arch = "wasm32"))]
+        tab.viewport
+            .state
+            .set_spawner(workspace_kit::background::spawner());
+        tab.host = Some(Box::new(Host {
+            data: host,
+            instance,
+            workspace: host_workspace,
+        }));
+        self.tabs.push(tab);
+        self.switch_tab(self.tabs.len() - 1);
+    }
+
     /// Shows the tab at `index`, sending the one on screen to the background.
     pub(crate) fn switch_tab(&mut self, index: usize) {
         if index >= self.tabs.len() {
@@ -329,7 +390,12 @@ impl App {
                 None => self.show_no_document(),
             }
         }
-        self.tabs.remove(index);
+        let closed = self.tabs.remove(index);
+        #[cfg(debug_driver)]
+        if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
+            cache.release_hosting(host.data, host.instance);
+        }
+        drop(closed);
         self.drop_messages_of(closing_data);
         if let Some(active) = &mut self.active_doc {
             if *active > index {

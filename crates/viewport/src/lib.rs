@@ -52,6 +52,7 @@ use iced::widget::shader;
 use project::ProjectView;
 use std::sync::{Arc, Mutex};
 
+mod backdrop;
 #[cfg(debug_driver)]
 pub mod frame_timing;
 mod pipeline;
@@ -68,8 +69,9 @@ macro_rules! time_stage {
 ///
 /// iced 0.14's [`shader::Primitive`] has an associated `Pipeline` type and is not object-safe,
 /// so the scene graph passes this erased trait through the compute graph instead. The viewport
-/// adapts it to a concrete [`shader::Primitive`] via [`ShaderPrimitive`].
-pub trait ErasedPrimitive: std::fmt::Debug + Send + Sync + 'static {
+/// adapts it to a concrete [`shader::Primitive`] via [`ShaderPrimitive`]. A test reads a
+/// frame's primitive as its own type through [`std::any::Any`].
+pub trait ErasedPrimitive: std::any::Any + std::fmt::Debug + Send + Sync + 'static {
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -89,6 +91,7 @@ pub trait ErasedPrimitive: std::fmt::Debug + Send + Sync + 'static {
     );
 }
 
+pub use backdrop::Backdrop;
 #[doc(inline)]
 pub use pipeline::{
     DynamicViewportPlugin, ExecuteError, PipelineAddError, ProjectState, RenderNodePorts,
@@ -265,6 +268,23 @@ impl Viewport {
                 self.project_view_version,
             )
             .unwrap()
+    }
+
+    /// Computes the primitive the next frame draws, as the shader program does before it
+    /// prepares a frame, for tests that look at a frame without a GPU.
+    ///
+    /// # Errors
+    /// Returns the [`ExecuteError`] of a pipeline that fails to compute.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[doc(hidden)]
+    pub fn compute_primitive(&self) -> Result<Box<dyn ErasedPrimitive>, ExecuteError> {
+        self.pipeline.compute_primitive(
+            &mut self.state.state.lock().unwrap(),
+            self.project_view.clone(),
+            self.project_view_version,
+        )
     }
 
     /// The shader program drawing this viewport, publishing `on_change`

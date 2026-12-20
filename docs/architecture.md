@@ -777,7 +777,19 @@ end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
 `Overridden` for a part placed with parameter overrides, keyed by an id
 of the overrides that change it, so instances with equal values share
-one build. An overridden build walks without the part's walk cache. Each entry
+one build. Two more serve a part edited in its assembly
+(`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
+draft spliced in and every step to the end
+(`PersistentData::build_drafted`), and `Hosting { instance, edited }`
+builds the assembly as its session shows it without `instance`, placing
+`edited` without overrides as `Drafted` (`Inputs::showing`). Placements
+of `edited` with overrides stay on their committed `Overridden` builds.
+Export, thumbnails and the assembly's own tabs never ask for either. A
+`Hosting` build reads the edited part's session, so opening, changing,
+closing or accepting its draft builds the host again, and
+`ModelCache::release_hosting` drops a host's builds and the `Drafted`
+builds nothing else places once the tab drawing them closes. An
+overridden build walks without the part's walk cache. Each entry
 keeps its view, its validator, the entries of the sources it placed, and
 its reads. An inline part's walk reads the parameters of its host
 assembly through `ProjectInputs::outer_parameters`, and its entry keeps
@@ -853,7 +865,18 @@ graph node that returns a `SceneGraph` with update and render ports
 (`src/lib.rs`) holds the pipeline, the current `ProjectView` and the plugin
 state behind a mutex (`ViewportState`), which the app reads and writes with
 `plugin_state` and `with_plugin_state_mut`. Erased primitives wrap render
-output because iced's `shader::Primitive` is not object safe. The program
+output because iced's `shader::Primitive` is not object safe. Only the
+last chain of the pipeline's plugins draws and takes events. A second
+pipeline set with `ViewportPipeline::set_host` is a host chain: each frame,
+before the front chain, the viewport computes only the port the host's
+scene graph names with `SceneGraph::with_backdrop`, with the host's own
+caches and against the same `ProjectView`, and hands its value as a
+`viewport::Backdrop` (`src/backdrop.rs`) to every `Backdrop` input of the
+front chain no edge feeds (`ComputationContext::set_fallback_cached`).
+Events see the backdrop of the last frame. The host takes no events, has
+no state of its own, and counts in `pending`. The two chains share the
+front chain's camera, so the host's output must already be in the front
+chain's coordinates. The program
 `unwrap`s the pipeline result on every event and frame
 (`ViewportProgram::update`, `ShaderPrimitive::primitive`). Several crate
 docs are still placeholders ("TODO: I have no idea yet about how extensions
@@ -920,6 +943,14 @@ nodes (`sketch_overlay.rs`) and reference images.
   `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
   the contract: units, what identifies an occurrence, what the revision
   promises and the depth convention of the overlays (`scene::depth`).
+- **Host backdrop.** With `DrawMode::Dimmed` the plugin is a host chain:
+  its scene graph names its `scene::Geometry` as the backdrop. With an
+  `Embedding.hosting` set, `ModelNode` asks the cache for the `Hosting`
+  build. A front plugin turns the `Backdrop` it is handed into a
+  `scene::Backdrop` moved by the inverse of `Embedding.placement`
+  (`HostBackdropNode`), so the edited part keeps its own coordinates for
+  the camera, picks, manipulators, overlays and sketches, and
+  `RenderNode` puts it into `Scene::backdrop`.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
@@ -927,7 +958,12 @@ nodes (`sketch_overlay.rs`) and reference images.
   Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
   (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
   of the world mesh once, with the body and the shading normal of each
-  vertex, the normal packed into 32 bits (`rendering/normals.rs`).
+  vertex, the normal packed into 32 bits (`rendering/normals.rs`). A
+  `Scene::backdrop` gets buffers of its own with its positions and normals
+  moved on the CPU (`MeshBuffers::moved`), drawn after the surface in the
+  same pass against its depth, faded toward the paper color, without
+  edges, caps or shadows (`fs_backdrop`), over the rasterized or the traced
+  surface alike.
   `FrontDepth` finds where a cut opens a solid in passes of its own, and
   `rasterizer/faces.wgsl` shades the faces by their interpolated shading
   normals and draws the caps. Ray traced (`rendering/tracer.rs`) draws
@@ -1063,7 +1099,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   `update` runs `handle` then `refresh` after every message.
 - **Tabs.** `Tab` (`src/tabs.rs`) is a project folder, a document, a data,
   its `WorkspaceState` and its `Viewport`. `host` and `Host` exist for
-  editing a part inside an assembly and are `#[expect(dead_code)]`.
+  editing a part inside an assembly. Only the debug driver's `embedpart`
+  sets them (`App::open_embedded` in `src/tabs.rs`, with
+  `WorkspaceState::embedded_viewport` in
+  `crates/workspace-kit/src/kinds.rs`), and closing such a tab calls
+  `ModelCache::release_hosting` (`App::close_tab`). Elsewhere they are
+  `#[expect(dead_code)]`.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state
@@ -1636,8 +1677,11 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     before it, and `Line::thin` would drop the farthest snapshots past the
     budget.
 14. **Dead or interface only code.** (cosmetic) `Tab::host` and `Host`
-    (`tabs.rs`, `#[expect(dead_code)]`), `Embedding`
-    (`crates/workspace/src/embedding.rs`, only ever `default()`), and
+    (`crates/cadara/src/tabs.rs`, `#[expect(dead_code)]` outside debug
+    builds), the host
+    chain of `ViewportPipeline` and a non-default `Embedding`
+    (`crates/workspace/src/embedding.rs`), which only the debug driver's
+    `embedpart` uses until editing in place, and
     `merge_remote`, `merge_branch` and `switch_branch` in `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an

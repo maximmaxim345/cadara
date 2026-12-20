@@ -108,6 +108,7 @@ impl FrontEnd {
                 far: 200.0,
                 lens_shift: Vec2::ZERO,
             },
+            backdrop: None,
         };
         (scene, mesh)
     }

@@ -25,7 +25,7 @@ impl Kind for PartKind {
             .view
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(SourceError::Missing)?;
-        let session = if cx.build == Build::Shown {
+        let session = if cx.shown() {
             session(cx.view.untracked(), data)
         } else {
             None
@@ -41,7 +41,12 @@ impl Kind for PartKind {
         } else {
             walk.try_walk()
         };
-        let model = if cx.build == Build::BeforeDraft {
+        let drafted = (cx.build == Build::Drafted)
+            .then(|| self::session(cx.view.untracked(), data)?.draft)
+            .flatten();
+        let model = if let Some(draft) = drafted {
+            persistent.build_drafted(draft, inputs, walking.as_ref())
+        } else if cx.build == Build::BeforeDraft {
             let before =
                 crate::before_draft(cx.view.untracked(), data).ok_or(SourceError::Missing)?;
             persistent.build_before_draft(before, inputs, walking.as_ref())

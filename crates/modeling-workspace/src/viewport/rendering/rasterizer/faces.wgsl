@@ -200,6 +200,22 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
     return out;
 }
 
+// The assembly around a part edited in place: the faces' shading faded toward the paper, cut by the section planes without caps.
+@fragment
+fn fs_backdrop(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if sectioned(in.world_position) {
+        discard;
+    }
+    let facet = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
+    let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
+    let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
+    let shaded = vec3<f32>(0.72, 0.76, 0.88) * diffuse;
+    return vec4<f32>(mix(shaded, BACKDROP_PAPER, BACKDROP_FADE), 1.0);
+}
+
+const BACKDROP_PAPER: vec3<f32> = vec3<f32>(0.95, 0.94, 0.92);
+const BACKDROP_FADE: f32 = 0.6;
+
 // White caps with ink hatching, apart from the blue-gray faces.
 const CAP_COLOR: vec4<f32> = vec4<f32>(0.985, 0.98, 0.97, 1.0);
 const CAP_INK: vec4<f32> = vec4<f32>(0.10, 0.10, 0.12, 1.0);

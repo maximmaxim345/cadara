@@ -89,6 +89,8 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
+    /// The source placed with its open draft where it overrides nothing, else as built.
+    showing: Option<DataId>,
     sources: RefCell<Vec<Source>>,
     reads: RefCell<Vec<Read>>,
     outer: RefCell<Option<OuterRead>>,
@@ -112,10 +114,17 @@ impl<'a> Inputs<'a> {
             view,
             tracked,
             chain,
+            showing: None,
             sources: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
             outer: RefCell::new(None),
         }
+    }
+
+    /// These inputs placing `showing` with its open draft, wherever its overrides change nothing.
+    pub const fn showing(mut self, showing: Option<DataId>) -> Self {
+        self.showing = showing;
+        self
     }
 
     /// Notes that the walk of the data being built ended.
@@ -150,7 +159,12 @@ impl<'a> Inputs<'a> {
     }
 
     fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
-        let build = crate::source_build(self.view, data, overrides);
+        let mut build = crate::source_build(self.view, data, overrides);
+        if build == Build::Built && self.showing == Some(data) {
+            // Whether a draft is open decides the build, so a draft opening or closing is a change.
+            self.note(Read::Session(data));
+            build = crate::drafted_build(self.view, data);
+        }
         let found = self
             .cache
             .entry(self.view, data, build, overrides, self.chain);

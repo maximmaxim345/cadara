@@ -1,4 +1,4 @@
-use crate::ViewportEvent;
+use crate::{Backdrop, ViewportEvent};
 use computegraph::{
     node, ComputationCache, ComputationContext, ComputationOptions, ComputeGraph, DynamicNode,
     InputPort, InputPortUntyped, NodeFactory, NodeHandle, OutputPort, OutputPortUntyped, Spawn,
@@ -99,6 +99,31 @@ pub struct SceneGraph {
     update_state_in: InputPortUntyped,
     update_state_out: OutputPortUntyped,
     state_eq: fn(&dyn computegraph::SendSyncAny, &dyn computegraph::SendSyncAny) -> bool,
+    /// The port whose output this graph hands, as a host, to the chain in front of it.
+    backdrop: Option<(OutputPortUntyped, BackdropOf)>,
+}
+
+/// Turns the output of a backdrop port into the [`Backdrop`] holding it.
+type BackdropOf = fn(Box<dyn computegraph::SendSyncAny>) -> Backdrop;
+
+impl SceneGraph {
+    /// This scene graph handing the output of `port` as a [`Backdrop`] to the chain drawn in
+    /// front of it when it runs as a host ([`ViewportPipeline::set_host`]). The host computes
+    /// only that port, once per frame, without plugin state or events, and takes its output, so
+    /// `port` should belong to a cheap node passing on what its cached inputs hold.
+    #[must_use]
+    pub fn with_backdrop<T: PartialEq + Send + Sync + 'static>(
+        mut self,
+        port: OutputPort<T>,
+    ) -> Self {
+        self.backdrop = Some((port.into(), |value| {
+            value
+                .into_any()
+                .downcast::<T>()
+                .map_or_else(|_| Backdrop::default(), |value| Backdrop::of(*value))
+        }));
+        self
+    }
 }
 
 /// Node to allow caching of the last node.
@@ -134,6 +159,7 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
             update_state_in: scene_graph.update_node.state_in.into(),
             update_state_out: scene_graph.update_node.state_out.into(),
             state_eq: state_eq::<T>,
+            backdrop: None,
         }
     }
 }
@@ -144,11 +170,19 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
 /// [`ViewportPlugin`]s, which themselves are used to describe the exact behavior of
 /// the viewport.
 ///
+/// A pipeline may have a host ([`ViewportPipeline::set_host`]), a second chain of plugins drawn
+/// behind its own, as an assembly behind a part edited in place. The host's scene graph hands
+/// its backdrop port's output ([`SceneGraph::with_backdrop`]) to this pipeline's scene graph,
+/// whose render node draws it. The host keeps no plugin state, takes no events and draws
+/// nothing of its own, so one camera, one depth buffer and the picks of this pipeline's chain
+/// make the frame.
+///
 /// TODO: add examples
 #[derive(Debug, Default, Clone)]
 pub struct ViewportPipeline {
     graph: ComputeGraph,
     nodes: Vec<ViewportPluginNode>,
+    host: Option<Box<Self>>,
 }
 
 /// Project aware cache for the Viewport.
@@ -207,6 +241,10 @@ pub struct ViewportPipelineState {
     pipeline_cache: ViewportCache,
     /// Runs the work of background outputs of the scene graph, which otherwise runs where it computes.
     pub spawner: Option<Arc<dyn Spawn>>,
+    /// The caches of the host chain, while the pipeline has one.
+    host: Option<Box<Self>>,
+    /// What the host handed over for the last frame, which events see too.
+    backdrop: Backdrop,
 }
 
 impl ViewportPipelineState {
@@ -241,6 +279,7 @@ impl ViewportPipelineState {
     #[must_use]
     pub fn pending(&self) -> bool {
         self.scenegraph_cache.cache.lock().unwrap().pending()
+            || self.host.as_ref().is_some_and(|host| host.pending())
     }
 }
 
@@ -693,6 +732,90 @@ impl ViewportPipeline {
         Ok(())
     }
 
+    /// Draws the chain of `host` behind this pipeline's own, or no host for `None`.
+    pub fn set_host(&mut self, host: Option<Self>) {
+        self.host = host.map(Box::new);
+    }
+
+    /// The chain drawn behind this pipeline's own.
+    #[must_use]
+    pub fn host(&self) -> Option<&Self> {
+        self.host.as_deref()
+    }
+
+    /// The output of the host's backdrop port for this frame, empty without a host.
+    fn host_backdrop(
+        &self,
+        state: &mut ViewportPipelineState,
+        project_view: &Arc<ProjectView>,
+        project_view_version: u64,
+    ) -> Result<Backdrop, ExecuteError> {
+        let Some(host) = &self.host else {
+            state.host = None;
+            return Ok(Backdrop::default());
+        };
+        let host_state = state.host.get_or_insert_with(Box::default);
+        host_state.spawner.clone_from(&state.spawner);
+        host.backdrop(host_state, project_view, project_view_version)
+    }
+
+    /// Computes the backdrop port of this pipeline's scene graph, run as a host.
+    fn backdrop(
+        &self,
+        state: &mut ViewportPipelineState,
+        project_view: &Arc<ProjectView>,
+        project_view_version: u64,
+    ) -> Result<Backdrop, ExecuteError> {
+        state.backdrop = self.host_backdrop(state, project_view, project_view_version)?;
+        let scene = self.compute_scene(
+            project_view.clone(),
+            project_view_version,
+            &mut state.pipeline_cache,
+        )?;
+        let Some((port, backdrop_of)) = scene.backdrop else {
+            return Ok(Backdrop::default());
+        };
+        let mut cache_metadata = state.scenegraph_cache.metadata.take().unwrap_or_default();
+        if let Some(prev_project_view) = &state.prev_project_view {
+            if state.scenegraph_cache.version != project_view_version {
+                update_cache_versions(
+                    &mut cache_metadata,
+                    project_view,
+                    project_view_version,
+                    prev_project_view,
+                );
+            }
+        }
+        state.scenegraph_cache.version = project_view_version;
+        state.prev_project_view = Some(project_view.clone());
+
+        let mut ctx = ComputationContext::default();
+        if let Some(spawner) = &state.spawner {
+            ctx.set_spawner(Arc::clone(spawner));
+        }
+        ctx.set_fallback_cached(state.backdrop.clone());
+        let cache_metadata = Arc::new(cache_metadata);
+        let access_recorders = initialize_access_tracking(
+            &mut ctx,
+            project_view.clone(),
+            project_view_version,
+            cache_metadata.clone(),
+        );
+        let result = scene.graph.compute_untyped_with(
+            port,
+            &ComputationOptions {
+                context: Some(&ctx),
+            },
+            Some(&mut state.scenegraph_cache.cache.lock().unwrap()),
+        );
+        drop(ctx);
+        let mut cache_metadata =
+            Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
+        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        state.scenegraph_cache.metadata = Some(cache_metadata);
+        Ok(backdrop_of(result?))
+    }
+
     /// Removes the most recently added plugin from the viewport pipeline.
     ///
     /// This method removes the last plugin added to the pipeline, effectively
@@ -843,6 +966,7 @@ impl ViewportPipeline {
         }
         ctx.set_override_untyped(scene.update_state_in.clone(), s);
         ctx.set_override(scene.update_event_in, events);
+        ctx.set_fallback_cached(state.backdrop.clone());
 
         let cache_metadata = Arc::new(cache_metadata);
         let access_recorders = initialize_access_tracking(
@@ -887,6 +1011,7 @@ impl ViewportPipeline {
         project_view: Arc<ProjectView>,
         project_view_version: u64,
     ) -> Result<Box<dyn crate::ErasedPrimitive>, ExecuteError> {
+        state.backdrop = self.host_backdrop(state, &project_view, project_view_version)?;
         let mut cache_metadata = state.scenegraph_cache.metadata.take().unwrap_or_default();
         if let Some(prev_project_view) = &state.prev_project_view {
             if state.scenegraph_cache.version != project_view_version {
@@ -918,6 +1043,7 @@ impl ViewportPipeline {
             ctx.set_spawner(Arc::clone(spawner));
         }
         ctx.set_override_untyped(scene.render_state_in.clone(), s);
+        ctx.set_fallback_cached(state.backdrop.clone());
 
         let cache_metadata = Arc::new(cache_metadata);
         let access_recorders = initialize_access_tracking(

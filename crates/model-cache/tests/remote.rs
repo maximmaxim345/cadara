@@ -495,3 +495,30 @@ fn a_face_the_replica_mesher_left_out_lands_left_out() {
     let counts: Vec<usize> = mesh.face_spans().iter().map(|span| span.count).collect();
     assert_eq!(counts.iter().filter(|&&n| n == 0).count(), 1, "{counts:?}");
 }
+
+#[test]
+fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_after() {
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let table = f.assembly();
+    f.place(table, 1, leg, 0.0);
+    f.place(table, 2, leg, 2.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let second_height = |cache: &Arc<ModelCache>, f: &Fixture| {
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        let (shown, settled) = cache
+            .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+            .unwrap();
+        let occurrences = &shown.model().occurrences;
+        assert!(!occurrences[0].shown);
+        let (min, max) = occurrences[1].source.shape.bounding_box().unwrap();
+        ((max[2] - min[2]).round(), settled)
+    };
+    assert_eq!(second_height(&cache, &f), (1.0, true));
+
+    f.open_depth_draft(leg, uuid::Uuid::from_u128(2), 4.0);
+    assert_eq!(second_height(&cache, &f), (1.0, false));
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(second_height(&cache, &f), (4.0, true));
+}

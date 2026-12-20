@@ -673,8 +673,11 @@ pub enum DrawMode { Normal, Dimmed }
   from those, and solves its joints on them (`edit-in-place.md` section
   3.1).
 - In 0.1 every plugin takes an `Embedding` (identity, `Normal`), `Tab.host`
-  exists and is always `None`. `Dimmed` may draw like `Normal` until editing
-  in place lands.
+  exists and is always `None`, except in a tab the debug driver's
+  `embedpart` opens (`docs/debug-driver.md`), the test hook of editing in
+  place: there the host's plugins draw `Dimmed` in a second chain of the
+  same viewport, faded and without the edited instance, around the part's
+  plugins, which keep the part's own coordinates.
 
 ## 5. UI
 
