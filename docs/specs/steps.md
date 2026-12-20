@@ -64,6 +64,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   another instance or joint, so Looks right, a pick or a corrected number
   never moves its footer up under the pointer, and a Hole keeps its hint
   line while it has no hint.
+- A Move of a part with several bodies opens with an empty Body field, and
+  Accept waits with "Pick a face of the body to move." until one is
+  picked. A Move saved without a body still builds and moves nothing.
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
