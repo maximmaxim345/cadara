@@ -331,8 +331,9 @@ Step by step, with the code that does it:
    that copy is due, a log that only grew by user state is not written
    (`Autosave::log_due`). Natively the write is atomic and holds a lock on
    `project.lock` from the read to the rename, waiting at most 200 ms
-   (`crates/storage/src/fs/disk.rs`), in the browser it
-   goes to IndexedDB (`crates/storage/src/fs/browser.rs`). A log another
+   (`DiskStore`, `crates/storage/src/fs/disk.rs`), in the browser it
+   goes to IndexedDB (`BrowserStore`, `crates/storage/src/fs/browser.rs`),
+   both behind the installed `Store` (section 3.9). A log another
    window stored in between is left and reported by `take_changed`, and
    `project_io.rs` joins it with `merge_remote` or keeps its own version as a
    copy project (`docs/specs/saved-format.md` section 12).
@@ -1143,6 +1144,44 @@ through the parts (`overlay_layer/ghosts.rs`).
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
   `.library/state.json`, read field by field with an unreadable file kept
   (`open_state`).
+- **Stores.** Every file of the projects root goes through one
+  `storage::fs::Store`, a trait over paths: read, the atomic write, the
+  guarded write of a log with its base `Revision` and backup (`take_changed`
+  reports refusals), lists, folders, moves, deletes and the Trash, blobs for
+  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
+  and `poll_writes` and `busy` for writes that land later. Logs, the
+  recovery file, thumbnails and `.library/state.json` are files to it.
+  `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
+  (`fs/browser.rs`) a mirror in memory that `load` fills from IndexedDB and
+  writes back, and `MemoryStore` (`fs/memory.rs`) memory alone, for tests.
+  `run_cadara` installs `storage::fs::platform()` where the app starts, the
+  one `cfg` that picks a store, and `storage::fs::store()` falls back to it
+  in tests and tools that install none. A store is `Send + Sync`, since
+  thumbnails are written from build threads. What an implementation must
+  keep, so a later one (a server collection) can stand in:
+  - `read` returns what is stored, or what a write of this process issued
+    and has not landed yet.
+  - `write_atomic` replaces a file whole: a crash, a failure or another
+    reader sees the old bytes or the new ones, never a mix.
+  - `write_guarded` replaces the file only while its bytes hash to `base`.
+    Otherwise it leaves the file, returns `false` or reports later, and
+    hands the stored bytes once to `take_changed`. Of two writers replacing
+    the same content, at most one lands (a lock beside the log on disk, a
+    marker record in the browser).
+  - The copy at `backup` is stored before the new bytes or in the same
+    transaction. When it can not be kept, nothing is written and the write
+    returns `GuardedWriteError::Backup`. A retry with the same backup path
+    finds the copy and keeps no second one.
+  - A file written after a blob is stored after it, so no log names an
+    attachment that is not there.
+  - A write that lands later returns once issued, keeps `busy` true until
+    it landed or failed, retries a failed write itself and reports the
+    failure and the recovery through `poll_writes`. Nothing in the app
+    awaits a write.
+  - `create_dir` fails with `AlreadyExists` when the path exists, which two
+    instances on one root use as a claim.
+  - `take_changed` and `take_blobs` report to the caller that wrote: per
+    thread on disk, per store in memory.
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
@@ -1702,7 +1741,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     thread local `MODULE_REGISTRY` (`crates/project/src/module_data.rs`),
     `native_pinch::PINCHES`, the touch density statics of
     `icara::density`, the wake channel of
-    `background.rs` in `workspace-kit`, the worker thread locals of `worker.rs`, and the
+    `background.rs` in `workspace-kit`, the worker thread locals of `worker.rs`, the
+    installed store of `storage::fs` and the mirror of `BrowserStore`, and the
     `static mut`s of `wasm-libc`.
 16. **Large files.** (maintainer) Some files hold several concepts, such as
     `crates/part-workspace/src/selection.rs`, `crates/computegraph/src/lib.rs`,

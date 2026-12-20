@@ -572,7 +572,7 @@ write checks that it replaces what its window read.
   wrote when no upgrade was due. An import makes a new project folder, so
   it has nothing to compare against.
 - A write replaces the log only when the stored bytes still hash to that
-  revision (`storage::fs::write_guarded`). Natively it reads the file,
+  revision (`Store::write_guarded` in `storage::fs`). Natively it reads the file,
   compares, keeps the copy of section 3 and renames the new file over it,
   holding a lock on `project.lock` beside the log from the read to the
   rename (`File::try_lock`), so two windows writing in the same moment take
