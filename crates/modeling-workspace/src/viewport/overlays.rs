@@ -160,7 +160,7 @@ impl Highlights {
                         .adjacency
                         .iter()
                         .any(|face| state.inbox.picked_body_faces.contains(face))
-                    || state.inbox.held_edges.contains(&edge.name)
+                    || state.holds(&edge.name, &edge.fingerprint)
                 {
                     EdgeLook::Selected
                 } else if edge.name.tag == NameTag::Inserted

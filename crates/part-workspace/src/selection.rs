@@ -2708,6 +2708,36 @@ impl PartWorkspace {
             });
     }
 
+    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
+        let held: Vec<SelectedPick> = Self::draft(cx)
+            .filter(|_| {
+                self.active_field != Some(PickField::Edges)
+                    && Self::session(cx).active_sketch.is_none()
+            })
+            .map_or_else(Vec::new, |d| match &d.item.operation {
+                ModelingOperation::Fillet(f) => match &f.target {
+                    FilletTarget::Edges(edges) => edges.clone(),
+                    _ => Vec::new(),
+                },
+                ModelingOperation::Chamfer(c) => {
+                    let ChamferTarget::Edges(edges) = &c.target;
+                    edges.clone()
+                }
+                _ => Vec::new(),
+            })
+            .iter()
+            .map(|r| to_pick(r, SubshapeKind::Edge))
+            .collect();
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.held_picks != held {
+                    s.inbox.held_picks = held;
+                }
+            });
+    }
+
     /// Empties `field` of the draft and picks into it.
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
         self.edit_draft(cx, |op| field.clear(op));
