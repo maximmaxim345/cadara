@@ -298,3 +298,22 @@ fn a_move_of_a_mirror_copy_fails_once_a_step_joins_it_to_another_copy() {
     move_up_y(&mut pd, second_copy);
     assert_missing_body(&pd.build());
 }
+
+#[test]
+fn a_saved_move_without_a_body_builds_and_moves_nothing() {
+    let mut pd = PersistentData::default();
+    common::cube(&mut pd, 0.0, 1);
+    common::cube(&mut pd, 3.0, 3);
+    let before = pd.build();
+    let saved: MoveBody = serde_json::from_str(
+        r#"{"body":null,"pivot":[0.0,0.0,0.0],"placement":{"translation":[15.0,0.0,0.0],"rotation_deg":[0.0,0.0,0.0]}}"#,
+    )
+    .expect("a Move saved without a body loads");
+    common::add(&mut pd, 10, ModelingOperation::Move(saved));
+    let after = pd.build();
+    assert!(after.errors.is_empty(), "{:?}", after.errors);
+    assert_eq!(after.bodies.len(), 2);
+    for index in 0..2 {
+        assert_eq!(bounds_of(&after, index), bounds_of(&before, index));
+    }
+}

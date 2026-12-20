@@ -1309,3 +1309,38 @@ fn a_fillet_seeded_from_a_selected_edge_keeps_the_name_of_its_round_after_a_rebu
     part.click_world(on_the_round(15.0));
     assert_eq!(only_selected(&part).name, round.name);
 }
+
+#[test]
+fn a_move_without_a_body_among_several_waits_for_one() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(60.0, 0.0);
+    part.click_sketch(100.0, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    let steps = |part: &WorkspaceHarness| {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        data.persistent.steps().len()
+    };
+    let before = steps(&part);
+
+    part.msg("add:move");
+    part.msg("value:15");
+    let dump = part.dump();
+    assert!(
+        dump.iter()
+            .any(|line| line
+                == "debug dump accept: blocked=Some(\"Pick a face of the body to move.\")"),
+        "{dump:#?}"
+    );
+    part.msg("accept");
+
+    assert!(draft(&part).is_some(), "the Move stays open without a body");
+    assert_eq!(steps(&part), before);
+}
