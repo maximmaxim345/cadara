@@ -11,7 +11,7 @@ pub use interference::InterferenceMessage;
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
 pub use measure::MeasuredPart;
-pub use section::{SectionEscape, SectionMessage};
+pub use section::{SectionEscape, SectionMessage, UserSections};
 
 use modeling_module::expression::Units;
 use modeling_module::section_view::{SectionChange, SectionView};

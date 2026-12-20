@@ -184,6 +184,7 @@ impl App {
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
             Request::ShowView if self.page().small() => self.show_panels(false),
+            Request::ShowPanels => self.show_panels(true),
             Request::ShowDialogInputs | Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
             Request::EditInPlace { instance } => self.edit_in_place(instance),

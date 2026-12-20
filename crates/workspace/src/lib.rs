@@ -66,7 +66,7 @@ pub trait Workspace {
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
     /// One level of the Esc ladder, `false` when nothing was left to back out of.
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
-    /// Closes an open row menu of the side panels, `false` when none was open.
+    /// Closes an open row menu or the name field of a view in the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
