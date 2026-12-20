@@ -65,9 +65,12 @@ fn pair(shell: &ShellHarness) -> Pair {
 }
 
 /// Edits the turned instance in place: selects it, then clicks `Edit in place` on the
-/// suggestion bar's One part row.
+/// suggestion bar's One part row, behind `More` where the row is short.
 fn enter(shell: &mut ShellHarness) {
     shell.workspace_msg("part:1");
+    if !shell.shows_text("Edit in place") {
+        shell.click_text("More");
+    }
     shell.click_text("Edit in place");
     shell.settle();
 }
