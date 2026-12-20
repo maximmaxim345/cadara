@@ -1205,6 +1205,21 @@ impl ShellHarness {
         }
     }
 
+    /// Closes the window as its close button does, writing what autosave holds first.
+    pub fn close_window(&mut self) {
+        let _ = self.app.close_window(iced::window::Id::unique());
+    }
+
+    /// The text of the file banner while it shows.
+    #[must_use]
+    pub fn file_banner(&self) -> Option<&str> {
+        self.app
+            .file_error
+            .as_ref()
+            .filter(|(_, dismissed, _)| !dismissed)
+            .map(|(text, _, _)| text.as_str())
+    }
+
     /// The projects folder the shell started on.
     #[must_use]
     pub fn projects_dir(&self) -> &std::path::Path {

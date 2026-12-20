@@ -18,6 +18,21 @@ pub enum ErrorOn {
     Notice,
 }
 
+/// What a failed save adds to its message, outside the browser where closing ends the app.
+const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
+    ""
+} else {
+    " Closing CADara now keeps your changes as a copy of the project beside it."
+};
+
+/// A free project folder beside the project folder `path`, named for it and the time.
+fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
+    let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
+    let name = format!("{} ({date} {time})", ui::library::project_name(path));
+    let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
+    storage::layout::free_project_path(&dir, &name)
+}
+
 /// Times a flush joins a log another window saved and writes again, in case it keeps saving.
 const MAX_JOINS: usize = 3;
 
@@ -115,12 +130,19 @@ impl App {
         self.rescan();
     }
 
-    /// Writes pending changes, then closes the window. A failed write keeps
-    /// it open with the error showing, and closing again closes anyway.
+    /// Writes pending changes, then closes the window. When a write fails, the projects
+    /// holding changes it could not store are written to copies beside them and the window
+    /// closes. When that fails too, the window stays open with the error showing, and closing
+    /// again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
         self.with_workspace(WorkspaceState::leave);
         let error_showing = matches!(self.file_error, Some((_, false, ErrorOn::Saving)));
-        if self.flush_autosave().is_err() && !error_showing {
+        let failed = self.flush_autosave().is_err();
+        // Changes autosave could not store go to a copy, so closing loses none.
+        if failed && self.keep_unsaved_as_copies() == Some(true) {
+            return iced::window::close(window);
+        }
+        if failed && !error_showing {
             if let Some((_, dismissed, _)) = &mut self.file_error {
                 *dismissed = false;
             }
@@ -159,7 +181,7 @@ impl App {
                 Err(e) => {
                     log::error!("autosave failed: {e}");
                     self.report_error_on(
-                        format!("Autosave failed, retrying. {e}"),
+                        format!("Autosave failed, retrying. {e}{}", self.closing_keeps()),
                         ErrorOn::Saving,
                     );
                 }
@@ -184,7 +206,10 @@ impl App {
         }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
-            self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+            self.report_error_on(
+                format!("Autosave failed. {e}{}", self.closing_keeps()),
+                ErrorOn::Saving,
+            );
             return Err(e);
         }
         self.end_save_error();
@@ -292,13 +317,67 @@ impl App {
         );
     }
 
+    /// The open projects with changes autosave could not store, beyond per-user state like the
+    /// camera, which closing drops.
+    fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
+        self.autosave
+            .iter()
+            .filter(|autosave| autosave.unsaved(&self.project))
+            .map(|autosave| autosave.path().to_path_buf())
+            .chain(
+                self.open_projects
+                    .iter()
+                    .filter(|open| open.autosave.unsaved(&open.project))
+                    .map(|open| open.autosave.path().to_path_buf()),
+            )
+            .collect()
+    }
+
+    /// What a failed save adds to its message: that closing keeps a copy, when it would.
+    fn closing_keeps(&self) -> &'static str {
+        if self.unsaved_projects().is_empty() {
+            ""
+        } else {
+            CLOSING_KEEPS_A_COPY
+        }
+    }
+
+    /// Writes every open project whose changes autosave could not store to a new project folder
+    /// beside it, as the window closes. `None` when no project has such changes, else whether
+    /// every one of them was kept.
+    fn keep_unsaved_as_copies(&self) -> Option<bool> {
+        let unsaved = self.unsaved_projects();
+        if unsaved.is_empty() {
+            return None;
+        }
+        let mut kept = true;
+        for path in unsaved {
+            let Some((project, _)) = self.project_of(&path) else {
+                continue;
+            };
+            let target = copy_beside(&path);
+            match storage::files::create_project_folder(&target, project, &self.reg) {
+                Ok(()) => log::warn!(
+                    "kept the changes autosave could not store in {} as {}",
+                    path.display(),
+                    target.display()
+                ),
+                Err(e) => {
+                    log::error!(
+                        "keeping the unsaved changes of {} failed: {e}",
+                        path.display()
+                    );
+                    kept = false;
+                }
+            }
+        }
+        Some(kept)
+    }
+
     /// Writes the open project at `path` to a new project folder beside it and follows it there,
     /// leaving the folder to the log another window saved, which reads with `error`.
     fn keep_as_copy(&mut self, path: &std::path::Path, error: &str) {
-        let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
-        let name = format!("{} ({date} {time})", ui::library::project_name(path));
-        let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
-        let target = storage::layout::free_project_path(&dir, &name);
+        let target = copy_beside(path);
         let Some((project, _)) = self.project_of(path) else {
             return;
         };

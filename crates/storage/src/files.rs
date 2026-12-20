@@ -280,10 +280,12 @@ impl Autosave {
         !self.backup_due || self.saved_len == usize::MAX || project.changes_since(self.saved_len)
     }
 
-    /// Unwritten changes of `project` that a write would store.
+    /// Unwritten changes of `project` beyond per-user state (the camera, sections, shown and
+    /// hidden steps), which a window closing without a write would lose.
     #[must_use]
     pub fn unsaved(&self, project: &project::Project) -> bool {
-        self.log_due(project)
+        project.log_len() != self.saved_len
+            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len))
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
