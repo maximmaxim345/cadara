@@ -36,26 +36,17 @@ impl App {
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
-        let band = if page.class == SizeClass::Wide {
-            row![
-                container(icara::toolbar_band(&groups, on_open)).width(iced::Length::Fill),
-                inert_unless_free(search.into())
-            ]
-            .spacing(TOOLBAR_SPACING)
-            .align_y(iced::Alignment::End)
-            .into()
+        let end = if page.class == SizeClass::Wide {
+            search.into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
             let all_tools = icara::all_tools_button(
                 open,
                 Message::Gallery((!open).then_some(Gallery::Toolbar)),
             );
-            icara::scrolling_toolbar(
-                &groups,
-                inert_unless_free(row![search, all_tools].spacing(TOOLBAR_SPACING).into()),
-                on_open,
-            )
+            row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
+        let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
         let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
