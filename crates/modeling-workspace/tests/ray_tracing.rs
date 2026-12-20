@@ -962,3 +962,35 @@ fn the_studio_casts_its_shadow_from_the_light_of_the_frame_the_scene_is_set_in()
     };
     assert!(brightness(54) < brightness(186) * 9 / 10);
 }
+
+#[test]
+fn the_studio_floor_lies_under_the_backdrop_too() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    // An assembly whose other part, out of sight, rests 40 mm below the plate: its floor
+    // lies that far down, so the plate's shadow falls well away from it.
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.studio = true;
+    part.scene.backdrop = Some(scene::Backdrop {
+        geometry: Arc::new(Geometry::of(&fixture::shown(&Arc::new(
+            fixture::plate().build(),
+        )))),
+        transform: glam::DAffine3::from_translation(glam::DVec3::new(0.0, -100.0, -40.0)),
+    });
+    for _ in 0..16 {
+        gpu.prepare(&part);
+    }
+    let lit = gpu.pixels(&part);
+    let brightness = |x| {
+        lit.view(x, 68, 6, 24)
+            .pixels()
+            .map(|(_, _, p)| u32::from(p[1]))
+            .sum::<u32>()
+    };
+    // Resting on the plate's own floor the shadow darkens this patch by a tenth or more.
+    assert!(
+        brightness(186) * 10 >= brightness(54) * 9,
+        "no shadow beside the plate: {} against {}",
+        brightness(186),
+        brightness(54)
+    );
+}
