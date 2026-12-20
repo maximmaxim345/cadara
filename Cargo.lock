@@ -2553,6 +2553,7 @@ dependencies = [
  "render-setup",
  "scene",
  "serde_json",
+ "storage",
  "uuid",
  "zip",
 ]

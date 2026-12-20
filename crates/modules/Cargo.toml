@@ -19,6 +19,7 @@ render-setup.workspace = true
 model-cache.workspace = true
 
 [dev-dependencies]
+storage.workspace = true
 glam.workspace = true
 model-mesh.workspace = true
 module.workspace = true
