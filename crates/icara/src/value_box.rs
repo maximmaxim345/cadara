@@ -27,6 +27,7 @@ const SLACK: f32 = 6.0;
 pub struct ValueBox<'a, Message> {
     label: &'a str,
     unit: &'a str,
+    note: &'a str,
     state: State<'a, Message>,
 }
 
@@ -59,6 +60,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         Self {
             label,
             unit,
+            note: "",
             state: State::Reading {
                 value,
                 ready: false,
@@ -82,6 +84,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         Self {
             label,
             unit,
+            note: "",
             state: State::Typing(Box::new(Typing {
                 field: crate::inline_text(id, &text, on_input, on_submit.clone()),
                 text,
@@ -99,6 +102,14 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         if let State::Reading { ready: r, .. } = &mut self.state {
             *r = ready;
         }
+        self
+    }
+
+    /// Reads `note` after the unit in the unit's style, such as the limit a drag holds the value
+    /// at. No effect on a typing box.
+    #[must_use]
+    pub const fn note(mut self, note: &'a str) -> Self {
+        self.note = note;
         self
     }
 
@@ -126,7 +137,9 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
     #[must_use]
     pub fn width(&self) -> f32 {
         match &self.state {
-            State::Reading { value, .. } => reading_width(self.label, value, self.unit),
+            State::Reading { value, .. } => {
+                reading_width(self.label, value, &format!("{}{}", self.unit, self.note))
+            }
             State::Typing(typing) => typing_width(self.label, &typing.text, self.unit),
         }
     }
@@ -135,13 +148,25 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
 impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Message> {
     fn from(value_box: ValueBox<'a, Message>) -> Self {
         let width = value_box.width();
-        let ValueBox { label, unit, state } = value_box;
+        let ValueBox {
+            label,
+            unit,
+            note,
+            state,
+        } = value_box;
         match state {
             State::Reading {
                 value,
                 ready,
                 on_press,
-            } => reading(label, value, unit, ready, on_press, width),
+            } => reading(
+                label,
+                value,
+                format!("{unit}{note}"),
+                ready,
+                on_press,
+                width,
+            ),
             State::Typing(typing) => {
                 let Typing {
                     field,
@@ -194,7 +219,7 @@ fn typing_width(label: &str, text: &str, unit: &str) -> f32 {
 fn reading<'a, Message: Clone + 'a>(
     label: &'a str,
     value: String,
-    unit: &'a str,
+    unit: String,
     ready: bool,
     on_press: Message,
     width: f32,

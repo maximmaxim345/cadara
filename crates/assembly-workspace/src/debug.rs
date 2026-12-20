@@ -397,7 +397,8 @@ impl AssemblyWorkspace {
             ));
             lines.push(format!(
                 "debug dump offset box: {:?} editing={}",
-                self.offset_box_at(cx),
+                self.offset_box_at(cx)
+                    .map(|(center, value, _)| (center, value)),
                 self.offset_box.is_some(),
             ));
             lines.push(format!(
