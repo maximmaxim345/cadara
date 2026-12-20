@@ -1,6 +1,5 @@
 //! Debug driver messages and dumps of the Assembly workspace.
 
-use crate::analysis::{AnalysisMessage, SectionMessage};
 use crate::assembly::animation::AnimationMessage;
 use crate::assembly::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
 use crate::assembly::dialogs::{Number, LIMITS};
@@ -8,7 +7,8 @@ use crate::assembly::export::ExportMessage;
 use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::parameters::ParamMessage;
+use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
@@ -66,7 +66,9 @@ impl AssemblyWorkspace {
         arg: &str,
     ) -> Option<Message> {
         let section = self.analysis.section_shown();
-        if let Some(message) = crate::analysis::debug_message(head, arg, &Self::user(cx).sections) {
+        if let Some(message) =
+            workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
+        {
             return Some(Message::Analysis(message));
         }
         let nth = |n: &str| n.parse::<usize>().ok();
@@ -79,7 +81,9 @@ impl AssemblyWorkspace {
                 .documents()
                 .map(|d| (d.name().into_owned(), d.primary()))
                 .collect();
-            docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
+            docs.sort_by(|a, b| {
+                workspace_kit::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1))
+            });
             Some(docs.get(nth(n)?)?.1)
         };
         let field = |name: &str| match name {
@@ -95,7 +99,7 @@ impl AssemblyWorkspace {
             "export" => Message::Export(match arg.split_once(':') {
                 None => ExportMessage::Open,
                 Some((format, path)) => ExportMessage::SaveTo(
-                    crate::export::Format::from_extension(format)?,
+                    workspace_kit::export::Format::from_extension(format)?,
                     path.into(),
                 ),
             }),
@@ -353,7 +357,7 @@ impl AssemblyWorkspace {
                     state.view.hovered.as_ref().map(|name| name.kind),
                 ));
             }
-            lines.push(crate::box_select::dump(state));
+            lines.push(workspace_kit::box_select::dump(state));
             lines.push(format!(
                 "debug dump manipulator: {:?} drag={:?} selected={:?} scene={:?} frame={:?}",
                 state.inbox.manipulator,

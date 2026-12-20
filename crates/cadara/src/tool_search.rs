@@ -1,11 +1,11 @@
 //! The search field Space opens over the view, and the gallery's, running a tool of the gallery found by its name.
 
 use crate::layout::Page;
-use crate::view_frame::FLOAT_MARGIN;
 use crate::{home, App, Message};
 use iced::advanced::widget::operation::{Focusable, Operation, Outcome};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use std::path::PathBuf;
+use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Id of the tool search's text field.
 pub const FIELD_ID: &str = "tool-search";
@@ -188,7 +188,7 @@ impl App {
         key: &Key,
         modifiers: Modifiers,
     ) -> iced::Task<Message> {
-        let primary = crate::modifiers::primary_held(modifiers);
+        let primary = workspace_kit::modifiers::primary_held(modifiers);
         let typed = match key.as_ref() {
             Key::Named(Named::ArrowUp) => {
                 return self.update_tool_search(ToolSearchMessage::Move(-1))

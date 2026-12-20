@@ -1,4 +1,4 @@
-use cadara_lib::ui::numbers::format_significant;
+use workspace_kit::ui::numbers::format_significant;
 
 #[test]
 fn significant_digits_keep_small_values_and_round_large_ones() {

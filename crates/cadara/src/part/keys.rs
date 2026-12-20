@@ -1,10 +1,10 @@
 //! Keys the part workspace takes and how Escape backs out of it.
 
-use crate::analysis::SectionEscape;
-use crate::history::KEEPS_CHANGES;
 use crate::part::{Cx, Message, PartWorkspace};
-use crate::ui::numbers::starts_number;
 use workspace::Read;
+use workspace_kit::analysis::SectionEscape;
+use workspace_kit::history::KEEPS_CHANGES;
+use workspace_kit::ui::numbers::starts_number;
 
 use crate::part::design_panel::StepMessage;
 use crate::part::numbers::NumberMessage;
@@ -79,8 +79,8 @@ impl PartWorkspace {
             | Message::DimensionKey
             | Message::Step(StepMessage::TreeKey(_))
             | Message::Analysis(
-                crate::analysis::AnalysisMessage::Section(_)
-                | crate::analysis::AnalysisMessage::ToggleMeasure,
+                workspace_kit::analysis::AnalysisMessage::Section(_)
+                | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
@@ -203,7 +203,7 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return;
         }
-        if crate::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
+        if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
             return;
         }
         if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
@@ -300,7 +300,7 @@ impl PartWorkspace {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             return;
         }
-        if crate::box_select::end_box_next(cx.viewport) {
+        if workspace_kit::box_select::end_box_next(cx.viewport) {
             return;
         }
         let drafting = session.draft.is_some();
@@ -373,7 +373,7 @@ pub fn shortcut(
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
-    let primary = crate::modifiers::primary_held(modifiers);
+    let primary = workspace_kit::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
@@ -393,8 +393,8 @@ pub fn shortcut(
             design_panel::tree_key(key, modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
         }
-        _ if crate::analysis::shortcut(key, modifiers).is_some() => {
-            crate::analysis::shortcut(key, modifiers).map(Message::Analysis)
+        _ if workspace_kit::analysis::shortcut(key, modifiers).is_some() => {
+            workspace_kit::analysis::shortcut(key, modifiers).map(Message::Analysis)
         }
         Key::Character(c) if plain => {
             let tool = match c.to_ascii_lowercase().as_str() {

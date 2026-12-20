@@ -3,7 +3,6 @@
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::analysis::AnalysisMessage;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_user_data::UserChange;
 use modeling_module::section_view::SectionPlane;
@@ -11,6 +10,7 @@ use modeling_module::session_data::DraftOrigin;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
+use workspace_kit::analysis::AnalysisMessage;
 
 /// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -28,10 +28,10 @@ impl PartWorkspace {
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
         if self.selected_step.is_none() && !self.analysis.section_shown() {
-            let insets = crate::view_frame::column_insets(cx.viewport, &cx.layout);
+            let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
-                    bottom: crate::view_frame::bottom_with_suggestion_bar(
+                    bottom: workspace_kit::view_frame::bottom_with_suggestion_bar(
                         &cx.layout,
                         insets.bottom,
                         false,
@@ -43,11 +43,18 @@ impl PartWorkspace {
             });
         }
         let layout = Self::dialog_layout(cx);
-        let insets =
-            crate::view_frame::dialog_insets(cx.viewport, &layout, cx.shared.dialog_height)?;
+        let insets = workspace_kit::view_frame::dialog_insets(
+            cx.viewport,
+            &layout,
+            cx.shared.dialog_height,
+        )?;
         Some(if bar {
             iced::Padding {
-                bottom: crate::view_frame::bottom_with_suggestion_bar(&layout, insets.bottom, true),
+                bottom: workspace_kit::view_frame::bottom_with_suggestion_bar(
+                    &layout,
+                    insets.bottom,
+                    true,
+                ),
                 ..insets
             }
         } else {
@@ -72,8 +79,9 @@ impl PartWorkspace {
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
     fn sketch_covers(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
         let layout = Self::dialog_layout(cx);
-        let mut covers = crate::view_frame::covers(cx.viewport, &layout, cx.shared.dialog_height);
-        covers.push(crate::view_frame::suggestion_bar_cover(
+        let mut covers =
+            workspace_kit::view_frame::covers(cx.viewport, &layout, cx.shared.dialog_height);
+        covers.push(workspace_kit::view_frame::suggestion_bar_cover(
             cx.viewport,
             &layout,
             Some(cx.shared.dialog_height),
@@ -113,7 +121,11 @@ impl PartWorkspace {
 
     /// Tells the viewport which part of it fits, where the view cube goes and which panels cover the sketch.
     pub(crate) fn sync_free_frame(&self, cx: &ViewCx<'_>) {
-        crate::view_frame::sync_free_frame(cx.viewport, &cx.layout, self.viewport_insets(cx));
+        workspace_kit::view_frame::sync_free_frame(
+            cx.viewport,
+            &cx.layout,
+            self.viewport_insets(cx),
+        );
         let covers = if Self::session(cx).active_sketch.is_some() {
             Self::sketch_covers(cx)
         } else {
@@ -126,7 +138,7 @@ impl PartWorkspace {
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
     pub(crate) fn save_view(cx: &mut Cx<'_>) {
-        crate::view_frame::save_view::<ModelingModule, _>(
+        workspace_kit::view_frame::save_view::<ModelingModule, _>(
             cx,
             |user| user.view,
             UserChange::SetView,
@@ -149,7 +161,12 @@ impl PartWorkspace {
         if let Some(saved) = data.and_then(|d| d.persistent_user.view) {
             let cx = &cx.read();
             self.sync_free_frame(cx);
-            crate::view_frame::restore_view(cx.viewport, &cx.layout, &saved, self.bar_shown(cx));
+            workspace_kit::view_frame::restore_view(
+                cx.viewport,
+                &cx.layout,
+                &saved,
+                self.bar_shown(cx),
+            );
         }
         self.show_reopened_draft(cx);
     }
@@ -223,7 +240,7 @@ impl PartWorkspace {
         if std::mem::take(&mut self.typed_fit_pending) && !holding {
             let fit = FitIfCovered {
                 draft: Self::draft(cx).map(|d| d.item.id),
-                covers: crate::view_frame::covers(
+                covers: workspace_kit::view_frame::covers(
                     cx.viewport,
                     &Self::dialog_layout(cx),
                     cx.shared.dialog_height,
@@ -299,7 +316,7 @@ impl PartWorkspace {
 
     /// The `View` button under the view cube.
     pub(crate) fn view_controls<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        crate::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
+        workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
     /// The open `View` menu.

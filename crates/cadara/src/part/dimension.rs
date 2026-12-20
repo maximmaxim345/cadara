@@ -80,7 +80,7 @@ pub fn inside_view<'a>(
     } else {
         left
     };
-    let bar = crate::view_frame::suggestion_bar_cover(
+    let bar = workspace_kit::view_frame::suggestion_bar_cover(
         cx.viewport,
         &PartWorkspace::dialog_layout(cx),
         Some(cx.shared.dialog_height),

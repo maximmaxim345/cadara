@@ -1,16 +1,16 @@
 //! The document tab: the viewport with the shell's header and title box and
 //! the workspace's panels and dialogs floating above it.
 
-use crate::kinds::WorkspaceMessage;
 use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
-use crate::view_frame::FLOAT_MARGIN;
-use crate::view_frame::SUGGESTION_BAR_GAP;
 use crate::{App, Message, PANEL_TOP};
 use icara::floating::FLOATING_HEIGHT;
 use icara::shield;
 use iced::widget::{column, container, row, space};
 use iced::Length::Fill;
+use workspace_kit::kinds::WorkspaceMessage;
+use workspace_kit::view_frame::FLOAT_MARGIN;
+use workspace_kit::view_frame::SUGGESTION_BAR_GAP;
 
 /// Inset of the panel button inside the title box, which the floating one keeps.
 const TITLE_INSET: f32 = 4.0;
@@ -86,7 +86,7 @@ impl App {
             page.layout().with_strip()
         };
         let notice_bottom = if panels.bar.is_some() {
-            crate::view_frame::bar_above_buttons(&layout, sheet > 0.0)
+            workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
@@ -248,7 +248,8 @@ impl App {
                 Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
             );
         }
-        let place = crate::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
+        let place =
+            workspace_kit::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
         let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
             bottom: SUGGESTION_BAR_GAP,
             left: place.x,

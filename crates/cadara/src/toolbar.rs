@@ -3,10 +3,10 @@
 use crate::layout::{Gallery, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
-use crate::view_frame::FLOAT_MARGIN;
 use crate::{App, Message};
 use icara::{Tool, ToolGroup};
 use iced::widget::{container, row};
+use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
@@ -82,7 +82,7 @@ impl App {
                 Some(tip.filter(|_| !enabled).map_or(shortcut, String::from))
             })
         };
-        let primary = crate::modifiers::primary_name();
+        let primary = workspace_kit::modifiers::primary_name();
         let named = |verb: &str, name: Option<&String>| {
             name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
         };

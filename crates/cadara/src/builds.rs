@@ -2,13 +2,13 @@
 //! the drawing thread (natively on threads, on the web in a Web Worker), and
 //! wakes the app when one lands.
 
-use crate::background::landings;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::background::Threads;
 use crate::Message;
 use iced::futures::{Stream, StreamExt};
 use model_cache::ModelCache;
 use std::sync::Arc;
+use workspace_kit::background::landings;
+#[cfg(not(target_arch = "wasm32"))]
+use workspace_kit::background::Threads;
 
 /// The model cache of a project the app opens.
 pub fn model_cache() -> Arc<ModelCache> {

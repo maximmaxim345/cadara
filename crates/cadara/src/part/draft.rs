@@ -3,7 +3,6 @@
 use crate::part::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
-use crate::history::Cancelled;
 use crate::part::boundary::KeptDraft;
 use crate::part::numbers::Number;
 use crate::part::selection::{Filled, PickField, Preselection};
@@ -19,6 +18,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
 use uuid::Uuid;
+use workspace_kit::history::Cancelled;
 
 pub use modeling_module::tool::Batch as DraftBatch;
 
@@ -96,7 +96,7 @@ impl PartWorkspace {
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
         self.cancelled = None;
         self.reopened = None;
-        crate::box_select::end_box_next(cx.viewport);
+        workspace_kit::box_select::end_box_next(cx.viewport);
         Self::commit_writes(cx, StepTool::open(draft));
         self.show_draft_dialog(cx);
     }
@@ -387,9 +387,9 @@ impl PartWorkspace {
         {
             self.activate_field(cx, field);
         }
-        Some(crate::history::reached_notice(
+        Some(workspace_kit::history::reached_notice(
             true,
-            &crate::history::cancelling(&name),
+            &workspace_kit::history::cancelling(&name),
         ))
     }
 }

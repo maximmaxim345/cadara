@@ -1,11 +1,11 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
-use crate::kinds::WorkspaceState;
-use crate::modifiers::primary_held;
 use crate::project_io::FileMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
+use workspace_kit::kinds::WorkspaceState;
+use workspace_kit::modifiers::primary_held;
 
 impl App {
     /// Esc: drops a row dragged from Projects, closes the gallery, the switcher or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.

@@ -25,9 +25,10 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         {
             let (path, folder) = (path.to_path_buf(), folder.clone());
-            iced::Task::perform(crate::ui::upload::pick(Some(".step,.stp")), move |picked| {
-                Message::StepPicked(path, folder, picked)
-            })
+            iced::Task::perform(
+                workspace_kit::ui::upload::pick(Some(".step,.stp")),
+                move |picked| Message::StepPicked(path, folder, picked),
+            )
         }
     }
 

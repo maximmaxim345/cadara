@@ -2,8 +2,8 @@
 
 use crate::home::{HomeMessage, HEADER_PADDING, HEADER_SPACING};
 use crate::search::SEARCH_WIDTH;
-use crate::ui::library::project_name;
 use crate::{App, Message};
+use workspace_kit::ui::library::project_name;
 
 /// Width of the dropdown.
 const WIDTH: f32 = 340.0;
@@ -35,7 +35,7 @@ impl App {
                 return view.open_document(document).map(|d| d.name().into_owned());
             };
             let owner = view.open_document(view.owner_of(data)?)?;
-            return Some(match crate::documents::inline_host(view, data) {
+            return Some(match workspace_kit::documents::inline_host(view, data) {
                 Some((_, name)) => format!("{name} in {}", owner.name()),
                 None => owner.name().into_owned(),
             });
@@ -103,7 +103,7 @@ impl App {
                     ))),
                 })
             })
-            .take(crate::ui::library::RECENT_DOCUMENTS)
+            .take(workspace_kit::ui::library::RECENT_DOCUMENTS)
             .collect();
         let dropdown = iced::widget::container(icara::shield(
             iced::widget::container(icara::results_dropdown(

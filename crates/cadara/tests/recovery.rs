@@ -1,4 +1,3 @@
-use cadara_lib::ui::recovery;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
@@ -9,6 +8,7 @@ use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
 use uuid::Uuid;
+use workspace_kit::ui::recovery;
 
 fn session(
     project: &mut project::Project,

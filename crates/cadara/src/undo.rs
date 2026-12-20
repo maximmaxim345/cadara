@@ -1,10 +1,10 @@
 //! Undo and redo of the document on screen.
 
-use crate::history::notice_time;
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use workspace_kit::history::notice_time;
 
 impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.

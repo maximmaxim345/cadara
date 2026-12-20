@@ -5,13 +5,13 @@ use crate::part::numbers::{Field, NumberMessage};
 use crate::part::sketch_patterns::PatternMessage;
 use crate::part::value_box::{local, placed, Shown};
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
-use crate::view_frame::is_clear;
 use modeling_module::number::Unit;
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_workspace::viewport::pattern_handles;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleTarget, KNOB_PX};
 use workspace::Read;
+use workspace_kit::view_frame::is_clear;
 
 /// The text field of the pattern box being typed into.
 pub const PATTERN_BOX_FIELD: &str = "pattern-box";
@@ -85,7 +85,7 @@ impl PartWorkspace {
             };
             let value_box = self.pattern_box(cx, value);
             let width = value_box.width();
-            let half = crate::value_box::half(width);
+            let half = workspace_kit::value_box::half(width);
             let Some(center) = Self::value_box_center_among(cx, &state, &shown, width, &covers)
                 .filter(|center| is_clear(*center, half, &covers))
             else {

@@ -4,8 +4,8 @@
 
 use crate::assembly::boundary::{Message, PickerMessage};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::kinds::Kind;
 use workspace::Read;
+use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{Instance, InstanceTarget};
 use assembly_module::build::SourceError;
@@ -33,10 +33,11 @@ pub fn placeable(view: &ProjectView, host: DataId, source: DataId) -> Result<(),
     };
     assembly_module::references::insertable(view, host, source).map_err(|e| match e {
         SourceError::Loop => format!("{} already uses this assembly", owner_name()),
-        SourceError::NotInsertable => crate::documents::inline_host(view, source).map_or_else(
-            || "Only parts and assemblies can be placed".into(),
-            |(_, part)| format!("{part} belongs to {}", owner_name()),
-        ),
+        SourceError::NotInsertable => workspace_kit::documents::inline_host(view, source)
+            .map_or_else(
+                || "Only parts and assemblies can be placed".into(),
+                |(_, part)| format!("{part} belongs to {}", owner_name()),
+            ),
         SourceError::Missing => "There is nothing to place".into(),
         e => e.to_string(),
     })
@@ -76,7 +77,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.close_analysis(&cx.read());
-        crate::box_select::end_box_next(cx.viewport);
+        workspace_kit::box_select::end_box_next(cx.viewport);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
             ..InsertPicker::default()
@@ -96,7 +97,7 @@ impl AssemblyWorkspace {
         }
         self.picker = None;
         self.close_analysis(&cx.read());
-        crate::box_select::end_box_next(cx.viewport);
+        workspace_kit::box_select::end_box_next(cx.viewport);
         let ground = at.and_then(|at| {
             let camera = &cx
                 .viewport
@@ -171,7 +172,7 @@ impl AssemblyWorkspace {
                 Some((d.name().into_owned(), d.primary(), folder, kind.icon()))
             })
             .collect();
-        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0));
+        docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0));
         docs
     }
 
@@ -184,7 +185,7 @@ impl AssemblyWorkspace {
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
-        let project = crate::ui::library::project_name(cx.path);
+        let project = workspace_kit::ui::library::project_name(cx.path);
         let mut rows = Vec::new();
         let filter = picker.filter.to_lowercase();
         let grouped = Self::own_part_rows(cx, picker, &filter, &project, &mut rows);
@@ -195,7 +196,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .filter(|d| d.0.to_lowercase().contains(&filter))
             {
-                let location = crate::ui::library::folder_names(&folder).join(" / ");
+                let location = workspace_kit::ui::library::folder_names(&folder).join(" / ");
                 rows.push(Self::picker_row(cx, picker, data, name, kind, 0, location));
             }
         }
@@ -341,7 +342,8 @@ impl AssemblyWorkspace {
             .into_iter()
             .filter(|f| f.parent() == *parent)
             .collect();
-        folders.sort_by(|a, b| crate::ui::library::name_order(&a.get_name(), &b.get_name()));
+        folders
+            .sort_by(|a, b| workspace_kit::ui::library::name_order(&a.get_name(), &b.get_name()));
         for folder in folders {
             let expanded = picker.expanded.contains(&folder);
             let toggle = Message::Picker(PickerMessage::ToggleFolder(folder.clone()));

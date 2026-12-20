@@ -3,7 +3,6 @@
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
-use crate::kinds::Kind;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::tabs::TabMessage;
@@ -14,6 +13,7 @@ use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::appearance::RenderStatus;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use workspace_kit::kinds::Kind;
 
 /// How long `shot`, `dump`, `meshdump` and lines at model coordinates wait for background builds to land.
 const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -154,10 +154,10 @@ impl App {
                 format!("model builds of {}", tabs.join(", "))
             });
         }
-        if crate::analysis::measure_computing() {
+        if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
         }
-        if crate::analysis::interference_checking() {
+        if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
@@ -1116,7 +1116,7 @@ impl App {
             .documents()
             .map(|d| (d.name().into_owned(), d.id))
             .collect();
-        docs.sort_by(|a, b| crate::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
+        docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
         Some(docs.get(n.parse::<usize>().ok()?)?.1)
     }
 

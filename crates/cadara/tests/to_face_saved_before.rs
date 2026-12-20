@@ -11,7 +11,6 @@
 
 mod common;
 
-use cadara_lib::ui::recovery;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::extrude::{Extrude, ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
@@ -26,6 +25,7 @@ use std::path::PathBuf;
 use storage::files::{deserialize_project, serialize_project, write_project, Autosave};
 use storage::layout::log_path;
 use uuid::Uuid;
+use workspace_kit::ui::recovery;
 
 const POST: Uuid = Uuid::from_u128(4);
 const NEW_POST: Uuid = Uuid::from_u128(5);

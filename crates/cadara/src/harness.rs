@@ -10,7 +10,6 @@
 //! [`ShellHarness`] holds the shell itself for its own state like touch
 //! density.
 
-use crate::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 use crate::layout::{Page, SizeClass};
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
@@ -20,6 +19,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use workspace_kit::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 
 /// The window the harness lays the document page out in.
 const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
@@ -34,7 +34,7 @@ const SETTLE_FRAMES: usize = 8;
 pub struct Kinds {
     pub registry: ModuleRegistry,
     pub builds: model_cache::Kinds,
-    pub workspaces: crate::kinds::Kinds,
+    pub workspaces: workspace_kit::kinds::Kinds,
 }
 
 impl Default for Kinds {
@@ -62,7 +62,7 @@ pub struct WorkspaceHarness {
     root: PathBuf,
     path: PathBuf,
     reg: ModuleRegistry,
-    workspaces: crate::kinds::Kinds,
+    workspaces: workspace_kit::kinds::Kinds,
     project: Project,
     view: Arc<ProjectView>,
     document: DocumentId,
@@ -223,13 +223,13 @@ impl WorkspaceHarness {
                 .expect("the project folder holds a project");
             project.reset_session();
             let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
-            crate::ui::recovery::reopen(
+            workspace_kit::ui::recovery::reopen(
                 folder,
                 &mut project,
                 reg,
                 &workspaces,
                 kept,
-                &mut crate::ui::recovery::PreviewGuards::default(),
+                &mut workspace_kit::ui::recovery::PreviewGuards::default(),
             )
             .expect("the kept drafts reopen");
             let document = project
@@ -293,8 +293,8 @@ impl WorkspaceHarness {
         }
         .layout();
         let shared = workspaces.shared(
-            &crate::ui::library::LibraryState::default(),
-            &crate::ui::recovery::PreviewGuards::default(),
+            &workspace_kit::ui::library::LibraryState::default(),
+            &workspace_kit::ui::recovery::PreviewGuards::default(),
         );
         let mut harness = Self {
             root,
@@ -478,7 +478,7 @@ impl WorkspaceHarness {
     pub fn save(&self, folder: &std::path::Path) {
         storage::files::write_project(&storage::layout::log_path(folder), &self.project, &self.reg)
             .expect("the project folder is writable");
-        let kept = crate::ui::recovery::kept_drafts(&self.workspaces, &self.view)
+        let kept = workspace_kit::ui::recovery::kept_drafts(&self.workspaces, &self.view)
             .expect("the open drafts serialize");
         storage::recovery::write(folder, &kept, &self.reg).expect("the project folder is writable");
     }
@@ -769,7 +769,7 @@ impl WorkspaceHarness {
 
     /// The page the workspace shows on the viewport: its annotations, its dialog where the
     /// layout floats it, then its overlays.
-    fn page(&self) -> iced::Element<'_, crate::kinds::WorkspaceMessage> {
+    fn page(&self) -> iced::Element<'_, workspace_kit::kinds::WorkspaceMessage> {
         let panels = self.workspace.panels(self.show());
         let mut layers = panels.annotations;
         if let Some(dialog) = panels.dialog {
@@ -821,7 +821,7 @@ impl WorkspaceHarness {
             iced::Event::Mouse(_) if ignored => self.event(event, cursor),
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
-                let primary = crate::modifiers::primary_held(*modifiers);
+                let primary = workspace_kit::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {
                     messages.push(message);
                 } else if *key == Key::Named(Named::Escape) {
@@ -840,14 +840,14 @@ impl WorkspaceHarness {
     }
 
     /// Sends the workspace `message`, then runs what its task asks at once.
-    fn update(&mut self, message: crate::kinds::WorkspaceMessage) {
+    fn update(&mut self, message: workspace_kit::kinds::WorkspaceMessage) {
         let task = self.with_workspace(|workspace, lend| workspace.update(lend, message));
         self.refresh();
         self.run(task);
     }
 
     /// Runs the messages and widget operations of `task` that are ready without waiting.
-    fn run(&mut self, task: iced::Task<crate::kinds::WorkspaceMessage>) {
+    fn run(&mut self, task: iced::Task<workspace_kit::kinds::WorkspaceMessage>) {
         use iced::futures::{FutureExt, StreamExt};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;

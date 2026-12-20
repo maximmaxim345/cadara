@@ -34,8 +34,8 @@ pub enum Field {
     PolygonSides,
 }
 
-use crate::parameters::typed_name;
-pub use crate::parameters::Suggestion;
+use workspace_kit::parameters::typed_name;
+pub use workspace_kit::parameters::Suggestion;
 
 /// Number messages, see `PartWorkspace::update_numbers`.
 #[derive(Debug, Clone)]
@@ -144,7 +144,7 @@ impl PartWorkspace {
 
     /// A stored value as a field shows it, in the document units.
     pub(crate) fn value_text(cx: &ViewCx<'_>, unit: Unit, value: f64) -> String {
-        crate::ui::numbers::value_text(Self::units(cx), unit, value)
+        workspace_kit::ui::numbers::value_text(Self::units(cx), unit, value)
     }
 
     /// The expression to store for typed text, `None` for a plain number.
@@ -279,7 +279,7 @@ impl PartWorkspace {
 
     /// Completions for the name typed at the end of `text`.
     pub(crate) fn suggestions(cx: &ViewCx<'_>, field: Field, text: &str) -> Vec<Suggestion> {
-        crate::parameters::suggestions(
+        workspace_kit::parameters::suggestions(
             &Self::scope_parameters(cx),
             text,
             !matches!(field, Field::SectionOffset | Field::Calibration),
@@ -379,7 +379,7 @@ impl PartWorkspace {
             input = input.id(id);
         }
         iced::widget::column![input]
-            .push(crate::parameters::suggestion_list(
+            .push(workspace_kit::parameters::suggestion_list(
                 suggestions,
                 |suggestion| Message::Number(NumberMessage::Suggest(field, suggestion)),
             ))

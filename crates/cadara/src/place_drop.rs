@@ -3,10 +3,10 @@
 use crate::assembly::{self, PickerMessage};
 use crate::explorer::Item;
 use crate::home::{ActiveTab, HomeMessage};
-use crate::kinds::WorkspaceMessage;
 use crate::tabs::Tab;
 use crate::{App, Message};
 use project::DataId;
+use workspace_kit::kinds::WorkspaceMessage;
 
 /// How long a dragged row holds over an Assembly tab before the tab comes to the front.
 const HOLD_DELAY: iced::time::Duration = iced::time::Duration::from_millis(500);

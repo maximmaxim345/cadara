@@ -1,6 +1,5 @@
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::AssemblyModule;
-use cadara_lib::export::{assembly_product, write, Choices, Format};
 use model_cache::ModelCache;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -14,6 +13,7 @@ use modeling_module::ModelingModule;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
+use workspace_kit::export::{assembly_product, write, Choices, Format};
 
 struct Fixture {
     reg: ModuleRegistry,

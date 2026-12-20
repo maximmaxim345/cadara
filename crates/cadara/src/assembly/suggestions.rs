@@ -1,6 +1,5 @@
 //! The Assembly's suggestion bar.
 
-use crate::analysis::AnalysisMessage;
 use crate::assembly::animation::AnimationMessage;
 use crate::assembly::boundary::{PickerMessage, RowMessage};
 use crate::assembly::panels::joint_icon;
@@ -9,6 +8,7 @@ use assembly_module::joint::Joint;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::{Suggestion, SuggestionBar};
+use workspace_kit::analysis::AnalysisMessage;
 
 impl AssemblyWorkspace {
     /// The selection's name and the actions it suggests, no bar while a dialog, the Insert picker or Measure is open.

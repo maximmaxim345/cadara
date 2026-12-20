@@ -176,7 +176,7 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         restart(worker, &cache);
     }
     cache.land(id, reply.as_deref());
-    crate::background::wake();
+    workspace_kit::background::wake();
 }
 
 /// Replaces a worker that died while building, such as out of memory,
@@ -197,7 +197,7 @@ fn died(worker: u64) {
     if let Some(id) = cache.served_request() {
         cache.land(id, None);
     }
-    crate::background::wake();
+    workspace_kit::background::wake();
 }
 
 fn restart(worker: u64, cache: &Arc<ModelCache>) {
@@ -218,7 +218,7 @@ fn abandon(worker: u64) {
         cache.abandon_remote();
     }
     drop_later(slot);
-    crate::background::wake();
+    workspace_kit::background::wake();
 }
 
 /// Stops the worker of `slot`, dropping its handlers once the one running returned.
@@ -247,7 +247,7 @@ impl Remote for WorkerRemote {
                             if let Some(cache) = cache.upgrade() {
                                 cache.abandon_remote();
                             }
-                            crate::background::wake();
+                            workspace_kit::background::wake();
                         });
                         return;
                     };

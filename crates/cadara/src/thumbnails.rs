@@ -2,8 +2,6 @@
 //! or between frames in the browser from models its Web Worker builds,
 //! cached in memory and under `.library/thumbnails`.
 
-use crate::kinds::Kind;
-use crate::ui::thumbnail;
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
 use iced::futures::channel::mpsc;
@@ -16,6 +14,8 @@ use modeling_module::ModelingModule;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use workspace_kit::kinds::Kind;
+use workspace_kit::ui::thumbnail;
 
 /// Shortest wait between refreshes of the document on screen.
 const REFRESH: Duration = Duration::from_secs(60);
@@ -104,7 +104,7 @@ impl Job {
         let rendered = match unbuilt(&self.cache, &self.view, self.data) {
             Some(rendered) => rendered,
             None => loop {
-                let landed = crate::background::landed();
+                let landed = workspace_kit::background::landed();
                 match self.cache.built_soon(&self.view, self.data) {
                     model_cache::Soon::Built(built) => break rendered(built),
                     model_cache::Soon::Failed => break Rendered::Failed,
@@ -137,7 +137,7 @@ fn worker() -> impl Stream<Item = Event> {
     let rendered = jobs
         .flat_map_unordered(RENDERS_AT_ONCE, |job| {
             let (done, result) = oneshot::channel();
-            crate::background::spawn_kernel_work(move || {
+            workspace_kit::background::spawn_kernel_work(move || {
                 let _ = done.send(job.run());
             });
             result.into_stream()

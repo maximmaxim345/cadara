@@ -1,9 +1,9 @@
 //! Autosaving, opening, and importing projects.
 
-use crate::kinds::WorkspaceState;
-use crate::ui;
 use crate::{App, Message};
 use std::sync::Arc;
+use workspace_kit::kinds::WorkspaceState;
+use workspace_kit::ui;
 
 /// Where a file error shows and what ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,7 +520,7 @@ impl App {
     /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
     pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
-        let file_name = format!("{}.cadara", crate::ui::library::project_name(path));
+        let file_name = format!("{}.cadara", workspace_kit::ui::library::project_name(path));
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()

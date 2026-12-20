@@ -231,7 +231,7 @@ impl PartWorkspace {
         }
         #[cfg(target_arch = "wasm32")]
         iced::Task::perform(
-            crate::ui::upload::pick(Some("image/png,image/jpeg")),
+            workspace_kit::ui::upload::pick(Some("image/png,image/jpeg")),
             |picked| Message::ReferenceImage(ImageMessage::Picked(picked)),
         )
     }

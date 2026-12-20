@@ -1,4 +1,4 @@
-use cadara_lib::ui::thumbnail::render;
+use workspace_kit::ui::thumbnail::render;
 
 /// A box far off the origin, so fitting has to move and scale it.
 fn offset_box() -> (Vec<[f64; 3]>, Vec<usize>) {

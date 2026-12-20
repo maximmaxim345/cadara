@@ -2,9 +2,9 @@
 
 use crate::part::sketch::SketchMessage;
 use crate::part::Message;
-use crate::ui::draw_variants::{DrawVariants, FAMILIES};
 use icara::Tool;
 use modeling_module::session_data::SketchTool;
+use workspace_kit::ui::draw_variants::{DrawVariants, FAMILIES};
 
 /// The button labels, keys and search names of the families, in order.
 const BUTTONS: [(&str, Option<&str>, &[&str]); 4] = [

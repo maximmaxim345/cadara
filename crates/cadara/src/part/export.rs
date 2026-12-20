@@ -1,8 +1,8 @@
 //! The Export dialog: STEP, STL and 3MF of the document or one part.
 
-use crate::export::Choices;
 use crate::part::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
+use workspace_kit::export::Choices;
 
 use modeling_module::body::PartId;
 
@@ -25,7 +25,7 @@ pub enum ExportMessage {
     Save,
     /// Writes to `path` without asking, with the open dialog's other choices.
     #[cfg(debug_driver)]
-    SaveTo(crate::export::Format, std::path::PathBuf),
+    SaveTo(workspace_kit::export::Format, std::path::PathBuf),
     Close,
 }
 
@@ -70,8 +70,8 @@ impl PartWorkspace {
                 let part = Self::offered_part(&cx.read(), &dialog).filter(|_| dialog.part_only);
                 let written = self
                     .export_product(&cx.read(), part, format)
-                    .and_then(|product| crate::export::write(&product, choices, &path));
-                if let Some(request) = crate::export::outcome(written.map(Some)) {
+                    .and_then(|product| workspace_kit::export::write(&product, choices, &path));
+                if let Some(request) = workspace_kit::export::outcome(written.map(Some)) {
                     cx.request(request);
                 }
             }
@@ -88,8 +88,8 @@ impl PartWorkspace {
         );
         let saved = self
             .export_product(&cx.read(), part, dialog.choices.format)
-            .and_then(|product| crate::export::save(&name, dialog.choices, &product));
-        if let Some(request) = crate::export::outcome(saved) {
+            .and_then(|product| workspace_kit::export::save(&name, dialog.choices, &product));
+        if let Some(request) = workspace_kit::export::outcome(saved) {
             cx.request(request);
         }
     }
@@ -99,20 +99,23 @@ impl PartWorkspace {
         &self,
         cx: &ViewCx<'_>,
         part: Option<&PartId>,
-        format: crate::export::Format,
-    ) -> Result<occara::step::Product, crate::export::ExportError> {
-        let built = crate::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
+        format: workspace_kit::export::Format,
+    ) -> Result<occara::step::Product, workspace_kit::export::ExportError> {
+        let built = workspace_kit::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
         let hidden = &Self::session(cx).hidden_parts;
         let bodies = built.bodies.iter().filter(|body| match part {
             Some(PartId::Body(id)) => body.id == *id,
             None => built.parts_of(hidden, &body.id).next().is_none(),
         });
-        let mut product = crate::export::bundle(
+        let mut product = workspace_kit::export::bundle(
             Self::document_name(cx),
-            crate::export::named_bodies(cx.view, cx.data, &built, bodies),
+            workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies),
         )
-        .ok_or(crate::export::ExportError::Empty)?;
-        if part.is_none() && built.bodies.len() == 1 && format == crate::export::Format::Step {
+        .ok_or(workspace_kit::export::ExportError::Empty)?;
+        if part.is_none()
+            && built.bodies.len() == 1
+            && format == workspace_kit::export::Format::Step
+        {
             product.name = Self::document_name(cx);
         }
         Ok(product)
@@ -179,7 +182,7 @@ impl PartWorkspace {
                 ],
             )
         });
-        Some(crate::export::dialog(
+        Some(workspace_kit::export::dialog(
             dialog.choices,
             |choices| send(ExportMessage::Choose(choices)),
             part,

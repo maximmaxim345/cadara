@@ -1,10 +1,11 @@
 //! Work after every message: polls background work and lets the workspace catch up.
 
-use crate::kinds::WorkspaceState;
-use crate::{ui, App, Message};
+use crate::{App, Message};
 #[cfg(target_os = "macos")]
 use modeling_workspace::viewport::gesture;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use workspace_kit::kinds::WorkspaceState;
+use workspace_kit::ui;
 
 impl App {
     /// Polls background work, then lets the workspace on screen catch up.

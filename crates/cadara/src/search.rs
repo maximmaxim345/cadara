@@ -2,9 +2,9 @@
 //! across every collection, or within the page's collection or project.
 
 use crate::home::{HomeMessage, HomeView, HEADER_PADDING};
-use crate::ui::library::project_name;
-use crate::ui::library::{self, ProjectCard};
 use crate::{App, Message};
+use workspace_kit::ui::library::project_name;
+use workspace_kit::ui::library::{self, ProjectCard};
 
 /// Id of the header search field.
 pub const SEARCH_ID: &str = "home-search";
@@ -139,7 +139,7 @@ impl App {
             }
         }
         for hits in [&mut projects, &mut folders, &mut documents] {
-            hits.sort_by(|a, b| crate::ui::library::name_order(&a.name, &b.name));
+            hits.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
             hits.truncate(PER_GROUP);
         }
         [
@@ -273,7 +273,7 @@ impl App {
         let dropdown = icara::results_dropdown(groups, "Nothing found");
         let page = self.page();
         if page.class == crate::layout::SizeClass::Phone {
-            let margin = crate::view_frame::FLOAT_MARGIN;
+            let margin = workspace_kit::view_frame::FLOAT_MARGIN;
             return Some(
                 iced::widget::container(icara::shield(dropdown))
                     .width(iced::Length::Fill)

@@ -127,7 +127,7 @@ impl PartWorkspace {
     pub(crate) fn box_covers_in_view(cx: &ViewCx<'_>) -> Vec<(glam::Vec2, glam::Vec2)> {
         let bounds = cx.viewport.bounds();
         let origin = glam::Vec2::new(bounds.x, bounds.y);
-        crate::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
+        workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, cx.shared.dialog_height)
             .into_iter()
             .map(|(min, max)| (min - origin, max - origin))
             .collect()
@@ -149,14 +149,14 @@ impl PartWorkspace {
             .tip_on_screen(shown.value, camera, local(bounds))
             .or_else(|| shown.handle.tip_on_screen(0.0, camera, local(bounds)))?;
         let (low, high) =
-            crate::value_box::center_range(local(bounds), state.inbox.top_inset, width);
+            workspace_kit::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
             return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
         }
-        let spots = crate::value_box::beside_tip(tip, direction, width, (low, high));
-        Some(crate::view_frame::clear_spot(
+        let spots = workspace_kit::value_box::beside_tip(tip, direction, width, (low, high));
+        Some(workspace_kit::view_frame::clear_spot(
             spots,
-            crate::value_box::half(width),
+            workspace_kit::value_box::half(width),
             covers,
             low,
             high,
@@ -555,7 +555,7 @@ pub fn placed<'a>(
     content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let bounds = cx.viewport.bounds();
-    crate::value_box::placed(center + glam::Vec2::new(bounds.x, bounds.y), width, content)
+    workspace_kit::value_box::placed(center + glam::Vec2::new(bounds.x, bounds.y), width, content)
 }
 
 /// Takes the focus from the focused text field.

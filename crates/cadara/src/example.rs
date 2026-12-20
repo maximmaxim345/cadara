@@ -1,8 +1,8 @@
 //! The example project a fresh library starts with.
 
-use crate::ui::library;
 use std::path::{Path, PathBuf};
 use storage::files;
+use workspace_kit::ui::library;
 
 pub const PROJECT: &str = "Examples";
 

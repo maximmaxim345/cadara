@@ -3,9 +3,11 @@
 use crate::assembly::boundary::Message;
 use crate::assembly::dialogs::{Number, UNITS};
 use crate::assembly::{AssemblyWorkspace, Cx, ViewCx};
-use crate::documents::{parameter_units, reading_parts};
-use crate::parameters::{ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD};
 use workspace::Read;
+use workspace_kit::documents::{parameter_units, reading_parts};
+use workspace_kit::parameters::{
+    ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
+};
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::session::{DraftItem, SessionChange};
@@ -323,7 +325,7 @@ impl AssemblyWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        crate::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
+        workspace_kit::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
             .or_else(|| Self::rename_refusal(cx, edit))
     }
 
@@ -351,7 +353,8 @@ impl AssemblyWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved = crate::parameters::saved(Self::assembly(&cx.read()).parameters(), edit, UNITS);
+        let saved =
+            workspace_kit::parameters::saved(Self::assembly(&cx.read()).parameters(), edit, UNITS);
         let mut changes: Vec<AssemblyTransaction> = saved
             .set
             .into_iter()
@@ -382,14 +385,16 @@ impl AssemblyWorkspace {
         suggestion: Suggestion,
     ) {
         let text = self.number_text(&cx.read(), number);
-        let stem = text[..text.len() - crate::parameters::typed_name(&text).len()].to_string();
+        let stem =
+            text[..text.len() - workspace_kit::parameters::typed_name(&text).len()].to_string();
         let name = match suggestion {
             Suggestion::Use(name) => name,
             Suggestion::Create(name) => {
                 let value = Self::draft(&cx.read())
                     .and_then(|d| number.get(&d.draft.item))
                     .unwrap_or(0.0);
-                let text = crate::parameters::value_parameter_text(UNITS, number.unit(), value);
+                let text =
+                    workspace_kit::parameters::value_parameter_text(UNITS, number.unit(), value);
                 Self::commit_tx(
                     cx,
                     AssemblyTransaction::SetParameter(Parameter {
@@ -411,10 +416,13 @@ impl AssemblyWorkspace {
             return false;
         };
         let text = self.number_text(&cx.read(), number);
-        let first =
-            crate::parameters::suggestions(Self::assembly(&cx.read()).parameters(), &text, true)
-                .into_iter()
-                .next();
+        let first = workspace_kit::parameters::suggestions(
+            Self::assembly(&cx.read()).parameters(),
+            &text,
+            true,
+        )
+        .into_iter()
+        .next();
         let Some(first) = first else {
             return false;
         };
@@ -433,7 +441,7 @@ impl AssemblyWorkspace {
 
     /// The Parameters panel folded to its title row with the number of parameters.
     pub(crate) fn folded_parameters_panel<'a>(cx: &ViewCx<'_>) -> iced::Element<'a, Message> {
-        crate::parameters::folded_panel(
+        workspace_kit::parameters::folded_panel(
             Self::assembly(cx).parameters().len(),
             Message::OpenParamsPanel,
         )
@@ -446,12 +454,12 @@ impl AssemblyWorkspace {
         let assembly = Self::assembly(cx);
         let parameters = assembly.parameters();
         let edit = self.params.edit.as_ref();
-        crate::parameters::Panel {
+        workspace_kit::parameters::Panel {
             rows: parameters
                 .iter()
                 .map(|parameter| {
                     let uses = parameter_units(cx.view, assembly, &parameter.name);
-                    crate::parameters::Row::new(parameter, parameters, &uses, UNITS)
+                    workspace_kit::parameters::Row::new(parameter, parameters, &uses, UNITS)
                 })
                 .collect(),
             outer: None,
@@ -469,7 +477,7 @@ impl AssemblyWorkspace {
     /// The open parameter row menu.
     pub(crate) fn parameter_menu<'a>(&self, cx: &ViewCx<'_>) -> Option<iced::Element<'a, Message>> {
         let (name, at) = self.params.menu.as_ref()?;
-        let items = crate::parameters::menu_items(name, Message::Params);
+        let items = workspace_kit::parameters::menu_items(name, Message::Params);
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
@@ -492,7 +500,7 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         let name = self.params.confirm_delete.as_ref()?;
         let users = Self::parameter_users(cx, name);
-        Some(crate::parameters::delete_dialog(
+        Some(workspace_kit::parameters::delete_dialog(
             name,
             &users,
             Message::Params,

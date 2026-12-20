@@ -2,13 +2,13 @@
 //! workspace of the tab on screen.
 
 use crate::assembly::AssemblyWorkspace;
-use crate::kinds::{Kind, Kinds, Lend, Show, WorkspaceMessage, WorkspaceState};
 use crate::part::PartWorkspace;
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use project::ModuleId;
 use std::path::Path;
 use workspace::Request;
+use workspace_kit::kinds::{Kind, Kinds, Lend, Show, WorkspaceMessage, WorkspaceState};
 
 /// The Part workspace, modeling one design.
 pub const PART: Kind = Kind::of_workspace::<PartWorkspace>();
@@ -37,7 +37,7 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
 pub fn shell_drafts(
     view: &project::ProjectView,
 ) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
-    crate::ui::recovery::kept_drafts(&kinds(), view)
+    workspace_kit::ui::recovery::kept_drafts(&kinds(), view)
 }
 
 /// Pointer events of the workspaces, for events the debug driver replays.

@@ -6,10 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
-mod analysis;
 mod assembly;
-mod background;
-mod box_select;
 mod build_notice;
 mod builds;
 #[cfg(debug_driver)]
@@ -17,25 +14,19 @@ mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
 mod document_page;
-mod documents;
 pub mod example;
 mod explorer;
-pub mod export;
 mod gallery;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
-mod history;
 mod home;
 mod keys;
-pub mod kinds;
 mod layout;
-mod modifiers;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
-mod parameters;
 mod part;
 mod place_drop;
 mod project_io;
@@ -48,10 +39,7 @@ mod thumbnails;
 mod title;
 mod tool_search;
 mod toolbar;
-pub mod ui;
 mod undo;
-mod value_box;
-mod view_frame;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_arch = "wasm32")]
@@ -69,7 +57,7 @@ struct App {
     /// What the tabs of each kind share, by the kind's module.
     shared: std::collections::HashMap<project::ModuleId, Box<dyn std::any::Any>>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the workspaces.
-    preview_guards: ui::recovery::PreviewGuards,
+    preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
     /// What pixel scrolls come from, for every tab.
@@ -91,7 +79,7 @@ struct App {
     /// History, drafts, menus and selection of the Projects tab.
     home: home::HomeState,
     /// Cached scan of the projects folder.
-    home_listing: ui::library::Listing,
+    home_listing: workspace_kit::ui::library::Listing,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
@@ -162,7 +150,7 @@ enum Message {
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
     ColumnResized(iced::Size),
-    Workspace(kinds::WorkspaceMessage),
+    Workspace(workspace_kit::kinds::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
     OpenMenu(tabs::ShellMenu, iced::Point),
@@ -250,8 +238,8 @@ impl App {
             log::error!("adding the example project failed: {e}");
             None
         });
-        let (library_state, state_reset) = ui::library::open_state(&root);
-        let preview_guards = ui::recovery::PreviewGuards::default();
+        let (library_state, state_reset) = workspace_kit::ui::library::open_state(&root);
+        let preview_guards = workspace_kit::ui::recovery::PreviewGuards::default();
         icara::density::start(library_state.touch_density);
         let mut app = Self {
             project,
@@ -270,7 +258,7 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
-            home_listing: ui::library::Listing::default(),
+            home_listing: workspace_kit::ui::library::Listing::default(),
             autosave: None,
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),
@@ -431,7 +419,7 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             Message::ProjectArchived(file_name, archived, missing) => {
                 if let Some(bytes) = self.finish_export(archived, missing) {
-                    if let Err(e) = ui::download::offer(&file_name, &bytes) {
+                    if let Err(e) = workspace_kit::ui::download::offer(&file_name, &bytes) {
                         self.report_file_error(format!("Export failed. {e}"));
                     }
                 }
@@ -573,7 +561,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         run_app();
-        background::exit();
+        workspace_kit::background::exit();
     }
 }
 
