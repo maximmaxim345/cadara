@@ -225,7 +225,7 @@ pub use project::ProjectView;
 pub use read_only::UserStateAt;
 pub use references::DataReferences;
 pub use replica::{ReadChangesError, ViewChanges};
-pub use saved::{FromBytesError, ToBytesError};
+pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
 pub use tracked::TrackedDataView;
@@ -684,6 +684,20 @@ impl Project {
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.log.len()
+    }
+
+    /// Whether an entry from position `len` of the log on changes more than per-user state and
+    /// sessions: a change, an undo, a redo, a merge or a checkpoint.
+    #[must_use]
+    pub fn changes_since(&self, len: usize) -> bool {
+        self.log.get(len..).is_some_and(|entries| {
+            entries.iter().any(|entry| {
+                !matches!(
+                    entry.payload,
+                    LogPayload::UserState(_) | LogPayload::NewSession { .. }
+                )
+            })
+        })
     }
 
     /// Ids of every attachment the log adds, also in undone or invisible entries.

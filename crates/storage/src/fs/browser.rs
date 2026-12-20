@@ -5,9 +5,9 @@
 // JS values are bound to the browser thread, so its futures never need `Send`.
 #![allow(clippy::future_not_send)]
 
-use super::{Change, Entry, MemoryFs, Node};
+use super::{Change, Changed, Entry, GuardedWriteError, MemoryFs, Node, Revision};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::{JsCast, JsValue};
@@ -41,24 +41,108 @@ struct State {
     writes_in_flight: usize,
     next_retry: Option<Instant>,
     retry_wait: Duration,
+    /// Guarded writes by path, one in flight at a time.
+    guarded: BTreeMap<PathBuf, GuardedPath>,
+    /// Files guarded writes found replaced, not taken yet.
+    changed: Vec<Changed>,
+}
+
+/// The guarded writes of one path.
+#[derive(Default)]
+struct GuardedPath {
+    in_flight: bool,
+    /// The write waiting for the one in flight, which stores what the mirror holds when it starts.
+    next: Option<GuardedWrite>,
+    /// Another tab replaced the content the writes expected: later writes wait for one that
+    /// expects what that tab stored.
+    refused: Option<Refused>,
+}
+
+/// What a path holds that another tab replaced first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// Storage is being read.
+    Reading,
+    /// The content the other tab stored.
+    Stored(Revision),
+}
+
+/// What a guarded write checks and keeps besides storing the path as the mirror holds it.
+#[derive(Clone)]
+struct GuardedWrite {
+    /// The content the write replaces, `None` to replace whatever is stored.
+    base: Option<Revision>,
+    /// Where the content it replaces is kept first, and those bytes.
+    backup: Option<(PathBuf, Vec<u8>)>,
+}
+
+impl GuardedWrite {
+    /// This write, waiting behind `earlier`, which has not reached storage.
+    fn after(self, earlier: Option<Self>) -> Self {
+        let Some(earlier) = earlier else {
+            return self;
+        };
+        Self {
+            base: earlier.base,
+            backup: earlier.backup.or(self.backup),
+        }
+    }
+}
+
+impl State {
+    fn new() -> Self {
+        Self {
+            fs: MemoryFs::default(),
+            db: None,
+            failure: None,
+            recovered: false,
+            retry: BTreeSet::new(),
+            blob_retry: Vec::new(),
+            unstored_blobs: BTreeSet::new(),
+            held: BTreeSet::new(),
+            arrived: Vec::new(),
+            retries_in_flight: 0,
+            writes_in_flight: 0,
+            next_retry: None,
+            retry_wait: FIRST_RETRY_WAIT,
+            guarded: BTreeMap::new(),
+            changed: Vec::new(),
+        }
+    }
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State {
-        fs: MemoryFs::default(),
-        db: None,
-        failure: None,
-        recovered: false,
-        retry: BTreeSet::new(),
-        blob_retry: Vec::new(),
-        unstored_blobs: BTreeSet::new(),
-        held: BTreeSet::new(),
-        arrived: Vec::new(),
-        retries_in_flight: 0,
-        writes_in_flight: 0,
-        next_retry: None,
-        retry_wait: FIRST_RETRY_WAIT,
-    });
+    static STATE: RefCell<State> = RefCell::new(State::new());
+}
+
+/// The storage of another tab, which a test swaps in to act as two tabs in one page.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub struct OtherTab(State);
+
+#[cfg(debug_assertions)]
+impl OtherTab {
+    /// A tab that has not loaded storage yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(State::new())
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Default for OtherTab {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Makes `other` the tab storage calls act for, keeping the current one in its place.
+///
+/// Swap only while no write is in flight: a write lands in the tab current when it finishes.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn swap_tab(other: &mut OtherTab) {
+    STATE.with_borrow_mut(|state| std::mem::swap(state, &mut other.0));
 }
 
 fn describe(error: &JsValue) -> String {
@@ -347,6 +431,7 @@ pub fn poll_writes() -> Option<Result<(), String>> {
             for (path, value) in std::mem::take(&mut state.blob_retry) {
                 put_blob(state, path, value, true);
             }
+            start_waiting_guarded(state);
         }
         if let Some(failure) = state.failure.take() {
             return Some(Err(failure));
@@ -460,6 +545,9 @@ fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
                     .collect();
                 persist(state, &changes, false);
             }
+            if state.unstored_blobs.is_empty() {
+                start_waiting_guarded(state);
+            }
             if retry {
                 retry_succeeded(state);
             }
@@ -534,4 +622,274 @@ pub fn request_blob(path: &Path) {
 #[must_use]
 pub fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.arrived))
+}
+
+/// The key in the blob store whose presence says that `path` holding `base` was replaced.
+fn marker(path: &Path, base: Revision) -> JsValue {
+    JsValue::from_str(&format!(
+        "replaced {} {}",
+        path.to_string_lossy(),
+        base.hex()
+    ))
+}
+
+/// Replaces the file at `path` with `bytes` when storage still holds `base` there.
+///
+/// It first keeps what storage holds at `backup`, all in one `IndexedDB` transaction committed
+/// at once. A file another tab replaced stays as it is and is reported by a later
+/// [`take_changed`].
+///
+/// Each write adds a marker naming the content it replaced, and adding a marker that exists
+/// aborts the transaction, so of two tabs replacing the same content only the first succeeds.
+///
+/// `false` while the writes of `path` are held back, since another tab replaced the log and
+/// this one has not taken it in yet, else `true`, since the write only learns later whether
+/// storage still held `base`.
+///
+/// # Errors
+/// Returns [`GuardedWriteError`] when browser storage is unavailable or the mirror refuses the write.
+pub fn write_guarded(
+    path: &Path,
+    bytes: &[u8],
+    base: Option<Revision>,
+    backup: Option<&Path>,
+) -> Result<bool, GuardedWriteError> {
+    let now = crate::layout::now_secs();
+    STATE.with_borrow_mut(|state| {
+        if state.db.is_none() {
+            return Err(io::Error::other("Browser storage is unavailable").into());
+        }
+        let guard = state.guarded.entry(path.to_path_buf()).or_default();
+        match guard.refused {
+            // Stored when storage is read: the mirror holds what to write again over a stale
+            // marker, or what the other tab stored once it is read.
+            Some(Refused::Reading) => {
+                state.fs.write(path, bytes, now)?;
+                return Ok(false);
+            }
+            // Stored once the window takes in what the other tab saved and writes again. The
+            // mirror keeps what that tab stored, which a copy before an upgrade reads.
+            Some(Refused::Stored(stored)) if base != Some(stored) => return Ok(false),
+            Some(Refused::Stored(_)) => guard.refused = None,
+            None => {}
+        }
+        let kept = match (backup, state.fs.read(path)) {
+            (Some(backup), Ok(old)) => {
+                let made = backup
+                    .parent()
+                    .map_or(Ok(Vec::new()), |dir| state.fs.create_dir_all(dir))
+                    .and_then(|_| state.fs.write(backup, &old, now));
+                made.map_err(GuardedWriteError::Backup)?;
+                Some((backup.to_path_buf(), old))
+            }
+            _ => None,
+        };
+        state.fs.write(path, bytes, now)?;
+        let guard = state.guarded.entry(path.to_path_buf()).or_default();
+        let write = GuardedWrite { base, backup: kept };
+        guard.next = Some(write.after(guard.next.take()));
+        if !guard.in_flight && state.unstored_blobs.is_empty() {
+            start_guarded(state, path.to_path_buf());
+        }
+        Ok(true)
+    })
+}
+
+/// The files guarded writes found replaced since the last call.
+#[must_use]
+pub fn take_changed() -> Vec<Changed> {
+    STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
+}
+
+/// Starts every guarded write that waits for nothing.
+fn start_waiting_guarded(state: &mut State) {
+    let waiting: Vec<PathBuf> = state
+        .guarded
+        .iter()
+        .filter(|(_, guard)| !guard.in_flight && guard.next.is_some())
+        .map(|(path, _)| path.clone())
+        .collect();
+    for path in waiting {
+        start_guarded(state, path);
+    }
+}
+
+/// Issues the waiting guarded write of `path`, storing what the mirror holds there.
+fn start_guarded(state: &mut State, path: PathBuf) {
+    let Some(db) = state.db.clone() else {
+        return;
+    };
+    let Some(guard) = state.guarded.get_mut(&path) else {
+        return;
+    };
+    let Some(write) = guard.next.take() else {
+        return;
+    };
+    guard.in_flight = true;
+    let now = crate::layout::now_secs();
+    let node = state.fs.node(&path).cloned();
+    let issued = (|| {
+        let stores = js_sys::Array::of2(&STORE.into(), &BLOBS.into());
+        let transaction =
+            db.transaction_with_str_sequence_and_mode(&stores, IdbTransactionMode::Readwrite)?;
+        let files = transaction.object_store(STORE)?;
+        if let Some(base) = write.base {
+            transaction
+                .object_store(BLOBS)?
+                .add_with_key(&JsValue::TRUE, &marker(&path, base))?;
+        }
+        if let Some((backup, old)) = &write.backup {
+            if let Some(dir) = backup.parent() {
+                files.put_with_key(&encode(&Node::Dir)?, &key(dir))?;
+            }
+            let kept = Node::File {
+                bytes: old.clone(),
+                modified: now,
+            };
+            files.put_with_key(&encode(&kept)?, &key(backup))?;
+        }
+        if let Some(node) = &node {
+            files.put_with_key(&encode(node)?, &key(&path))?;
+        }
+        // Without it a page that goes away drops the transaction before its automatic commit.
+        #[allow(deprecated)]
+        let _ = transaction.commit();
+        Ok::<_, JsValue>(transaction)
+    })();
+    let transaction = match issued {
+        Ok(transaction) => transaction,
+        Err(e) => {
+            guarded_failed(state, &path, write, &describe(&e));
+            return;
+        }
+    };
+    state.writes_in_flight += 1;
+    let watched = transaction.clone();
+    let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
+        let error = (event.type_() != "complete").then(|| watched.error());
+        STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
+            if let Some(guard) = state.guarded.get_mut(&path) {
+                guard.in_flight = false;
+            }
+            match error {
+                None => start_guarded(state, path),
+                Some(Some(e)) if e.name() == "ConstraintError" => replaced(state, path, write),
+                Some(e) => {
+                    let message =
+                        e.map_or_else(|| "The write was aborted.".into(), |e| e.message());
+                    guarded_failed(state, &path, write, &message);
+                }
+            }
+        });
+    });
+    transaction.set_oncomplete(Some(done.unchecked_ref()));
+    transaction.set_onabort(Some(done.unchecked_ref()));
+}
+
+/// Keeps `write` of `path`, which failed without reaching storage, for the next retry.
+fn guarded_failed(state: &mut State, path: &Path, write: GuardedWrite, error: &str) {
+    log::error!("writing to browser storage failed: {error}");
+    let guard = state.guarded.entry(path.to_path_buf()).or_default();
+    guard.in_flight = false;
+    guard.next = Some(match guard.next.take() {
+        Some(next) => next.after(Some(write)),
+        None => write,
+    });
+    schedule_retry(state, error, false);
+}
+
+/// Reads what storage holds at `path`, where the marker of `write` existed. A tab replaced it
+/// first, so the writes of `path` are dropped and what it stored is reported, unless storage
+/// still holds the content `write` replaces: then the marker is stale (the same content came
+/// back, as when a project is deleted and the same file imported again), so it is removed and
+/// the write issued again.
+fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
+    state.guarded.entry(path.clone()).or_default().refused = Some(Refused::Reading);
+    // The write is not over until storage was read.
+    state.writes_in_flight += 1;
+    wasm_bindgen_futures::spawn_local(async move {
+        let stored = read_stored(&path).await;
+        STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
+            match stored {
+                Ok(stored) if write.base == Some(Revision::of(&stored)) => {
+                    retry_stale(state, path, write);
+                }
+                Ok(stored) => {
+                    let guard = state.guarded.entry(path.clone()).or_default();
+                    guard.next = None;
+                    guard.refused = Some(Refused::Stored(Revision::of(&stored)));
+                    if let Some((backup, _)) = &write.backup {
+                        let _ = state.fs.remove_file(backup);
+                    }
+                    let now = crate::layout::now_secs();
+                    if let Err(e) = state.fs.write(&path, &stored, now) {
+                        log::error!("mirroring what another tab stored failed: {e}");
+                    }
+                    state.changed.push(Changed { path, stored });
+                }
+                // Issued again on the next retry, which meets the marker and reads again.
+                Err(e) => {
+                    state.guarded.entry(path.clone()).or_default().refused = None;
+                    guarded_failed(
+                        state,
+                        &path,
+                        write,
+                        &format!(
+                            "Another tab saved this project, and reading what it saved failed. {e}"
+                        ),
+                    );
+                }
+            }
+        });
+    });
+}
+
+/// Removes the stale marker `write` met at `path` and issues it again, after the removal.
+fn retry_stale(state: &mut State, path: PathBuf, write: GuardedWrite) {
+    let Some(base) = write.base else {
+        return;
+    };
+    let removed = state.db.as_ref().map(|db| {
+        let transaction = db.transaction_with_str_and_mode(BLOBS, IdbTransactionMode::Readwrite)?;
+        transaction
+            .object_store(BLOBS)?
+            .delete(&marker(&path, base))?;
+        #[allow(deprecated)]
+        let _ = transaction.commit();
+        Ok::<_, JsValue>(())
+    });
+    if let Some(Err(e)) = removed {
+        log::error!("removing a stale marker failed: {}", describe(&e));
+    }
+    // Issued after the removal, which IndexedDB runs first since their stores overlap.
+    let guard = state.guarded.entry(path.clone()).or_default();
+    guard.refused = None;
+    guard.next = Some(match guard.next.take() {
+        Some(next) => next.after(Some(write)),
+        None => write,
+    });
+    if !guard.in_flight && state.unstored_blobs.is_empty() {
+        start_guarded(state, path);
+    }
+}
+
+/// Reads the file at `path` from `IndexedDB`, past the mirror.
+async fn read_stored(path: &Path) -> io::Result<Vec<u8>> {
+    let request = STATE
+        .with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            db.transaction_with_str(STORE)?
+                .object_store(STORE)?
+                .get(&key(path))
+        })
+        .map_err(|e| io::Error::other(describe(&e)))?;
+    let record = finish(&request)
+        .await
+        .map_err(|e| io::Error::other(describe(&e)))?;
+    match decode(&record) {
+        Some(Node::File { bytes, .. }) => Ok(bytes),
+        _ => Err(io::ErrorKind::NotFound.into()),
+    }
 }

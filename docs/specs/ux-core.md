@@ -510,6 +510,10 @@ suggestion bar can never disagree with the toolbar.
   (`constrain::next_picks`): picked ones ticked, the next one outlined in
   `ACCENT`.
 - A two-finger undo notice shows above it.
+- The shell's file banner (file errors, and the notices of `saved-format.md`
+  sections 3 and 12) sits above it and the bottom buttons too, where the
+  workspace's notices sit, and its message wraps before its close button
+  in a narrow window.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.

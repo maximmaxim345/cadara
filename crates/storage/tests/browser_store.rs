@@ -1,0 +1,293 @@
+//! Two tabs of one browser writing one project across an upgrade keep both their edits and the
+//! old log once, in a real `IndexedDB`.
+#![cfg(target_arch = "wasm32")]
+
+use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use storage::files::{create_project_folder, Autosave};
+use storage::fs::{self, OtherTab};
+use storage::layout::{backups_dir, log_path};
+use storage::recovery::KeptDraft;
+use uuid::Uuid;
+use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+wasm_bindgen_test_configure!(run_in_browser);
+
+fn registry(newer: bool) -> ModuleRegistry {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    if newer {
+        reg.pretend_newer_version(ModuleId::from_module::<ModelingModule>());
+    }
+    reg
+}
+
+fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+    Ok(Vec::new())
+}
+
+async fn pause() {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        web_sys::window()
+            .expect("tests run in a page")
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 10)
+            .expect("a timer starts");
+    });
+    wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .expect("a timer resolves");
+}
+
+/// Waits for every write of the current tab to land.
+async fn stored() {
+    for _ in 0..500 {
+        if let Some(Err(e)) = fs::poll_writes() {
+            panic!("a write failed: {e}");
+        }
+        if !fs::busy() {
+            return;
+        }
+        pause().await;
+    }
+    panic!("writes still in flight after 5 s");
+}
+
+/// Waits for the current tab to learn that another one replaced what it wrote over.
+async fn changed() -> Vec<fs::Changed> {
+    for _ in 0..500 {
+        let changed = fs::take_changed();
+        if !changed.is_empty() {
+            return changed;
+        }
+        pause().await;
+    }
+    panic!("no replaced file reported after 5 s");
+}
+
+/// A tab with the project open.
+struct Writer {
+    project: Project,
+    reg: ModuleRegistry,
+    autosave: Autosave,
+    data: DataId,
+}
+
+impl Writer {
+    fn open(path: &Path, data: DataId, reg: ModuleRegistry) -> Self {
+        let stored = fs::read(&log_path(path)).unwrap();
+        let loaded = Project::load(&stored, &reg).unwrap();
+        let autosave = Autosave::opened(
+            path.to_path_buf(),
+            &loaded.project,
+            no_drafts,
+            &stored,
+            loaded.upgraded,
+        );
+        Self {
+            project: loaded.project,
+            reg,
+            autosave,
+            data,
+        }
+    }
+
+    fn add_sketch(&mut self, name: &str) {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        data.apply_persistent(
+            ModelingTransaction::Create(Create {
+                id: Uuid::new_v4(),
+                before: None,
+                name: name.into(),
+                operation: ModelingOperation::Sketch(Sketch::default()),
+                part_number: None,
+            }),
+            &mut cb,
+        );
+        self.project.apply_changes(cb, &self.reg).unwrap();
+        let view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        self.autosave
+            .flush(&self.project, &view, &self.reg)
+            .unwrap();
+    }
+
+    fn take_in(&mut self, changed: &[fs::Changed]) -> Result<(), project::FromBytesError> {
+        for changed in changed {
+            let loaded = Project::load(&changed.stored, &self.reg)?;
+            self.project
+                .merge_remote(&loaded.project, &self.reg)
+                .unwrap();
+            self.autosave.rebase(&changed.stored, loaded.upgraded);
+        }
+        let view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        self.autosave
+            .flush(&self.project, &view, &self.reg)
+            .unwrap();
+        Ok(())
+    }
+}
+
+fn steps(bytes: &[u8], data: DataId) -> Vec<String> {
+    let reg = registry(true);
+    let project = Project::from_bytes(bytes, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut names: Vec<String> = view
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .persistent
+        .steps()
+        .iter()
+        .map(|step| step.name.clone())
+        .collect();
+    names.sort();
+    names
+}
+
+/// What storage holds at the project folder `path`, read by a tab that loads it afresh.
+async fn in_storage(path: &Path) -> Vec<u8> {
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::load().await;
+    let stored = fs::read(&log_path(path)).unwrap();
+    fs::swap_tab(&mut reader);
+    stored
+}
+
+fn backups(path: &Path) -> Vec<PathBuf> {
+    fs::list(&backups_dir(path))
+        .map(|entries| entries.into_iter().map(|entry| entry.path).collect())
+        .unwrap_or_default()
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once() {
+    wasm_libc::init();
+    fs::load().await;
+    let path = PathBuf::from(format!("/Personal/Upgrade {}", Uuid::new_v4()));
+    let old = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&old).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &old).unwrap();
+    create_project_folder(&path, &project, &old).unwrap();
+    stored().await;
+    let saved = fs::read(&log_path(&path)).unwrap();
+
+    // The second tab loads storage on its own, as another page does.
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::load().await;
+    let mut newer = Writer::open(&path, data, registry(true));
+    fs::swap_tab(&mut other);
+    let mut older = Writer::open(&path, data, registry(false));
+
+    older.add_sketch("Older");
+    stored().await;
+    let written_by_older = fs::read(&log_path(&path)).unwrap();
+
+    fs::swap_tab(&mut other);
+    newer.add_sketch("Newer");
+    let replaced = changed().await;
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(replaced[0].stored, written_by_older);
+    assert!(backups(&path).is_empty(), "a refused write keeps no copy");
+    newer.add_sketch("Newer again");
+    stored().await;
+    assert_eq!(
+        in_storage(&path).await,
+        written_by_older,
+        "a tab writes again only over what the other tab stored"
+    );
+    assert!(
+        newer.autosave.held(),
+        "its writes are held, not reported as stored"
+    );
+    newer.take_in(&replaced).unwrap();
+    stored().await;
+    assert!(!newer.autosave.held());
+    let upgraded = fs::read(&log_path(&path)).unwrap();
+    assert_eq!(steps(&upgraded, data), ["Newer", "Newer again", "Older"]);
+    let kept = backups(&path);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
+    assert_ne!(written_by_older, saved);
+
+    // The tab of the older version is refused in turn and can not read what replaced its log.
+    fs::swap_tab(&mut other);
+    older.add_sketch("Older again");
+    let replaced = changed().await;
+    assert_eq!(replaced[0].stored, upgraded);
+    assert!(matches!(
+        older.take_in(&replaced),
+        Err(project::FromBytesError::Version(
+            project::VersionError::Newer(_)
+        ))
+    ));
+    older.add_sketch("Older still");
+    stored().await;
+    assert!(
+        older.autosave.held(),
+        "a tab that can't take in the other log keeps saying its writes are held"
+    );
+    assert_eq!(in_storage(&path).await, upgraded);
+
+    // A third tab finds the upgraded log and the one copy of the old log in storage.
+    let mut third = OtherTab::new();
+    fs::swap_tab(&mut third);
+    fs::load().await;
+    assert_eq!(fs::read(&log_path(&path)).unwrap(), upgraded);
+    let kept = backups(&path);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(&kept[0]).unwrap(), written_by_older);
+}
+
+#[wasm_bindgen_test]
+async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
+    wasm_libc::init();
+    fs::load().await;
+    let path = PathBuf::from(format!("/Personal/Again {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let imported = fs::read(&log_path(&path)).unwrap();
+
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("First");
+    stored().await;
+    fs::remove_dir_all(&path).unwrap();
+    stored().await;
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    assert_eq!(fs::read(&log_path(&path)).unwrap(), imported);
+
+    // The first edit left a marker for this content, which is stored here again.
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("Again");
+    stored().await;
+    assert!(fs::take_changed().is_empty(), "no other tab saved it");
+    writer.add_sketch("Later");
+    stored().await;
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::load().await;
+    let in_storage = fs::read(&log_path(&path)).unwrap();
+    fs::swap_tab(&mut other);
+    assert_eq!(steps(&in_storage, data), ["Again", "Later"]);
+}

@@ -19,6 +19,11 @@ Only native builds with debug assertions (`cargo build -p cadara`) or the
 driver. Other builds, the web builds included, ignore `CADARA_DEBUG_DRIVER`
 and `CADARA_BACKGROUND`.
 
+Debug builds also read `CADARA_DEBUG_NEWER_VERSIONS=1`, which counts the
+Part and Assembly modules one version newer, so every project opened loads
+as upgraded and its first write keeps the old log under `backups/`
+(`saved-format.md` section 3). Release builds ignore it.
+
 ## Protocol
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file. Every

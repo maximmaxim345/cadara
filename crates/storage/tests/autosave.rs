@@ -1,3 +1,5 @@
+#![cfg(not(target_arch = "wasm32"))]
+
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};

@@ -41,6 +41,20 @@ When the page hides or goes away (`visibilitychange`, `pagehide`,
 `web::hides`) the app writes what autosave holds and the shown camera at
 once (`App::save_now`, `saved-format.md` section 10).
 
+## Upgrades and other tabs
+
+- The copy of a project's log that an upgrade keeps (`saved-format.md`
+  section 3) is a record `backups/<date>.log` in the project's place in
+  browser storage, stored in the same transaction as the upgraded log. The
+  page has no way to show or export it yet, so the notice only says the old
+  version is kept in this browser.
+- Two tabs saving one project keep both their edits: a tab whose write finds
+  the log another tab stored joins it (`saved-format.md` section 12). The
+  check is on the markers the writes leave, so a log stored without one (a
+  tab of a build from before this check, or a project made again at the
+  same place from another file) is overwritten, and tabs of those builds
+  still write without it.
+
 ## Ray traced view
 
 [Ray traced](ray-traced-view.md) requires WebGPU with compute support.

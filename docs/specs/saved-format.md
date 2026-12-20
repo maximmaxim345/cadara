@@ -3,8 +3,8 @@
 Scope: how projects are stored and shared, and how they stay readable after
 0.1. The file layout, the format version, the migration plan, compression,
 one stored change per drag, per-user saved state (`PersistentUserData`), the
-draft recovery file, what merging does to sketches, the library state, and
-saving when a browser page goes away.
+draft recovery file, what merging does to sketches, the library state,
+saving when a browser page goes away, and two writers of one project.
 
 Builds on: the CRDT log of the `project` crate, attachments
 (attachments-and-step-import.md), step drafts (sketch.md).
@@ -36,6 +36,11 @@ Builds on: the CRDT log of the `project` crate, attachments
   `draft.recovery`. Opening a `.cadara` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
+  Once the desktop app wrote the log, the folder also holds an empty
+  `project.lock`, the lock of section 12, and after an upgrade `backups/`
+  (section 3). Neither is read when a project opens or lists, neither goes
+  into a `.cadara` export or a copy of the project, and the browser has
+  neither file (its copy is a record, its check a marker).
   The version lives inside the file, never in a file name. The browser
   build uses the same paths as records.
 - Projects page: a visible folder in the root holding `project.log` is a
@@ -94,7 +99,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   no conversion script for them. Projects from that build on keep
   opening (section 11).
 
-## 3. Migration after 0.1 (the load pass is built, backups and the handshake are not)
+## 3. Migration after 0.1 (the load pass and backups are built, the handshake is not)
 
 - On open, an older file is upgraded in memory: the body is parsed into a
   `serde_json::Value`, `project` upgrades its own structure one format version
@@ -112,8 +117,55 @@ Builds on: the CRDT log of the `project` crate, attachments
   differ).
 - The full history is kept and migrated, never compacted.
 - The file is rewritten at the new versions on the next autosave, as today
-  only edits write. Before that first write the old file is copied once to
-  `backups/<date>.log` in the project folder.
+  only edits write: opening, building and looking write nothing
+  (`Project::load` reports the upgrade, `Autosave` keeps it). While the
+  copy is still due, user state alone (the camera, shown and hidden steps,
+  section 6) waits for a real change and is written with it, so opening an
+  older project, looking around and quitting leaves its file as it was.
+  Before that
+  first write the stored log is copied once to `backups/<date>.log` in the
+  project folder, `<date>` the UTC day of the write as `YYYY-MM-DD`, and
+  `backups/<date> (2).log` and on when that name is taken, so a copy is
+  never overwritten. Every upgrade keeps one copy and nothing removes them:
+  they go with the project folder when the project is deleted. In the
+  browser the copy is a record at the same path, stored in the transaction
+  that stores the upgraded log (section 12).
+- Only `project.log` is copied. A `draft.recovery` of the older version is
+  migrated when read and rewritten at the new versions only when a draft
+  changes, which keeps no copy and leaves the log alone. An older build
+  meeting the upgraded recovery file reports its drafts and drops them
+  (section 11).
+- A copy that can't be written blocks the write: the log stays as it was,
+  the project stays open and editable in memory, and the file banner says
+  "The project was not saved, since its old version could not be kept for
+  older versions of CADara: <reason>." Autosave tries again like after any
+  failed write, and the first write that goes through keeps the copy.
+  Every retry copies to the same `backups/` name, so failed tries leave at
+  most one copy.
+- Natively, closing the window or quitting while a write fails keeps a
+  project with real changes not yet written (more than user state like the
+  camera, section 6) as a new project `<name> (<YYYY-MM-DD HH-MM>)` beside
+  it, like a window that can't join (section 12), and the original stays
+  as it was. While such changes wait, the banner of the failed write adds
+  "Closing CADara now keeps your changes as a copy of the project beside
+  it." User state alone is dropped at close, so a project in a read only
+  folder that was only looked at leaves no copy.
+- After the write that kept the copy, the banner the file errors use says
+  so once, in the calm style of a notice (the panel's paper and outline,
+  not the error red), until it is closed or replaced: "This project was
+  upgraded for this version of CADara. Its old version is kept as
+  backups/<date>.log in the project folder, for older versions." In the
+  browser: "This project was upgraded for this version of CADara. Its old
+  version is kept in this browser." Nothing blocks and nothing asks.
+  Where the banner sits on the document page is in `ux-core.md` section
+  3.1.
+- A `.cadara` export holds the log as stored and no copies, so an upgraded
+  export is refused by an older build as "saved by a newer CADara" (section
+  2). Export an older copy by hand from `backups/` (it is a `project.log`).
+- Debug builds fake the next version step: with
+  `CADARA_DEBUG_NEWER_VERSIONS=1` the app counts its Part and Assembly
+  modules one version newer (`ModuleRegistry::pretend_newer_version`), so
+  every project it opens loads as upgraded. Release builds don't have it.
 - Attachments are never migrated. Their bytes are immutable and their BLAKE3
   ids sit in old entries of every branch. A module that reads a file format
   differently later handles that when it decodes the bytes.
@@ -265,7 +317,8 @@ step would revert it.
   left `.library/state.json` and now travel with the file and the history.
   An assembly keeps its sections and hidden instances the same way. Each
   toggle and each saved section is one `UserState` entry, written right
-  away. The session keeps the shown state the build reads, filled from the
+  away, except while the copy of section 3 is due: then user state waits
+  for the next real change and is written with it. The session keeps the shown state the build reads, filled from the
   user data when the document opens.
 
 ## 7. Recovery file
@@ -364,9 +417,11 @@ deterministic across native and wasm. No format change.
   or on iPhone and iPad), so there only what autosave wrote before stays;
   a browser or system that ends the process outright; and a tab closed
   while an imported image or STEP file is still being stored, whose writes
-  wait for it. A page that only hides (another tab, another app, a locked
-  phone) stays alive while the writes land: seen with a synthetic hide in
-  headless Chromium and WebKit, not checked on a real phone.
+  wait for it, and a write of a project whose previous write is still in
+  flight, which waits for that one (section 12). A page that only hides
+  (another tab, another app, a locked phone) stays alive while the writes
+  land: seen with a synthetic hide in headless Chromium and WebKit, not
+  checked on a real phone.
 
 ## 11. What the compatibility promise covers
 
@@ -503,6 +558,85 @@ message:
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and
   warns.
+
+## 12. Two writers of one project
+
+Two windows of the app, or two tabs of the browser app, may hold one
+project. Each keeps the log in memory and autosave writes all of it, so a
+write checks that it replaces what its window read.
+
+- The revision a window holds is the BLAKE3 hash of the `project.log`
+  bytes it last read or wrote, kept in memory only (`storage::fs::Revision`).
+  No file gains a byte: `project.log`, `draft.recovery` and the `.cadara`
+  export are stored as before, and an older build opens what this one
+  wrote when no upgrade was due. An import makes a new project folder, so
+  it has nothing to compare against.
+- A write replaces the log only when the stored bytes still hash to that
+  revision (`storage::fs::write_guarded`). Natively it reads the file,
+  compares, keeps the copy of section 3 and renames the new file over it,
+  holding a lock on `project.lock` beside the log from the read to the
+  rename (`File::try_lock`), so two windows writing in the same moment take
+  turns and the second finds the first's log. A write waits at most 200 ms
+  for the lock, then fails like any write and autosave tries again. The new
+  file is written
+  under a temporary name of its own per process and write. On a file
+  system without locks the write goes on unlocked and logs a warning, and
+  two writes within the few milliseconds between the read and the rename
+  can still lose one.
+- In the browser a write adds a marker record `replaced <path> <hash>` to
+  the `blobs` store in the transaction that stores the log. Adding a key
+  that exists aborts the transaction, so of two tabs replacing the same
+  content only the first lands, and the transaction is still committed at
+  once (section 10). One write per project is in flight, later ones wait
+  for it and store what the tab holds then, so a page that goes away while
+  one is in flight drops the edits of the waiting one (section 10). After a
+  refusal the tab holds its writes until it joined the stored log, and
+  while they are held the banner of a failed write stays (when the join or
+  the copy failed). When reading the stored log fails, the write is tried
+  again like a failed write, meets the marker and reads again. A marker
+  is about 100 bytes, one per log write, and nothing removes them yet,
+  except a marker whose log is gone: when the stored bytes still hash to
+  the write's revision (a project deleted and made again from the same
+  file), the write deletes the marker and stores again. The check is on
+  markers, not on the stored bytes: a log stored without a marker (by a
+  tab of a build before this one, or a project made again at the same
+  place from another file) is overwritten, and those older tabs still
+  write without a check.
+- A write that finds another log leaves it as it is. The window reads it and
+  joins it into the open project (`merge_remote`), so the edits of both
+  windows are kept in one history, writes the joined log, and the banner
+  says, in the calm style of section 3: "This project was also saved from
+  another window. Its changes and yours are both kept." Tabs of documents
+  the other window deleted close, as for any document that goes away. Undo
+  starts over in the window that joined: a join ends its session
+  (`history-semantics.md`), so edits from before it are no longer undone
+  there. When the joined log was saved at an older version, the write
+  keeps it as the copy of section 3 first.
+- When the window can't read the other log (a newer CADara saved it, it is
+  damaged or it is another project), it keeps its own version as a new
+  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
+  that copy and says: "Another window saved this project in a way this
+  CADara can't join, so your changes are kept as “<copy>”. <reason>" The
+  original stays as the other window wrote it.
+- A window that closes, or lets go of a project, writes the joined log
+  before it goes. A browser tab learns that its write was refused only
+  after the write ends, so a tab that goes away right then (a reload, a
+  closed tab) loses the edits it made since its last stored write, and
+  the other tab's log stays.
+
+Tests: `crates/storage/tests/upgrade.rs` (opening alone writes nothing,
+the first upgraded write keeps the old log once and byte equal, the camera
+alone leaves an upgraded file, a failed copy blocks the write and its
+retries keep one copy, two writers from one file and across an upgrade,
+two writers in the same moment, a write that waits briefly for the lock,
+kept drafts across an upgrade),
+`crates/cadara/tests/two_windows.rs` (two app windows saving one project,
+also when one lets the project go, and an older window keeping its edits
+as a copy), `crates/cadara/tests/closing.rs` (closing the window after
+only looking leaves an older file and a read only project, closing with
+a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
+(two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
+real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
 
 ## Branches and history: what the format needs now
 

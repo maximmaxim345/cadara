@@ -117,11 +117,14 @@ impl App {
             (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
-            self.file_error_banner(if sheet_shown {
-                None
-            } else {
-                self.build_notice()
-            })
+            self.file_error_banner(
+                if sheet_shown {
+                    None
+                } else {
+                    self.build_notice()
+                },
+                notice_bottom,
+            )
             .or_else(|| {
                 notice.map(|notice| {
                     container(notice)
