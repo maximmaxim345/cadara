@@ -2,7 +2,7 @@ use super::{body_is_empty, WalkState};
 use crate::operation::shell::Shell;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder};
+use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -175,7 +175,30 @@ fn hollowed(
         && volume > 0.0
         && (thickness > 0.0 || volume < solid.volume());
     // The kernel's checks can crash on a solid without volume, so they run only on one that passed the others.
-    (offset && sized && result.is_valid()).then_some((builder, result))
+    (offset && sized && result.is_valid() && walls_at_thickness(&builder, solid, thickness))
+        .then_some((builder, result))
+}
+
+/// Whether no inner wall `builder` made of a face of `solid` comes nearer to that face than
+/// `thickness`, as the wall of a round face offset past its axis does.
+fn walls_at_thickness(builder: &ShellBuilder, solid: &Shape, thickness: f64) -> bool {
+    let least = thickness.abs() * 0.99;
+    let far = |from: &Shape, face: &Shape| from.distance(face).is_none_or(|d| d.value >= least);
+    // A plane's offset lies at the thickness everywhere, so only curved faces can fail.
+    solid
+        .faces()
+        .filter(|face| !matches!(face.surface_type(), Some(SurfaceType::Plane { .. })))
+        .all(|face| {
+            let face = Shape::from_face(&face);
+            builder.generated(&face).iter().all(|wall| {
+                // A face to face distance is slow on a wall parallel to its face, so its corners stand for it.
+                let mut corners = wall.vertices().peekable();
+                if corners.peek().is_none() {
+                    return far(wall, &face);
+                }
+                corners.all(|corner| far(&Shape::from_vertex(&corner), &face))
+            })
+        })
 }
 
 /// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`.

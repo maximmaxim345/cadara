@@ -161,6 +161,18 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- It also fails when a corner of the inner wall of a curved face lies
+  nearer to that face than 99 % of the thickness, as on the wall of a
+  round face offset past its axis: walls of 22 mm in a cylinder of radius
+  20 mm would leave a bore of radius 2 mm. A wall without corners, as of a
+  whole sphere, is measured as a whole. The wall of a real shell lies at
+  least the thickness away from its face, and a flat face's wall exactly
+  so, so no real shell fails this. It gives the message of a shell whose
+  thinner walls build: "The walls are too thick for this body. Try a
+  smaller thickness."
+- A Shell saved before this check that built such a bore now shows as a
+  failed step with that message and the body before it. Nothing in the
+  project changes.
 - Inward walls the kernel's default refuses, as of a cone or of sides that
   are one arc and one line, are tried with sharp joins and then with every
   face intersected, and such a result counts only when every kept face got
