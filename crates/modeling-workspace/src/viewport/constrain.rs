@@ -8,10 +8,10 @@
 use super::inference::ModelSnaps;
 use super::sketch_mode::SketchPick;
 use modeling_module::operation::sketch::{
-    axis_line, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
-    X_AXIS, Y_AXIS,
+    axis_line, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
+    Y_AXIS,
 };
-use modeling_module::operation::sketch_solve::{self, touch_point};
+use modeling_module::operation::sketch_solve::touch_point;
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -646,9 +646,7 @@ pub fn model_pick(
         .pick(cursor, px_per_world)
         .filter(|(m, gap)| {
             accepts(kind, sketch, picks, *m)
-                && (!placing
-                    || picks.contains(m)
-                    || gap * px_per_world <= placing_reach(touch) && constrains(sketch, picks, *m))
+                && (!placing || picks.contains(m) || gap * px_per_world <= placing_reach(touch))
         })
         .map(|(m, _)| m)
         .or(pick)
@@ -667,7 +665,7 @@ const fn placing_reach(touch: bool) -> f64 {
     }
 }
 
-/// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click, by a finger when `touch`, lands on the axis and the axis makes a dimension the sketch does not define yet.
+/// The pick of a click at `cursor`, leaving out an origin axis while a Dimension waits for its placement, so the click places it, unless the click, by a finger when `touch`, lands on the axis.
 #[must_use]
 pub fn placing_pick(
     kind: ConstraintKind,
@@ -685,26 +683,7 @@ pub fn placing_pick(
     };
     let placing = kind == ConstraintKind::Dimension
         && matches!(evaluate(kind, sketch, picks), Fit::Complete(_));
-    pick.filter(|axis| {
-        !placing || gap * px_per_world <= placing_reach(touch) && constrains(sketch, picks, *axis)
-    })
-}
-
-/// Whether picking `pick` after `picks` makes a Dimension that takes freedom from the sketch.
-fn constrains(sketch: &Sketch, picks: &[SketchPick], pick: SketchPick) -> bool {
-    let mut next = picks.to_vec();
-    next.push(pick);
-    let Fit::Complete(constraints) = evaluate(ConstraintKind::Dimension, sketch, &next) else {
-        return false;
-    };
-    let changes: Vec<SketchChange> = constraints
-        .into_iter()
-        .map(|constraint| SketchChange::AddConstraint {
-            id: Uuid::new_v4(),
-            constraint,
-        })
-        .collect();
-    sketch_solve::constrains(sketch, &changes)
+    pick.filter(|_| !placing || gap * px_per_world <= placing_reach(touch))
 }
 
 /// Applies a click on `pick`, or on empty canvas for `None`.

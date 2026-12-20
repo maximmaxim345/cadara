@@ -630,7 +630,8 @@ fn a_dimension_on_the_copy_of_a_hexagon_centered_on_a_copy_sizes_it() {
     part.msg("constraint:dimension");
     // The copy of side 2, between the copies of corners 2 and 3.
     part.click_sketch(-5.5, -37.4);
-    part.click_sketch(0.0, -36.0);
+    // Placed beside the Y axis, since a click on it upgrades the waiting dimension.
+    part.click_sketch(3.0, -36.0);
     part.msg("dimval:8");
     part.msg("dimcommit");
     assert!(
