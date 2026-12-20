@@ -337,3 +337,43 @@ fn a_change_to_a_copy_taken_back_meanwhile_has_no_effect_until_redo_brings_it_ba
         );
     }
 }
+
+#[test]
+fn the_changes_of_an_assembly_user_state_make_it_again_from_none() {
+    use assembly_module::user_data::AssemblyUserData;
+    use modeling_module::operation::sketch::Plane;
+    use modeling_module::persistent_user_data::SavedView;
+    use modeling_module::section_view::{SectionPlane, SectionView};
+    use module::DataSection;
+
+    let mut state = AssemblyUserData {
+        view: Some(SavedView {
+            target: [1.0, 2.0, 3.0],
+            yaw: 0.5,
+            pitch: -0.25,
+            roll: 0.0,
+            distance: 120.0,
+            orthographic: false,
+            window: None,
+            face_view: false,
+        }),
+        ..AssemblyUserData::default()
+    };
+    state.sections.push(SectionView {
+        id: Uuid::from_u128(1),
+        name: "Section 1".into(),
+        plane: SectionPlane::World(Plane::YZ),
+        offset: -2.0,
+        eye: [10.0, 0.0, 0.0],
+        flip: true,
+        shown: false,
+    });
+    state.hidden.insert(Uuid::from_u128(4));
+    state.hidden.insert(Uuid::from_u128(5));
+
+    let mut copy = AssemblyUserData::default();
+    for change in state.changes() {
+        copy.apply(change);
+    }
+    assert_eq!(copy, state);
+}
