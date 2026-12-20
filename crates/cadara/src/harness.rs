@@ -1105,8 +1105,10 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Refreshes the workspace like the shell after every message, running what its task asks.
     fn refresh(&mut self) {
-        let _ = self.with_workspace(WorkspaceState::refresh);
+        let task = self.with_workspace(WorkspaceState::refresh);
+        self.run(task);
     }
 
     fn with_workspace<R>(&mut self, call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R) -> R {
