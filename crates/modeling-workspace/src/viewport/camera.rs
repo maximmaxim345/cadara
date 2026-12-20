@@ -107,7 +107,39 @@ pub fn from_saved_distance(distance: f32) -> f32 {
     distance * (SAVED_FOV / 2.0).tan() / (FOV / 2.0).tan()
 }
 
+/// The yaw, pitch and roll of a view looking as one of `yaw`, `pitch` and `roll` does after
+/// `rotation` turned it.
+#[must_use]
+pub fn turned(yaw: f32, pitch: f32, roll: f32, rotation: Quat) -> (f32, f32, f32) {
+    let looking = |yaw, pitch, roll| Camera {
+        yaw,
+        pitch,
+        roll,
+        ..Camera::default()
+    };
+    let camera = looking(yaw, pitch, roll);
+    let (front, right) = (rotation * camera.front(), rotation * camera.right());
+    let pitch = front.z.clamp(-1.0, 1.0).asin();
+    // Straight up or down the yaw only turns the view, so it takes all of the turn.
+    let yaw = if front.x.abs() < 1e-6 && front.y.abs() < 1e-6 {
+        right.x.atan2(-right.y)
+    } else {
+        front.y.atan2(front.x)
+    };
+    let unrolled = looking(yaw, pitch, 0.0).right();
+    let roll = unrolled.cross(right).dot(front).atan2(unrolled.dot(right));
+    (yaw, pitch, roll)
+}
+
 impl Camera {
+    /// Moves the camera with the scene it looks at when `rotation`, then `translation`, moves
+    /// that scene, so the moved scene shows as before.
+    pub fn moved_by(&mut self, rotation: Quat, translation: Vec3) {
+        self.pos = rotation * self.pos + translation;
+        self.target = rotation * self.target + translation;
+        (self.yaw, self.pitch, self.roll) = turned(self.yaw, self.pitch, self.roll, rotation);
+    }
+
     pub fn set_aspect(&mut self, width: f32, height: f32) {
         self.aspect = width / height;
     }

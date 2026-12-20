@@ -1111,3 +1111,34 @@ fn an_orbit_of_a_rolled_view_moves_the_near_side_with_the_drag() {
         );
     }
 }
+
+/// A camera moved with its scene shows every moved point where it showed the point before.
+#[test]
+fn a_camera_moved_with_the_scene_shows_it_as_before() {
+    let points = [
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(30.0, -10.0, 5.0),
+        Vec3::new(-20.0, 15.0, -8.0),
+    ];
+    let turns = [
+        glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+        glam::Quat::from_rotation_x(0.7) * glam::Quat::from_rotation_y(-1.1),
+        glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+    ];
+    for view in [StandardView::Iso, StandardView::Top, StandardView::Front] {
+        for rotation in turns {
+            let mut before = camera();
+            before.set_view(view);
+            before.roll = 0.3;
+            let translation = Vec3::new(12.0, -4.0, 7.0);
+            let mut after = before.clone();
+            after.moved_by(rotation, translation);
+            for p in points {
+                assert_near(
+                    world_to_screen(&after, rotation * p + translation),
+                    world_to_screen(&before, p),
+                );
+            }
+        }
+    }
+}

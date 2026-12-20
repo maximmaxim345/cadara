@@ -1065,6 +1065,39 @@ impl ModelingViewportState {
         }
     }
 
+    /// Moves the camera, and the view kept for after a sketch, with the scene when `rotation`,
+    /// then `translation`, moves it, so the moved scene shows as before.
+    pub fn move_view(&mut self, rotation: glam::Quat, translation: glam::Vec3) {
+        let view = &mut *self.view;
+        view.view_animation = None;
+        view.restored = None;
+        view.camera.moved_by(rotation, translation);
+        if let Some((saved, _)) = &mut view.view_before_sketch {
+            let target = rotation * glam::Vec3::from_array(saved.target) + translation;
+            saved.target = target.to_array();
+            (saved.yaw, saved.pitch, saved.roll) =
+                crate::viewport::camera::turned(saved.yaw, saved.pitch, saved.roll, rotation);
+        }
+    }
+
+    /// Shows what `camera` shows of a scene, moved with it as [`Self::move_view`] moves it, in
+    /// place of framing the first body, as a part edited in place takes over its assembly's view.
+    pub fn adopt_view(
+        &mut self,
+        camera: &Camera,
+        orthographic: bool,
+        rotation: glam::Quat,
+        translation: glam::Vec3,
+    ) {
+        let view = &mut *self.view;
+        let aspect = view.camera.aspect;
+        view.camera = camera.clone();
+        view.camera.aspect = aspect;
+        view.orthographic = orthographic;
+        view.had_body = true;
+        self.move_view(rotation, translation);
+    }
+
     /// Keeps the view on screen to show again when the sketch ends.
     pub fn enter_sketch(&mut self) {
         self.view.view_before_sketch =
