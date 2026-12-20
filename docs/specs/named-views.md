@@ -163,7 +163,7 @@ section 4), the camera convention of the compatibility promise
   so it never sees it. The code that walks a document's `data` already
   passes over data of a module without a workspace: `keeps_draft`
   (`crates/cadara/src/project_io.rs:245`) and `kept_drafts`
-  (`crates/cadara/src/ui/recovery.rs:62`) ask `WorkspaceState::has_draft`
+  (`crates/cadara/src/ui/recovery.rs:17`) ask `WorkspaceState::has_draft`
   and `kept_draft`, which answer no for such a module
   (`crates/cadara/src/workspaces.rs:354-360`, `:372-380`),
   and `DeleteDocument` in replay removes it with the document. The debug

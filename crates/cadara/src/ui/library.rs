@@ -1,22 +1,13 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
-use crate::ui::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-/// Collection holding the project folders directly in the projects root.
-pub const PERSONAL: &str = "Personal";
-
-/// Name of the file holding a project's log inside its folder.
-pub const PROJECT_LOG: &str = "project.log";
-
-/// Name of the file holding a project's open drafts inside its folder.
-pub const RECOVERY: &str = "draft.recovery";
-
-/// Name of the file inside a project folder naming the drafts whose preview is guarded.
-pub const OPENING: &str = "draft.opening";
+use storage::layout::{
+    collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
+    PROJECT_LOG, RECOVERY,
+};
 
 /// Line icon older builds drew on a collection card, still read and written with the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -238,67 +229,6 @@ pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
         .then_with(|| a.cmp(b))
 }
 
-/// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
-/// `~/CADara`.
-#[must_use]
-pub fn projects_root() -> PathBuf {
-    if let Some(dir) = std::env::var_os("CADARA_PROJECTS_DIR") {
-        return dir.into();
-    }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join("CADara")
-}
-
-/// Hidden folder of the projects root holding app state, thumbnails and attachments.
-#[must_use]
-pub fn library_dir(root: &Path) -> PathBuf {
-    root.join(".library")
-}
-
-#[must_use]
-pub fn thumbnails_dir(root: &Path) -> PathBuf {
-    library_dir(root).join("thumbnails")
-}
-
-/// Store of the attachments of every project in the root, named by the hash of their bytes.
-#[must_use]
-pub fn attachments_dir(root: &Path) -> PathBuf {
-    library_dir(root).join("attachments")
-}
-
-#[must_use]
-pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
-    attachments_dir(root).join(id.to_string())
-}
-
-/// Writes the bytes of an attachment to the store, deflated.
-///
-/// # Errors
-/// Returns the [`std::io::Error`] of the failed write.
-pub fn store_attachment(
-    root: &Path,
-    id: project::AttachmentId,
-    bytes: &[u8],
-) -> std::io::Result<()> {
-    storage::write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
-}
-
-/// The bytes of an attachment from its deflated form in the store.
-///
-/// # Errors
-/// Returns the [`std::io::Error`] of a damaged stored attachment.
-pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
-    project::format::inflate(stored)
-}
-
-/// Cached thumbnail of a data.
-#[must_use]
-pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
-    thumbnails_dir(root).join(format!("{}.png", data.uuid()))
-}
-
 /// Reads the library state like [`open_state`], dropping what it says about a reset.
 #[must_use]
 pub fn load_state(root: &Path) -> LibraryState {
@@ -312,7 +242,7 @@ pub fn load_state(root: &Path) -> LibraryState {
 #[must_use]
 pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
     let path = library_dir(root).join("state.json");
-    let (state, lossy) = match storage::read(&path) {
+    let (state, lossy) = match storage::fs::read(&path) {
         Ok(bytes) => decode_state(&bytes),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (LibraryState::default(), None)
@@ -330,12 +260,12 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
             format!("-{n}")
         };
         let candidate = library_dir(root).join(format!("state.unreadable{suffix}.json"));
-        if !storage::exists(&candidate) {
+        if !storage::fs::exists(&candidate) {
             break candidate;
         }
         n += 1;
     };
-    let reset = match storage::rename(&path, &kept) {
+    let reset = match storage::fs::rename(&path, &kept) {
         Ok(()) => {
             if let Err(e) = save_state(root, &state) {
                 log::warn!("Writing the readable library state failed: {e}");
@@ -427,8 +357,8 @@ fn entries<T: serde::de::DeserializeOwned>(
 /// Returns [`SaveStateError`] when serializing or writing fails.
 pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateError> {
     let dir = library_dir(root);
-    storage::create_dir_all(&dir)?;
-    storage::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
+    storage::fs::create_dir_all(&dir)?;
+    storage::fs::write_atomic(&dir.join("state.json"), &serde_json::to_vec_pretty(state)?)?;
     Ok(())
 }
 
@@ -437,20 +367,6 @@ fn relative(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .into_owned()
-}
-
-/// Seconds since the epoch.
-#[must_use]
-pub fn epoch_secs(time: std::time::SystemTime) -> u64 {
-    time.duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-#[must_use]
-pub fn now_secs() -> u64 {
-    iced::time::SystemTime::now()
-        .duration_since(iced::time::SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// Notes that the project at `path` was opened at `now`.
@@ -613,12 +529,6 @@ pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     save_state(root, &state)
 }
 
-/// Whether `name` is non-empty, not hidden, and free of path separators.
-#[must_use]
-pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
-}
-
 /// Creates the folder of a new collection and stores its details.
 ///
 /// # Errors
@@ -630,10 +540,10 @@ pub fn create_collection(root: &Path, name: &str) -> Result<(), CreateCollection
         return Err(CreateCollectionError::InvalidName);
     }
     let dir = root.join(name);
-    if name == PERSONAL || storage::exists(&dir) {
+    if name == PERSONAL || storage::fs::exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    storage::create_dir_all(&dir)?;
+    storage::fs::create_dir_all(&dir)?;
     let mut state = load_state(root);
     state
         .collections
@@ -663,7 +573,7 @@ pub fn move_project(
         .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         .map_or(name.as_str(), |(base, _)| base);
     let to = free_project_path(&collection_dir(root, collection), base);
-    storage::rename(from, &to)?;
+    storage::fs::rename(from, &to)?;
     rename_opened(root, from, &to)?;
     Ok(to)
 }
@@ -688,11 +598,11 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
     let (old, new) = (root.join(from), root.join(to));
     let case_only = from.to_lowercase() == to.to_lowercase();
     let spelled_exactly =
-        storage::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
-    if to == PERSONAL || (storage::exists(&new) && (!case_only || spelled_exactly)) {
+        storage::fs::list(root).is_ok_and(|entries| entries.iter().any(|entry| entry.path == new));
+    if to == PERSONAL || (storage::fs::exists(&new) && (!case_only || spelled_exactly)) {
         return Err(RenameCollectionError::Exists);
     }
-    storage::rename(&old, &new)?;
+    storage::fs::rename(&old, &new)?;
     let mut state = load_state(root);
     if let Some(meta) = state.collections.remove(from) {
         state.collections.insert(to.to_string(), meta);
@@ -721,7 +631,7 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     if name == PERSONAL {
         return Err(DeleteCollectionError::Personal);
     }
-    storage::discard_dir(&root.join(name))?;
+    storage::fs::discard_dir(&root.join(name))?;
     let mut state = load_state(root);
     state.collections.remove(name);
     let inside = |path: &str| Path::new(path).starts_with(name);
@@ -771,28 +681,13 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-#[must_use]
-pub fn log_path(project: &Path) -> PathBuf {
-    project.join(PROJECT_LOG)
-}
-
-#[must_use]
-pub fn recovery_path(project: &Path) -> PathBuf {
-    project.join(RECOVERY)
-}
-
-#[must_use]
-pub fn opening_path(project: &Path) -> PathBuf {
-    project.join(OPENING)
-}
-
 /// Documents and folders of the project folder at `path`.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), crate::ui::files::LoadError> {
-    let bytes = storage::read(&log_path(path))?;
-    let project = crate::ui::files::deserialize_project(&bytes, reg)?;
+) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+    let bytes = storage::fs::read(&log_path(path))?;
+    let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     Ok(summarize(&project, &view))
 }
@@ -814,7 +709,7 @@ fn read_card(
         Ok(contents) => (contents, None),
         Err(e) => (Default::default(), Some(e.to_string())),
     };
-    let kept = crate::ui::recovery::read(&path, reg)
+    let kept = storage::recovery::read(&path, reg)
         .unwrap_or_default()
         .into_iter()
         .map(|k| k.document)
@@ -918,14 +813,14 @@ pub fn scan(
 
 /// Visible folders inside `dir`, each with the latest write of its `project.log` or recovery file when it holds a log.
 fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
-    let Ok(entries) = storage::list(dir) else {
+    let Ok(entries) = storage::fs::list(dir) else {
         return Vec::new();
     };
     entries
         .into_iter()
         .filter(|e| e.is_dir && !is_hidden(&e.path))
         .map(|e| {
-            let inner = storage::list(&e.path).unwrap_or_default();
+            let inner = storage::fs::list(&e.path).unwrap_or_default();
             let modified = |name: &str| {
                 inner
                     .iter()
@@ -941,26 +836,4 @@ fn visible_folders(dir: &Path) -> Vec<(PathBuf, Option<u64>)> {
 fn is_hidden(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-}
-
-/// Folder of a collection inside the projects root.
-#[must_use]
-pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
-    if collection == PERSONAL {
-        root.to_path_buf()
-    } else {
-        root.join(collection)
-    }
-}
-
-/// `<dir>/<name>`, with a numeric suffix when taken.
-#[must_use]
-pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
-    let mut candidate = dir.join(name);
-    let mut n = 2;
-    while storage::exists(&candidate) {
-        candidate = dir.join(format!("{name} ({n})"));
-        n += 1;
-    }
-    candidate
 }

@@ -10,7 +10,7 @@ use crate::part::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
-use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
+use crate::ui::recovery::PREVIEW_HELD;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
@@ -18,6 +18,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
+use storage::recovery::KEPT_CHECKPOINTS;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
 /// A draft kept in the recovery file, or by the tab after Cancel.

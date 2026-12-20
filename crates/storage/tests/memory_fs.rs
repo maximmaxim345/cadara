@@ -1,6 +1,6 @@
-use cadara_lib::ui::storage::{Change, MemoryFs, Node};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use storage::fs::{Change, MemoryFs, Node};
 
 /// Applies `changes` to persisted records the way the browser backend does.
 fn persist(records: &mut BTreeMap<PathBuf, Node>, changes: Vec<Change>) {

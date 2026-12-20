@@ -88,7 +88,8 @@ impl App {
         self.touchpad_seen = seen;
         if let Some(chosen) = chosen.filter(|c| *c != input) {
             self.scroll_input = chosen;
-            if let Err(e) = ui::library::set_scroll_input(&ui::library::projects_root(), chosen) {
+            if let Err(e) = ui::library::set_scroll_input(&storage::layout::projects_root(), chosen)
+            {
                 self.report_file_error(format!("Saving the scroll input setting failed. {e}"));
             }
         }
@@ -134,13 +135,13 @@ impl App {
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
-            .is_some_and(ui::files::Autosave::pending)
+            .is_some_and(storage::files::Autosave::pending)
             || self
                 .open_projects
                 .iter()
                 .any(|open| open.autosave.pending())
             || !self.loading_attachments.is_empty()
-            || ui::storage::busy()
+            || storage::fs::busy()
             || self
                 .home
                 .menu

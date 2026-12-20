@@ -611,7 +611,7 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
-        let root = crate::ui::library::projects_root();
+        let root = storage::layout::projects_root();
         if let Err(e) = crate::ui::library::forget_documents(&root, path, &doomed) {
             self.report_file_error(format!("Updating the recents failed. {e}"));
         }
@@ -750,11 +750,11 @@ impl App {
             );
         };
         let small = self.page().small();
-        let now = crate::ui::library::now_secs();
+        let now = storage::layout::now_secs();
         let edited: std::collections::HashMap<project::DocumentId, u64> = project
             .document_edit_times(view)
             .into_iter()
-            .map(|(id, t)| (id, crate::ui::library::epoch_secs(t)))
+            .map(|(id, t)| (id, storage::layout::epoch_secs(t)))
             .collect();
         let name = crate::home::project_name(path);
         let count = view.documents().count();

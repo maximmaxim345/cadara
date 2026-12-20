@@ -60,7 +60,7 @@ names the open point.
 - A merge doesn't freeze what it took, and nothing records where both
   sides changed the same thing (plan, "The project log").
 - A kept draft in the recovery file names its document and data, not a
-  branch (`crates/cadara/src/ui/recovery.rs:18`).
+  branch (`crates/storage/src/recovery.rs:12`).
 
 ## 1. What a branch is
 

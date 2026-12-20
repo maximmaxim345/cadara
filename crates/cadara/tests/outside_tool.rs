@@ -6,7 +6,6 @@
 mod outside_tool;
 
 use cadara_lib::harness::WorkspaceHarness;
-use cadara_lib::ui::files::{archive_project, serialize_project};
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
@@ -14,6 +13,7 @@ use modeling_module::ModelingModule;
 use outside_tool::{
     bracket, chamfered_edge, edited_copy, log, open, volume, CHAMFER, DEEPENED, EXTRUDE,
 };
+use storage::files::{archive_project, serialize_project};
 
 /// The name and compression of each file in the `.cadara` archive `archive`, by name.
 fn entries(archive: &[u8]) -> Vec<(String, zip::CompressionMethod)> {

@@ -71,7 +71,7 @@ impl PartWorkspace {
             return;
         }
         cx.shared.polygon_sides = Some(sides);
-        let root = crate::ui::library::projects_root();
+        let root = storage::layout::projects_root();
         if let Err(e) = crate::ui::library::set_polygon_sides(&root, sides) {
             cx.request(workspace::Request::FileError(format!(
                 "Saving the polygon side count failed. {e}"

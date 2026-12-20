@@ -1,4 +1,3 @@
-use cadara_lib::ui::files::{deserialize_project, serialize_project};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -9,6 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
+use storage::files::{deserialize_project, serialize_project};
 use uuid::Uuid;
 
 fn square_sketch() -> Sketch {
@@ -206,7 +206,7 @@ fn small_part_round_trips_through_cadara_format() {
 
 #[test]
 fn archive_round_trips_attachments_and_skips_corrupt_ones() {
-    use cadara_lib::ui::files::{archive_project, unarchive_project};
+    use storage::files::{archive_project, unarchive_project};
     let id = project::AttachmentId::of(b"blob");
     let corrupt = project::AttachmentId::of(b"other");
     let archive =

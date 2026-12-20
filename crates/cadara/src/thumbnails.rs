@@ -2,7 +2,7 @@
 //! or between frames in the browser from models its Web Worker builds,
 //! cached in memory and under `.library/thumbnails`.
 
-use crate::ui::{library, storage, thumbnail};
+use crate::ui::thumbnail;
 use crate::workspaces::Kind;
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
@@ -273,9 +273,9 @@ pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
 
 /// Writes `pixels` as the stored thumbnail of `data`.
 fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> {
-    let path = library::thumbnail_path(&library::projects_root(), data);
+    let path = storage::layout::thumbnail_path(&storage::layout::projects_root(), data);
     if let Some(dir) = path.parent() {
-        storage::create_dir_all(dir)?;
+        storage::fs::create_dir_all(dir)?;
     }
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png).write_image(
@@ -284,7 +284,7 @@ fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> 
         thumbnail::HEIGHT,
         image::ExtendedColorType::Rgba8,
     )?;
-    Ok(storage::write_atomic(&path, &png)?)
+    Ok(storage::fs::write_atomic(&path, &png)?)
 }
 
 impl App {
@@ -411,12 +411,12 @@ impl App {
 
     /// Loads stored thumbnails of `data` not looked up yet.
     pub(crate) fn load_data_thumbnails(&mut self, data: impl IntoIterator<Item = project::DataId>) {
-        let root = library::projects_root();
+        let root = storage::layout::projects_root();
         for data in data {
             if !self.thumbnails.looked_up.insert(data) {
                 continue;
             }
-            let decoded = storage::read(&library::thumbnail_path(&root, data))
+            let decoded = storage::fs::read(&storage::layout::thumbnail_path(&root, data))
                 .ok()
                 .and_then(|bytes| {
                     image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()
@@ -527,8 +527,10 @@ impl App {
             }
             Rendered::Empty => {
                 self.thumbnails.handles.remove(&data);
-                let _ =
-                    storage::remove_file(&library::thumbnail_path(&library::projects_root(), data));
+                let _ = storage::fs::remove_file(&storage::layout::thumbnail_path(
+                    &storage::layout::projects_root(),
+                    data,
+                ));
             }
             Rendered::Failed => {}
         }

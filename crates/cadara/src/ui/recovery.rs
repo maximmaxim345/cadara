@@ -3,54 +3,12 @@
 //! or Cancel ends them.
 
 use crate::workspaces::Kinds;
-use serde::{Deserialize, Serialize};
 use std::path::Path;
-
-/// Undo steps each draft keeps in the recovery file.
-pub const KEPT_CHECKPOINTS: usize = 50;
+use storage::recovery::KeptDraft;
 
 /// Notice in the dialog of a kept draft whose preview was being built when the app last quit unexpectedly.
 pub const PREVIEW_HELD: &str =
     "The preview did not finish last time, so it starts off. Change a value to turn it back on.";
-
-/// A draft open in one data of a document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptDraft {
-    pub document: project::DocumentId,
-    pub data: project::DataId,
-    /// The module of the data, whose workspace reads `draft`.
-    pub module: project::ModuleId,
-    pub draft: serde_json::Value,
-}
-
-#[derive(Serialize)]
-struct BodyRef<'a> {
-    modules: project::ModuleVersions,
-    drafts: &'a [KeptDraft],
-}
-
-#[derive(Deserialize)]
-struct Header {
-    modules: project::ModuleVersions,
-}
-
-#[derive(Deserialize)]
-struct Body {
-    drafts: Vec<KeptDraft>,
-}
-
-/// Error reading a recovery file.
-#[derive(Debug, thiserror::Error)]
-pub enum ReadRecoveryError {
-    #[error("The kept drafts could not be read: {0}.")]
-    Io(#[from] std::io::Error),
-    #[error(transparent)]
-    Decode(#[from] project::format::DecodeError),
-    #[error(transparent)]
-    Version(#[from] project::VersionError),
-    #[error("The kept drafts are damaged: {0}.")]
-    Json(#[from] serde_json::Error),
-}
 
 /// The drafts open in `view`, as the workspaces of `kinds` keep them.
 ///
@@ -79,77 +37,12 @@ pub fn kept_drafts(
     Ok(kept)
 }
 
-/// `drafts` in the saved format.
+/// The drafts open in `view`, as the workspaces of the shell keep them.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-pub fn encode(
-    drafts: &[KeptDraft],
-    registry: &project::ModuleRegistry,
-) -> Result<Vec<u8>, serde_json::Error> {
-    let modules = drafts
-        .iter()
-        .filter_map(|kept| Some((kept.module, registry.version(kept.module)?)))
-        .collect();
-    Ok(project::format::encode(&serde_json::to_vec(&BodyRef {
-        modules,
-        drafts,
-    })?))
-}
-
-/// The drafts of a recovery file written by [`encode`].
-///
-/// # Errors
-/// Returns [`ReadRecoveryError`] for newer or damaged files.
-pub fn decode(
-    bytes: &[u8],
-    registry: &project::ModuleRegistry,
-) -> Result<Vec<KeptDraft>, ReadRecoveryError> {
-    let json = project::format::decode(bytes)?;
-    let header: Header = serde_json::from_slice(&json)?;
-    registry.check_versions(&header.modules)?;
-    let mut drafts = serde_json::from_slice::<Body>(&json)?.drafts;
-    for kept in &mut drafts {
-        if let Some(&from) = header.modules.get(&kept.module) {
-            registry.migrate_draft(kept.module, from, &mut kept.draft);
-        }
-    }
-    Ok(drafts)
-}
-
-/// Writes the recovery file of the project folder `project`, removing it when no draft is open.
-///
-/// # Errors
-/// Returns [`crate::ui::files::SaveError`] when serializing or writing fails.
-pub fn write(
-    project: &Path,
-    drafts: &[KeptDraft],
-    registry: &project::ModuleRegistry,
-) -> Result<(), crate::ui::files::SaveError> {
-    let path = crate::ui::library::recovery_path(project);
-    if drafts.is_empty() {
-        if crate::ui::storage::exists(&path) {
-            crate::ui::storage::remove_file(&path)?;
-        }
-        return Ok(());
-    }
-    crate::ui::storage::write_atomic(&path, &encode(drafts, registry)?)?;
-    Ok(())
-}
-
-/// The drafts kept in the project folder `project`, none without a recovery file.
-///
-/// # Errors
-/// Returns [`ReadRecoveryError`] for unreadable, newer or damaged files.
-pub fn read(
-    project: &Path,
-    registry: &project::ModuleRegistry,
-) -> Result<Vec<KeptDraft>, ReadRecoveryError> {
-    let path = crate::ui::library::recovery_path(project);
-    if !crate::ui::storage::exists(&path) {
-        return Ok(Vec::new());
-    }
-    decode(&crate::ui::storage::read(&path)?, registry)
+pub fn shell_drafts(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+    kept_drafts(&crate::workspaces::kinds(), view)
 }
 
 /// Error reopening the kept drafts.
@@ -196,11 +89,11 @@ pub fn reopen(
 }
 
 fn read_marker(folder: &Path) -> Vec<project::DataId> {
-    let path = crate::ui::library::opening_path(folder);
-    if !crate::ui::storage::exists(&path) {
+    let path = storage::layout::opening_path(folder);
+    if !storage::fs::exists(&path) {
         return Vec::new();
     }
-    crate::ui::storage::read(&path)
+    storage::fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -377,17 +270,17 @@ fn named_in(guards: &GuardMap, folder: &Path) -> Vec<project::DataId> {
 
 /// Writes the marker of `folder` naming `named`, removing it when there is none.
 fn write_marker(folder: &Path, named: &[project::DataId]) {
-    let path = crate::ui::library::opening_path(folder);
+    let path = storage::layout::opening_path(folder);
     let written = if named.is_empty() {
-        if crate::ui::storage::exists(&path) {
-            crate::ui::storage::remove_file(&path)
+        if storage::fs::exists(&path) {
+            storage::fs::remove_file(&path)
         } else {
             Ok(())
         }
     } else {
         serde_json::to_vec(named)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| crate::ui::storage::write_atomic(&path, &bytes))
+            .and_then(|bytes| storage::fs::write_atomic(&path, &bytes))
     };
     if let Err(e) = written {
         log::error!("writing the draft opening marker failed: {e}");

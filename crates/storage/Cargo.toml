@@ -1,0 +1,56 @@
+[package]
+name = "storage"
+description = "Project folders, their files and the recovery file, on disk and in the browser's IndexedDB, without a UI crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+project.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+zip.workspace = true
+web-time.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+trash.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+  "Document",
+  "DomException",
+  "DomStringList",
+  "Element",
+  "Event",
+  "HtmlElement",
+  "IdbDatabase",
+  "IdbFactory",
+  "IdbObjectStore",
+  "IdbOpenDbRequest",
+  "IdbRequest",
+  "IdbTransaction",
+  "IdbTransactionMode",
+  "Navigator",
+  "Node",
+  "StorageManager",
+  "Window",
+] }
+
+[dev-dependencies]
+modeling-module.workspace = true
+model-cache.workspace = true
+model-io.workspace = true
+modules.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

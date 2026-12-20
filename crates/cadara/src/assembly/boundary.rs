@@ -8,7 +8,7 @@ use crate::assembly::joints::SnapField;
 use crate::assembly::panels::RowTarget;
 use crate::assembly::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use crate::keys::KEEPS_CHANGES;
-use crate::ui::recovery::{KEPT_CHECKPOINTS, PREVIEW_HELD};
+use crate::ui::recovery::PREVIEW_HELD;
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
@@ -22,6 +22,7 @@ use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use nalgebra::Vector3;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
+use storage::recovery::KEPT_CHECKPOINTS;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 
@@ -319,7 +320,7 @@ impl AssemblyWorkspace {
             }
             Message::DismissJointIntro => {
                 cx.shared.joint_intro_dismissed = true;
-                let root = crate::ui::library::projects_root();
+                let root = storage::layout::projects_root();
                 if let Err(e) = crate::ui::library::dismiss_joint_intro(&root) {
                     cx.request(workspace::Request::FileError(format!(
                         "Saving the dismissed hint failed. {e}"

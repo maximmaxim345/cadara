@@ -34,7 +34,7 @@ the browser.
 
 | Crate | Owns |
 |---|---|
-| `cadara` | The app: shell, Projects page, tabs, Part and Assembly workspaces, autosave, recovery, import, export, debug driver, web glue |
+| `cadara` | The app: shell, Projects page, tabs, Part and Assembly workspaces, the autosave loop, reopening kept drafts, import, export, debug driver, web glue |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
 | `modeling-workspace` | The 3D view of parts and assemblies: view state, gestures, picking, camera, sketch interaction, rendering |
 | `icara` | Widgets and the visual language on top of iced |
@@ -44,6 +44,7 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
@@ -65,6 +66,7 @@ flowchart TD
     cadara --> model-cache
     cadara --> model-io
     cadara --> model-mesh
+    cadara --> storage
     cadara --> scene
     cadara --> modules
     cadara --> assembly-module
@@ -100,6 +102,7 @@ flowchart TD
     model-cache --> project
     model-cache --> occara
     model-cache --> model-mesh
+    storage --> project
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -266,14 +269,14 @@ Step by step, with the code that does it:
    data. `Context::commit` then calls `Project::create_view`, which extends
    the cached `Replay` with the new entries (`crates/project/src/replay.rs`)
    and applies session and shared data on top.
-5. **Autosave.** `ui::files::Autosave::poll`
-   (`crates/cadara/src/ui/files.rs`) wakes when the log grew or a new view
+5. **Autosave.** `storage::files::Autosave::poll`
+   (`crates/storage/src/files.rs`) wakes when the log grew or a new view
    appeared (`view_changed`, which is how draft edits reach the recovery
    file without a log entry). After 250 ms without change (at most 1 s,
    `Autosave::QUIET`, `MAX_DELAY`) `write_changes` writes the whole log with
    `Project::to_bytes` when it grew, and the recovery file of open drafts
-   when they changed. Natively the write is atomic (`ui/storage/disk.rs`),
-   in the browser it goes to IndexedDB (`ui/storage/browser.rs`).
+   when they changed. Natively the write is atomic (`crates/storage/src/fs/disk.rs`),
+   in the browser it goes to IndexedDB (`crates/storage/src/fs/browser.rs`).
 6. **Rebuild.** The frame runs the scene graph again
    (`ShaderPrimitive::primitive`, `crates/viewport/src/lib.rs`, called from
    `prepare`). `ModelNode` (`scene_nodes.rs`) asks
@@ -1020,12 +1023,17 @@ through the parts (`overlay_layer/ghosts.rs`).
   where the free view lies and when to frame. `value_box.rs` places a
   value box beside the tip of its handle, for both workspaces. Spec:
   `docs/specs/ux-core.md` section 5.
-- **Autosave and storage.** `ui/files.rs` (`Autosave`), `ui/storage/`
-  (disk, browser IndexedDB, memory), `ui/library.rs` (the projects root and
-  `.library/state.json`, read field by field with an unreadable file kept,
-  `open_state`).
-- **Recovery.** `ui/recovery.rs` keeps open drafts in `draft.recovery` and
-  guards a draft whose preview crashed the app (`draft.opening`). Spec:
+- **Autosave and storage.** The `storage` crate holds `files.rs`
+  (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
+  browser IndexedDB, memory) and `layout.rs` (the projects root and the
+  paths inside it). `project_io.rs` polls autosave for every open project
+  and `ui/library.rs` lists the Projects page and keeps
+  `.library/state.json`, read field by field with an unreadable file kept
+  (`open_state`).
+- **Recovery.** `crates/storage/src/recovery.rs` reads and writes
+  `draft.recovery`, and `ui/recovery.rs` finds the open drafts through the
+  workspaces, reopens them and guards a draft whose preview crashed the
+  app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), `export.rs`, `part/export.rs`,
@@ -1465,8 +1473,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
    `crates/cadara/src/part.rs` and `part/`, through `WorkspaceHarness` (section
-   3.9): the other tests of `crates/cadara/tests/` cover storage, autosave,
-   recovery, export and the baselines, and `part` is a private module.
+   3.9): the other tests of `crates/cadara/tests/` cover recovery, export
+   and the baselines, those of `crates/storage/tests/` storage and
+   autosave, and `part` is a private module.
    `RefCell` caches let `view` write state (`part.rs`). Only Extrude and
    the Joint have their rules in a tool with its own tests (section 3.2).
    The other dialogs keep theirs in `part/` and `assembly/`.
@@ -2036,7 +2045,7 @@ edge preview and overlays on a depth image are in `overlay_depth.rs`.
 the assembly dialogs, whose inputs are there for Extrude and the Joint.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
-`model-mesh`, `scene`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`model-mesh`, `scene`, `storage`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).
@@ -2044,7 +2053,8 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
 **What a front end without iced can use.**
 
 - Open and save: `Project::from_bytes` and `to_bytes` with a registry of
-  both modules (section 7.7).
+  both modules, and the project folders and archives of `storage::files`
+  (section 7.7).
 - Read: `Project::create_view` and `ProjectView::open_data_by_id`.
 - Build: `ModelCache::new` builds on the asking thread,
   `ModelCache::in_background` builds away from it through a `Background`
@@ -2102,8 +2112,8 @@ preview, Undo inside the draft, Accept and Undo:
 **Extension point.** The saved format (`crates/project/src/format.rs`,
 `saved.rs`) and the project folder (`docs/specs/saved-format.md`
 section 1). A tool takes the registry from `modules::registry`
-(`crates/modules/src/lib.rs`). No library wraps the folder and archive
-helpers, which are in the app crate (`cadara_lib::ui`). A tool that edits
+(`crates/modules/src/lib.rs`). The folder and archive helpers are in the
+`storage` crate, which has no UI crate in its dependencies. A tool that edits
 a part or an assembly the way a dialog does drives `StepTool` or
 `ItemTool` (sections 3.3 and 3.4) and records their `Writes` with
 `tool::record` on one `ChangeBuilder`.
@@ -2112,19 +2122,22 @@ a part or an assembly the way a dialog does drives `StepTool` or
 
 - `crates/project/src/saved.rs` (`Project::to_bytes`, `from_bytes`),
   `format.rs` (`FORMAT_VERSION`), `migration.rs` (`FORMAT_STEPS`).
-- `crates/cadara/src/ui/files.rs`: `deserialize_project`, `write_project`
+- `crates/storage/src/files.rs`: `deserialize_project`, `write_project`
   (atomic natively), `archive_project` and `unarchive_project` for
   `.cadara` files.
-- `crates/cadara/src/ui/library.rs`: `PROJECT_LOG`, `RECOVERY`,
+- `crates/storage/src/layout.rs`: `PROJECT_LOG`, `RECOVERY`,
   `attachments_dir`.
 - `Project::add_attachment`, `insert_attachment` and `attachments`
   (`crates/project/src/lib.rs`).
 
-**Tests.** `crates/cadara/tests/persistence.rs` and `library.rs` read and
-write projects, and `crates/cadara/tests/baselines.rs` opens `.cadara`
-files and builds them. The tool of `crates/modules/tests/common/outside_tool.rs`
-reads and writes the `.cadara` zip itself, as an outside tool must while the
-archive helpers stay in the app crate. `crates/modeling-module/tests/extrude_tool.rs` and
+**Tests.** `crates/storage/tests/persistence.rs` and
+`crates/cadara/tests/library.rs` read and write projects,
+`crates/storage/tests/headless.rs` exports a project folder as `.cadara`,
+opens it, builds it and exports STL without a UI crate, and
+`crates/cadara/tests/baselines.rs` opens `.cadara` files and builds them.
+The tool of `crates/modules/tests/common/outside_tool.rs`
+reads and writes the `.cadara` zip itself, as a tool without the `storage`
+crate does. `crates/modeling-module/tests/extrude_tool.rs` and
 `crates/assembly-module/tests/joint_tool.rs` edit a project through the
 tools.
 

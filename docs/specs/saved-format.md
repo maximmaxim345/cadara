@@ -16,7 +16,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   view is the log replayed through `DataSection::apply`. Only `Transaction`
   and `UserTransaction` args carry module data, as `{"module": <uuid>,
   "data": ...}`. No data section state is ever stored.
-- `ui::files` rewrites the whole file on every autosave (`write_atomic`
+- `storage::files` rewrites the whole file on every autosave (`write_atomic`
   natively, one `IndexedDB` record in the browser). The Projects page lists
   `.cadara` files in the root (Personal) and in each visible subfolder (a
   collection) and reads every project fully. Attachments sit in the shared
@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   `#[serde(default)]`s on `LogEntry` go.
 - Encoding and decoding move into `project` (`Project::to_bytes`,
   `Project::from_bytes` with the registry), since the migration and a future
-  sync layer need the same code. `ui::files` keeps storage and the archive.
+  sync layer need the same code. `storage::files` keeps storage and the archive.
 - Projects from before the user test build of 2026-11-30 may stop opening:
   no conversion script for them. Projects from that build on keep
   opening (section 11).

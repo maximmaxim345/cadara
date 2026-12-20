@@ -495,9 +495,9 @@ dependencies = [
  "serde_json",
  "shots",
  "sketch-solver",
+ "storage",
  "thiserror 2.0.21",
  "tracing-subscriber",
- "trash",
  "uuid",
  "viewport",
  "wasm-bindgen",
@@ -4064,6 +4064,29 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storage"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "log",
+ "model-cache",
+ "model-io",
+ "modeling-module",
+ "modules",
+ "project",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "trash",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "zip",
+]
 
 [[package]]
 name = "strict-num"

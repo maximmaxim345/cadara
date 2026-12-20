@@ -127,7 +127,7 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 
 The project is organized as a Cargo workspace with the following key crates:
 
-- **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, autosave, recovery file, thumbnails, import and export, debug driver) lives in `crates/cadara/src/*.rs`, the Part workspace in `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly workspace in `crates/cadara/src/assembly.rs` and `crates/cadara/src/assembly/`, Section and Measure, which both workspaces share, in `crates/cadara/src/analysis.rs`, and `crates/cadara/src/workspaces.rs` maps a module to its kind and dispatches to the workspace of a tab
+- **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, reopening kept drafts, thumbnails, import and export, debug driver) lives in `crates/cadara/src/*.rs`, the Part workspace in `crates/cadara/src/part.rs` and `crates/cadara/src/part/`, the Assembly workspace in `crates/cadara/src/assembly.rs` and `crates/cadara/src/assembly/`, Section and Measure, which both workspaces share, in `crates/cadara/src/analysis.rs`, and `crates/cadara/src/workspaces.rs` maps a module to its kind and dispatches to the workspace of a tab
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
 - **`occara`**: High-level safe Rust API wrapping OpenCASCADE for B-Rep operations
   - `geom` module: Points, Vectors, Directions, Surfaces, Curves
@@ -142,6 +142,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
+- **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with

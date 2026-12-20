@@ -6,13 +6,13 @@
 #![allow(clippy::future_not_send)]
 
 use super::{Change, Entry, MemoryFs, Node};
-use iced::time::{Duration, Instant};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{IdbDatabase, IdbRequest, IdbTransactionMode};
+use web_time::{Duration, Instant};
 
 const DATABASE: &str = "cadara";
 const STORE: &str = "files";
@@ -271,7 +271,7 @@ fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
         state.retries_in_flight -= 1;
     }
     // Thumbnails render again from their documents, so a lost write needs no retry.
-    let thumbnails = crate::ui::library::thumbnails_dir(&crate::ui::library::projects_root());
+    let thumbnails = crate::layout::thumbnails_dir(&crate::layout::projects_root());
     let paths: Vec<PathBuf> = paths
         .into_iter()
         .filter(|path| !path.starts_with(&thumbnails))
@@ -366,7 +366,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::write`].
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let now = crate::ui::library::now_secs();
+    let now = crate::layout::now_secs();
     change(|fs| fs.write(path, bytes, now))
 }
 

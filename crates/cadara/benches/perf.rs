@@ -16,9 +16,6 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
 use assembly_module::AssemblyModule;
-use cadara_lib::ui::files::{
-    archive_project, deserialize_project, serialize_project, unarchive_project,
-};
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
 use model_cache::ModelCache;
@@ -46,6 +43,7 @@ use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use storage::files::{archive_project, deserialize_project, serialize_project, unarchive_project};
 use uuid::Uuid;
 
 const VIEW: Rectangle = Rectangle {
