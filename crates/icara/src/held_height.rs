@@ -13,12 +13,26 @@ pub fn held_height<'a, Message: 'a>(
     Element::new(HeldHeight {
         content: content.into(),
         key,
+        top: false,
+    })
+}
+
+/// `content` at the top of the tallest height it had while `key` and the width it is given stayed the same.
+pub fn held_height_top<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+) -> Element<'a, Message> {
+    Element::new(HeldHeight {
+        content: content.into(),
+        key,
+        top: true,
     })
 }
 
 struct HeldHeight<'a, Message> {
     content: Element<'a, Message>,
     key: u64,
+    top: bool,
 }
 
 #[derive(Default)]
@@ -74,7 +88,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HeldHeight<'_, Me
         };
         layout::Node::with_children(
             Size::new(size.width, height),
-            vec![node.move_to(Point::new(0.0, height - size.height))],
+            vec![node.move_to(Point::new(
+                0.0,
+                if self.top { 0.0 } else { height - size.height },
+            ))],
         )
     }
 

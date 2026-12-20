@@ -1,0 +1,258 @@
+//! A list that drops down over what lies below its field, so nothing below the field moves.
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+
+/// Space between the field and the list below it.
+const GAP: f32 = 2.0;
+
+/// `field` with `list` floating under it at its width, or above it where the window ends below.
+pub fn drop_below<'a, Message: 'a>(
+    field: impl Into<Element<'a, Message>>,
+    list: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(DropBelow {
+        field: field.into(),
+        list,
+    })
+}
+
+struct DropBelow<'a, Message> {
+    field: Element<'a, Message>,
+    list: Option<Element<'a, Message>>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::stateless()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        std::iter::once(Tree::new(&self.field))
+            .chain(self.list.as_ref().map(Tree::new))
+            .collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let children: Vec<&Element<'_, Message>> =
+            std::iter::once(&self.field).chain(&self.list).collect();
+        tree.diff_children(&children);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.field.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.field.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.field
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.field.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.field
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.field.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.field.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        let (field_tree, list_tree) = match tree.children.as_mut_slice() {
+            [field, list] => (field, Some(list)),
+            [field] => (field, None),
+            _ => return None,
+        };
+        let field =
+            self.field
+                .as_widget_mut()
+                .overlay(field_tree, layout, renderer, viewport, translation);
+        let list = self.list.as_mut().zip(list_tree).map(|(list, tree)| {
+            overlay::Element::new(Box::new(ListOverlay {
+                list,
+                tree,
+                anchor: layout.bounds() + translation,
+            }))
+        });
+        if field.is_none() && list.is_none() {
+            return None;
+        }
+        Some(overlay::Group::with_children(field.into_iter().chain(list).collect()).overlay())
+    }
+}
+
+struct ListOverlay<'a, 'b, Message> {
+    list: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+    anchor: Rectangle,
+}
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
+    for ListOverlay<'_, '_, Message>
+{
+    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        let width = self.anchor.width;
+        let node = self.list.as_widget_mut().layout(
+            self.tree,
+            renderer,
+            &layout::Limits::new(Size::new(width, 0.0), Size::new(width, bounds.height)),
+        );
+        let height = node.size().height;
+        let below = self.anchor.y + self.anchor.height + GAP;
+        let y = if below + height > bounds.height && self.anchor.y - GAP - height >= 0.0 {
+            self.anchor.y - GAP - height
+        } else {
+            below
+        };
+        node.move_to(Point::new(self.anchor.x, y))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.list.as_widget().draw(
+            self.tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            &layout.bounds(),
+        );
+    }
+
+    fn operate(
+        &mut self,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.list
+            .as_widget_mut()
+            .operate(self.tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        self.list.as_widget_mut().update(
+            self.tree,
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            &layout.bounds(),
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.list.as_widget().mouse_interaction(
+            self.tree,
+            layout,
+            cursor,
+            &layout.bounds(),
+            renderer,
+        )
+    }
+}
