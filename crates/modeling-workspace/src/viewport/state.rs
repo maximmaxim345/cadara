@@ -389,6 +389,8 @@ pub struct Inbox {
     pub shown_axis: Option<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
     pub held_edges: Vec<TopoName>,
+    /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
+    pub held_picks: Vec<SelectedPick>,
     /// Lines from those edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
@@ -536,6 +538,13 @@ impl ModelingViewportState {
                 to_pick(&a.fingerprint).total_cmp(&to_pick(&b.fingerprint))
             })
             .is_none_or(|nearest| nearest.fingerprint == *fingerprint)
+    }
+
+    /// Whether the edge `name` is one the application holds picked for the open dialog.
+    #[must_use]
+    pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.inbox.held_edges.contains(name)
+            || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
     }
 
     /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.

@@ -1344,3 +1344,47 @@ fn a_move_without_a_body_among_several_waits_for_one() {
     assert!(draft(&part).is_some(), "the Move stays open without a body");
     assert_eq!(steps(&part), before);
 }
+
+#[test]
+fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
+    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.msg("add:fillet");
+    part.click_world([20.0, 0.0, 10.0]);
+    part.click_world([40.0, 12.5, 10.0]);
+    let ModelingOperation::Fillet(fillet) = draft(&part).expect("a Fillet dialog").item.operation
+    else {
+        panic!("a Fillet dialog");
+    };
+    let FilletTarget::Edges(picked) = fillet.target else {
+        panic!("the fillet takes edges");
+    };
+    assert_eq!(picked.len(), 2);
+
+    part.msg("escape");
+    assert!(draft(&part).is_some(), "one Esc leaves the dialog open");
+
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let before = std::sync::Arc::new(modeling_workspace::viewport::scene_nodes::rich_mesh(
+        &data.persistent.build(),
+    ));
+    let content = OverlayContent {
+        state: (*part.view_state()).clone(),
+        mesh: std::sync::Arc::clone(&before),
+        before_draft: Some(std::sync::Arc::clone(&before)),
+        sketch: std::sync::Arc::default(),
+        images: Default::default(),
+    };
+    let drawn: Vec<_> = Highlights::of(&content)
+        .edges
+        .into_iter()
+        .filter(|(_, look)| *look == EdgeLook::Selected)
+        .map(|(index, _)| before.edges[index].name.clone())
+        .collect();
+    for edge in &picked {
+        assert!(drawn.contains(&edge.name), "{:?} in {drawn:?}", edge.name);
+    }
+}

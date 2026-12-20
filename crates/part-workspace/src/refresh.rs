@@ -249,6 +249,7 @@ impl PartWorkspace {
         self.sync_preview(&cx.read());
         Self::sync_shown_axis(&cx.read());
         Self::sync_hole_guides(&cx.read());
+        self.sync_held_picks(&cx.read());
         Self::sync_dimension_widths(&cx.read());
         self.sync_ruler_pill(&cx.read());
         self.sync_calibration(&cx.read());
