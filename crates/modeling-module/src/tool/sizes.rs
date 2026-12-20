@@ -1,5 +1,8 @@
 //! The sizes a new step starts with, read from what it was seeded with.
 
+// A new step's first sizes are stored as values, so they may come from the platform's math library.
+#![allow(clippy::disallowed_methods)]
+
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::profile::RegionRef;
 use crate::topo::name::{GeometryKey, TopoRef};

@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::sketch::{
     DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPlane, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,

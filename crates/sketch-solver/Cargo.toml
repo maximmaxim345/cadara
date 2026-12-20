@@ -12,4 +12,5 @@ keywords.workspace = true
 publish = false
 
 [dependencies]
+libm.workspace = true
 nalgebra.workspace = true

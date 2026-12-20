@@ -3,6 +3,7 @@
 use super::sketch::{Point2D, Sketch, SketchEntity};
 use super::sketch_polygon::PolygonPart;
 use crate::step_error::PathError;
+use sketch_solver::math;
 use std::collections::VecDeque;
 use uuid::Uuid;
 
@@ -169,7 +170,7 @@ impl Sketch {
     fn curve_ends(&self, id: Uuid) -> Option<[End; 2]> {
         let pos = |id: Uuid| self.point_position(id);
         let unit = |x: f64, y: f64| {
-            let length = x.hypot(y);
+            let length = math::hypot(x, y);
             (length > 1e-12).then(|| (x / length, y / length))
         };
         match self.entity(id)? {
@@ -193,5 +194,5 @@ impl Sketch {
 /// Whether a curve starting at `next` carries on from `end` without a corner.
 fn continues(end: End, next: End) -> bool {
     let ((p, (ax, ay)), (q, (bx, by))) = (end, next);
-    p.distance(q) <= JOIN_DISTANCE && -ax.mul_add(bx, ay * by) >= TANGENT_COS
+    p.distance(q) <= JOIN_DISTANCE && -math::mul_add(ax, bx, ay * by) >= TANGENT_COS
 }

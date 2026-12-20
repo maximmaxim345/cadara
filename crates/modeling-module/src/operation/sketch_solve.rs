@@ -9,6 +9,7 @@ use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
 use crate::operation::Operation;
+use sketch_solver::math;
 use sketch_solver::{
     Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, Swap, System,
 };
@@ -595,8 +596,8 @@ fn turned_lines(sketch: &Sketch, solved: &SolvedSketch) -> usize {
             };
             let old = (to.x - from.x, to.y - from.y);
             let new = (new_to.x - new_from.x, new_to.y - new_from.y);
-            old.0.mul_add(new.0, old.1 * new.1)
-                <= FRAC_1_SQRT_2 * old.0.hypot(old.1) * new.0.hypot(new.1)
+            math::mul_add(old.0, new.0, old.1 * new.1)
+                <= FRAC_1_SQRT_2 * math::hypot(old.0, old.1) * math::hypot(new.0, new.1)
         })
         .count()
 }
@@ -660,7 +661,7 @@ fn translate_constraint(
         } => {
             if let (Some(point), Some((a, b))) = (point(&p), line(l)) {
                 let ((ax, ay), (bx, by), (px, py)) = (sys.point(a), sys.point(b), sys.point(point));
-                let side = (bx - ax).mul_add(py - ay, -((by - ay) * (px - ax)));
+                let side = math::mul_add(bx - ax, py - ay, -((by - ay) * (px - ax)));
                 // Keeps the point on its current side so the residual stays smooth.
                 let value = value.copysign(side);
                 sys.constrain(Constraint::PointLineDistance { point, a, b, value });
@@ -723,7 +724,7 @@ fn translate_constraint(
                         |p| {
                             let ((cx, cy), (px, py)) = (sys.point(center), sys.point(p));
                             let ((ax, ay), (bx, by)) = (sys.point(l.0), sys.point(l.1));
-                            let turn = (px - cx).mul_add(by - ay, -(py - cy) * (bx - ax));
+                            let turn = math::mul_add(px - cx, by - ay, -(py - cy) * (bx - ax));
                             // The line keeps the side it runs to, so a solve never folds it back over the curve.
                             if turn.abs() > 0.0 {
                                 Constraint::Angle {
@@ -752,7 +753,7 @@ fn translate_constraint(
                         |p| {
                             let ((ax, ay), (bx, by)) = (sys.point(c1), sys.point(c2));
                             let (px, py) = sys.point(p);
-                            let side = (px - ax).mul_add(px - bx, (py - ay) * (py - by));
+                            let side = math::mul_add(px - ax, px - bx, (py - ay) * (py - by));
                             // The curves keep the side they touch from, inside or outside.
                             if side.abs() > 0.0 {
                                 Constraint::Angle {
@@ -2073,7 +2074,7 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
             ((low.0.min(x), low.1.min(y)), (high.0.max(x), high.1.max(y)))
         },
     );
-    let extent = (high.0 - low.0).hypot(high.1 - low.1);
+    let extent = math::hypot(high.0 - low.0, high.1 - low.1);
     let mut free: Vec<(PointHandle, Moving)> = at
         .into_iter()
         .filter(|(_, h, _)| !determined.point(*h))

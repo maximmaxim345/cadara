@@ -1,0 +1,16 @@
+# Replay runs this crate, so its results must not depend on the operating system's math library.
+disallowed-methods = [
+    { path = "f64::sin", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::cos", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::tan", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::sin_cos", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::asin", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::acos", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::atan", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::atan2", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::hypot", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::exp", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::ln", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::powf", reason = "use `crate::math`, the same on every platform" },
+    { path = "f64::cbrt", reason = "use `crate::math`, the same on every platform" },
+]

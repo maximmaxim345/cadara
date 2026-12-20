@@ -1,6 +1,7 @@
 //! Offsets of chains of sketch curves: the side each curve moves to, how the copies join and where they lie.
 
 use super::sketch::{Point2D, Sketch, SketchEntity};
+use sketch_solver::math;
 use sketch_solver::transform::{corner, line_offset, radial_offset, Offset};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -84,7 +85,7 @@ impl Curve {
     fn of(sketch: &Sketch, id: Uuid) -> Option<Self> {
         let pos = |id: Uuid| sketch.point_position(id);
         let unit = |x: f64, y: f64| {
-            let length = x.hypot(y);
+            let length = math::hypot(x, y);
             (length > 1e-12).then(|| (x / length, y / length))
         };
         match sketch.entity(id)? {
@@ -283,7 +284,7 @@ fn sides_of(plan: &mut OffsetPlan, curves: &[Curve], at: usize, moved: &[f64]) {
             Some((other, other_end)) => {
                 let next = &curves[other];
                 let (a, b) = (curve.ends[end].out, next.ends[other_end].out);
-                if -a.0.mul_add(b.0, a.1 * b.1) >= TANGENT_COS {
+                if -math::mul_add(a.0, b.0, a.1 * b.1) >= TANGENT_COS {
                     match (curve.center, next.center) {
                         (None, Some(_)) => {
                             let mut def = next.moved_end(other_end, moved[other]);
@@ -327,21 +328,21 @@ fn enclosed_area(
         outline.push(curve.ends[usize::from(!ahead)].at);
         if let Some(center) = curve.center.and_then(|c| sketch.point_position(c)) {
             let (s, e) = (curve.ends[0].at, curve.ends[1].at);
-            let start = (s.y - center.y).atan2(s.x - center.x);
-            let sweep =
-                ((e.y - center.y).atan2(e.x - center.x) - start).rem_euclid(std::f64::consts::TAU);
+            let start = math::atan2(s.y - center.y, s.x - center.x);
+            let sweep = (math::atan2(e.y - center.y, e.x - center.x) - start)
+                .rem_euclid(std::f64::consts::TAU);
             let radius = s.distance(center);
-            let mid = sweep.mul_add(0.5, start);
+            let mid = math::mul_add(sweep, 0.5, start);
             outline.push(Point2D::new(
-                radius.mul_add(mid.cos(), center.x),
-                radius.mul_add(mid.sin(), center.y),
+                math::mul_add(radius, math::cos(mid), center.x),
+                math::mul_add(radius, math::sin(mid), center.y),
             ));
         }
     }
     outline
         .iter()
         .zip(outline.iter().cycle().skip(1))
-        .map(|(a, b)| a.x.mul_add(b.y, -(b.x * a.y)))
+        .map(|(a, b)| math::mul_add(a.x, b.y, -(b.x * a.y)))
         .sum()
 }
 
@@ -407,7 +408,7 @@ pub fn turned_source(
     };
     let delta = |id: Uuid| find(&plan.radii, id);
     let off_curve =
-        |gap: f64, moved: f64| gap.abs() > TANGENT_SLACK.mul_add(moved.abs(), OFF_CURVE);
+        |gap: f64, moved: f64| gap.abs() > math::mul_add(TANGENT_SLACK, moved.abs(), OFF_CURVE);
     sources.iter().copied().find(|id| match sketch.entity(*id) {
         Some(SketchEntity::Line { start, end }) => {
             let (Some(a), Some(b), Some(ca), Some(cb)) =
@@ -416,10 +417,10 @@ pub fn turned_source(
                 return false;
             };
             let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let length = dx.hypot(dy);
+            let length = math::hypot(dx, dy);
             let moved = find(&plan.lines, *id);
-            let left = |p: Point2D| (p.y - a.y).mul_add(dx, -(p.x - a.x) * dy) / length;
-            dx.mul_add(cb.x - ca.x, dy * (cb.y - ca.y)) <= 0.0
+            let left = |p: Point2D| math::mul_add(p.y - a.y, dx, -(p.x - a.x) * dy) / length;
+            math::mul_add(dx, cb.x - ca.x, dy * (cb.y - ca.y)) <= 0.0
                 || length <= SHORTEST_RADIUS
                 || [ca, cb]
                     .into_iter()
@@ -432,7 +433,7 @@ pub fn turned_source(
                 return false;
             };
             let sweep = |s: Point2D, e: Point2D| {
-                ((e.y - c.y).atan2(e.x - c.x) - (s.y - c.y).atan2(s.x - c.x))
+                (math::atan2(e.y - c.y, e.x - c.x) - math::atan2(s.y - c.y, s.x - c.x))
                     .rem_euclid(std::f64::consts::TAU)
             };
             let (source_sweep, copy_sweep) = (sweep(s, e), sweep(cs, ce));

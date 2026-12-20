@@ -7,6 +7,7 @@ use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -1056,20 +1057,28 @@ impl Sketch {
                 let middle = Point2D::new(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
                 let (ca, cb) = (pos(copy_start)?, pos(copy_end)?);
                 let (dx, dy) = (cb.x - ca.x, cb.y - ca.y);
-                let along = (middle.x - ca.x).mul_add(dx, (middle.y - ca.y) * dy)
-                    / dx.mul_add(dx, dy * dy).max(1e-24);
+                let along = math::mul_add(middle.x - ca.x, dx, (middle.y - ca.y) * dy)
+                    / math::mul_add(dx, dx, dy * dy).max(1e-24);
                 Some((
                     middle,
-                    Point2D::new(along.mul_add(dx, ca.x), along.mul_add(dy, ca.y)),
+                    Point2D::new(
+                        math::mul_add(along, dx, ca.x),
+                        math::mul_add(along, dy, ca.y),
+                    ),
                 ))
             }
             (SketchEntity::Arc { center, start, end }, SketchEntity::Arc { start: cs, .. }) => {
                 let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
-                let from = (s.y - c.y).atan2(s.x - c.x);
-                let sweep = ((e.y - c.y).atan2(e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
-                let angle = sweep.mul_add(0.5, from);
-                let on =
-                    |r: f64| Point2D::new(r.mul_add(angle.cos(), c.x), r.mul_add(angle.sin(), c.y));
+                let from = math::atan2(s.y - c.y, s.x - c.x);
+                let sweep =
+                    (math::atan2(e.y - c.y, e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
+                let angle = math::mul_add(sweep, 0.5, from);
+                let on = |r: f64| {
+                    Point2D::new(
+                        math::mul_add(r, math::cos(angle), c.x),
+                        math::mul_add(r, math::sin(angle), c.y),
+                    )
+                };
                 Some((on(s.distance(c)), on(pos(cs)?.distance(c))))
             }
             (
@@ -1079,8 +1088,8 @@ impl Sketch {
                 let c = pos(center)?;
                 let at = |r: f64| {
                     Point2D::new(
-                        r.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.x),
-                        r.mul_add(std::f64::consts::FRAC_1_SQRT_2, c.y),
+                        math::mul_add(r, std::f64::consts::FRAC_1_SQRT_2, c.x),
+                        math::mul_add(r, std::f64::consts::FRAC_1_SQRT_2, c.y),
                     )
                 };
                 Some((at(radius), at(copied)))

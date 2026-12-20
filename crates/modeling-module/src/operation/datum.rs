@@ -4,6 +4,7 @@ use super::pattern::Axis;
 use super::sketch::{ResolvedFrame, SketchPlane};
 use nalgebra::{Point3, Unit, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 
 /// A named work plane: a base plane moved along its normal, turned about an axis or halfway to a second plane.
@@ -101,7 +102,7 @@ pub const MIDWAY_PARALLEL: f64 = 1e-6;
 pub fn midway_frame(first: &ResolvedFrame, second: &ResolvedFrame) -> ResolvedFrame {
     let (n1, n2) = (first.normal, second.normal);
     let line = n1.cross(&n2);
-    if line.norm() <= MIDWAY_PARALLEL.sin() {
+    if line.norm() <= math::sin(MIDWAY_PARALLEL) {
         return first.offset(n1.dot(&(second.origin - first.origin)) / 2.0);
     }
     let first_from_second = n2.dot(&(first.origin - second.origin));

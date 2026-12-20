@@ -4,6 +4,7 @@ use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntit
 use super::sketch_pattern::{copy_base, PatternKind};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
@@ -104,7 +105,7 @@ impl SketchPolygon {
         match self.fit {
             PolygonFit::Inscribed => corner_distance,
             PolygonFit::Circumscribed => {
-                corner_distance * (PI / f64::from(self.sides.max(1))).cos()
+                corner_distance * math::cos(PI / f64::from(self.sides.max(1)))
             }
         }
     }
@@ -116,12 +117,12 @@ impl SketchPolygon {
             PolygonFit::Inscribed => at,
             PolygonFit::Circumscribed => {
                 let half = PI / f64::from(self.sides.max(1));
-                let scale = 1.0 / half.cos();
+                let scale = 1.0 / math::cos(half);
                 let (dx, dy) = ((at.x - center.x) * scale, (at.y - center.y) * scale);
-                let (sin, cos) = (-half).sin_cos();
+                let (sin, cos) = math::sin_cos(-half);
                 Point2D::new(
-                    dx.mul_add(cos, -(dy * sin)) + center.x,
-                    dx.mul_add(sin, dy * cos) + center.y,
+                    math::mul_add(dx, cos, -(dy * sin)) + center.x,
+                    math::mul_add(dx, sin, dy * cos) + center.y,
                 )
             }
         }
