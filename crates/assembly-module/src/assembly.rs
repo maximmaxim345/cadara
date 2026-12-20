@@ -241,6 +241,20 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// Points the placements and inline parts naming data of `map` at their copies.
+    pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
+        for instance in &mut self.instances {
+            if let Some(copy) = map.get(&instance.source) {
+                instance.source = *copy;
+            }
+        }
+        for part in &mut self.parts {
+            if let Some(copy) = map.get(&part.data) {
+                part.data = *copy;
+            }
+        }
+    }
+
     /// The number a new placement of `source` takes: one past the highest placed.
     #[must_use]
     pub fn next_number(&self, source: DataId) -> u32 {
