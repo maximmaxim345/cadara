@@ -55,3 +55,24 @@ fn clearing_a_snap_moves_no_row_below_it() {
 
     assert_eq!(assembly.ui_text("Motion"), Some(motion));
 }
+
+#[test]
+fn a_click_on_a_suggestion_leaves_the_field_so_enter_accepts() {
+    let mut assembly = slider();
+    let offset = assembly.ui_fields()[0];
+    assembly.ui_click(offset.center());
+    assembly.ui_type("w");
+    let create = assembly
+        .ui_text("Create parameter \u{201c}w\u{201d}")
+        .expect("the field offers to create `w`");
+
+    assembly.ui_click(create.center());
+    assembly.ui_key("Enter");
+
+    let dump = assembly.dump();
+    assert!(
+        dump.iter()
+            .any(|line| line.starts_with("debug dump assembly:") && line.contains(" draft=None ")),
+        "one Enter after the click accepts the dialog: {dump:#?}"
+    );
+}

@@ -571,6 +571,10 @@ impl PartWorkspace {
         match message {
             NumberMessage::Suggest(field, suggestion) => {
                 self.accept_suggestion(cx, field, suggestion);
+                // A click on a suggestion ends the typing, as a click beside the field does.
+                return iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
             }
             NumberMessage::TabKey => {
                 if let Some(task) = self.tab_draw_size(&cx.read()) {
