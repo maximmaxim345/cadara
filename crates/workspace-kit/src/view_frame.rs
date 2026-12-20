@@ -12,6 +12,11 @@ use workspace::DialogPlace;
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
 
+/// Top edge of the floating panels below the header.
+pub const PANEL_TOP: f32 = 140.0;
+/// Gap between the left column and the window edge.
+pub const COLUMN_MARGIN: f32 = 16.0;
+
 /// Gap between floating buttons and the window edges.
 pub const FLOAT_MARGIN: f32 = 12.0;
 

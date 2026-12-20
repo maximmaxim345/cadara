@@ -674,7 +674,7 @@ impl PartWorkspace {
             - safe.top
             - safe.bottom
             - cx.layout.top
-            - crate::COLUMN_MARGIN;
+            - workspace_kit::view_frame::COLUMN_MARGIN;
         (column * 0.55).max(120.0)
     }
 

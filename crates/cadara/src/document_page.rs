@@ -3,13 +3,14 @@
 
 use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
-use crate::{App, Message, PANEL_TOP};
+use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
 use icara::shield;
 use iced::widget::{column, container, row, space};
 use iced::Length::Fill;
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::view_frame::FLOAT_MARGIN;
+use workspace_kit::view_frame::PANEL_TOP;
 use workspace_kit::view_frame::SUGGESTION_BAR_GAP;
 
 /// Inset of the panel button inside the title box, which the floating one keeps.
@@ -299,7 +300,9 @@ impl App {
             return (None, drawer, lifted);
         }
         let layer = if page.panels {
-            let side = side.max_height(page.window.height - PANEL_TOP - crate::COLUMN_MARGIN);
+            let side = side.max_height(
+                page.window.height - PANEL_TOP - workspace_kit::view_frame::COLUMN_MARGIN,
+            );
             container(
                 iced::widget::sensor(shield(
                     iced::widget::scrollable(container(side).width(crate::SIDE_PANEL_WIDTH))
@@ -311,9 +314,9 @@ impl App {
             )
             .padding(iced::Padding {
                 top: PANEL_TOP,
-                left: crate::COLUMN_MARGIN,
+                left: workspace_kit::view_frame::COLUMN_MARGIN,
                 right: 0.0,
-                bottom: crate::COLUMN_MARGIN,
+                bottom: workspace_kit::view_frame::COLUMN_MARGIN,
             })
         } else {
             container(shield(icara::panel_button(
@@ -323,7 +326,7 @@ impl App {
             )))
             .padding(iced::Padding {
                 top: PANEL_TOP + TITLE_INSET,
-                left: crate::COLUMN_MARGIN + TITLE_INSET,
+                left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
                 right: 0.0,
                 bottom: 0.0,
             })
@@ -614,7 +617,7 @@ impl App {
                         top: at.y,
                         left: at.x,
                         right: 0.0,
-                        bottom: crate::COLUMN_MARGIN,
+                        bottom: workspace_kit::view_frame::COLUMN_MARGIN,
                     })
                     .into()
             }

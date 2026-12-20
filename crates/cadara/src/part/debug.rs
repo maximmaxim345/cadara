@@ -859,7 +859,7 @@ impl PartWorkspace {
                     crate::part::design_panel::MenuTarget::Step(nth_step(arg)?),
                     iced::Point::new(
                         120.0,
-                        32.0f32.mul_add(f32::from(n), crate::PANEL_TOP + 110.0),
+                        32.0f32.mul_add(f32::from(n), workspace_kit::view_frame::PANEL_TOP + 110.0),
                     ),
                 )
             }

@@ -166,7 +166,10 @@ impl App {
                 top + workspace_kit::view_frame::FLOAT_MARGIN,
             )
         } else {
-            (crate::COLUMN_MARGIN, crate::PANEL_TOP)
+            (
+                workspace_kit::view_frame::COLUMN_MARGIN,
+                workspace_kit::view_frame::PANEL_TOP,
+            )
         };
         iced::Point::new(left, top + self.title_height + 4.0)
     }
