@@ -19,7 +19,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use model_mesh::rich_mesh::RichMesh;
+use model_mesh::rich_mesh::{PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, NameTag, TopoName};
 
 use super::reference_images::ImageDrawData;
@@ -94,17 +94,17 @@ impl Highlights {
     pub fn of(content: &OverlayContent) -> Self {
         let state = &content.state;
         let mesh = &content.mesh;
-        let spans = |keep: &dyn Fn(&TopoName, &Fingerprint) -> bool| -> Vec<Range<u32>> {
+        let spans = |keep: &dyn Fn(&PickableFace) -> bool| -> Vec<Range<u32>> {
             mesh.faces
                 .iter()
-                .filter(|f| keep(&f.name, &f.fingerprint))
+                .filter(|f| keep(f))
                 .map(|f| f.start as u32..(f.start + f.count) as u32)
                 .collect()
         };
         if content.sketch.sketch.is_some() {
             let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
             return Self {
-                hovered_faces: spans(&|name, _| hovered(name)),
+                hovered_faces: spans(&|face| hovered(&face.name)),
                 dimmed_faces: std::iter::once(0..mesh.mesh.indices.len() as u32).collect(),
                 edges: (mesh.edges.iter().enumerate())
                     .filter(|(_, e)| hovered(&e.name))
@@ -123,6 +123,14 @@ impl Highlights {
             .and_then(|name| state.part_click_target(name));
         let is_selected =
             |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
+        let (selected_body, hovered_body) = (
+            body_index(mesh, state.inbox.selected_body.as_ref()),
+            body_index(mesh, state.inbox.hovered_body.as_ref()),
+        );
+        let face_selected = |face: &PickableFace| {
+            is_selected(&face.name, &face.fingerprint)
+                || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
+        };
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
             (state.hover_is(name, fingerprint) && hovered_part.is_none())
@@ -143,9 +151,7 @@ impl Highlights {
                 .filter(|_| !ghosted)
                 .map_or((Vec::new(), false), |(step, sub)| {
                     (
-                        spans(&|name, fingerprint| {
-                            name.step == step && !is_selected(name, fingerprint)
-                        }),
+                        spans(&|face| face.name.step == step && !face_selected(face)),
                         sub,
                     )
                 });
@@ -184,10 +190,12 @@ impl Highlights {
             })
             .collect();
         Self {
-            selected_faces: spans(&is_selected),
-            hovered_faces: spans(&|name, fingerprint| {
-                (is_hovered(name, fingerprint) || state.inbox.step_highlight == Some(name.step))
-                    && !is_selected(name, fingerprint)
+            selected_faces: spans(&face_selected),
+            hovered_faces: spans(&|face| {
+                (is_hovered(&face.name, &face.fingerprint)
+                    || state.inbox.step_highlight == Some(face.name.step)
+                    || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
+                    && !face_selected(face)
             }),
             previewed_faces,
             preview_subtracts,
@@ -206,4 +214,28 @@ impl Highlights {
             .filter(|_| self.before_draft)
             .unwrap_or(&content.mesh)
     }
+}
+
+/// The index the bodies of `mesh` give `body`, `None` for a body its model does not hold and
+/// for the mesh of an assembly, whose bodies count the solids it places.
+fn body_index(mesh: &RichMesh, body: Option<&modeling_module::body::BodyId>) -> Option<u32> {
+    let model = &mesh.model.as_ref()?.0;
+    if !model.occurrences.is_empty() {
+        return None;
+    }
+    let index = model
+        .shape_bodies()
+        .iter()
+        .position(|b| Some(&b.id) == body)?;
+    u32::try_from(index).ok()
+}
+
+/// The body of `face` among those of `mesh`, read from the first corner of its triangles.
+fn face_body(mesh: &RichMesh, face: &PickableFace) -> Option<u32> {
+    let corner = *mesh
+        .mesh
+        .indices
+        .get(face.start)
+        .filter(|_| face.count > 0)?;
+    mesh.bodies.get(corner as usize).copied()
 }
