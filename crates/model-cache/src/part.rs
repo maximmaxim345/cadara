@@ -4,6 +4,7 @@
 use crate::kind::{Kind, KindBuild};
 use crate::{Build, Shown};
 use assembly_module::build::SourceError;
+use assembly_module::AssemblyModule;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
@@ -30,8 +31,25 @@ impl Kind for PartKind {
         } else {
             None
         };
-        let overridden = matches!(cx.build, Build::Overridden(_))
-            .then(|| part.persistent().overridden(cx.overrides));
+        let placed;
+        let overrides = match cx.build {
+            Build::InPlace { host, instance, .. } => {
+                placed = cx
+                    .view
+                    .open_data_by_id::<AssemblyModule>(host)
+                    .and_then(|assembly| {
+                        Some(assembly.persistent().instance(instance)?.overrides.clone())
+                    })
+                    .ok_or(SourceError::Missing)?;
+                &placed
+            }
+            _ => cx.overrides,
+        };
+        let overridden = matches!(
+            cx.build,
+            Build::Overridden(_) | Build::DraftedOverridden(_) | Build::InPlace { .. }
+        )
+        .then(|| part.persistent().overridden(overrides));
         let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
         let walk = cache.walk_of(data);
         // A walk of another view running on the cache keeps this one from it instead of waiting.
@@ -41,12 +59,14 @@ impl Kind for PartKind {
         } else {
             walk.try_walk()
         };
-        let drafted = (cx.build == Build::Drafted)
+        let drafted = cx
+            .build
+            .drafted()
             .then(|| self::session(cx.view.untracked(), data)?.draft)
             .flatten();
         let model = if let Some(draft) = drafted {
             persistent.build_drafted(draft, inputs, walking.as_ref())
-        } else if cx.build == Build::BeforeDraft {
+        } else if cx.build.before_draft() {
             let before =
                 crate::before_draft(cx.view.untracked(), data).ok_or(SourceError::Missing)?;
             persistent.build_before_draft(before, inputs, walking.as_ref())

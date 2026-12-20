@@ -336,7 +336,7 @@ impl ModelCache {
         {
             return answer.shown.clone();
         }
-        let shown = self.ready_shown_now(view, key);
+        let shown = self.ready_shown_now(view, key, shown);
         self.answers().insert(
             key,
             crate::Answer {
@@ -348,17 +348,20 @@ impl ModelCache {
         shown
     }
 
-    /// [`Self::ready_shown`] of `key`, checking the kept builds again.
+    /// [`Self::ready_shown`] of `key`, checking the kept builds again. Its data shows as `shown`.
     fn ready_shown_now(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         key: (DataId, Build),
+        shown: Build,
     ) -> crate::ShownReads {
         let data = key.0;
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
-            Build::Shown | Build::Drafted => Some(Build::Built),
+            Build::Shown | Build::Drafted | Build::DraftedOverridden(_) => Some(Build::Built),
             Build::Hosting { .. } => None,
+            // The part's own values stand in until the instance's land.
+            Build::InPlace { .. } => Some(shown),
             Build::Built | Build::BeforeDraft | Build::Overridden(_) => Some(Build::Shown),
         };
         let stand_in = || {
@@ -381,11 +384,34 @@ impl ModelCache {
         view: &TrackedProjectView,
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
+        self.before_draft_placed_tracked(view, data, None)
+    }
+
+    /// Like [`Self::before_draft_tracked`], with the overrides of the instance at `placed` for
+    /// a part edited in place.
+    #[must_use]
+    pub fn before_draft_placed_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Arc<BuiltModel>> {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
-        let key = before_draft_key(view.untracked(), data)?;
+        if let Some(placed) = placed {
+            Read::Data(placed.host).repeat(view, &self.kinds);
+        }
+        let key = before_draft_key(view.untracked(), data, placed)?;
+        let shown = match key.1 {
+            Build::InPlace { host, instance, .. } => Build::InPlace {
+                host,
+                instance,
+                before_draft: false,
+            },
+            _ => Build::Shown,
+        };
         // Starting after the shown build lets this one resume the walk that build keeps.
-        let found = if self.running().contains_key(&(data, Build::Shown)) {
+        let found = if self.running().contains_key(&(data, shown)) {
             self.cached(view.untracked(), key)
         } else {
             let (found, settled) =
@@ -405,7 +431,19 @@ impl ModelCache {
     /// The part built up to its open draft once that build landed, starting none.
     #[must_use]
     pub fn before_draft_ready(&self, view: &ProjectView, data: DataId) -> Option<Arc<BuiltModel>> {
-        let found = self.cached(view, before_draft_key(view, data)?)?;
+        self.before_draft_placed_ready(view, data, None)
+    }
+
+    /// Like [`Self::before_draft_ready`], with the overrides of the instance at `placed` for a
+    /// part edited in place.
+    #[must_use]
+    pub fn before_draft_placed_ready(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Arc<BuiltModel>> {
+        let found = self.cached(view, before_draft_key(view, data, placed)?)?;
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
@@ -624,7 +662,7 @@ impl ModelCache {
     }
 
     /// The value of the entry at `key` used last.
-    fn last_used(&self, key: (DataId, Build)) -> Option<Built> {
+    pub(crate) fn last_used(&self, key: (DataId, Build)) -> Option<Built> {
         Some(self.lock().get(&key)?.first()?.value.clone())
     }
 
@@ -661,9 +699,17 @@ fn empty(kinds: &Kinds, view: &ProjectView, data: DataId) -> Built {
         .ok_or(SourceError::Missing)
 }
 
-/// The entry the part built up to its open draft is kept at.
-fn before_draft_key(view: &ProjectView, data: DataId) -> Option<(DataId, Build)> {
+/// The entry the part built up to its open draft is kept at, with the overrides of the
+/// instance at `placed`.
+fn before_draft_key(
+    view: &ProjectView,
+    data: DataId,
+    placed: Option<crate::Placed>,
+) -> Option<(DataId, Build)> {
     let before = crate::before_draft(view, data)?;
+    if let Some(build) = placed.and_then(|placed| crate::placed_build(view, data, placed, true)) {
+        return Some((data, build));
+    }
     // A new step at the end of a part with nothing hidden comes after its built entry.
     let build =
         if before.splice == (Splice::Insert { before: None }) && before.hidden_parts.is_empty() {
