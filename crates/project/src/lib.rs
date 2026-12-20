@@ -471,6 +471,8 @@ pub struct Project {
     shared_data: HashMap<DataId, module_data::ErasedSharedData>,
     /// [`HashMap`] with all [`module::Module::SessionData`] in this project.
     session_data: HashMap<DataId, ErasedSessionData>,
+    /// The session data of each branch other than the open one, parked with its session.
+    parked_data: HashMap<BranchId, HashMap<DataId, ErasedSessionData>>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
@@ -503,6 +505,7 @@ impl Default for Project {
             version_1_writer: false,
             shared_data: HashMap::default(),
             session_data: HashMap::default(),
+            parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
             read_only_copy: false,
@@ -742,6 +745,7 @@ impl Project {
             version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
+            parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
             read_only_copy: false,
@@ -905,28 +909,39 @@ impl Project {
         times
     }
 
-    /// Locally switch to `branch`. Does not touch the log; future
-    /// `NewSession` entries tag with the new branch.
+    /// Opens `branch` for the next edits without writing anything (`docs/specs/branches.md`
+    /// section 8). The session of the branch it leaves and its session data, which holds the
+    /// open drafts, are parked: the next entry resumes the session this project wrote on
+    /// `branch` since it opened, with that branch's session data, or starts one. A writer of
+    /// format version 1 ends the session instead, since a session of version 1 can not resume.
     pub fn switch_branch(&mut self, branch: BranchId) {
         if branch == self.branch {
             return;
         }
-        self.branch = branch;
-        self.session = None;
-    }
-
-    /// Opens `branch` and parks the session of the branch it leaves: the next entry resumes the
-    /// session this project wrote on `branch` since it opened, or starts one
-    /// (`docs/specs/branches.md` section 4).
-    pub fn resume_branch(&mut self, branch: BranchId) {
-        if branch == self.branch {
-            return;
+        let left = std::mem::take(&mut self.session_data);
+        if !left.is_empty() {
+            self.parked_data.insert(self.branch, left);
         }
-        if let Some(session) = self.session.take() {
-            self.parked.insert(self.branch, session);
+        self.session_data = self.parked_data.remove(&branch).unwrap_or_default();
+        match self.session.take() {
+            Some(session) if !self.version_1_writer => {
+                self.parked.insert(self.branch, session);
+            }
+            _ => {}
         }
         self.branch = branch;
         self.session = self.parked.remove(&branch);
+    }
+
+    /// The same as [`Project::switch_branch`].
+    pub fn resume_branch(&mut self, branch: BranchId) {
+        self.switch_branch(branch);
+    }
+
+    /// The branches with session data parked by [`Project::switch_branch`], the open drafts of
+    /// branches other than the open one.
+    pub fn parked_branches(&self) -> impl Iterator<Item = BranchId> + '_ {
+        self.parked_data.keys().copied()
     }
 
     /// Apply the changes recorded using the [`ChangeBuilder`] to this project.
