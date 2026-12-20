@@ -1358,6 +1358,15 @@ impl ShellHarness {
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
+        self.find_text(label).is_some()
+    }
+
+    /// The bounds of the first text `label` the window shows, also one scrolled out of sight.
+    pub fn text_bounds(&mut self, label: &str) -> Option<iced::Rectangle> {
+        self.find_text(label)
+    }
+
+    fn find_text(&self, label: &str) -> Option<iced::Rectangle> {
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),
@@ -1367,7 +1376,7 @@ impl ShellHarness {
         );
         let mut find = FindText { label, found: None };
         ui.operate(&renderer, &mut find);
-        find.found.is_some()
+        find.found
     }
 
     /// Runs `message` and the messages its task sends without waiting.
