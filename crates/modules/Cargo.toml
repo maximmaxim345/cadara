@@ -15,6 +15,7 @@ publish = false
 project.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+materials.workspace = true
 model-cache.workspace = true
 
 [dev-dependencies]

@@ -2554,6 +2554,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "glam 0.33.1",
+ "materials",
  "model-cache",
  "model-mesh",
  "modeling-module",
