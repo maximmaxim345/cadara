@@ -4,7 +4,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use iced::Rectangle;
+use iced::{Point, Rectangle};
 use modeling_module::operation::sketch::Point2D;
 
 /// Window pixels per millimeter the sketches are shown at.
@@ -26,6 +26,13 @@ fn bounds_of(part: &mut WorkspaceHarness, text: &str) -> Rectangle {
 
 fn overlap(a: Rectangle, b: Rectangle) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/// Pixels from `center` to the nearest point of `rect`.
+fn nearest(rect: Rectangle, center: Point) -> f32 {
+    let x = center.x.clamp(rect.x, rect.x + rect.width);
+    let y = center.y.clamp(rect.y, rect.y + rect.height);
+    Point::new(x, y).distance(center)
 }
 
 #[test]
@@ -51,6 +58,37 @@ fn the_live_length_of_a_line_keeps_off_a_dimension_value() {
         assert!(
             !overlap(live, value),
             "the live `{text}` at {live:?} covers the value at {value:?}"
+        );
+    }
+}
+
+#[test]
+fn the_ruler_of_a_selected_circle_or_arc_sits_outside_its_rim() {
+    let mut part = sketch(Point2D::new(0.0, 0.0));
+    part.msg("tool:circle");
+    part.click_sketch(-20.0, 0.0);
+    part.click_sketch(-10.0, 0.0);
+    part.msg("escape");
+    part.msg("tool:arc-center");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(30.0, 0.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("escape");
+    part.msg("escape");
+    for (rim, center, text) in [
+        ((-10.0, 0.0), (-20.0, 0.0), "⌀ 20 mm  +"),
+        ((27.071, 7.071), (20.0, 0.0), "R 10 mm  +"),
+    ] {
+        part.msg("escape");
+        part.click_sketch(rim.0, rim.1);
+        let pill = bounds_of(&mut part, text);
+        let at = part.sketch_on_screen(center.0, center.1);
+        let radius = at.distance(part.sketch_on_screen(center.0 + 10.0, center.1));
+        let gap = nearest(pill, at) - radius;
+        assert!(
+            gap > 0.0,
+            "`{text}` at {pill:?} reaches {} px inside its rim",
+            -gap
         );
     }
 }

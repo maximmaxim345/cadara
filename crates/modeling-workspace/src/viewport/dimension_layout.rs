@@ -251,11 +251,13 @@ fn across_reach_px(ruler: &Ruler, (width, height): (f64, f64)) -> f64 {
 /// Size in pixels of the value pill of a ruler before the application measured it.
 pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
 
-/// Where the value of a length nobody placed shows, its pill a click's reach off its span.
+/// Where the value of a ruler nobody placed shows: a length's pill a click's reach off its span,
+/// a radius's or diameter's outside its rim.
 ///
-/// `pill` is the pill's width and height in pixels. The value takes the other
+/// `pill` is the pill's width and height in pixels. A length's value takes the other
 /// side of the span when its usual spot lies under more of the `covered`
-/// boxes, and `None` keeps the usual spot.
+/// boxes, a radial value the direction around the rim under the fewest, and `None`
+/// keeps the usual spot.
 #[must_use]
 pub fn ruler_spot(
     ruler: &Ruler,
@@ -263,10 +265,16 @@ pub fn ruler_spot(
     pill: (f64, f64),
     covered: &[(Point2D, Point2D)],
 ) -> Option<Point2D> {
-    if ruler.measure != Measure::Length {
-        return None;
-    }
     let (width, height) = pill;
+    match ruler.measure {
+        Measure::Length => {}
+        Measure::Diameter | Measure::Radius => {
+            let center = rim_center(ruler);
+            let side = (ruler.to.y - center.y).atan2(ruler.to.x - center.x);
+            return outside_rim(ruler, world_per_px, pill, covered, side);
+        }
+        Measure::Angle => return None,
+    }
     let reach_px = across_reach_px(ruler, pill) + super::inference::ENTITY_SNAP_PX;
     let offset_px = ruler::OFFSET_PX.max(reach_px);
     let offset = offset_px * world_per_px;
@@ -347,7 +355,15 @@ pub fn ruler_spots(
         .iter()
         .map(|ruler| {
             let at = side
-                .and_then(|side| outside_rim(ruler, world_per_px, half_height, &covered, side))
+                .and_then(|side| {
+                    outside_rim(
+                        ruler,
+                        world_per_px,
+                        (DEFAULT_PILL_PX, pill_height_px),
+                        &covered,
+                        side,
+                    )
+                })
                 .or_else(|| live_length_spot(ruler, world_per_px, half_height, &covered, middle))
                 .unwrap_or_else(|| ruler.layout(None, ruler::OFFSET_PX * world_per_px).1);
             let pill = Rect::pill_sized(at, world_per_px, DEFAULT_PILL_PX, half_height);
@@ -456,25 +472,34 @@ pub fn joined_spot(
     least_covered(spots, world_per_px, width_px, half_height, &covered).unwrap_or(spots[0])
 }
 
-/// The spot of a radius or diameter value whose pill clears its circle, the
-/// fewest `covered` boxes and then nearest `side` (radians).
+/// The center of the circle a radius or diameter measures.
+fn rim_center(ruler: &Ruler) -> Point2D {
+    if ruler.measure == Measure::Diameter {
+        Point2D::new(
+            f64::midpoint(ruler.from.x, ruler.to.x),
+            f64::midpoint(ruler.from.y, ruler.to.y),
+        )
+    } else {
+        ruler.from
+    }
+}
+
+/// The spot of a radius or diameter value whose pill of `width` by `height` pixels clears its
+/// circle, the fewest `covered` boxes and then nearest `side` (radians).
 fn outside_rim(
     ruler: &Ruler,
     world_per_px: f64,
-    half_height_px: f64,
+    (width_px, height_px): (f64, f64),
     covered: &[(Point2D, Point2D)],
     side: f64,
 ) -> Option<Point2D> {
-    let center = match ruler.measure {
-        Measure::Diameter => Point2D::new(
-            f64::midpoint(ruler.from.x, ruler.to.x),
-            f64::midpoint(ruler.from.y, ruler.to.y),
-        ),
-        Measure::Radius => ruler.from,
-        Measure::Length | Measure::Angle => return None,
-    };
+    if !matches!(ruler.measure, Measure::Diameter | Measure::Radius) {
+        return None;
+    }
+    let center = rim_center(ruler);
+    let half_height_px = height_px / 2.0;
     let radius = center.distance(ruler.to);
-    let half_width = DEFAULT_PILL_PX.mul_add(0.5, PILL_MARGIN_PX);
+    let half_width = width_px.mul_add(0.5, PILL_MARGIN_PX);
     let spot = |angle: f64| {
         let (sin, cos) = angle.sin_cos();
         let clear = half_width.mul_add(cos.abs(), half_height_px * sin.abs()) + RIM_PX[0];
@@ -482,7 +507,7 @@ fn outside_rim(
         Point2D::new(r.mul_add(cos, center.x), r.mul_add(sin, center.y))
     };
     let clashes = |angle: f64| {
-        let pill = Rect::pill_sized(spot(angle), world_per_px, DEFAULT_PILL_PX, half_height_px);
+        let pill = Rect::pill_sized(spot(angle), world_per_px, width_px, half_height_px);
         covered
             .iter()
             .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
@@ -532,14 +557,7 @@ fn candidates(
             })
             .collect(),
         (Measure::Diameter | Measure::Radius, None) => {
-            let center = if ruler.measure == Measure::Diameter {
-                Point2D::new(
-                    f64::midpoint(ruler.from.x, ruler.to.x),
-                    f64::midpoint(ruler.from.y, ruler.to.y),
-                )
-            } else {
-                ruler.from
-            };
+            let center = rim_center(ruler);
             let radius = center.distance(ruler.to);
             RIM_PX
                 .iter()
