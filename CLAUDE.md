@@ -141,7 +141,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
-- **`model-io`**: STL and 3MF export of solids and the quantities Measure shows, without a UI crate
+- **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with

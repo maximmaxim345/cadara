@@ -1,5 +1,6 @@
 //! A project opens, builds and exports as STL without any UI crate: this
 //! crate's dependencies and dev-dependencies hold none.
+#![cfg(not(target_arch = "wasm32"))]
 
 use model_cache::ModelCache;
 use model_io::mesh_export::{stl, Refinement, Triangles};

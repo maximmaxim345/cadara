@@ -28,8 +28,9 @@ Contents:
 
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` is the
-largest. The tests of `crates/occara/tests/` and `crates/replay-check/tests/`
-also run as `#[wasm_bindgen_test]` in the browser.
+largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
+`crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
+the browser.
 
 | Crate | Owns |
 |---|---|
@@ -42,7 +43,7 @@ also run as `#[wasm_bindgen_test]` in the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids and Measure's quantities, without a UI |
+| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
@@ -101,6 +102,7 @@ flowchart TD
     model-cache --> model-mesh
     model-io --> modeling-module
     model-io --> occara
+    model-io --> project
     scene --> model-mesh
     scene --> modeling-module
     model-mesh --> modeling-module
@@ -1026,9 +1028,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   guards a draft whose preview crashed the app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs`, `export.rs`, `part/export.rs`, `assembly/export.rs`
-  (STEP, STL, 3MF), with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs`.
+  `step_import.rs` (the file picker), `export.rs`, `part/export.rs`,
+  `assembly/export.rs` (STEP, STL, 3MF), with the STL and 3MF writers in
+  `crates/model-io/src/mesh_export.rs` and the document a STEP file
+  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
 - **Builds and notices.** `builds.rs` (threads, wake, exit with `_exit`
   while build threads still run in the kernel), `build_notice.rs` (the
   "Building" notice and Stop).
@@ -1531,7 +1534,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
     a feature belongs to one of them: inline parts (`explorer.rs`,
-    `thumbnails.rs`), STEP import, export, the title, dropping a part into
+    `thumbnails.rs`), export, the title, dropping a part into
     an assembly (`place_drop.rs`), `analysis/section.rs` (`UserSections`)
     and the debug driver's pointer events, sent to every tab as Part
     messages (`workspaces::event`). `KindWorkspace` lives in `cadara` and
@@ -1647,7 +1650,8 @@ that moves what a recipe names updates the recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, those of Measure and of STL and 3MF files in `model-io`,
+or `model-cache`, those of Measure, of STL and 3MF files and of STEP
+import in `model-io`,
 and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
 
@@ -1668,7 +1672,8 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.
-- STL and 3MF files and Measure's quantities: `crates/model-io/tests/`,
+- STL and 3MF files, Measure's quantities and STEP import:
+  `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
 
@@ -2059,6 +2064,8 @@ in `crates/cadara/src/part/` and `crates/cadara/src/assembly/`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
+- Import: `model_io::step_import::add_document` records a STEP file as a
+  new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
   (section 7.5), picked against its world triangles and named by the
   mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI
@@ -2071,7 +2078,8 @@ in a `Scene` with no UI crate in its dependencies.
 `crates/cadara/tests/baselines.rs` opens projects and builds
 them through `ModelCache` without a window, and
 `crates/model-io/tests/headless.rs` opens, builds and exports one with no
-UI crate in its dependencies. `WorkspaceHarness` runs the Part
+UI crate in its dependencies, and `crates/model-io/tests/step_import.rs`
+imports a STEP file and builds it the same way, also on the web. `WorkspaceHarness` runs the Part
 and the Assembly workspace without one.
 
 **Rules.**
