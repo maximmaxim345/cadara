@@ -101,6 +101,12 @@ pub fn cancelling(name: &str) -> String {
     format!("cancelling {name}")
 }
 
+/// What setting the parameter `name` to the expression `value` reads as in an Undo or Redo tip.
+#[must_use]
+pub fn setting(name: &str, value: &str) -> String {
+    format!("setting {name} to {value}")
+}
+
 /// What a rename to `name` reads as in an Undo or Redo tip.
 #[must_use]
 pub fn renaming(name: &str) -> String {

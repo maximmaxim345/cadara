@@ -411,6 +411,7 @@ impl AssemblyWorkspace {
         }
         let before = Self::assembly(&cx.read()).clone();
         let view_before = cx.view.clone();
+        let reached = Self::history_name(&cx.read(), redo);
         let placed = self.built(&cx.read()).map(|built| {
             built
                 .model
@@ -451,6 +452,11 @@ impl AssemblyWorkspace {
         )
         .or_else(|| workspace_kit::history::change_notice(undo, &joints(&before), &joints(after)))
         .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
+        .or_else(|| {
+            reached
+                .filter(|_| after.parameters() != before.parameters())
+                .map(|name| workspace_kit::history::reached_notice(undo, &name))
+        })
         .or_else(|| (*after != before).then(|| workspace_kit::history::last_change_notice(undo)))
     }
 
@@ -588,6 +594,30 @@ impl AssemblyWorkspace {
                 _ => "editing",
             };
             Some(format!("{verb} {}", joint(id)))
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::SetParameter(parameter) => {
+                    let uses = workspace_kit::documents::parameter_units(
+                        cx.view,
+                        assembly,
+                        &parameter.name,
+                    );
+                    let row = workspace_kit::parameters::Row::new(
+                        parameter,
+                        assembly.parameters(),
+                        &uses,
+                        crate::dialogs::UNITS,
+                    );
+                    Some(workspace_kit::history::setting(
+                        &parameter.name,
+                        &row.expression,
+                    ))
+                }
+                T::RenameParameter { to, .. } => Some(workspace_kit::history::renaming(to)),
+                T::DeleteParameter { name, .. } => Some(workspace_kit::history::deleting(name)),
+                _ => None,
+            })
         })
         .or_else(|| {
             transactions.first().map(|t| {

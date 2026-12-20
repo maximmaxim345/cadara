@@ -295,7 +295,7 @@ impl PartWorkspace {
     }
 
     /// The expression of a row, with the unit it is read in after a number without one.
-    fn parameter_expression_text(cx: &ViewCx<'_>, parameter: &Parameter) -> String {
+    pub(crate) fn parameter_expression_text(cx: &ViewCx<'_>, parameter: &Parameter) -> String {
         let text = &parameter.expression.text;
         match Self::plain_unit(cx, parameter) {
             Some(unit) if expression::is_literal(text) => {
