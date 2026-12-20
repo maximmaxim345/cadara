@@ -3,10 +3,13 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
-use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Space between the field and the list below it.
 const GAP: f32 = 2.0;
+/// Height the list takes past its field's, so it covers a row as tall as the field up to 8 px
+/// below it rather than leaving that row's edge showing.
+const COVER: f32 = 9.0 - GAP;
 
 /// `field` with `list` floating under it at its width, or above it where the window ends below.
 pub fn drop_below<'a, Message: 'a>(
@@ -178,7 +181,10 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         let node = self.list.as_widget_mut().layout(
             self.tree,
             renderer,
-            &layout::Limits::new(Size::new(width, 0.0), Size::new(width, bounds.height)),
+            &layout::Limits::new(
+                Size::new(width, self.anchor.height + COVER),
+                Size::new(width, bounds.height),
+            ),
         );
         let height = node.size().height;
         let below = self.anchor.y + self.anchor.height + GAP;
@@ -239,6 +245,15 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             shell,
             &layout.bounds(),
         );
+        // A press on the list's rim stays on the list rather than reaching the row below.
+        let pressed = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+        );
+        if pressed && cursor.is_over(layout.bounds()) {
+            shell.capture_event();
+        }
     }
 
     fn mouse_interaction(
@@ -247,12 +262,18 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
         cursor: mouse::Cursor,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.list.as_widget().mouse_interaction(
+        let interaction = self.list.as_widget().mouse_interaction(
             self.tree,
             layout,
             cursor,
             &layout.bounds(),
             renderer,
-        )
+        );
+        // The list's rim is the list too: the widgets below see no cursor there.
+        if interaction == mouse::Interaction::None && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Idle
+        } else {
+            interaction
+        }
     }
 }
