@@ -540,6 +540,15 @@ impl ModuleRegistry {
         self.0.get(&module).map(|entry| entry.version)
     }
 
+    /// The registered version of every module.
+    #[must_use]
+    pub fn versions(&self) -> ModuleVersions {
+        self.0
+            .iter()
+            .map(|(id, entry)| (*id, entry.version))
+            .collect()
+    }
+
     /// Checks that every module of a saved body is registered at its version or a newer one.
     ///
     /// # Errors
