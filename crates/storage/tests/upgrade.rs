@@ -474,6 +474,18 @@ fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
     assert_eq!(std::fs::read(only_backup(&folder)).unwrap(), folder.saved);
 }
 
+/// Saves as autosave does: a write that another writer kept waiting too long is tried again.
+fn flush_until_saved(writer: &mut Writer) {
+    loop {
+        match writer.flush() {
+            Err(SaveError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::yield_now();
+            }
+            saved => break saved.unwrap(),
+        }
+    }
+}
+
 #[test]
 fn two_writers_saving_in_the_same_moment_never_lose_an_edit() {
     const ROUNDS: usize = 40;
@@ -491,9 +503,9 @@ fn two_writers_saving_in_the_same_moment_never_lose_an_edit() {
                 for round in 0..ROUNDS {
                     writer.add_sketch(&format!("{name}{round:02}"));
                     barrier.wait();
-                    writer.flush().unwrap();
+                    flush_until_saved(&mut writer);
                     while writer.take_in_changes().unwrap() > 0 {
-                        writer.flush().unwrap();
+                        flush_until_saved(&mut writer);
                     }
                     barrier.wait();
                     if name == "A" {
