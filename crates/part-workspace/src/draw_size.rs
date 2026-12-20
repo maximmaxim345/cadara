@@ -339,22 +339,16 @@ impl PartWorkspace {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        let Some(frame) = &state.view.last_sketch_frame else {
+        if state.view.last_sketch_frame.is_none() {
             return vec![];
-        };
+        }
         let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
-        let covered = dimension_layout::covered_on_plane(
-            &state.view.camera,
-            frame,
-            &state.inbox.panel_covers,
-            bounds,
-        );
         dimension_layout::ruler_spots(
             rulers,
             world_per_px,
             dimension_layout::pill_height_px(state.inbox.touch_density),
-            &covered,
+            &Self::covered_with_values(cx),
             state.tools.tool_state.size_side,
         )
     }
