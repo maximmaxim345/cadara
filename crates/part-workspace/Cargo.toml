@@ -1,0 +1,41 @@
+[package]
+name = "part-workspace"
+description = "The Part workspace of CADara: models one part step by step"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[features]
+# Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
+debug-driver = ["modeling-workspace/debug-driver", "workspace-kit/debug-driver"]
+
+[dependencies]
+iced.workspace = true
+icara.workspace = true
+viewport.workspace = true
+workspace.workspace = true
+workspace-kit.workspace = true
+module.workspace = true
+modeling-workspace.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+model-cache.workspace = true
+occara.workspace = true
+sketch-solver.workspace = true
+project.workspace = true
+storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+glam.workspace = true
+image.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd.workspace = true

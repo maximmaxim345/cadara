@@ -13,7 +13,11 @@ publish = false
 
 [features]
 # Keeps the debug driver in builds without debug assertions, such as `--release`.
-debug-driver = ["modeling-workspace/debug-driver", "workspace-kit/debug-driver"]
+debug-driver = [
+  "modeling-workspace/debug-driver",
+  "workspace-kit/debug-driver",
+  "part-workspace/debug-driver",
+]
 
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }
@@ -24,6 +28,7 @@ computegraph.workspace = true
 icara.workspace = true
 workspace.workspace = true
 workspace-kit.workspace = true
+part-workspace.workspace = true
 module.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true

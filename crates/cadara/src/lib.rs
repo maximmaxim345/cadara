@@ -27,7 +27,6 @@ mod layout;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
-mod part;
 mod place_drop;
 mod project_io;
 mod recent;
@@ -521,16 +520,12 @@ impl App {
 
 /// The crate version with the commit it was built from and that commit's date, when known.
 const BUILD_ID: &str = env!("CADARA_BUILD_ID");
-/// Top edge of the floating panels below the header.
-const PANEL_TOP: f32 = 140.0;
-/// Gap between the left column and the window edge.
-const COLUMN_MARGIN: f32 = 16.0;
 /// Width of the left column: the title box and the panels under it.
 const SIDE_PANEL_WIDTH: f32 = 300.0;
 /// Width of the floating dialogs beside the left column.
 const DIALOG_WIDTH: f32 = 360.0;
 /// Left edge of the dialogs, right of the left column.
-const DIALOG_LEFT: f32 = COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
+const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_WIDTH + 12.0;
 
 /// Initializes and runs `CADara`.
 ///

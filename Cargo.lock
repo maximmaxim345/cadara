@@ -488,6 +488,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "occara",
+ "part-workspace",
  "project",
  "rfd",
  "scene",
@@ -3242,6 +3243,33 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "part-workspace"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "glam 0.33.1",
+ "icara",
+ "iced",
+ "image",
+ "model-cache",
+ "modeling-module",
+ "modeling-workspace",
+ "module",
+ "occara",
+ "project",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sketch-solver",
+ "storage",
+ "thiserror 2.0.21",
+ "uuid",
+ "viewport",
+ "workspace",
+ "workspace-kit",
 ]
 
 [[package]]

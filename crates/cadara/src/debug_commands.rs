@@ -968,7 +968,10 @@ impl App {
                 })?;
         Some(Message::OpenMenu(
             crate::tabs::ShellMenu::Toolbar(icara::Dropdown::Variants { group, tool }),
-            iced::Point::new(crate::COLUMN_MARGIN, crate::PANEL_TOP),
+            iced::Point::new(
+                workspace_kit::view_frame::COLUMN_MARGIN,
+                workspace_kit::view_frame::PANEL_TOP,
+            ),
         ))
     }
 

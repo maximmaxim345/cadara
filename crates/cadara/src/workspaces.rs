@@ -2,9 +2,9 @@
 //! workspace of the tab on screen.
 
 use crate::assembly::AssemblyWorkspace;
-use crate::part::PartWorkspace;
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
+use part_workspace::PartWorkspace;
 use project::ModuleId;
 use std::path::Path;
 use workspace::Request;
@@ -43,7 +43,7 @@ pub fn shell_drafts(
 /// Pointer events of the workspaces, for events the debug driver replays.
 #[cfg(debug_driver)]
 pub(crate) fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
-    crate::part::event(event, status)
+    part_workspace::event(event, status)
         .map(|m| Message::Workspace(WorkspaceMessage::of::<PartWorkspace>(m)))
 }
 

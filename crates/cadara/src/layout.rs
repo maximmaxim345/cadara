@@ -229,9 +229,11 @@ impl Page {
     /// Top of the side panels, a floating dialog and the view cube, below the header.
     pub fn top(self) -> f32 {
         match self.class {
-            SizeClass::Wide | SizeClass::Medium => crate::PANEL_TOP,
+            SizeClass::Wide | SizeClass::Medium => workspace_kit::view_frame::PANEL_TOP,
             SizeClass::Compact if self.toolbar > 0.0 => self.toolbar + FLOAT_MARGIN,
-            SizeClass::Compact => crate::PANEL_TOP - crate::tabs::STRIP_HEIGHT - 6.0,
+            SizeClass::Compact => {
+                workspace_kit::view_frame::PANEL_TOP - crate::tabs::STRIP_HEIGHT - 6.0
+            }
             SizeClass::Phone => FLOAT_MARGIN,
         }
     }
@@ -265,10 +267,10 @@ impl Page {
             let left = if self.panels {
                 crate::DIALOG_LEFT
             } else {
-                crate::COLUMN_MARGIN + PANEL_BUTTON_SPACE
+                workspace_kit::view_frame::COLUMN_MARGIN + PANEL_BUTTON_SPACE
             };
             workspace::DialogPlace::Float {
-                at: iced::Point::new(left, crate::PANEL_TOP),
+                at: iced::Point::new(left, workspace_kit::view_frame::PANEL_TOP),
                 width: crate::DIALOG_WIDTH,
             }
         } else if self.landscape {
@@ -295,7 +297,7 @@ impl Page {
             safe_area: self.safe_area,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {
-                left: crate::COLUMN_MARGIN,
+                left: workspace_kit::view_frame::COLUMN_MARGIN,
                 width: crate::SIDE_PANEL_WIDTH,
             }),
             dialog,
