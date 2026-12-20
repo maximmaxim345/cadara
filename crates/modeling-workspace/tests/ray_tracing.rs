@@ -209,6 +209,7 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
             view: state.view.camera.view(),
             clip: Clip::default(),
             backdrop: None,
+            light: glam::DQuat::IDENTITY,
         },
         appearance: state.view.appearance.clone(),
         overlays: OverlayContent {
@@ -908,4 +909,56 @@ fn a_backdrop_draws_faded_around_the_model_against_its_depth() {
 fn the_traced_view_draws_the_backdrop_against_the_traced_depth() {
     let Some(mut gpu) = Gpu::new() else { return };
     check_backdrop(&mut gpu, true);
+}
+
+#[test]
+fn the_modeling_view_shades_faces_by_the_light_of_the_frame_the_scene_is_set_in() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let level = 24 * 24;
+    let near = |a: [u32; 3], b: [u32; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= level);
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.ray_traced = false;
+    // The plate set in a frame turned 60 degrees about x: its top faces that frame's (0, 0.87, 0.5).
+    let turn = glam::DQuat::from_rotation_x(-60f64.to_radians());
+    part.scene.light = turn;
+    let status = gpu.prepare(&part);
+    assert!(
+        matches!(status, RenderStatus::Modeling | RenderStatus::Unsupported),
+        "the modeling view draws, not {status:?}"
+    );
+    let turned = patch_rgb(&gpu.pixels(&part), 142);
+    let expected = modeling_shade(turn.as_quat() * Vec3::Z);
+    assert!(
+        near(turned, expected),
+        "the top face shades as it faces in the frame: {turned:?} against {expected:?}"
+    );
+    assert!(
+        !near(turned, modeling_shade(Vec3::Z)),
+        "the turn changes the shade: {turned:?}"
+    );
+}
+
+#[test]
+fn the_studio_casts_its_shadow_from_the_light_of_the_frame_the_scene_is_set_in() {
+    let Some(mut gpu) = Gpu::new() else { return };
+    let mut part = top_view(fixture::shown(&Arc::new(fixture::plate().build())), 20.0);
+    part.appearance.studio = true;
+    // Set in a frame turned half around its up axis, the softbox lights the plate from the right.
+    part.scene.light = glam::DQuat::from_rotation_z(std::f64::consts::PI);
+    for _ in 0..16 {
+        gpu.prepare(&part);
+    }
+    let lit = gpu.pixels(&part);
+    let brightness = |x| {
+        lit.view(x, 68, 6, 24)
+            .pixels()
+            .map(|(_, _, p)| {
+                assert_eq!(p[3], 255, "the backdrop is opaque");
+                u32::from(p[1])
+            })
+            .sum::<u32>()
+    };
+    assert!(brightness(54) < brightness(186) * 9 / 10);
 }

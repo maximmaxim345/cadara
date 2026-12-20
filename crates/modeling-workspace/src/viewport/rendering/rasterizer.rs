@@ -242,6 +242,7 @@ impl Rasterizer {
             bytemuck::cast_slice(&section_uniform(
                 &clip,
                 &scene.view,
+                scene.light,
                 aspect,
                 frame.viewport(),
             )),

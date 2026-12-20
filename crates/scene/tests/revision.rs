@@ -16,6 +16,7 @@ fn the_revision_changes_with_what_a_renderer_reads_and_only_then() {
         clip: Clip::default(),
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
         backdrop: None,
+        light: glam::DQuat::IDENTITY,
     };
     let same = Scene {
         materials: vec![None; geometry.body_count() as usize].into(),
@@ -64,10 +65,14 @@ fn the_revision_changes_with_what_a_renderer_reads_and_only_then() {
         }),
         ..scene.clone()
     };
+    let turned = Scene {
+        light: glam::DQuat::from_rotation_x(1.0),
+        ..scene.clone()
+    };
 
     assert_eq!(scene.revision(), same.revision());
     assert_ne!(hosted.revision(), hosted_elsewhere.revision());
-    for changed in [moved, cut, steel, rebuilt, hosted] {
+    for changed in [moved, cut, steel, rebuilt, hosted, turned] {
         assert_ne!(scene.revision(), changed.revision());
     }
 }

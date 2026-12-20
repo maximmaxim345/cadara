@@ -95,7 +95,7 @@ fn reconstruct(local: vec2u, point: vec4u, n: vec3f, scale: f32) -> vec4f {
     // A subpixel face without a single compatible path still covers this
     // pixel. Give it a studio estimate until its own first full-size sample.
     let base = materials[point.w + 1u].base.rgb;
-    return vec4f(base * (0.50 + 0.26 * n.z), 1.0);
+    return vec4f(base * (0.50 + 0.26 * to_studio(n).z), 1.0);
 }
 
 @compute @workgroup_size(8, 8, 1)

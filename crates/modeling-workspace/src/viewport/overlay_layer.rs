@@ -405,6 +405,8 @@ impl OverlayLayer {
             bytemuck::cast_slice(&section_uniform(
                 &clip,
                 input.view,
+                // The overlays draw no shaded faces.
+                glam::DQuat::IDENTITY,
                 camera.aspect,
                 frame.viewport(),
             )),

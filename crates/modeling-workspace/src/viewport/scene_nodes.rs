@@ -265,8 +265,11 @@ pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RenderNode {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderNode {
+    /// Where this plugin's model sits in its host, whose light it is lit by.
+    pub placement: nalgebra::Isometry3<f64>,
+}
 
 #[node(RenderNode -> !)]
 /// The frame to draw, sharing the parts of the view state and the meshes by reference count.
@@ -296,6 +299,10 @@ pub fn run(
             clip: state.clip(mesh),
             view: state.view.camera.view(),
             backdrop: backdrop.clone(),
+            light: {
+                let turn = self.placement.rotation.into_inner().coords;
+                glam::DQuat::from_xyzw(turn.x, turn.y, turn.z, turn.w)
+            },
         },
         overlays: OverlayContent {
             state: state.clone(),

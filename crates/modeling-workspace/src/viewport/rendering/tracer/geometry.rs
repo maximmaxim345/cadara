@@ -137,13 +137,14 @@ impl Packed {
     }
 }
 
-/// Bottom center and diagonal of the shown mesh, including all placed instances.
+/// Bottom center and diagonal of the shown mesh, including all placed instances, in the
+/// directions of the studio `studio` turns the scene's into.
 /// Use the triangles, as the mesh may also contain isolated construction vertices.
-pub(super) fn ground(geometry: &Geometry) -> glam::Vec4 {
+pub(super) fn ground(geometry: &Geometry, studio: glam::Quat) -> glam::Vec4 {
     let mut low = Vec3::splat(f32::INFINITY);
     let mut high = Vec3::splat(f32::NEG_INFINITY);
     for &index in geometry.world_indices() {
-        let p = geometry.world_positions()[index as usize];
+        let p = studio * geometry.world_positions()[index as usize];
         low = low.min(p);
         high = high.max(p);
     }

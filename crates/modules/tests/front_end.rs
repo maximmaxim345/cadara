@@ -109,6 +109,7 @@ impl FrontEnd {
                 lens_shift: Vec2::ZERO,
             },
             backdrop: None,
+            light: glam::DQuat::IDENTITY,
         };
         (scene, mesh)
     }

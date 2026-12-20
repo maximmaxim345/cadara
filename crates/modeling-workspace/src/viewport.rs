@@ -154,7 +154,12 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         )
         .expect("just created the nodes");
     let render_node = graph
-        .add_node(scene_nodes::RenderNode {}, "render".to_string())
+        .add_node(
+            scene_nodes::RenderNode {
+                placement: self.embedding.placement,
+            },
+            "render".to_string(),
+        )
         .unwrap();
     let geometry_node = graph
         .add_node(scene_nodes::SceneGeometryNode {}, "geometry".to_string())

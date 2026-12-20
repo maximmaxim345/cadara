@@ -313,8 +313,12 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
         ImageDrawData::default(),
     );
     let geometry = SceneGeometryNode {}.run(&mesh);
-    let render =
-        allocated(|| RenderNode {}.run(&shown, &geometry, &mesh, &None, &sketch, &images, &None));
+    let render = allocated(|| {
+        RenderNode {
+            placement: nalgebra::Isometry3::identity(),
+        }
+        .run(&shown, &geometry, &mesh, &None, &sketch, &images, &None)
+    });
     [hover, read, frame, render]
 }
 

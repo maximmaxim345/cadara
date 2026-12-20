@@ -84,6 +84,7 @@ struct Uniform {
     previous_front: [f32; 4],
     previous_matrix: glam::Mat4,
     planes: [[f32; 4]; scene::clip::MAX_CLIP_PLANES],
+    studio: glam::Mat4,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -93,6 +94,8 @@ struct Shot {
     viewport: iced::Rectangle<u32>,
     aspect: f32,
     ground: glam::Vec4,
+    /// From the scene's directions to the studio's.
+    studio: glam::Quat,
 }
 
 impl Shot {
@@ -157,6 +160,7 @@ impl Shot {
             previous_front: old.view.front.extend(0.0).to_array(),
             previous_matrix: old.view.view_projection_matrix(old.aspect),
             planes,
+            studio: glam::Mat4::from_quat(self.studio),
         }
     }
 }
@@ -356,11 +360,13 @@ impl Tracer {
             } else {
                 glam::Vec4::ZERO
             },
+            studio: scene.light.as_quat(),
         };
         let previous = self.previous.filter(|p| {
             !changed
                 && !resized
                 && p.ground == shot.ground
+                && p.studio == shot.studio
                 && p.clip == shot.clip
                 && p.viewport == view
                 && p.aspect.to_bits() == shot.aspect.to_bits()

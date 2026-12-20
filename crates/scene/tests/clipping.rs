@@ -44,6 +44,7 @@ fn a_renderer_reads_a_sectioned_assembly_from_its_source_meshes() {
         clip: Clip::of(section_clip(&section(1.0, false), &world)),
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
         backdrop: None,
+        light: glam::DQuat::IDENTITY,
     };
 
     let occurrences = scene.geometry.occurrences();

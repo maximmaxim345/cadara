@@ -209,6 +209,7 @@ impl View {
                 lens_shift: glam::Vec2::ZERO,
             },
             backdrop: None,
+            light: glam::DQuat::IDENTITY,
         };
         let drawn = Drawn {
             world: geometry.geometry.id(),
