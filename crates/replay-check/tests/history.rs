@@ -248,6 +248,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    materials: "materials",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
