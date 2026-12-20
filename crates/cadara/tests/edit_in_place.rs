@@ -478,6 +478,15 @@ fn an_instance_its_override_keeps_from_building_opens_in_place_with_the_failing_
     );
 }
 
+#[test]
+fn the_parameters_panel_names_the_value_at_each_instance() {
+    let _serial = serial();
+    let mut shell = assembly();
+    enter(&mut shell);
+    assert!(shell.shows_text("Untitled 1 (2) (this one) uses 4 mm"));
+    assert!(shell.shows_text("Untitled 1: 8 mm"));
+}
+
 /// The cameras the part and the Assembly keep in their user data.
 fn saved_views(
     shell: &ShellHarness,

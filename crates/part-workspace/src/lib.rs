@@ -19,6 +19,7 @@ mod draw_tools;
 mod export;
 mod glyphs;
 mod history;
+mod in_place;
 mod keys;
 mod manipulator;
 mod numbers;
