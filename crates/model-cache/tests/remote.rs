@@ -425,6 +425,7 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
             step_id: uuid::Uuid::from_u128(2),
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("depth", Units::default())),
+            settled: None,
         },
     );
     f.place(table, 1, leg, 0.0);

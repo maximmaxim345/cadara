@@ -143,7 +143,15 @@ impl PartWorkspace {
                     cb,
                 );
             }
-            data.apply_persistent(ModelingTransaction::DeleteParameter { name, value }, cb);
+            crate::draft::record_persistent(
+                data,
+                cb,
+                vec![ModelingTransaction::DeleteParameter {
+                    name,
+                    value,
+                    settled: None,
+                }],
+            );
         });
         self.clear_parameter_selection();
     }

@@ -693,6 +693,7 @@ fn switching_size_by_drops_the_expression_of_the_number_no_longer_typed() {
         step_id: Uuid::from_u128(COIL),
         input: Input::Number(Number::Pitch),
         expression: Some(Expression::new("p", Units::default())),
+        settled: None,
     });
     let set_size = |pd: &mut PersistentData, size| {
         pd.apply(ModelingTransaction::Edit {

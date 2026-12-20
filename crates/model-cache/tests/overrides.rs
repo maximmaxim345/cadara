@@ -24,6 +24,7 @@ fn table(instances: &[u128]) -> (Fixture, project::DataId, project::DataId, Para
             step_id: Uuid::from_u128(EXTRUDE),
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("depth", Units::default())),
+            settled: None,
         },
     );
     let table = f.assembly();

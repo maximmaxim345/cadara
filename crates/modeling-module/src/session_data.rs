@@ -287,6 +287,7 @@ impl StepDraft for Draft {
                             step_id: self.item.id,
                             input: *input,
                             expression: Some(expression.clone()),
+                            settled: None,
                         }
                     }))
                     .collect()

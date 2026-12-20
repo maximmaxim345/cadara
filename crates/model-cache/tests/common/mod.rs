@@ -275,6 +275,7 @@ impl Fixture {
                 step_id: step,
                 input: Input::Number(Number::Depth),
                 expression: Some(Expression::new(format!("{depth} mm"), Units::default())),
+                settled: None,
             }),
         );
     }
