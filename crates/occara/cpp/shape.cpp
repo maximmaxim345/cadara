@@ -631,6 +631,9 @@ static bool point_inside(const TopoDS_Face &face, double *out) {
 }
 
 // How many faces of `faces` other than `except` the normal line of `found` crosses within `step` of its point.
+// A line meeting a face only on its boundary does not count: through an edge of two other faces it meets
+// both, which leaves the count's parity as it was, and a neighbor of `except` it meets alone where they
+// share an edge, as beside a sliver face, lies on the same side and must not flip one.
 static int crossings(IntCurvesFace_ShapeIntersector &faces, const double *found, double step, const TopoDS_Face &except) {
   faces.Perform(gp_Lin(gp_Pnt(found[0], found[1], found[2]), gp_Dir(found[3], found[4], found[5])), -step, step);
   if (!faces.IsDone()) {
@@ -638,7 +641,7 @@ static int crossings(IntCurvesFace_ShapeIntersector &faces, const double *found,
   }
   int crossed = 0;
   for (int i = 1; i <= faces.NbPnt(); ++i) {
-    if (faces.State(i) != TopAbs_OUT && !faces.Face(i).IsEqual(except)) {
+    if (faces.State(i) == TopAbs_IN && !faces.Face(i).IsEqual(except)) {
       ++crossed;
     }
   }
