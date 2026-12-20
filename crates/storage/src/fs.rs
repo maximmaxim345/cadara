@@ -26,10 +26,125 @@ pub use disk::{
 };
 pub use memory::{Change, MemoryFs, Node};
 
+use std::future::Future;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+
 #[cfg(target_arch = "wasm32")]
 pub use browser::remove_dir_all as discard_dir;
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::discard_dir;
+
+/// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
+///
+/// Paths are those of [`crate::layout`], under the projects root. A write may finish later, as
+/// in the browser: it then reports through [`Store::poll_writes`] and [`Store::take_changed`],
+/// and [`Store::busy`] stays `true` until it did. The guarantees an implementation keeps are in
+/// `docs/architecture.md` section 3.9.
+pub trait Store: Send + Sync {
+    /// Reads what the store needs before its first use, such as the browser's mirror.
+    fn load(&self) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+        Box::pin(std::future::ready(()))
+    }
+
+    /// # Errors
+    /// Returns [`io::ErrorKind::NotFound`] when `path` is no file, or the error of the read.
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Replaces the file at `path` whole, so a crash or a failed write never leaves it torn.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write.
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Replaces the file at `path` with `bytes` when it still holds `base`, first keeping what
+    /// it holds at `backup`.
+    ///
+    /// A file holding something else stays as it is and is reported by a later
+    /// [`Store::take_changed`]. A missing file, or no `base`, is written without a check.
+    /// `false` when the write was held back, `true` when it was written or, for a store whose
+    /// writes finish later, issued.
+    ///
+    /// # Errors
+    /// Returns [`GuardedWriteError::Backup`] when the old version could not be kept, so nothing
+    /// was written, and [`GuardedWriteError::Write`] when reading or writing fails.
+    fn write_guarded(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        base: Option<Revision>,
+        backup: Option<&Path>,
+    ) -> Result<bool, GuardedWriteError>;
+
+    /// The files guarded writes found replaced since the last call.
+    fn take_changed(&self) -> Vec<Changed>;
+
+    fn exists(&self, path: &Path) -> bool;
+
+    /// Entries directly inside `dir`.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] when `dir` can not be read.
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>>;
+
+    /// # Errors
+    /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of
+    /// the failed creation.
+    fn create_dir(&self, path: &Path) -> io::Result<()>;
+
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed creation.
+    fn create_dir_all(&self, path: &Path) -> io::Result<()>;
+
+    /// Moves a file, or a folder with everything inside it.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed move.
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed removal.
+    fn remove_file(&self, path: &Path) -> io::Result<()>;
+
+    /// Removes a folder and everything inside it.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed removal.
+    fn remove_dir_all(&self, path: &Path) -> io::Result<()>;
+
+    /// Moves the folder at `path` to the system Trash, or removes it where there is none.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed removal.
+    fn discard_dir(&self, path: &Path) -> io::Result<()>;
+
+    /// Writes a blob that never changes once written, such as an attachment. Later file writes
+    /// are stored only after it.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write.
+    fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Starts reading the blob at `path`, which a later [`Store::take_blobs`] returns.
+    fn request_blob(&self, path: &Path);
+
+    /// The blobs read since the last call.
+    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)>;
+
+    /// Reads the blob at `path`.
+    fn read_blob(&self, path: &Path) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>>;
+
+    /// Writes failed writes again when due, then reports new failures or a recovery.
+    fn poll_writes(&self) -> Option<Result<(), String>> {
+        None
+    }
+
+    /// Writes are in flight or due again, or their outcome waits for [`Store::poll_writes`].
+    fn busy(&self) -> bool {
+        false
+    }
+}
 
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
