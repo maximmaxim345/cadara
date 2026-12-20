@@ -868,7 +868,8 @@ impl Project {
                 let document = match change {
                     Change::CreateDocument { id, .. }
                     | Change::RenameDocument { id, .. }
-                    | Change::MoveDocument { id, .. } => Some(*id),
+                    | Change::MoveDocument { id, .. }
+                    | Change::DuplicateDocument { document: id, .. } => Some(*id),
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
