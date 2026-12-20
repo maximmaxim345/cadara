@@ -151,6 +151,7 @@ impl View {
                     data_uuid: data,
                     cache: cache.clone(),
                     hosting: None,
+                    in_place: None,
                 },
                 "model".to_string(),
             )

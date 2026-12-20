@@ -305,6 +305,8 @@ pub struct Lend<'a> {
     pub loading: bool,
     pub shown: bool,
     pub layout: workspace::Layout,
+    /// The instance of an assembly the data is edited at in place, `None` in its own tab.
+    pub in_place: Option<workspace::InPlace>,
     pub requests: &'a mut Vec<Request>,
 }
 
@@ -326,6 +328,7 @@ impl Lend<'_> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
+            in_place: self.in_place,
             requests: self.requests,
         }
     }
@@ -347,6 +350,8 @@ pub struct Show<'a> {
     pub loading: bool,
     pub shown: bool,
     pub layout: workspace::Layout,
+    /// The instance of an assembly the data is edited at in place, `None` in its own tab.
+    pub in_place: Option<workspace::InPlace>,
 }
 
 impl<'a> Show<'a> {
@@ -367,6 +372,7 @@ impl<'a> Show<'a> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
+            in_place: self.in_place,
         }
     }
 }
@@ -518,31 +524,30 @@ impl WorkspaceState {
         viewport
     }
 
-    /// A viewport of `view` drawing this workspace's data in its own frame at `placement`
+    /// A pipeline drawing this workspace's data at `in_place` in its own frame, at `placement`
     /// inside the data of `host`, which draws dimmed around it without `hosting.instance`.
     ///
     /// # Panics
     /// Panics when a pipeline refuses a workspace's plugins.
-    #[cfg(debug_driver)]
     #[must_use]
-    pub fn embedded_viewport(
+    pub fn embedded_pipeline(
         &self,
-        view: &Arc<ProjectView>,
         host: &Self,
         hosting: workspace::Hosting,
+        in_place: workspace::InPlace,
         placement: nalgebra::Isometry3<f64>,
-    ) -> viewport::Viewport {
-        let mut viewport = viewport::Viewport::new(Arc::clone(view));
-        viewport.pipeline = self.pipeline(&Embedding {
+    ) -> viewport::ViewportPipeline {
+        let mut pipeline = self.pipeline(&Embedding {
             placement,
+            in_place: Some(in_place),
             ..Embedding::default()
         });
-        viewport.pipeline.set_host(Some(host.pipeline(&Embedding {
+        pipeline.set_host(Some(host.pipeline(&Embedding {
             mode: workspace::DrawMode::Dimmed,
             hosting: Some(hosting),
             ..Embedding::default()
         })));
-        viewport
+        pipeline
     }
 
     /// A pipeline of this workspace's plugins drawing with `embedding`.

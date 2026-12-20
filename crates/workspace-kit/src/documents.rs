@@ -83,11 +83,27 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
                 .map(|j| j.name.clone()),
         )
         .collect();
-    if going.is_empty() {
+    let question = if going.is_empty() {
         format!("Delete {name}?")
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    };
+    with_draft_note(view, &[part], question)
+}
+
+/// `question` followed by "Its unfinished edit goes too." when one of the parts `data` has an
+/// open draft, which goes with them.
+#[must_use]
+pub fn with_draft_note(view: &ProjectView, data: &[DataId], question: String) -> String {
+    let drafted = data.iter().any(|data| {
+        view.open_data_by_id::<ModelingModule>(*data)
+            .is_some_and(|part| part.session_data.draft.is_some())
+    });
+    if drafted {
+        format!("{question} Its unfinished edit goes too.")
+    } else {
+        question
     }
 }
 

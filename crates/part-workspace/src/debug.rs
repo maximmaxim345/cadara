@@ -347,6 +347,16 @@ impl PartWorkspace {
                 .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
                 .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
+            let numbers: Vec<String> = crate::numbers::Number::of(&draft.item.operation)
+                .iter()
+                .map(|&number| {
+                    let text = self
+                        .field_text(cx, crate::numbers::Field::Step(number))
+                        .unwrap_or_default();
+                    format!("{}={text:?}", number.label())
+                })
+                .collect();
+            lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
         }
         let fits: Vec<String> = self
             .tool_fits(cx)

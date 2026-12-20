@@ -2334,7 +2334,7 @@ impl PartWorkspace {
 
     /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
-        let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
+        let Some(shown) = self.shown_ready(cx) else {
             return;
         };
         let model = shown.model();
@@ -2344,7 +2344,8 @@ impl PartWorkspace {
             Some(PickField::Edges | PickField::References | PickField::Centers)
         ) && Self::draft(cx).is_some_and(|d| d.preview)
         {
-            self.cache.before_draft_ready(cx.view, cx.data)
+            self.cache
+                .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx))
         } else {
             Some(std::sync::Arc::clone(model))
         };
@@ -2391,7 +2392,7 @@ impl PartWorkspace {
 
     /// Seeds the active field from the model without the draft's preview once it landed, unless a pick came first.
     pub(crate) fn seed_landed_field(&mut self, cx: &ViewCx<'_>) {
-        let Some(shown) = self.cache.shown_ready(cx.view, cx.data) else {
+        let Some(shown) = self.shown_ready(cx) else {
             return;
         };
         let model = std::sync::Arc::clone(shown.model());
@@ -2438,6 +2439,22 @@ impl PartWorkspace {
 
     pub(crate) fn preview_held(cx: &ViewCx<'_>) -> bool {
         cx.shared.preview_guards.is_held(cx.path, cx.data)
+    }
+
+    /// Where the model cache finds the overrides of the part edited in place, `None` in its own tab.
+    pub(crate) fn placed(cx: &ViewCx<'_>) -> Option<model_cache::Placed> {
+        cx.in_place.map(|in_place| model_cache::Placed {
+            host: in_place.host,
+            instance: in_place.instance,
+        })
+    }
+
+    /// The model as the view shows it once built, with the overrides of its instance in place.
+    fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
+        Self::placed(cx).map_or_else(
+            || self.cache.shown_ready(cx.view, cx.data),
+            |placed| self.cache.placed_ready(cx.view, cx.data, placed),
+        )
     }
 
     /// The model the viewport drew last.

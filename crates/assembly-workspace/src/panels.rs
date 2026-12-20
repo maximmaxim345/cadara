@@ -415,6 +415,10 @@ impl AssemblyWorkspace {
                     )
                     .shortcut("G"),
                     menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
+                    Self::in_place_blocker(cx, id).map_or_else(
+                        || menu_item("Edit in place", when(RowMessage::EditInPlace(id))),
+                        |reason| menu_item("Edit in place", None).detail(reason),
+                    ),
                 ];
                 if inline {
                     items.push(menu_item(
@@ -536,6 +540,7 @@ impl AssemblyWorkspace {
     }
 
     /// Row actions of the Parts and Joints panels.
+    #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
         &mut self,
         cx: &mut Cx<'_>,
@@ -558,6 +563,7 @@ impl AssemblyWorkspace {
                     }
                 }
             }
+            RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
@@ -630,6 +636,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::CommitRename => self.commit_rename(cx),
             RowMessage::Move(_)
+            | RowMessage::EditInPlace(_)
             | RowMessage::Parameters(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)

@@ -1185,6 +1185,7 @@ impl WorkspaceHarness {
             loading: false,
             shown: true,
             layout: self.layout,
+            in_place: None,
             requests: &mut requests,
         };
         let result = call(&mut self.workspace, lend);
@@ -1213,6 +1214,7 @@ impl WorkspaceHarness {
             loading: false,
             shown: true,
             layout: self.layout,
+            in_place: None,
         }
     }
 }

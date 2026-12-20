@@ -13,6 +13,7 @@ mod dialogs;
 mod document;
 mod drag;
 mod export;
+mod in_place;
 mod inline;
 mod joints;
 mod offset_box;

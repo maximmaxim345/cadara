@@ -17,32 +17,58 @@ pub struct Tab {
     /// Project folder holding the document.
     pub path: PathBuf,
     pub document: project::DocumentId,
-    /// The data the tab edits.
+    /// The data the tab edits, a part edited in place while `host` is set.
     pub data: project::DataId,
     pub workspace: WorkspaceState,
-    /// The assembly this data is edited inside, set only by the debug driver's `embedpart`
-    /// before editing in place.
-    #[cfg_attr(
-        not(debug_driver),
-        expect(dead_code, reason = "editing in place sets it")
-    )]
+    /// The assembly whose tab this is while it edits one of its parts in place.
     pub host: Option<Box<Host>>,
     pub viewport: viewport::Viewport,
     /// Draft in the document title's rename field, `None` while idle.
     pub doc_rename: Option<String>,
     /// Open title or toolbar menu and where it opens.
     pub menu: Option<(ShellMenu, iced::Point)>,
+    /// What the tab says once it is on screen again, as when editing in place ended off screen.
+    pub notice: Option<String>,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
-#[cfg_attr(
-    not(debug_driver),
-    expect(dead_code, reason = "editing in place builds it")
-)]
 pub struct Host {
+    pub document: project::DocumentId,
     pub data: project::DataId,
     pub instance: uuid::Uuid,
     pub workspace: WorkspaceState,
+    /// The assembly's viewport with its camera and selection, as it was left.
+    pub viewport: viewport::Viewport,
+    /// Where the instance sat when the part's view was last moved to it.
+    pub placement: nalgebra::Isometry3<f64>,
+    /// The assembly's camera the part's view takes over once it has its state.
+    pub camera: Option<HostCamera>,
+    /// The names of the instance and its part, for the notice once either is gone.
+    pub names: (String, String),
+    /// The part had an open draft when last seen, which an undo of its deletion brings back.
+    pub drafted: bool,
+}
+
+/// The camera of an assembly, and whether it is orthographic.
+pub type HostCamera = (modeling_workspace::viewport::camera::Camera, bool);
+
+impl Tab {
+    /// The document and data the tab belongs to: its assembly's while it edits a part in place.
+    pub fn home(&self) -> (project::DocumentId, project::DataId) {
+        self.host
+            .as_ref()
+            .map_or((self.document, self.data), |host| {
+                (host.document, host.data)
+            })
+    }
+
+    /// Where the tab's part is edited in place, `None` in its own tab.
+    pub fn in_place(&self) -> Option<workspace::InPlace> {
+        self.host.as_ref().map(|host| workspace::InPlace {
+            host: host.data,
+            instance: host.instance,
+        })
+    }
 }
 
 /// What an open menu of the shell belongs to.
@@ -80,6 +106,7 @@ impl Tab {
             viewport,
             doc_rename: None,
             menu: None,
+            notice: None,
         })
     }
 }
@@ -182,7 +209,7 @@ impl App {
         if let Some(index) = self
             .tabs
             .iter()
-            .position(|t| t.path == path && t.data == data)
+            .position(|t| t.path == path && t.home().1 == data)
         {
             self.switch_tab(index);
             return;
@@ -211,67 +238,13 @@ impl App {
         self.switch_tab(self.tabs.len() - 1);
     }
 
-    /// Opens `data` of `document` in a new tab, drawn in its own frame at `placement` in front
-    /// of `host`, which draws dimmed without `instance`, closing a tab of `data` already open.
-    /// The test hook of the debug driver's `embedpart` for editing in place.
-    #[cfg(debug_driver)]
-    pub(crate) fn open_embedded(
-        &mut self,
-        path: &Path,
-        document: project::DocumentId,
-        data: project::DataId,
-        host: project::DataId,
-        instance: uuid::Uuid,
-        placement: nalgebra::Isometry3<f64>,
-    ) {
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|t| t.path == path && t.data == data)
-        {
-            self.close_tab(index);
-        }
-        let (Some(view), Some(cache)) = (
-            self.project_view_of(path).cloned(),
-            self.model_cache_of(path).cloned(),
-        ) else {
-            return;
-        };
-        let kinds = crate::workspaces::kinds();
-        let (Some(mut tab), Some(host_workspace)) = (
-            Tab::new(&kinds, path, &view, &cache, document, data),
-            kinds.workspace(&view, &cache, host),
-        ) else {
-            log::error!("debug embedpart: no workspace edits the part or its assembly");
-            return;
-        };
-        let hosting = workspace::Hosting {
-            instance,
-            source: data,
-        };
-        tab.viewport = tab
-            .workspace
-            .embedded_viewport(&view, &host_workspace, hosting, placement);
-        #[cfg(not(target_arch = "wasm32"))]
-        tab.viewport
-            .state
-            .set_spawner(workspace_kit::background::spawner());
-        tab.host = Some(Box::new(Host {
-            data: host,
-            instance,
-            workspace: host_workspace,
-        }));
-        self.tabs.push(tab);
-        self.switch_tab(self.tabs.len() - 1);
-    }
-
     /// Shows the tab at `index`, sending the one on screen to the background.
     pub(crate) fn switch_tab(&mut self, index: usize) {
         if index >= self.tabs.len() {
             return;
         }
         let tab = &self.tabs[index];
-        let (path, document, data) = (tab.path.clone(), tab.document, tab.data);
+        let (path, (document, data)) = (tab.path.clone(), tab.home());
         self.note_document_opened(&path, document, data);
         let from_projects = self.active_tab == home::ActiveTab::Projects;
         self.active_tab = home::ActiveTab::Document;
@@ -391,12 +364,13 @@ impl App {
             }
         }
         let closed = self.tabs.remove(index);
-        #[cfg(debug_driver)]
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
             cache.release_hosting(host.data, host.instance);
         }
+        let home = closed.home().1;
         drop(closed);
         self.drop_messages_of(closing_data);
+        self.drop_messages_of(home);
         if let Some(active) = &mut self.active_doc {
             if *active > index {
                 *active -= 1;
@@ -426,19 +400,27 @@ impl App {
             .tabs
             .iter()
             .map(|tab| {
-                self.project_view_of(&tab.path)
-                    .and_then(|view| view.owner_of(tab.data))
+                let view = self.project_view_of(&tab.path);
+                (
+                    view.and_then(|view| view.owner_of(tab.data)),
+                    view.zip(tab.host.as_ref())
+                        .and_then(|(view, host)| view.owner_of(host.data)),
+                )
             })
             .collect();
-        for (tab, owner) in self.tabs.iter_mut().zip(owners) {
+        for (tab, (owner, host_owner)) in self.tabs.iter_mut().zip(owners) {
             if let Some(owner) = owner {
                 tab.document = owner;
+            }
+            if let (Some(host), Some(owner)) = (&mut tab.host, host_owner) {
+                host.document = owner;
             }
         }
         while let Some(index) = (0..self.tabs.len()).find(|&i| {
             let tab = &self.tabs[i];
+            let (document, data) = tab.home();
             self.project_view_of(&tab.path).is_none_or(|view| {
-                view.open_document(tab.document).is_none() || view.module_of(tab.data).is_none()
+                view.open_document(document).is_none() || view.module_of(data).is_none()
             })
         }) {
             self.close_tab(index);
@@ -552,7 +534,7 @@ impl App {
     }
 
     fn tab_order(&self) -> Vec<project::DataId> {
-        self.tabs.iter().map(|t| t.data).collect()
+        self.tabs.iter().map(|t| t.home().1).collect()
     }
 
     /// Esc during a tab drag puts the tabs back in their old order.
@@ -560,10 +542,10 @@ impl App {
         let Some((_, order)) = self.tab_strip.drag.take() else {
             return;
         };
-        let active = self.active_doc.map(|a| self.tabs[a].data);
+        let active = self.active_doc.map(|a| self.tabs[a].home().1);
         self.tabs
-            .sort_by_key(|t| order.iter().position(|id| *id == t.data));
-        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.data == id));
+            .sort_by_key(|t| order.iter().position(|id| *id == t.home().1));
+        self.active_doc = active.and_then(|id| self.tabs.iter().position(|t| t.home().1 == id));
     }
 
     /// Tells the view which image files the open documents show, so switching tabs keeps them decoded.
@@ -599,12 +581,13 @@ impl App {
 
     /// The thumbnail of a tab's data, or the glyph of its kind while it has none.
     fn tab_preview(&self, tab: &Tab) -> iced::Element<'static, Message> {
+        let data = tab.home().1;
         let kind = self
             .project_view_of(&tab.path)
-            .and_then(|view| view.module_of(tab.data))
+            .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
         icara::thumbnail(
-            self.thumbnails.handle(tab.data).as_ref(),
+            self.thumbnails.handle(data).as_ref(),
             Kind::placeholder(kind),
             26.0,
             16.0,
@@ -613,8 +596,17 @@ impl App {
 
     /// The inline part a tab edits: its assembly, its name and the assembly's name.
     pub(crate) fn inline_of(&self, tab: &Tab) -> Option<(project::DataId, String, String)> {
-        let view = self.project_view_of(&tab.path)?;
-        let (host, name) = workspace_kit::documents::inline_host(view, tab.data)?;
+        self.inline_in(&tab.path, tab.data)
+    }
+
+    /// The inline part `data` of the project at `path`: its assembly, its name and the assembly's name.
+    fn inline_in(
+        &self,
+        path: &Path,
+        data: project::DataId,
+    ) -> Option<(project::DataId, String, String)> {
+        let view = self.project_view_of(path)?;
+        let (host, name) = workspace_kit::documents::inline_host(view, data)?;
         let host_name = view
             .open_document(view.owner_of(host)?)?
             .name()
@@ -622,26 +614,28 @@ impl App {
         Some((host, name, host_name))
     }
 
-    /// Name of a tab: its document's, or `Leg (in Table)` for an inline part.
+    /// Name of a tab: its document's, or `Leg (in Table)` for an inline part, its assembly's
+    /// while it edits a part in place.
     pub(crate) fn tab_name(&self, tab: &Tab) -> String {
-        if let Some((_, name, host)) = self.inline_of(tab) {
+        let (document, data) = tab.home();
+        if let Some((_, name, host)) = self.inline_in(&tab.path, data) {
             return format!("{name} (in {host})");
         }
         self.project_view_of(&tab.path)
-            .and_then(|v| v.open_document(tab.document).map(|d| d.name().into_owned()))
+            .and_then(|v| v.open_document(document).map(|d| d.name().into_owned()))
             .unwrap_or_default()
     }
 
     fn tab_kept(&self, tab: &Tab) -> bool {
         self.project_view_of(&tab.path)
-            .is_some_and(|view| crate::workspaces::kinds().has_draft(view, tab.data))
+            .is_some_and(|view| crate::workspaces::kinds().has_draft(view, tab.home().1))
     }
 
     /// `Project / Folder` path of a tab.
     fn tab_location(&self, tab: &Tab) -> String {
         let project = workspace_kit::ui::library::project_name(&tab.path);
         let folder = self.project_view_of(&tab.path).and_then(|v| {
-            v.open_document(tab.document)?
+            v.open_document(tab.home().0)?
                 .path()
                 .map(project::Path::parent)
         });
@@ -743,7 +737,7 @@ impl App {
             (home::ActiveTab::Document, Some(tab)) => (
                 Kind::placeholder(
                     self.project_view_of(&tab.path)
-                        .and_then(|view| view.module_of(tab.data))
+                        .and_then(|view| view.module_of(tab.home().1))
                         .and_then(crate::workspaces::kind_of),
                 ),
                 self.tab_name(tab),

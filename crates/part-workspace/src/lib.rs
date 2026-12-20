@@ -86,6 +86,9 @@ pub struct PartWorkspace {
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
+    /// The draft's step when the view left, which tells a view coming back that another view of
+    /// the same draft changed it.
+    left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
@@ -223,6 +226,7 @@ impl PartWorkspace {
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
+            left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
             tree_selected: None,
