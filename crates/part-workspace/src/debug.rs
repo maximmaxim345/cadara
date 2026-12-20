@@ -622,6 +622,108 @@ impl PartWorkspace {
         }
     }
 
+    /// While edited in place: each placement with its overrides, the builds to the end the open
+    /// draft runs with their errors, the dialog's lines about them and the Parameters notes.
+    fn dump_in_place(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
+        let (Some(in_place), Some(placements)) = (cx.in_place, Self::placements(cx)) else {
+            return;
+        };
+        let part = Self::persistent(cx);
+        let name_of = |id: &uuid::Uuid| {
+            part.parameters()
+                .iter()
+                .find(|p| p.id == *id)
+                .map_or_else(|| id.to_string(), |p| p.name.clone())
+        };
+        for placement in &placements {
+            let overrides: Vec<String> = placement
+                .overrides
+                .iter()
+                .map(|(id, e)| format!("{}={}", name_of(id), e.text))
+                .collect();
+            lines.push(format!(
+                "debug dump in place placement: {} edited={} overrides={overrides:?}",
+                placement.name, placement.edited
+            ));
+        }
+        let errors = |model: &modeling_module::persistent_data::BuiltModel| -> Vec<String> {
+            model
+                .errors
+                .iter()
+                .map(|e| {
+                    let step =
+                        Self::step(cx, e.step).map_or_else(|| e.step.to_string(), |s| s.name);
+                    format!("{step}: {e}")
+                })
+                .collect()
+        };
+        if let Some(own) = self.cache.drafted_ready(cx.view, cx.data) {
+            lines.push(format!(
+                "debug dump in place build: own values errors={:?}",
+                errors(&own)
+            ));
+        }
+        let host = cx
+            .view
+            .open_data_by_id::<assembly_module::AssemblyModule>(in_place.host);
+        let instances = host.map_or(&[][..], |h| h.persistent.instances());
+        for run in self
+            .cache
+            .hosted_runs(in_place.host, in_place.instance, cx.data)
+        {
+            let Some(id) = run.overrides else {
+                continue;
+            };
+            let names: Vec<String> = instances
+                .iter()
+                .filter(|i| {
+                    i.source == cx.data
+                        && model_cache::override_id(cx.view, cx.data, &i.overrides) == Some(id)
+                })
+                .map(|i| workspace_kit::documents::instance_name(cx.view, instances, i.id))
+                .collect();
+            lines.push(format!(
+                "debug dump in place build: values of {} errors={:?}",
+                workspace_kit::documents::and_list(&names),
+                run.value
+                    .as_deref()
+                    .map_or_else(|e| vec![e.to_string()], errors)
+            ));
+        }
+        let (step_errors, step_warnings) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
+        for error in &step_errors {
+            if let Some(note) = self.builds_with_own_values(cx, error.step) {
+                let step = Self::step(cx, error.step).map_or_default(|s| s.name);
+                lines.push(format!("debug dump in place step: {step} {note}"));
+            }
+        }
+        if let Some(step) = Self::draft(cx).map(|d| d.item.clone()) {
+            for line in self.other_build_lines(cx, &step, &step_errors, &step_warnings) {
+                let level = match line.level() {
+                    icara::StatusLevel::Error => "error",
+                    icara::StatusLevel::Warning => "warning",
+                    icara::StatusLevel::Info => "info",
+                };
+                lines.push(format!(
+                    "debug dump in place status: {level}: {}",
+                    line.message()
+                ));
+            }
+        }
+        for parameter in part.parameters().iter() {
+            for note in Self::parameter_notes(cx, parameter) {
+                lines.push(format!(
+                    "debug dump in place parameter: {}: {note}",
+                    parameter.name
+                ));
+            }
+        }
+    }
+
     /// The lines the debug driver logs for `command`.
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
         let mut lines = Vec::new();
@@ -644,6 +746,7 @@ impl PartWorkspace {
                 }
                 lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
                 self.dump_images(cx, &mut lines);
+                self.dump_in_place(cx, &mut lines);
             }
             _ => {}
         }

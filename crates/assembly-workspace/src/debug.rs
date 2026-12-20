@@ -282,6 +282,16 @@ impl AssemblyWorkspace {
                 expressions(&instance.expressions),
             ));
         }
+        for instance in Self::instances(cx)
+            .iter()
+            .filter(|i| Self::keeps_draft(cx, i))
+        {
+            lines.push(format!(
+                "debug dump kept draft: {} under {}",
+                Self::instance_name(cx, instance.id),
+                Self::source_name(cx, instance.source)
+            ));
+        }
         for parameter in Self::assembly(cx).parameters().iter() {
             lines.push(format!(
                 "debug dump parameter: {} = {}",
