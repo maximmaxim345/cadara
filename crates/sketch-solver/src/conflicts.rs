@@ -15,6 +15,10 @@ const RANK_TOLERANCE: f64 = 1e-4;
 const GAP_SHARE: f64 = 1e-3;
 /// Steps a removal trial takes from where the solve stalled, enough for one that resolves it to converge.
 const TRIAL_ITERATIONS: usize = 30;
+/// Share of a variable's size a retried trial moves it by.
+const NUDGE: f64 = 1e-3;
+/// Spreads the nudges of neighboring variables evenly, so no two lines keep their directions.
+const GOLDEN: f64 = 0.618_033_988_749_894_9;
 /// Solver work the trials of one search may spend, in steps times free variables times rows.
 const WORK_BUDGET: usize = 24_000_000;
 
@@ -231,11 +235,18 @@ impl Part<'_> {
                 .copied()
                 .filter(|c| suspects.contains(c))
                 .collect();
-            let round = self.round(&dropped, &near, &start).or_else(|| {
-                (near.len() < left.len())
-                    .then(|| self.round(&dropped, &left, &start))
-                    .flatten()
-            });
+            let round_from = |start: &[f64]| {
+                self.round(&dropped, &near, start).or_else(|| {
+                    (near.len() < left.len())
+                        .then(|| self.round(&dropped, &left, start))
+                        .flatten()
+                })
+            };
+            let round = match round_from(&start) {
+                Some(Round::Fixes(fixes)) => Some(Round::Fixes(fixes)),
+                // The stall may have collapsed a curve or stopped where a residual has no slope, so no removal converges from it.
+                stalled => round_from(&self.nudged()).or(stalled),
+            };
             match round {
                 Some(Round::Fixes(fixes)) => {
                     out.extend(fixes);
@@ -249,6 +260,18 @@ impl Part<'_> {
             }
         }
         out
+    }
+
+    /// The positions of the sketch moved a little, a start off any point where a residual has no slope.
+    fn nudged(&self) -> Vec<f64> {
+        let mut start = self.sys.vars.clone();
+        let mut turn = 0.0_f64;
+        for slot in self.sys.free_slots() {
+            turn = (turn + GOLDEN).fract();
+            let spread = turn.mul_add(2.0, -1.0);
+            start[slot] = (NUDGE * spread).mul_add(1.0 + start[slot].abs(), start[slot]);
+        }
+        start
     }
 
     /// The fixes among `candidates`, else a smallest set of them, `None` when neither is found within the work left.
