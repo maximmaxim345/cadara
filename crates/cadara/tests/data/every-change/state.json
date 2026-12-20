@@ -10363,6 +10363,41 @@
       "user": {
         "branch": null
       }
+    },
+    {
+      "id": "7caba12a-a66e-5875-abf5-edce5b0526df",
+      "materials": {
+        "materials": [
+          {
+            "density": 1250.0,
+            "id": "0bde1447-db36-4322-9228-e4c800b784d9",
+            "look": {
+              "base_color": [
+                0.791,
+                0.761,
+                0.687
+              ],
+              "base_metalness": 0.0,
+              "specular_roughness": 0.45
+            },
+            "name": "PLA"
+          },
+          {
+            "id": "ca7e0000-0000-4000-8000-000000000001",
+            "look": {
+              "base_color": [
+                0.04,
+                0.18,
+                0.55
+              ],
+              "base_metalness": 1.0,
+              "specular_roughness": 0.25
+            },
+            "name": "Blue PETG"
+          }
+        ]
+      },
+      "user": null
     }
   ]
 }
