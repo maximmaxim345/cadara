@@ -752,7 +752,9 @@ not stored yet the hover, the armed constraint's picks or the typed
 dimension use,
 and as `debug dump inferred:` the kinds of the constraints the drawing
 tool's next click at the last `move` adds (`Point on curve`,
-`Coincident`, ...), one glyph each. During a point drag (`press` on a
+`Coincident`, ...), one glyph each. `debug dump live pills:` gives the
+window box of their tip (`tip`) and of each value pill of the shape being
+drawn (`pills`). During a point drag (`press` on a
 point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
