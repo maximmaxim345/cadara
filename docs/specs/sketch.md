@@ -333,10 +333,16 @@ the constraints that cause it, so nobody searches the whole sketch.
     lies, moved a little: a stall can shrink a line to a point (Vertical
     on a line held at an angle) or stop where a constraint has no slope
     (Perpendicular on two lines held Parallel lying exactly parallel). A
-    constraint whose removal the solver still can't solve from either
-    place counts as not resolving the conflict, so with two lines held
-    Parallel and one of them at 80° to the Y axis, Vertical on that line
-    can name Parallel 1 beside Angle 80° at some positions of the lines. The
+    removal whose steps shrink a line that a Parallel, Perpendicular,
+    Angle, Tangent, Symmetric or point on line reads to a point is
+    tried again with steps that keep those lines' directions, so the line
+    turns instead, and a removal that still leaves such a line shrunk
+    counts as not resolving the conflict: with two lines held Parallel,
+    one of them at 80° to the Y axis and tangent to a circle, Vertical on
+    that line names Angle 80°, not the Tangent. A constraint whose removal
+    the solver still can't solve from either place counts as not
+    resolving the conflict too, so Vertical on such a line can name
+    Parallel 1 beside Angle 80° at some positions of the lines. The
     search has a fixed amount of solver work (`WORK_BUDGET` in
     `conflicts.rs`), so a large sketch may name only some of its
     conflicting constraints, or none. A Tangent touching through a
