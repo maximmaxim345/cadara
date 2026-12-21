@@ -280,28 +280,39 @@ pub fn checkbox_maybe<'a, Message: 'a>(
         .text_size(TEXT_SMALL)
         .style(|_theme, status| {
             use iced::widget::checkbox::Status;
-            let (checked, hovered, disabled) = match status {
-                Status::Active { is_checked } => (is_checked, false, false),
-                Status::Hovered { is_checked } => (is_checked, true, false),
-                Status::Disabled { is_checked } => (is_checked, false, true),
-            };
-            let ink = if disabled { DISABLED_INK } else { INK };
-            iced::widget::checkbox::Style {
-                background: Background::Color(if checked && !disabled {
-                    crate::theme::ACTIVE_FILL
-                } else if hovered {
-                    crate::theme::HOVER_FILL
-                } else {
-                    PANEL
-                }),
-                icon_color: ink,
-                border: Border {
-                    color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
-                    width: 1.2,
-                    radius: RADIUS_XS.into(),
-                },
-                text_color: Some(ink),
+            match status {
+                Status::Active { is_checked } => checkbox_style(is_checked, false, false),
+                Status::Hovered { is_checked } => checkbox_style(is_checked, true, false),
+                Status::Disabled { is_checked } => checkbox_style(is_checked, false, true),
             }
         });
     crate::first_input::input(checkbox)
+}
+
+/// The box of a [`checkbox`] without its label, for a row that takes the press itself.
+pub(crate) fn check_mark<'a, Message: 'a>(checked: bool) -> Element<'a, Message> {
+    iced::widget::checkbox(checked)
+        .size(CHECKBOX_SIZE)
+        .style(move |_theme, _status| checkbox_style(checked, false, false))
+        .into()
+}
+
+fn checkbox_style(checked: bool, hovered: bool, disabled: bool) -> iced::widget::checkbox::Style {
+    let ink = if disabled { DISABLED_INK } else { INK };
+    iced::widget::checkbox::Style {
+        background: Background::Color(if checked && !disabled {
+            crate::theme::ACTIVE_FILL
+        } else if hovered {
+            crate::theme::HOVER_FILL
+        } else {
+            PANEL
+        }),
+        icon_color: ink,
+        border: Border {
+            color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
+            width: 1.2,
+            radius: RADIUS_XS.into(),
+        },
+        text_color: Some(ink),
+    }
 }
