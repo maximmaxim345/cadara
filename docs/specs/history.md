@@ -246,7 +246,8 @@ proposal: where the text below depends on one, it names the open point.
   else's.
 - Which sections cut and which steps, parts and instances show when a
   point opens: open point 7. They stay the same from point to point, so
-  what is hidden also stays out of an export of any point.
+  what is hidden also starts unchecked in an export of any point
+  (`export.md`).
 - The point is a position in the log, not a time: a change made in
   another tab while History is open adds its mark at the right, and the
   selection stays where it was.
