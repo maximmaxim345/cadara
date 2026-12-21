@@ -249,3 +249,29 @@ fn a_three_mf_export_names_each_instance_where_it_is_placed() {
             .collect(),
     );
 }
+
+#[test]
+fn a_saved_name_gets_the_ending_it_lacks() {
+    let dir = std::env::temp_dir().join(format!("cadara-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the temp folder is writable");
+    std::fs::write(dir.join("taken.step"), "other").expect("the temp folder is writable");
+    let named = |typed: &str| {
+        workspace_kit::export::with_extension(dir.join(typed), &["step", "stp"])
+            .file_name()
+            .expect("the path has a file name")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let names = ["lamp", "lamp v1.2", "lamp.step", "LAMP.STP", "taken"].map(named);
+    std::fs::remove_dir_all(&dir).expect("the test made the folder");
+    assert_eq!(
+        names,
+        [
+            "lamp.step",
+            "lamp v1.2.step",
+            "lamp.step",
+            "LAMP.STP",
+            "taken"
+        ]
+    );
+}

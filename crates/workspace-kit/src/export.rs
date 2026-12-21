@@ -235,6 +235,29 @@ fn file_name(name: &str, stamp: Option<&str>, format: Format) -> String {
     format!("{name}{}.{}", stamp.unwrap_or_default(), format.extension())
 }
 
+/// `picked` with the first of `extensions` added when it ends in none of them.
+///
+/// The save dialogs of Linux return a name as typed. One whose longer form exists stays as typed,
+/// since the dialog never asked to replace that file.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn with_extension(picked: std::path::PathBuf, extensions: &[&str]) -> std::path::PathBuf {
+    let has_one = picked
+        .extension()
+        .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)));
+    let Some(first) = extensions.first().filter(|_| !has_one) else {
+        return picked;
+    };
+    let mut named = picked.clone().into_os_string();
+    named.push(format!(".{first}"));
+    let named = std::path::PathBuf::from(named);
+    if named.exists() {
+        picked
+    } else {
+        named
+    }
+}
+
 /// Asks where to save the file `name`, with `stamp` after it, and writes `product` there, or
 /// downloads it in the browser, naming the file made.
 ///
@@ -261,7 +284,7 @@ pub fn save(
         else {
             return Ok(None);
         };
-        write(product, choices, &path).map(Some)
+        write(product, choices, &with_extension(path, extensions)).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {
