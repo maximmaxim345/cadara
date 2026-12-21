@@ -5,6 +5,7 @@ use crate::{
     ProjectSource, ProjectView,
 };
 use module::{DataSection, Module};
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -17,6 +18,8 @@ enum AccessEvent {
     OpenDocumentDataById(DocumentId, DataId),
     OpenDocumentDataByType(DocumentId, ModuleId),
     AccessPesistent(DataId),
+    /// One part of the persistent data, as its module names the part.
+    AccessPersistentPart(DataId, Cow<'static, str>),
     AccessPesistentUser(DataId),
     AccessShared(DataId),
     AccessSession(DataId),
@@ -157,6 +160,19 @@ impl CacheValidator {
                                 return false;
                             }
                             if !old.data.persistent_eq(new.data.as_ref()) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                AccessEvent::AccessPersistentPart(data_id, part) => {
+                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                        (None, None) => {}
+                        (None, Some(_)) | (Some(_), None) => return false,
+                        (Some(old), Some(new)) => {
+                            if old.module != new.module
+                                || !old.data.persistent_part_eq(new.data.as_ref(), part)
+                            {
                                 return false;
                             }
                         }
@@ -635,6 +651,17 @@ impl<'a, M: Module> TrackedDataView<'a, M> {
     #[must_use]
     pub fn persistent(&self) -> &'a &<M as Module>::PersistentData {
         self.1.track(AccessEvent::AccessPesistent(self.0.id));
+        &self.0.persistent
+    }
+
+    /// Accesses the persistent data section to read only its part `part`, as the module names
+    /// it in [`DataSection::part_eq`], so a cache of what was read holds while that part holds.
+    #[must_use]
+    pub fn persistent_part(&self, part: &'static str) -> &'a &<M as Module>::PersistentData {
+        self.1.track(AccessEvent::AccessPersistentPart(
+            self.0.id,
+            Cow::Borrowed(part),
+        ));
         &self.0.persistent
     }
 
