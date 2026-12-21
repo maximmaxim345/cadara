@@ -4,8 +4,10 @@ use std::cell::Cell;
 
 use nalgebra::DVector;
 
+use crate::jacobian::Metric;
+use crate::math;
 use crate::rank::Triangular;
-use crate::solve::{identity, SolveStatus, TOLERANCE};
+use crate::solve::{identity, Kept, SolveStatus, TOLERANCE};
 use crate::system::{OffsetCurve, PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use crate::Constraint;
 
@@ -21,6 +23,8 @@ const NUDGE: f64 = 1e-3;
 const GOLDEN: f64 = 0.618_033_988_749_894_9;
 /// Solver work the trials of one search may spend, in steps times free variables times rows.
 const WORK_BUDGET: usize = 24_000_000;
+/// Share of its drawn length below which a direction a constraint reads counts as shrunk to a point.
+const COLLAPSED: f64 = 1e-3;
 
 /// A constraint that takes another form while a candidate is left out.
 #[derive(Debug, Clone, PartialEq)]
@@ -327,22 +331,37 @@ impl Part<'_> {
         let converged = if free.is_empty() {
             sys.residual_vector().amax() < TOLERANCE
         } else if near {
-            let rows = sys.residual_vector().len();
-            let (gap, steps) = sys.descend(
-                &free,
-                &DVector::zeros(rows),
-                &identity(free.len()),
-                TRIAL_ITERATIONS,
-            );
-            // The rank check after a converged trial costs about one more step.
-            let work = (steps + 1) * free.len() * rows;
-            self.work_left
-                .set(self.work_left.get().saturating_sub(work));
-            gap < TOLERANCE
+            let metric = identity(free.len());
+            let met = self.descend(&mut sys, &free, &metric);
+            if self.collapses(&sys) {
+                // Steps that keep the directions the constraints read turn a line rather than shrink it to a point.
+                sys.vars = start.to_vec();
+                let directions: Vec<Kept> = sys
+                    .constraints
+                    .iter()
+                    .flat_map(Constraint::directions)
+                    .map(|(a, b)| Kept::Offset(a, b))
+                    .collect();
+                let metric = sys.kept_metric(&free, &directions);
+                self.descend(&mut sys, &free, &metric) && !self.collapses(&sys)
+            } else {
+                met
+            }
         } else {
             sys.solve().status == SolveStatus::Converged
         };
         (sys, converged, kept)
+    }
+
+    /// Takes the steps of one trial from where `sys` lies, `true` when they meet its constraints.
+    fn descend(&self, sys: &mut System, free: &[usize], metric: &Metric) -> bool {
+        let rows = sys.residual_vector().len();
+        let (gap, steps) = sys.descend(free, &DVector::zeros(rows), metric, TRIAL_ITERATIONS);
+        // The rank check after a converged trial costs about one more step.
+        let work = (steps + 1) * free.len() * rows;
+        self.work_left
+            .set(self.work_left.get().saturating_sub(work));
+        gap < TOLERANCE
     }
 
     /// Whether the system without the `dropped` constraints fails to solve or repeats a constraint, `None` once the work is spent.
@@ -360,6 +379,19 @@ impl Part<'_> {
         }
         let rows = sys.jacobian_rows(&free);
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
+    }
+
+    /// Whether `solved` meets its constraints only by shrinking a direction one of them reads to a point.
+    fn collapses(&self, solved: &System) -> bool {
+        let length = |sys: &System, (a, b): (PointHandle, PointHandle)| {
+            let (a, b) = (sys.point(a), sys.point(b));
+            math::hypot(b.0 - a.0, b.1 - a.1)
+        };
+        solved
+            .constraints
+            .iter()
+            .flat_map(Constraint::directions)
+            .any(|pair| length(solved, pair) < COLLAPSED * length(&self.sys, pair))
     }
 
     /// The constraints the over definition shows in and where the solve ended, `None` while the system without the `dropped` ones isn't over defined.

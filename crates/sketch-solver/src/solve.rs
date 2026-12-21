@@ -388,7 +388,7 @@ impl System {
     }
 
     /// The metric of steps that change the `kept` quantities least, moving the free variables a little.
-    fn kept_metric(&mut self, free: &[usize], kept: &[Kept]) -> Metric {
+    pub(crate) fn kept_metric(&mut self, free: &[usize], kept: &[Kept]) -> Metric {
         let mut column = vec![None; self.vars.len()];
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
