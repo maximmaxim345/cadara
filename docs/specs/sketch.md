@@ -447,22 +447,33 @@ view.
 Placing values (`dimension_layout::layout`), the dimension values first
 and then the distance values of the sketch's offsets:
 - Each value takes the first of a few spots, in constraint order, whose
-  pill overlaps no other value and no curve, and never one under a
+  pill overlaps no other value and no curve, with no curve crossing a
+  length's dimension line between its extension lines, and never one under a
   floating panel, the suggestion bar or outside the view when another spot
-  is clear of them. Without a clear spot it crosses a curve before it
-  covers another value, and values left on another value take their spots
-  first in a second try.
+  is clear of them. Without a clear spot its dimension line is crossed
+  before its pill lies on a curve, and its pill lies on a curve before it
+  covers another value, so a value beside a line through the middle of
+  what it measures never sits on that line while a spot beside it is
+  free. Values left on another value take their spots first in a second
+  try.
 - The value of a length's ruler or of a new length being typed takes the
-  other side of its span when its usual spot lies there, and moves out
+  other side of its span when its usual spot lies under more panels and
+  values, under as many while its pill lies on more curves, or on as many
+  while more curves cross its dimension line between the extension lines,
+  so the ruler of a
+  triangle's base sits below the base and not across the long side, like
+  the value committed from it. It moves out
   until its pill, at the size it draws, clears the span by a curve's pick
   distance, so the second click of a double click on a steep line never
   lands on it (`dimension_layout::ruler_spot`), also a vertical line being
   drawn. The value of a circle's or an arc's ruler sits outside its rim,
   its radial line run on to it. These values and the live values of a
-  shape being drawn count the values of the sketch's dimensions as covered,
-  so they never hide one (`dimension_layout::value_boxes`).
+  shape being drawn, also the joined value of a small rectangle, count the
+  values of the sketch's dimensions as covered, so they never hide one
+  (`dimension_layout::value_boxes`).
 - A value keeps its spot while the view moves, until a panel, another
-  value or a curve covers it or it reaches the view's edge
+  value or a curve covers it, it reaches the view's edge or another free
+  spot has fewer curves crossing its dimension line
   (`Tools::dimension_spots`).
 - A value's pill never wraps its text: one reaching past the right or
   bottom edge of the view sits against it, also one dragged there, and
@@ -472,7 +483,8 @@ and then the distance values of the sketch's offsets:
   so a short length's value moves clear of its neighbours with its line
   run on to it.
 - Constraint glyphs and the tip of what the next drawing click adds step
-  away from the pills.
+  away from the pills, the tip also from the live values of the shape
+  being drawn.
 - A length's line runs through its value and a radial line points at it,
   so a value past an end of the line or outside the circle has the line
   run on to it (`Ruler::run_on`). An angle's value sits on the middle of
@@ -893,7 +905,8 @@ show no size yet, and the line shows no angle yet.
   rectangle are shorter on screen than a pill
   (`dimension_layout::joined`), one joined pill "3 x 2 mm" shows both
   sizes diagonally beside the first point, away from the cursor and clear
-  of the panels (`dimension_layout::joined_spot`), each number typed into on its
+  of the panels and the dimension values, else at the diagonal under the
+  fewest of them (`dimension_layout::joined_spot`), each number typed into on its
   own, and the rulers hide. A pill never wraps its text, one reaching
   past the right edge sits against it. A circle's diameter sits outside its rim
   on the side away from the cursor and keeps that side once the radius
