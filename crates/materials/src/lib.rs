@@ -31,17 +31,19 @@
 //! assert_eq!(copied.density, Some(1240.0));
 //! ```
 
+mod bodies;
 mod built_in;
 mod fields;
 mod library;
 mod look;
 mod write;
 
+pub use bodies::{library_in, of_bodies, of_solids, recolored, Resolved, Source};
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
 pub use fields::target;
 pub use library::{Library, LibraryChange, Material, MaterialChange, MAX_DENSITY};
 pub use look::{
-    in_unit_range, linear_from_srgb, linear_from_srgb_hex, srgb_from_linear, srgb_hex, Look,
+    in_unit_range, linear_from_srgb, linear_from_srgb_hex, srgb8, srgb_from_linear, srgb_hex, Look,
 };
 pub use write::{
     check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_use, AddError,

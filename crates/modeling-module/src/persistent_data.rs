@@ -301,6 +301,13 @@ impl PersistentData {
             .map(|(_, material)| *material)
     }
 
+    /// The material set on each body, `None` for a body set to no material, also of bodies not in
+    /// the model now.
+    #[must_use]
+    pub fn body_materials(&self) -> &[(BodyId, Option<Uuid>)] {
+        &self.body_materials
+    }
+
     /// Whether a body entry names `material`.
     #[must_use]
     pub fn uses_material(&self, material: Uuid) -> bool {

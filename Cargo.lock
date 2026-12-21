@@ -2315,7 +2315,9 @@ dependencies = [
 name = "materials"
 version = "0.1.0"
 dependencies = [
+ "modeling-module",
  "module",
+ "occara",
  "project",
  "serde",
  "serde_json",
@@ -2447,6 +2449,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "scene",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
