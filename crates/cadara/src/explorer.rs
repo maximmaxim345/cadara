@@ -618,6 +618,7 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
+        self.refresh_outdated(path, &view);
         let root = storage::layout::projects_root();
         if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
             self.report_file_error(format!("Updating the recents failed. {e}"));

@@ -1511,6 +1511,38 @@ impl ShellHarness {
         &self.root
     }
 
+    /// Renders every thumbnail the shell asked for, as its worker does in a window.
+    pub fn render_thumbnails(&mut self) {
+        self.app.render_waiting_thumbnails();
+    }
+
+    /// The documents of the shown project by name, each with whether its thumbnail is what it
+    /// builds to.
+    ///
+    /// # Panics
+    /// Panics when the shell shows no project.
+    #[must_use]
+    pub fn thumbnails(&self) -> std::collections::BTreeMap<String, bool> {
+        use crate::thumbnails::{render, Rendered};
+        use iced::widget::image::Handle;
+        let path = self.app.home_view.project_path().expect("a project shows");
+        let view = self.app.project_view_of(path).expect("the project is open");
+        let cache = model_cache::ModelCache::new(modules::kinds());
+        view.documents()
+            .map(|document| {
+                let shown = match self.app.thumbnails.handle(document.primary()) {
+                    Some(Handle::Rgba { pixels, .. }) => Some(pixels.to_vec()),
+                    _ => None,
+                };
+                let built = match render(&cache, view, document.primary()) {
+                    Rendered::Image(pixels) => Some(pixels),
+                    Rendered::Empty | Rendered::Failed => None,
+                };
+                (document.name().into_owned(), shown == built)
+            })
+            .collect()
+    }
+
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
         if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {

@@ -234,6 +234,11 @@ press outside while the name can't name it.
   visible parts, transparent background, no grid, triad or panels.
 - Refreshed when a document tab is closed, when switching away from its tab,
   and at most once every 60 s after an autosave while it stays open.
+- Deleting a document, a folder or an inline part on the project page, and
+  Undo and Redo there, refresh every document whose model changes with it:
+  the assemblies that placed what went or came back, directly or through
+  another assembly, also when their tab is open behind the page. So do the
+  changes another window saved, once they are joined.
 - Documents with no geometry show an outline cube placeholder in
   `DISABLED_OUTLINE`. A document that fails to build shows its last good
   thumbnail.

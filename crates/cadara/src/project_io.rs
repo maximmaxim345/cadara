@@ -296,6 +296,7 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
+        let before = Arc::clone(view);
         *view = Arc::new(
             project
                 .create_view(&reg)
@@ -310,6 +311,7 @@ impl App {
         }
         self.close_vanished_tabs();
         self.rescan();
+        self.refresh_outdated(path, &before);
         self.report_error_on(
             "This project was also saved from another window. Its changes and yours are both kept."
                 .into(),
@@ -645,6 +647,7 @@ impl App {
         } else {
             return;
         };
+        let before = Arc::clone(view);
         if undo {
             project.undo();
         } else {
@@ -657,6 +660,7 @@ impl App {
         );
         self.rescan();
         self.close_vanished_tabs();
+        self.refresh_outdated(path, &before);
     }
 
     /// Writes and drops open projects that no tab and no page shows.

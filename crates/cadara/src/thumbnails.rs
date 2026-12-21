@@ -316,6 +316,20 @@ impl App {
         }
     }
 
+    /// Renders every data of the project at `path` that may build differently than in `before`.
+    pub(crate) fn refresh_outdated(
+        &mut self,
+        path: &std::path::Path,
+        before: &project::ProjectView,
+    ) {
+        let outdated = self
+            .project_view_of(path)
+            .map_or_default(|view| view.outdated_since(before));
+        for data in outdated {
+            self.refresh_thumbnail(path, data);
+        }
+    }
+
     /// Renders the documents of the project at `path` that import one of
     /// `attachments`, which a render before their arrival showed without them.
     pub(crate) fn refresh_importers(
@@ -494,6 +508,14 @@ impl App {
             if !known {
                 self.refresh_thumbnail(path, data);
             }
+        }
+    }
+
+    /// Renders what waits for a render worker, for the harness, which starts none.
+    #[cfg(debug_driver)]
+    pub(crate) fn render_waiting_thumbnails(&mut self) {
+        while let Some(job) = self.thumbnails.waiting.pop() {
+            self.update_thumbnails(job.run());
         }
     }
 
