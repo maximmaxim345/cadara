@@ -1723,6 +1723,36 @@ impl ShellHarness {
         false
     }
 
+    /// Runs a tick of the debug driver, for a shell started with `CADARA_DEBUG_DRIVER` set.
+    pub fn driver_tick(&mut self) {
+        self.run(crate::Message::DebugTick);
+    }
+
+    /// Hands the widgets the event of a frame the window draws and runs the messages they send.
+    pub fn draw(&mut self) {
+        let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ));
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let _ = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        )
+        .update(
+            &[frame],
+            iced::mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        for message in messages {
+            self.run(message);
+        }
+    }
+
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
@@ -2004,16 +2034,36 @@ impl ShellHarness {
         self.run_task(task);
     }
 
-    /// Runs the messages `task` sends without waiting.
+    /// Runs the messages `task` sends without waiting, and captures a blank window.
     fn run_task(&mut self, task: iced::Task<crate::Message>) {
         use iced::futures::{FutureExt, StreamExt};
+        use iced_runtime::{window, Action};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;
         };
-        while let Some(Some(action)) = stream.next().now_or_never() {
-            if let iced_runtime::Action::Output(message) = action {
-                self.run(message);
-            }
+        let mut next = stream.next().now_or_never();
+        while let Some(Some(action)) = next {
+            let answered = match action {
+                Action::Output(message) => {
+                    self.run(message);
+                    false
+                }
+                Action::Window(window::Action::GetLatest(answer)) => {
+                    answer.send(Some(iced::window::Id::unique())).is_ok()
+                }
+                Action::Window(window::Action::Screenshot(_, answer)) => {
+                    let one_pixel = iced::Size::new(1, 1);
+                    let blank = iced::window::Screenshot::new(vec![0; 4], one_pixel, 1.0);
+                    answer.send(blank).is_ok()
+                }
+                _ => false,
+            };
+            next = if answered {
+                // An answer yields its message, though not always on the first poll.
+                Some(iced::futures::executor::block_on(stream.next()))
+            } else {
+                stream.next().now_or_never()
+            };
         }
     }
 
