@@ -9,8 +9,7 @@ Scope: documents with a kind (Part, Assembly, later Drawing) set by their
 primary data, a separate assembly module (instances, joints, grounding,
 inline parts), inserts by `DataId`, inline parts and "Move to own document",
 the loop check, workspaces per module with tabs on data, the shared model
-cache, the interfaces editing in place needs, and the cut into branches for
-groups A, B and C.
+cache and the interfaces editing in place needs.
 
 Builds on: the assembly decisions, the `project` log and
 views, `modeling-module` inserts and joints as they are today, drafts
@@ -267,8 +266,10 @@ pub struct BuiltAssembly {
   propagation and Levenberg-Marquardt solve as `walk/assembly.rs`, with
   groups of instances and a group grounded when one of its instances is.
   A joint that can't hold fails with `JointError::Conflict` naming the
-  joint holding its parts, the newer joint fails, as today. The rule "joint
-  not above its inserts" disappears.
+  joint holding its parts, the newer joint fails, as today. A joint with a
+  snap on an instance that is gone or could not be placed fails with
+  `JointError::MissingPart`. The rule "joint not above its inserts"
+  disappears.
 - Sub-assemblies: an instance whose source is an Assembly's primary data
   takes that assembly's built `model` as one rigid part (its own joints
   solved, then frozen). Joints in the outer assembly may snap onto any face
@@ -639,7 +640,7 @@ export, file pickers, the debug driver (it asks the active workspace for
 
 Moves behind the trait: the toolbar groups, dialogs, the Design tree, the
 Parts and Parameters panels, sketch tools, constraints and drafts into the
-Part workspace, the insert and joint UI into the Assembly workspace (A5).
+Part workspace, the insert and joint UI into the Assembly workspace.
 
 Checked against drafting without building it: a drafting workspace returns a
 sheet viewport plugin, a Views and Sheets panel, Annotate tools and its own
@@ -753,120 +754,11 @@ Part tab:
   with "in Table" below, its title menu adds `Move to own document` and
   `Show assembly`. Rename renames the inline part.
 
-Debug driver messages (group A adds them with the UI): `newdoc[:folder]`
+Debug driver messages: `newdoc[:folder]`
 stays Part, `newassembly[:folder]`, `newpart` (inline, in the open
 assembly), `owndoc` (Move to own document for the active inline tab),
 `opendata:<n>` (the n-th data of the open document). `dump` lists the
 active data, its kind, instances with grounding and errors, and joints.
-
-## 6. How it was built (branches)
-
-### Shared types and who defines them first
-
-| Type or trait | Crate | Defined by |
-|---|---|---|
-| `Document.primary`, `CreateDocument { primary }`, `create_document::<M>`, `primary()`, `kind()`, `module_of`, `owner_of` | `project` | B, `refactor/document-kinds` |
-| `LogEntry.scope: Option<DataId>`, `apply_changes_in`, `undo_in`, `redo_in` on `DataId` | `project` | B, `refactor/document-kinds` |
-| `DataReferences`, `register_references`, `references`, `reaches`, `users` | `project` | B, `refactor/document-kinds` |
-| `move_to_new_document`, `MoveDataError`, replay rules for missing data | `project` | B, `feat/inline-parts` |
-| `AssemblyModule`, `Assembly`, `Instance`, `Joint`, `Snap`, transactions, session, drafts, `Sources`, `BuiltAssembly`, `insertable`, `move_to_own_document` | `assembly-module` | C, `feat/assembly-module` |
-| `ModelCache`, `Shown` | `model-cache` | C, `feat/assembly-module` |
-| `Embedding`, `DrawMode` | `workspace` (own file) | C, `feat/assembly-viewport` |
-| `Workspace`, `Context`, `Request`, `Panels`, `History` | `workspace` | A, `refactor/workspace-boundary` |
-
-B and C never import anything A defines. A codes against B's and C's types
-once they are merged.
-
-### Group B (`project`, format)
-
-- B1 `refactor/document-kinds` (M): kinds and primary data, per data undo
-  scope, references and their queries, the `CLAUDE.md` principle. Call sites
-  in `cadara` and the tests change mechanically (`create_document`,
-  `apply_changes_in` and friends), nothing else in `cadara`. `DocState::new`
-  opens the primary data.
-- B2 `feat/inline-parts` core (S): `move_to_new_document`, the replay rules
-  for missing data and documents.
-
-### Group C (`modeling-module`, `assembly-module`, `model-cache`, `modeling-workspace`)
-
-- C1 `feat/assembly-module` (L): the crate and its data, transactions,
-  session and drafts, the build with joints and sub-assemblies, the solver,
-  `model-cache`. The solver and the joint code are copied from
-  `modeling-module`, which keeps its old insert and joint steps until C3 so
-  `cadara` keeps compiling without C touching it. The parts that need B
-  (`DataReferences` impl, `insertable`, the loop rule in the cache,
-  `move_to_own_document`) come last in the branch, after B1 and B2 merged.
-- C2 `feat/assembly-viewport` (M): `Embedding` and `DrawMode`, the modeling
-  viewport plugin takes an `Arc<ModelCache>` and an `Embedding`, `ModelNode`
-  reads `ModelCache::shown`, and the nodes that read `ModelingModule` data
-  (sketch overlay, reference images, update state) do nothing for other
-  data, so the same plugin shows assemblies. Snap picking on instances kept
-  `PartRef::Insert(id)` with the instance id until C3.
-- C3 `refactor/drop-part-inserts` (S, after A5): delete `Insert`, `Joint`,
-  `walk/assembly.rs`, `joint_solver.rs`, `ViewInputs`, `users_of`,
-  `ProjectInputs::built`, `PartId::Insert`, `PartRef`, rename
-  `Occurrence.step` to `id`, delete `JointGrounding` (`joint_moves`
-  replaces it, `joint-alignment.md` section 5). Only
-  mechanical call sites in `cadara`. After it the solver exists once.
-- Between and after these, `feat/preview-diff` and the cores of
-  `pick-fields` and `axis-plane-fields` as planned. `feat/joint-alignment`
-  (phase 5) builds on the assembly module.
-
-### Group A (`cadara`)
-
-- A1 `refactor/viewport-messages` and A2 `refactor/doc-state` (no spec,
-  running).
-- A3 `refactor/workspace-boundary` (L): the trait, `Context`, tabs keyed by
-  data, `WorkspaceState` with only the Part workspace, the modeling UI moved
-  behind the trait, recovery entries per module (`KeptDraft { data, module,
-  draft }`), thumbnails keyed by data.
-- A4 `feat/document-kinds-ui` (S, needs B1 and C1): New document kind
-  choice, kind glyphs, Assembly documents open the Assembly workspace (empty
-  state only at first).
-- A5 `feat/assembly-ui` (L, needs C1 and C2): the Assembly workspace
-  (Insert picker by `DataId`, instance rows, Move draft with the
-  manipulator, Joint dialog and panel, Ground), the Part workspace loses its
-  Assemble group and the insert and joint dialogs.
-- A6 `feat/inline-parts-ui` (M, needs B2 and C1): New part, inline rows on
-  the Projects page and in the Parts panel, "Leg (in Table)" tabs, Move to
-  own document, Delete with confirm.
-
-### Merge order
-
-B1, B2, C1 (rebased onto B2 before its last commits), C2, then A3 when it
-is ready (it needs nothing from B or C beyond rebasing onto B1's renamed
-`project` calls), A4, A5, C3, A6. A1 and A2 merge whenever they finish.
-Only C3 waits for A (A5), and nothing in B or C waits for A before it. B1
-and B2 stay inside `project` and its call sites, so C1 starts right away on
-the parts that don't need them.
-
-### Tests that move
-
-- `modeling-module/tests/joint.rs` to `assembly-module/tests/joints.rs`,
-  rewritten on instances. The two own-body cases
-  (`an_insert_joins_onto_the_documents_own_body`,
-  `a_moving_own_body_stays_and_the_insert_moves`) go, an assembly has no own
-  body. `a_snap_on_a_part_inserted_later_fails` becomes "a snap on a removed
-  instance fails".
-- `modeling-module/tests/insert.rs` to `assembly-module/tests/instances.rs`
-  (placement, naming, occurrences, unbuildable source).
-  `later_features_leave_the_inserted_model_alone` goes, assemblies have no
-  features. The `InstanceTarget::Body` case from `tests/bodies.rs` moves
-  there too.
-- The joint case in `modeling-module/tests/dependencies.rs` goes,
-  assemblies have no step dependencies.
-- `modeling-workspace/tests/inserts.rs`: `users_include_...` to
-  `project/tests/references.rs`, `inserting_a_user_fails_as_a_cycle` to
-  `assembly-module/tests/loops.rs` (with the deterministic rule),
-  `nested_inserts_add_up_their_placements` to sub-assemblies in
-  `instances.rs`, `editing_an_inserted_document_invalidates_its_users` to
-  `model-cache/tests/cache.rs`, `new_inserts_sit_beside_earlier_parts` with
-  `placement_beside` into `assembly-module`. The picking and snap tests stay
-  in `modeling-workspace` on an assembly fixture (C2).
-- `project/tests/undo_redo.rs` document scoped cases become data scoped,
-  other `project` tests change `create_document` mechanically (B1).
-- New: `project/tests/document_kinds.rs`, `project/tests/move_data.rs`,
-  `assembly-module/tests/drafts.rs`, `model-cache/tests/thread_safety.rs`.
 
 ## Changes to older specs
 
