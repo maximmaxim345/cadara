@@ -486,9 +486,14 @@ the file format.
 - `switch_branch` parks the session and the session data of the branch it
   leaves (`Project::parked`, `parked_data`) and resumes those of the
   branch it opens, so each branch keeps its Undo and open drafts.
-- `branches.rs` is the module of the project wide branch list and writes
-  forks (`create_branch`), `duplicate.rs` writes the copy of a document,
-  and `hooks.rs` holds the optional module hooks a review and a copy use.
+  `create_branch_at` and `merge_branch_at` check the history they take
+  (`check_taken`) before writing. The shell calls them from
+  `crates/cadara/src/branch_switch.rs`, reached only by the debug driver
+  until the branch menu.
+- `branches.rs` is the module of the project wide branch list, writes
+  forks (`create_branch_at`) and lists the branches with their authors
+  (`branches`), `duplicate.rs` writes the copy of a document, and
+  `hooks.rs` holds the optional module hooks a review and a copy use.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -544,8 +549,8 @@ the file format.
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
   logs by key through `receive`, no transport, called only to join a log
   another window saved, tried on a `fork_replica` first since `receive` may
-  leave entries out), `merge_branch`, `switch_branch` and `resume_branch`
-  (no caller outside `project`). `fork_replica` is also reached through
+  leave entries out) and `merge_branch`, the unchecked merge of format 1
+  logs and tests. `fork_replica` is also reached through
   `Project::as_new_project`, which `crates/cadara/src/example.rs` calls for
   the example project. The format carries branches (`NewSession` holds a
   `BranchId`, `Replay` filters by branch).
@@ -1216,6 +1221,22 @@ through the parts (`overlay_layer/ghosts.rs`).
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.
+- **Branches.** `src/branch_switch.rs` creates, switches and merges the
+  branches of an open project. A switch takes every tab of the project out
+  of History (`App::close_history`), so each goes on with its own viewport
+  and camera, lets the tab on screen leave,
+  flushes autosave so the drafts of the branch left are in the recovery
+  file, and stops there when that write fails, since autosave writes only
+  the open branch's drafts again. It then opens the branch in the project
+  and makes every tab of the project
+  again from its view (`Tab::new`), so each tab shows the drafts and Undo
+  kept on that branch. Each keeps the camera it had in `Tab::kept_view`,
+  which `App::refresh` shows once the tab's view exists, after its
+  workspace restored the camera saved on the branch. Tabs whose data the
+  branch lacks wait in `App::closed_by_switch` until their branch opens
+  again. `ensure_open` opens a project on the branch its user last had
+  open (`Project::open_branch_of_user`).
+  A tab that edits a part in place goes back to its Assembly (`Tab::home`).
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state
@@ -1900,8 +1921,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `Line` would add up the data a snapshot does not share with the one
     before it, and `Line::thin` would drop the farthest snapshots past the
     budget.
-14. **Dead or interface only code.** (cosmetic) `merge_remote`,
-    `merge_branch` and `switch_branch` in `project`.
+14. **Dead or interface only code.** (cosmetic) `merge_branch` in
+    `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`
