@@ -36,6 +36,10 @@ pub struct Step {
     pub suppressed: bool,
 }
 
+/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but what names the
+/// bodies, so a build holds through a rename.
+pub const WALKED: &str = "walked";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentData {
     pub(crate) steps: Vec<Step>,
@@ -400,5 +404,18 @@ impl DataSection for PersistentData {
 
     fn undo_history_name(args: &Self::Args) -> String {
         args.undo_name()
+    }
+
+    fn part_eq(&self, other: &Self, part: &str) -> bool {
+        if part != WALKED {
+            return self == other;
+        }
+        let Self {
+            steps,
+            body_names: _,
+            parameters,
+            units,
+        } = self;
+        *steps == other.steps && *parameters == other.parameters && *units == other.units
     }
 }
