@@ -25,6 +25,8 @@ enum AccessEvent {
     AccessSession(DataId),
     Attachment(AttachmentId),
     Owner(DataId),
+    /// The data a data reads, as its module's references give them.
+    References(DataId),
     /// A result that stands in for one still being made, which no view keeps valid.
     Unsettled,
 }
@@ -232,6 +234,11 @@ impl CacheValidator {
                         return false;
                     }
                 }
+                AccessEvent::References(id) => {
+                    if old_view.references(*id) != new_view.references(*id) {
+                        return false;
+                    }
+                }
                 AccessEvent::Unsettled => return false,
             }
         }
@@ -340,14 +347,14 @@ impl TrackedProjectView {
         self.0.owner_of(data)
     }
 
-    /// The data `data` reads directly, recording the access to its persistent data.
+    /// The data `data` reads directly, recording only those.
     #[must_use]
     pub fn references(&self, data: DataId) -> Vec<DataId> {
-        self.1.track(AccessEvent::AccessPesistent(data));
+        self.1.track(AccessEvent::References(data));
         self.0.references(data)
     }
 
-    /// Like [`ProjectView::reaches`], recording the persistent data of every data it reads.
+    /// Like [`ProjectView::reaches`], recording the references of every data it reads.
     #[must_use]
     pub fn reaches(&self, from: DataId, to: DataId) -> bool {
         crate::references::reaches(from, to, |data| self.references(data))

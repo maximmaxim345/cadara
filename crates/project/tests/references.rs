@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
+mod common;
+use common::minimal_test_module::MinimalTestModule;
+
 /// A module whose data reads other data, like an assembly reads its parts.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReferenceTestModule {}
@@ -129,4 +132,28 @@ fn a_cache_reading_reaches_is_invalid_once_a_visited_data_reads_more() {
     let changed = project.create_view(&reg).unwrap();
     assert!(changed.reaches(ids[0], ids[2]));
     assert!(!validator.is_cache_valid(&view, &changed));
+}
+
+#[test]
+fn a_cache_reading_reaches_holds_while_the_visited_data_read_the_same() {
+    let mut reg = registry();
+    reg.register::<MinimalTestModule>();
+    let (mut project, ids) = data(&reg, 2);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let leaf = view.create_data::<MinimalTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    read(&mut project, &reg, ids[0], leaf);
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    let (tracked, recorder) = TrackedProjectView::new(Arc::clone(&view));
+    assert!(!tracked.reaches(ids[0], ids[1]));
+    let validator = recorder.freeze();
+
+    let mut cb = ChangeBuilder::from(&*view);
+    view.open_data_by_id::<MinimalTestModule>(leaf)
+        .unwrap()
+        .apply_persistent(7, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    assert!(validator.is_cache_valid(&view, &project.create_view(&reg).unwrap()));
 }
