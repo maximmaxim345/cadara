@@ -15,7 +15,7 @@ pub enum ExtrudeExtent {
     TwoSides { start: f64, end: f64 },
     /// Far enough to pass the whole body in both directions.
     ThroughAll,
-    /// Up to the referenced planar face of the model.
+    /// Up to the plane of the referenced flat face, or to the referenced curved face itself.
     UpToFace(Box<TopoRef>),
     /// Up to the first face of the body hit along the sketch normal.
     UpToNext,

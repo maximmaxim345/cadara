@@ -129,7 +129,8 @@ impl PickField {
             | WalkError::Hole(
                 HoleError::MissingEndFace
                 | HoleError::MissingEndDatum
-                | HoleError::CurvedEndFace
+                | HoleError::MissesEndFace
+                | HoleError::NeverMeetsEndFace
                 | HoleError::EndFaceBehind
                 | HoleError::EndFaceParallel
                 | HoleError::EndPlaneBehind
@@ -298,9 +299,6 @@ impl PickField {
                 "Pick regions or flat faces"
             }
             Self::Profiles => "Pick regions",
-            Self::EndFace if matches!(operation, ModelingOperation::Hole(_)) => {
-                "Pick a flat face or plane"
-            }
             Self::EndFace => "Pick a face or plane",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
@@ -1051,15 +1049,11 @@ impl PickField {
                     return;
                 }
                 let current = match &h.extent {
-                    ExtrudeExtent::UpToFace(face) => SketchPlane::Face {
-                        reference: face.clone(),
-                        frame_hint: PlaneFrame::new([0.0; 3], [1.0, 0.0, 0.0]),
-                    },
-                    _ => SketchPlane::World(Plane::XY),
+                    ExtrudeExtent::UpToFace(face) => Some(&face.name),
+                    _ => None,
                 };
-                if let Some(SketchPlane::Face { reference, .. }) = read_face_plane(state, &current)
-                {
-                    h.extent = ExtrudeExtent::UpToFace(reference);
+                if let Some(pick) = read_newest_pick(state, current) {
+                    h.extent = ExtrudeExtent::UpToFace(Box::new(pick.reference()));
                     state.view.selected_datums.clear();
                 }
             }
@@ -2813,13 +2807,6 @@ impl PartWorkspace {
                 })
                 .is_some()
         };
-        let curved = field == PickField::EndFace
-            && matches!(operation, ModelingOperation::Hole(_))
-            && read
-                .view
-                .selected
-                .iter()
-                .any(|p| p.kind == SubshapeKind::Face && !p.planar);
         field.read(
             &mut operation,
             &mut read,
@@ -2834,11 +2821,6 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
-        if curved {
-            cx.request(workspace::Request::Notice(
-                "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
-            ));
-        }
         self.read_picks = Some(pick_snapshot(&read));
         if read != *state {
             cx.viewport
