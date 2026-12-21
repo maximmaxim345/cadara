@@ -140,7 +140,7 @@ section 4), the camera convention of the compatibility promise
 
 | Module | Crate | Data | Owner | Version |
 | --- | --- | --- | --- | --- |
-| Render setup (new, fresh UUID by `uuidgen`) | `render-setup` (core layer) | one per document | the document, never its primary data | 1 |
+| Render setup (new, `36946b0c-3443-4d5d-8558-afb3613a8cfa`, fixed by `saved-format.md` section 14.6) | `render-setup` (core layer) | one per document | the document, never its primary data | 1 |
 
 - Created on the first saved view, in an entry of its own scoped to the
   render setup data, which no tab's Undo reaches, the way `materials.md`
@@ -150,10 +150,12 @@ section 4), the camera convention of the compatibility promise
   merge"). Undo can therefore never drop another user's view saved into
   the data after it: replay skips a transaction on missing data
   (`crates/project/src/replay.rs:317-327`).
-- Its `DataId` is fixed by purpose and owner (plan step 21): derived from
-  the document's id and the purpose "render setup", so two peers saving
-  the first view offline create one data. Readers find it as the data of
-  the Render setup module in the document's `data`.
+- Its `DataId` is fixed by purpose and owner (plan step 21): the UUID
+  version 5 of the root of the project's fixed ids, the document's id and
+  the purpose `render setup` (`saved-format.md` section 14.6,
+  `history-semantics.md` section 14), created with `EnsureData`, so two
+  peers saving the first view offline create one data. Readers find it as
+  the data of the Render setup module in the document's `data`.
 - Shared and undoable (plan decision 36): view changes are entries scoped
   to the document's primary data, so the tab's Undo takes them, while the
   changes themselves are transactions on the render setup data.

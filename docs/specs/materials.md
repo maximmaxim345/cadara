@@ -242,20 +242,20 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 
 | Module | Crate | Data | Owner | Version |
 | --- | --- | --- | --- | --- |
-| Materials (new, fresh UUID by `uuidgen`) | `materials` (core layer) | one library per project | none | 1 |
+| Materials (new, `6d8a1de6-4086-42b7-9e56-c53a4175b4f4`, fixed by `saved-format.md` section 14.6) | `materials` (core layer) | one library per project | none | 1 |
 | Modeling (existing) | `modeling-module` | the Part | its document | bumped once for the assignment field and change (plan decision 12) |
 
 - The library is a data of its own without an owner document
-  (`Change::CreateData { owner: None }`). It is created on first use, in
-  the entry that adds the first material.
-- Its `DataId` is fixed by purpose and owner (plan step 21): derived from
-  the project's id and the purpose "material library", so two peers using
-  a material for the first time offline create the same data, and creating
-  data that already exists keeps what it holds. A project copy keeps the
-  log and so the data it already has. Readers and writers find the
-  library as the one data of the Materials module without an owner, and
-  derive the id only to create it when there is none, since a copy has a
-  new project id and its library sits under the old project's id.
+  (`Change::EnsureData { owner: None, purpose: "material library" }`). It
+  is created on first use, in the entry that adds the first material.
+- Its `DataId` is fixed by purpose and owner (plan step 21): the UUID
+  version 5 of the root of the project's fixed ids, no owner and the
+  purpose `material library` (`saved-format.md` section 14.6,
+  `history-semantics.md` section 14), so two peers using a material for
+  the first time offline create the same data, and creating data that
+  already exists keeps what it holds. A project copy keeps the log and so
+  its root, also under a new project id, so it derives the id of the
+  library it already has.
 - Data sections of the Materials module: `PersistentData` is the library.
   User, session and shared data are empty. Nothing about materials is per
   user, so every user sees the same materials and the same mass.
