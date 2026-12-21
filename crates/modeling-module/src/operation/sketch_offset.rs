@@ -224,35 +224,47 @@ pub fn offset_plan(sketch: &Sketch, sources: &[Uuid], distance: f64, right: &[Uu
     plan
 }
 
-/// The sources that move to their own right, so a positive distance puts the copies outside each
-/// closed chain and to the left of the first curve of each open chain.
-pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
-    let (curves, _) = curves_of(sketch, sources);
-    let mut forward: Vec<Option<bool>> = vec![None; curves.len()];
-    let mut right = Vec::new();
+/// Source curves joined end to end.
+struct Chain {
+    /// Each curve in order along the chain, with whether it runs along it.
+    curves: Vec<(usize, bool)>,
+    closed: bool,
+}
+
+impl Chain {
+    /// Whether the chain is closed and runs counterclockwise, with what it encloses on its left.
+    fn runs_counterclockwise(&self, sketch: &Sketch, curves: &[Curve]) -> bool {
+        self.closed && enclosed_area(sketch, curves, &self.curves) > 0.0
+    }
+}
+
+fn chains(curves: &[Curve]) -> Vec<Chain> {
+    let mut seen = vec![false; curves.len()];
+    let mut chains = Vec::new();
     for start in 0..curves.len() {
-        if forward[start].is_some() {
+        if seen[start] {
             continue;
         }
-        forward[start] = Some(true);
-        let mut chain = vec![start];
+        seen[start] = true;
+        let mut chain = vec![(start, true)];
         let mut closed = false;
         for ahead in [true, false] {
             let mut at = (start, usize::from(ahead));
-            while let Some((next, entered)) = partner(&curves, at.0, at.1) {
+            while let Some((next, entered)) = partner(curves, at.0, at.1) {
                 if next == start {
                     closed = true;
                     break;
                 }
-                if forward[next].is_some() {
+                if seen[next] {
                     break;
                 }
+                seen[next] = true;
                 // Walking ahead enters a curve running along at its start, walking back at its end.
-                forward[next] = Some((entered == 0) == ahead);
+                let forward = (entered == 0) == ahead;
                 if ahead {
-                    chain.push(next);
+                    chain.push((next, forward));
                 } else {
-                    chain.insert(0, next);
+                    chain.insert(0, (next, forward));
                 }
                 at = (next, 1 - entered);
             }
@@ -260,15 +272,29 @@ pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
                 break;
             }
         }
-        let counterclockwise = closed && enclosed_area(sketch, &curves, &chain, &forward) > 0.0;
-        right.extend(
-            chain
-                .into_iter()
-                .filter(|at| (forward[*at] == Some(true)) == counterclockwise)
-                .map(|at| curves[at].id),
-        );
+        chains.push(Chain {
+            curves: chain,
+            closed,
+        });
     }
-    right
+    chains
+}
+
+/// The sources that move to their own right, so a positive distance puts the copies outside each
+/// closed chain and to the left of the first curve of each open chain.
+pub fn offset_sides(sketch: &Sketch, sources: &[Uuid]) -> Vec<Uuid> {
+    let (curves, _) = curves_of(sketch, sources);
+    chains(&curves)
+        .into_iter()
+        .flat_map(|chain| {
+            let counterclockwise = chain.runs_counterclockwise(sketch, &curves);
+            chain
+                .curves
+                .into_iter()
+                .filter(move |(_, forward)| *forward == counterclockwise)
+        })
+        .map(|(at, _)| curves[at].id)
+        .collect()
 }
 
 /// Adds the copies of the end points of curve `at`, each curve moving `moved` along its own left normal.
@@ -315,16 +341,10 @@ fn sides_of(plan: &mut OffsetPlan, curves: &[Curve], at: usize, moved: &[f64]) {
 }
 
 /// Twice the signed area a closed chain encloses, positive when it runs counterclockwise.
-fn enclosed_area(
-    sketch: &Sketch,
-    curves: &[Curve],
-    chain: &[usize],
-    forward: &[Option<bool>],
-) -> f64 {
+fn enclosed_area(sketch: &Sketch, curves: &[Curve], chain: &[(usize, bool)]) -> f64 {
     let mut outline: Vec<Point2D> = Vec::new();
-    for &at in chain {
+    for &(at, ahead) in chain {
         let curve = &curves[at];
-        let ahead = forward[at] != Some(false);
         outline.push(curve.ends[usize::from(!ahead)].at);
         if let Some(center) = curve.center.and_then(|c| sketch.point_position(c)) {
             let (s, e) = (curve.ends[0].at, curve.ends[1].at);
