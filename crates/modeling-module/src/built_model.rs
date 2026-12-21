@@ -214,6 +214,13 @@ impl BuiltModel {
         self.origins.find(&self.bodies, id, true)
     }
 
+    /// The id the body stored as `id` has in this model, like [`Self::body`], also of another body
+    /// of the part this model holds one body of.
+    #[must_use]
+    pub fn current_id(&self, id: &crate::body::BodyId) -> Option<&crate::body::BodyId> {
+        self.origins.current(&self.bodies, id)
+    }
+
     /// The body `id` was cut from or copied from by the step that made it, also one gone since.
     #[must_use]
     pub fn came_from(&self, id: &crate::body::BodyId) -> Option<&crate::body::BodyId> {
