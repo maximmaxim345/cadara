@@ -661,11 +661,18 @@ Extrude flow B, tool first:
   (`Extrude::mode`). A picked mode stays. A negative depth adds while the
   part has no body yet, and a depth that leaves Distance or Symmetric or
   reads a parameter keeps the mode it has then.
-- Flip (beside Depth, Distance only, pressed while the depth is negative)
-  negates the depth, or the expression it reads. Until a mode is picked,
-  the mode follows the new sign like in Fusion, so a Flip into the body
-  cuts and a Flip out of it adds. Picking Add or Subtract keeps the
-  depth's direction.
+- Flip (beside Depth, for Distance and To next, greyed for Symmetric and
+  All) runs the extrude the other way. For Distance it is pressed while the
+  depth is negative and negates the depth, or the expression it reads.
+  Until a mode is picked, the mode follows the new sign like in Fusion, so
+  a Flip into the body cuts and a Flip out of it adds. Picking Add or
+  Subtract keeps the depth's direction.
+- Flip on To next looks for the body against the profile normal first, so a
+  sketch between two walls reaches either, and leaves Operation as it is.
+  Pressing To next again keeps it, and choosing another extent drops it.
+  When the profile meets the body on one side only, the extrude runs there
+  with and without Flip, and a flipped one says so in an info line, "The
+  profile meets no body the other way, so Flip changes nothing."
 - To face ends on the plane of a flat End face or of a datum plane picked
   into the End face field, and on the face itself when it is curved. A
   flat End face's plane and a datum's plane are unbounded, so the profile
@@ -707,9 +714,10 @@ Extrude flow B, tool first:
   profile normal when the profile meets the body or End face that way, and
   the other way only when it meets nothing there, so a pillar sketched on
   a block's top runs up to a plate above rather than down through the
-  block. A profile that misses part of a curved End face or of the body on
-  that side fails with "Part of the profile misses the end face. Pick a
-  face the whole profile meets, or pick Distance." or "Part of the profile
+  block. A flipped To next takes the two ways in the other order. A
+  profile that misses part of a curved End face or of the body on that
+  side fails with "Part of the profile misses the end face. Pick a face
+  the whole profile meets, or pick Distance." or "Part of the profile
   misses the body. Move the profile over the body, or pick Distance."
 - A Subtract To next whose profile starts outside the body, beside it or
   in one of its cavities, cuts through the first stretch of material it
@@ -723,7 +731,8 @@ Extrude flow B, tool first:
   nothing." and "This adds nothing.", for Distance followed by a pointer to
   Flip once a mode is picked. While the depth's sign sets the mode, an add
   points to Subtract and a Distance cut to Flip, then Subtract, since the
-  flipped depth adds.
+  flipped depth adds. A To next that adds nothing points to Flip when it
+  adds something the other way.
 - A cut that would remove the whole body fails with "This cut would remove
   the whole body. Make it smaller, or delete the body instead." and the
   body stays.
