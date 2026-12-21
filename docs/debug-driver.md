@@ -959,6 +959,20 @@ The assembly takes no clicks. `msg backtohost` goes back to the assembly
 as `‹ Back to Table` does. `dump` adds where the tab's data is edited
 (`debug dump data: <uuid> kind Part in place in Assembly <uuid> at
 instance <id> (Leg 2) tab Table`).
+While a part is edited in place, `dump` also logs each placement of the
+part with the overrides it previews with (`debug dump in place placement:
+Leg 2 edited=true overrides=["length=80"]`), the builds to the end the
+open draft runs once they landed, the part's own values and each set of
+overrides with the placements that share it and their errors (`debug dump
+in place build: own values errors=[]`, `debug dump in place build: values
+of Leg 3 errors=["Fillet 1: ..."]`), the note of a failed step that builds
+with the part's own values (`debug dump in place step: Fillet 1 Leg builds
+with its own values.`), the open dialog's status lines for the other
+builds (`debug dump in place status: error: With Leg 3's values: Fillet 1
+fails. ...`) and the notes under each row of the Parameters panel (`debug
+dump in place parameter: length: Leg 2 (this one) uses 80 mm`). Back in
+the Assembly, `dump` logs each instance whose part keeps a draft
+(`debug dump kept draft: Leg 2 under Leg`).
 
 ## Reference images
 

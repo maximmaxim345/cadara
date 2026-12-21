@@ -314,3 +314,59 @@ fn releasing_a_host_drops_the_part_built_with_the_instance_s_overrides() {
     cache.release_hosting(table, Uuid::from_u128(3));
     assert!(kept.upgrade().is_none(), "releasing the host drops it");
 }
+
+/// The height of `model`, the open draft's preview where it has one.
+fn height(model: &BuiltModel) -> f64 {
+    let shape = model
+        .preview
+        .as_ref()
+        .and_then(|preview| preview.added.first())
+        .unwrap_or(&model.shape);
+    let (min, max) = shape.bounding_box().unwrap();
+    (max[2] - min[2]).round()
+}
+
+#[test]
+fn the_host_lists_the_builds_to_the_end_it_ran_with_the_draft() {
+    let (mut f, leg, table) = table_with_a_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let _ = hosting(&cache, &f, table, leg);
+    assert!(
+        cache.hosted_runs(table, Uuid::from_u128(1), leg).is_empty(),
+        "without a draft nothing builds with it"
+    );
+    f.open_depth_draft(leg, EXTRUDE, 1.0);
+    type_depth_expression(&mut f, leg, "depth * 2");
+    let _ = hosting(&cache, &f, table, leg);
+    let mut runs: Vec<(Option<Uuid>, f64)> = cache
+        .hosted_runs(table, Uuid::from_u128(1), leg)
+        .into_iter()
+        .map(|run| (run.overrides, height(&run.value.unwrap())))
+        .collect();
+    runs.sort_by_key(|run| run.0);
+    let view = f.view();
+    let overrides = view
+        .open_data_by_id::<assembly_module::AssemblyModule>(table)
+        .unwrap()
+        .persistent
+        .instance(Uuid::from_u128(3))
+        .unwrap()
+        .overrides
+        .clone();
+    let id = model_cache::override_id(&view, leg, &overrides);
+    assert!(id.is_some(), "instance 3 overrides the depth");
+    assert_eq!(runs, [(None, 2.0), (id, 10.0)]);
+}
+
+#[test]
+fn the_part_s_own_values_build_with_its_draft_only_while_one_is_open() {
+    let (mut f, leg, _) = table_with_a_leg();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    assert!(cache.drafted_ready(&f.view(), leg).is_none());
+    f.open_depth_draft(leg, EXTRUDE, 1.0);
+    type_depth_expression(&mut f, leg, "depth * 4");
+    let drafted = cache
+        .drafted_ready(&f.view(), leg)
+        .expect("a draft is open");
+    assert_eq!(height(&drafted), 4.0);
+}

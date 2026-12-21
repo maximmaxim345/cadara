@@ -631,3 +631,68 @@ fn a_stop_of_a_build_waiting_for_a_thumbnail_leaves_the_thumbnail_whole() {
 
     assert_eq!(thumbnail.occurrences.len(), 2);
 }
+
+/// A table placing a leg twice, each placement overriding the parameter `depth` the leg's
+/// Extrude reads, with that Extrude drafted to read `depth * 4`.
+fn table_whose_placements_all_override() -> (Fixture, DataId, DataId) {
+    use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+    use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
+    use modeling_module::number::{Input, Number};
+    use modeling_module::persistent_data::ModelingTransaction;
+    let extrude = uuid::Uuid::from_u128(2);
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let depth = Parameter::new("depth", "1 mm");
+    f.modeling(leg, ModelingTransaction::SetParameter(depth.clone()));
+    let reads_depth = |expression: &str| ModelingTransaction::SetExpression {
+        step_id: extrude,
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new(expression, Units::default())),
+    };
+    f.modeling(leg, reads_depth("depth"));
+    let table = f.assembly();
+    for (id, x, overridden) in [(1, 0.0, "2 mm"), (2, 2.0, "3 mm")] {
+        f.place(table, id, leg, x);
+        f.change(
+            table,
+            AssemblyTransaction::EditInstance {
+                id: uuid::Uuid::from_u128(id),
+                change: InstanceChange::SetOverrides(ParameterOverrides::from([(
+                    depth.id,
+                    Expression::new(overridden, Units::default()),
+                )])),
+            },
+        );
+    }
+    f.open_depth_draft(leg, extrude, 1.0);
+    f.session::<ModelingModule>(leg, SessionChange::CheckpointDraft);
+    f.session::<ModelingModule>(leg, SessionChange::EditDraft(reads_depth("depth * 4")));
+    (f, leg, table)
+}
+
+#[test]
+fn a_host_whose_placements_all_override_builds_the_part_s_own_values_with_the_draft_beside_them() {
+    let (f, leg, table) = table_whose_placements_all_override();
+    let (queue, cache) = queued();
+    let (tracked, _) = project::TrackedProjectView::new(f.view());
+    let (shown, _) = cache
+        .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+        .unwrap();
+    assert_eq!(shown.model().occurrences.len(), 2);
+
+    // The part's own values landed with the host, so the drawing thread reads the dialog's
+    // check of the draft at once, building and waiting for nothing.
+    let responsive = model_cache::NoBuildsHere::enter();
+    let own = cache
+        .drafted_ready(&f.view(), leg)
+        .expect("a draft is open");
+    let shape = own
+        .preview
+        .as_ref()
+        .and_then(|preview| preview.added.first())
+        .unwrap_or(&own.shape);
+    let (min, max) = shape.bounding_box().unwrap();
+    drop(responsive);
+    assert_eq!((max[2] - min[2]).round(), 4.0);
+    assert!(queue.builds.lock().unwrap().is_empty());
+}

@@ -75,7 +75,7 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Ground or Unground, Open, Edit in place, and Hide or Show, each in its own
+    /// Joint, Move or Edit joint, Ground or Unground, Open, Hide or Show, and Edit in place, each in its own
     /// slot whatever the part's state, so a second press never lands on another action.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
@@ -126,7 +126,8 @@ impl AssemblyWorkspace {
             ("Hide", Icon::EyeHidden)
         };
         let hide = tile(label, icon, Message::Row(RowMessage::ToggleHidden(id)));
-        vec![joint, moves, ground, open, in_place, hide]
+        // Edit in place goes last, so it is the tile a short row moves behind More.
+        vec![joint, moves, ground, open, hide, in_place]
     }
 }
 

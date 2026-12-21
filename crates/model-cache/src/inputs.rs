@@ -159,16 +159,11 @@ impl<'a> Inputs<'a> {
     }
 
     fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
-        let mut build = crate::source_build(self.view, data, overrides);
         if self.showing == Some(data) {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
             self.note(Read::Session(data));
-            build = match (build, crate::drafted_build(self.view, data)) {
-                (Build::Overridden(id), Build::Drafted) => Build::DraftedOverridden(id),
-                (_, drafted) if build == Build::Built => drafted,
-                _ => build,
-            };
         }
+        let build = crate::shown_source_build(self.view, data, overrides, self.showing);
         let found = self
             .cache
             .entry(self.view, data, build, overrides, self.chain);

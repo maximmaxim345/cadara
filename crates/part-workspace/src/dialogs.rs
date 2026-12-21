@@ -95,13 +95,13 @@ impl PartWorkspace {
         step: &Step,
         hidden: impl Fn(&WalkError) -> bool,
     ) -> Vec<icara::StatusLine<'static, Message>> {
-        let (errors, warnings) = cx
+        let (step_errors, step_warnings) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| (s.outbox.step_errors.clone(), s.outbox.step_warnings.clone()));
         let mut lines = Vec::new();
-        let status = Self::tool(cx).status(step, &self.dialog, &errors, &warnings, &[]);
+        let status = Self::tool(cx).status(step, &self.dialog, &step_errors, &step_warnings, &[]);
         let (lost, errors): (Vec<_>, Vec<_>) = status
             .errors
             .into_iter()
@@ -179,6 +179,15 @@ impl PartWorkspace {
             };
             lines.push(line);
         }
+        if let Some(note) = step_errors
+            .iter()
+            .any(|e| e.step == step.id)
+            .then(|| self.builds_with_own_values(cx, step.id))
+            .flatten()
+        {
+            lines.push(icara::StatusLine::info(note));
+        }
+        lines.extend(self.other_build_lines(cx, step, &step_errors, &step_warnings));
         lines.extend(self.hidden_regions(cx, step));
         if let Some(notice) = Self::draft_notice(cx) {
             lines.push(icara::StatusLine::warning(notice));

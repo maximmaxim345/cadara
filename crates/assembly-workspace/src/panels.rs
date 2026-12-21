@@ -189,8 +189,44 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// What a Parts row shows after its name: a pencil while its part keeps an open draft,
+    /// grounded or free, and the eye.
+    /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
+    /// while it is edited in place at any of its placements or in its own tab.
+    pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
+        cx.shared.kinds.has_draft(cx.view, instance.source)
+    }
+
+    fn row_marks<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        instance: &Instance,
+        hidden: bool,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{row, text};
+        let id = instance.id;
+        let eye = icara::eye_toggle(hidden, Some(Message::Row(RowMessage::ToggleHidden(id))));
+        let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
+            Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
+        } else if self.move_blocker(cx, id).is_none() {
+            let free = text("free").size(icara::theme::TEXT_SMALL);
+            Some(free.color(icara::theme::DISABLED_INK).into())
+        } else {
+            None
+        };
+        let kept = Self::keeps_draft(cx, instance)
+            .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK));
+        row![]
+            .push(kept)
+            .push(mark)
+            .push(eye)
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+            .into()
+    }
+
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, scrollable, text};
         let hidden = &Self::session(cx).hidden;
         let selected = cx
             .viewport
@@ -220,25 +256,7 @@ impl AssemblyWorkspace {
             let glyph = Kind::placeholder(kind);
             let note = Self::row_note(cx, &instance);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
-            let eye = icara::eye_toggle(
-                hidden.contains(&id),
-                Some(Message::Row(RowMessage::ToggleHidden(id))),
-            );
-            let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
-                Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
-            } else if self.move_blocker(cx, id).is_none() {
-                let free = text("free").size(icara::theme::TEXT_SMALL);
-                Some(free.color(icara::theme::DISABLED_INK).into())
-            } else {
-                None
-            };
-            let trailing: iced::Element<'_, Message> = match mark {
-                Some(mark) => row![mark, eye]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .into(),
-                None => eye,
-            };
+            let trailing = self.row_marks(cx, &instance, hidden.contains(&id));
             let error = self.instance_error(cx, &instance);
             let row = icara::tree_row(
                 if inline {

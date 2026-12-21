@@ -799,7 +799,10 @@ impl PartWorkspace {
             let error = step_errors
                 .iter()
                 .find(|e| e.step == step.id && !stale)
-                .map(ToString::to_string);
+                .map(|e| {
+                    self.builds_with_own_values(cx, step.id)
+                        .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
+                });
             let warning = step_warnings
                 .iter()
                 .find(|w| w.step == step.id && !stale && !Self::hides_warning(cx, &w.message))
