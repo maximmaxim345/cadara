@@ -247,7 +247,8 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
-            | ExtrudeExtent::UpToNext => return Err(HoleError::DrillExtent),
+            | ExtrudeExtent::UpToNext
+            | ExtrudeExtent::UpToNextBackward => return Err(HoleError::DrillExtent),
         };
         let toward = direction.dot(&normal);
         if toward.abs() < 1e-9 {

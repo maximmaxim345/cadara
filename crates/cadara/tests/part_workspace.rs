@@ -771,6 +771,71 @@ fn an_accepted_add_apart_from_the_body_has_no_warning_on_its_row() {
     assert_eq!(step_lines(&part, "3", "warning"), Vec::<String>::new());
 }
 
+/// Presses the button of the open dialog that reads `label`.
+fn press_button(part: &mut WorkspaceHarness, label: &str) {
+    let button = part
+        .ui_text(label)
+        .unwrap_or_else(|| panic!("no {label} button"));
+    part.ui_click(button.center());
+}
+
+#[test]
+fn flip_takes_a_to_next_extrude_to_the_other_wall() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    // A slot from 5 to 35 across the block, so its walls face each other 30 mm apart.
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:rect");
+    part.click_sketch(5.0, 5.0);
+    part.click_sketch(35.0, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:through");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("add:datum");
+    part.msg("plane:yz");
+    part.msg("value:offset=15");
+    part.msg("accept");
+    part.msg("row:4");
+    part.msg("add:sketch");
+    part.msg("tool:rect");
+    part.click_sketch(10.0, 8.0);
+    part.click_sketch(14.0, 12.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    let volume = |part: &WorkspaceHarness| {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        let built = data.persistent.build_session(data.session_data);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        built.bodies.iter().map(|b| b.shape.volume()).sum::<f64>()
+    };
+    let slotted = 40.0 * 25.0 * 20.0 - 30.0 * 25.0 * 15.0;
+
+    press_button(&mut part, "To next");
+    let ahead = volume(&part);
+    press_button(&mut part, "Flip");
+    let behind = volume(&part);
+
+    assert!(
+        (ahead - slotted - 16.0 * 20.0).abs() < 1e-3,
+        "{ahead} up to the wall at 35"
+    );
+    assert!(
+        (behind - slotted - 16.0 * 10.0).abs() < 1e-3,
+        "{behind} up to the wall at 5"
+    );
+    part.msg("accept");
+    assert!(draft(&part).is_none(), "Accept closes the dialog");
+    assert!((volume(&part) - behind).abs() < 1e-3, "{}", volume(&part));
+}
+
 #[test]
 fn an_info_line_comes_after_a_number_error_in_its_dialog() {
     let mut part = WorkspaceHarness::part();

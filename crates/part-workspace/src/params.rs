@@ -128,7 +128,7 @@ pub enum DraftMessage {
     SetAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
-    /// Runs the drafted Distance extrude the other way.
+    /// Runs the drafted Distance or To next extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
