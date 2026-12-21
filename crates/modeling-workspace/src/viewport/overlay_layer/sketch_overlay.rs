@@ -492,6 +492,7 @@ fn dimension_strokes(
         let placed = placed.or_else(|| {
             dimension_layout::ruler_spot(
                 &ruler,
+                sketch,
                 f64::from(world_per_px),
                 state
                     .inbox
