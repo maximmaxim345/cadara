@@ -1507,6 +1507,13 @@ impl ShellHarness {
             .map(|(text, _, _)| text.as_str())
     }
 
+    /// Closes the file banner as its close button does.
+    pub fn close_banner(&mut self) {
+        self.run(crate::Message::File(
+            crate::project_io::FileMessage::DismissFileError,
+        ));
+    }
+
     /// The projects folder the shell started on.
     #[must_use]
     pub fn projects_dir(&self) -> &std::path::Path {

@@ -700,12 +700,14 @@ impl App {
         self.report_error_on(message, ErrorOn::Shell);
     }
 
-    /// Shows `message` where `on` says.
+    /// Shows `message` where `on` says. A notice tells of something that just happened, so it
+    /// shows again also after the same one was dismissed.
     pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
-        if self
-            .file_error
-            .as_ref()
-            .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
+        if on != ErrorOn::Notice
+            && self
+                .file_error
+                .as_ref()
+                .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
         {
             return;
         }
