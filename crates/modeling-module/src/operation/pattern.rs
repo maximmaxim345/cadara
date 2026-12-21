@@ -39,8 +39,8 @@ pub enum AxisRef {
     },
     /// A straight edge, or the axis of a circular one.
     Edge(Box<TopoRef>),
-    /// The outward normal of a flat face through its center, or the axis of a
-    /// cylindrical or conical face.
+    /// The normal of a flat face through its center, which [`Axis::oriented`]
+    /// turns out of the material, or the axis of a cylindrical or conical face.
     Face(Box<TopoRef>),
 }
 
@@ -50,6 +50,10 @@ pub struct Axis {
     pub reference: AxisRef,
     /// Runs the axis the other way.
     pub flip: bool,
+    /// Reads a flat face's normal out of the material, which axes picked before it read from
+    /// the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oriented: bool,
 }
 
 impl Axis {
@@ -57,6 +61,7 @@ impl Axis {
     #[must_use]
     pub const fn picked(reference: AxisRef) -> Self {
         Self {
+            oriented: matches!(reference, AxisRef::Face(_)),
             reference,
             flip: false,
         }

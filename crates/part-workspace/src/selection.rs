@@ -1138,6 +1138,7 @@ impl PickField {
 struct ReadContext<'a> {
     steps: &'a [Step],
     draft_id: Uuid,
+    model: &'a BuiltModel,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     /// A straight edge flattened onto a face hole's plane.
@@ -1566,11 +1567,11 @@ pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis>
 }
 
 /// Puts `reference` into the Axis field of `operation`, with Flip off when the axis changes.
-fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
-    if axis_of(operation).is_some_and(|axis| axis.reference == reference) {
-        return;
-    }
-    let axis = Axis::picked(reference);
+fn put_axis(operation: &mut ModelingOperation, reference: AxisRef, model: &BuiltModel) {
+    let axis = match axis_of(operation) {
+        Some(held) => model.repicked_axis(held, reference),
+        None => Axis::picked(reference),
+    };
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
         ModelingOperation::Coil(c) => c.axis = Some(axis),
@@ -1628,7 +1629,7 @@ fn read_axis(
             .or_else(|| datum.map(AxisRef::Datum))
     };
     if let Some(reference) = reference {
-        put_axis(operation, reference);
+        put_axis(operation, reference, context.model);
     }
 }
 
@@ -2263,6 +2264,7 @@ impl PartWorkspace {
             &ReadContext {
                 steps: &steps,
                 draft_id: id,
+                model: &model,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
@@ -2546,7 +2548,7 @@ impl PartWorkspace {
         let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone()) else {
             return;
         };
-        put_axis(&mut operation, reference);
+        put_axis(&mut operation, reference, &Self::model_in_view(&cx.read()));
         let wraps = self.wraps_coil(&cx.read());
         if wraps {
             Self::size_to_first_pick(&cx.read(), &mut operation);
@@ -2811,6 +2813,7 @@ impl PartWorkspace {
             &ReadContext {
                 steps: &steps,
                 draft_id: draft.item.id,
+                model: &built,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
