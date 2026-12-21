@@ -2146,7 +2146,66 @@ dyn_clone::clone_trait_object!(ExecutableNode);
 /// This trait defines the interface for creating nodes within a compute graph.
 /// Implementors of this trait are responsible for specifying the input and output ports
 /// exactly as they are used by the [`ExecutableNode::run`] method.
-// TODO: describe the handle, add example usage
+///
+/// The [`node`] macro implements this trait, so a node rarely does it by hand.
+///
+/// ## The handle
+///
+/// [`ComputeGraph::add_node`] takes the node and returns its [`NodeFactory::Handle`], which
+/// names the ports of the added node with their types. For a node `Repeat` the macro
+/// generates a `RepeatHandle` with one method per port, named as [`node`] describes.
+///
+/// A handle holds only the name of its node, not the node or a borrow of the graph. It also
+/// works on a clone of the graph. Once [`ComputeGraph::remove_node`] took the node out,
+/// connecting or computing its ports fails with a `NodeNotFound` error. Every handle converts
+/// into the untyped [`NodeHandle`].
+///
+/// ## Example
+///
+/// ```rust
+/// use computegraph::{node, ComputeError, ComputeGraph, NodeFactory, NodeHandle};
+/// use std::any::TypeId;
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Word(&'static str);
+///
+/// #[node(Word)]
+/// fn run(&self) -> String {
+///     self.0.to_string()
+/// }
+///
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Repeat {
+///     count: usize,
+/// }
+///
+/// #[node(Repeat -> repeated)]
+/// fn run(&self, text: &String) -> String {
+///     text.repeat(self.count)
+/// }
+///
+/// // The ports belong to the type, no node is needed to list them.
+/// assert_eq!(Repeat::inputs(), [("text", TypeId::of::<String>())]);
+/// assert_eq!(Repeat::outputs(), [("repeated", TypeId::of::<String>())]);
+///
+/// let mut graph = ComputeGraph::new();
+/// let word = graph.add_node(Word("hi"), "word".to_string()).unwrap();
+/// let repeat: RepeatHandle = graph
+///     .add_node(Repeat { count: 3 }, "repeat".to_string())
+///     .unwrap();
+///
+/// graph.connect(word.output(), repeat.input_text()).unwrap();
+/// assert_eq!(graph.compute(repeat.output_repeated()).unwrap(), "hihihi");
+///
+/// let untyped: NodeHandle = repeat.clone().into();
+/// assert_eq!(untyped.node_name, "repeat");
+///
+/// graph.remove_node(untyped).unwrap();
+/// assert!(matches!(
+///     graph.compute(repeat.output_repeated()),
+///     Err(ComputeError::NodeNotFound(_))
+/// ));
+/// ```
 pub trait NodeFactory: ExecutableNode {
     /// The type of handle used to interact with the node, returned by [`ComputeGraph::add_node`].
     type Handle: Into<NodeHandle>;
