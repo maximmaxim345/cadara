@@ -88,6 +88,27 @@ impl Product {
                 .collect(),
         }
     }
+
+    /// This product moved by `location`: an assembly with its products moved, or an assembly of
+    /// the same name placing the part.
+    #[must_use]
+    pub fn placed(self, location: &Location) -> Self {
+        if *location == IDENTITY {
+            return self;
+        }
+        let name = self.name.clone();
+        let components = match self.content {
+            Content::Part(_) => vec![(*location, self)],
+            Content::Assembly(components) => components
+                .into_iter()
+                .map(|(inner, product)| (compose(location, &inner), product))
+                .collect(),
+        };
+        Self {
+            name,
+            content: Content::Assembly(components),
+        }
+    }
 }
 
 /// The placement `inner` followed by `outer`.

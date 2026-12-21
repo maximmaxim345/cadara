@@ -73,6 +73,54 @@ fn written_products_read_back_named_and_in_place() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn a_placed_assembly_keeps_its_name_and_its_parts_apart() {
+    use occara::geom::{Direction, Point};
+    use occara::step::{Content, Product};
+
+    wasm_libc::init();
+    let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let part = |name: &str| Product {
+        name: name.into(),
+        content: Content::Part(occara::shape::Shape::cylinder(&origin, 1.0, 2.0).unwrap()),
+    };
+    let along_x = |x| {
+        [
+            [1.0, 0.0, 0.0, x],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]
+    };
+    let turned_and_moved = [
+        [0.0, -1.0, 0.0, 10.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 5.0],
+    ];
+    let pair = Product {
+        name: "Pair".into(),
+        content: Content::Assembly(vec![
+            (along_x(0.0), part("Left")),
+            (along_x(20.0), part("Right")),
+        ]),
+    };
+
+    let placed = pair.placed(&turned_and_moved);
+
+    assert_eq!(placed.name, "Pair");
+    let places: Vec<_> = placed
+        .parts()
+        .into_iter()
+        .map(|(location, name, _)| (name.to_owned(), location.map(|row| row[3])))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("Left".to_owned(), [10.0, 0.0, 5.0]),
+            ("Right".to_owned(), [10.0, 20.0, 5.0]),
+        ]
+    );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn garbage_is_not_read() {
     wasm_libc::init();
     assert!(occara::step::read(b"not a step file").is_err());
