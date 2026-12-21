@@ -635,7 +635,8 @@ write checks that it replaces what its window read.
   joins it into the open project (`merge_remote`), so the edits of both
   windows are kept in one history, writes the joined log, and the banner
   says, in the calm style of section 3: "This project was also saved from
-  another window. Its changes and yours are both kept." Tabs of documents
+  another window. Its changes and yours are both kept." Every join shows
+  it, also after the banner of an earlier one was closed. Tabs of documents
   the other window deleted close, as for any document that goes away. Undo
   starts over in the window that joined: a join ends its session
   (`history-semantics.md`), so edits from before it are no longer undone
