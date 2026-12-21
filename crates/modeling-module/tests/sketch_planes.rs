@@ -347,13 +347,10 @@ fn a_revolve_about_a_line_of_a_failed_sketch_names_it() {
         500,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(300),
-                    entity: Uuid::from_u128(40),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(40),
+            })),
             angle: std::f64::consts::PI,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,

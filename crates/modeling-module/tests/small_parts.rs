@@ -424,13 +424,10 @@ fn revolved_shaft() -> PersistentData {
         200,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(100),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(100),
-                    entity: Uuid::from_u128(35),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(100),
+                entity: Uuid::from_u128(35),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Add,
             regions: RegionSelection::All,
@@ -443,13 +440,10 @@ fn revolved_shaft() -> PersistentData {
         400,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(300),
-                    entity: Uuid::from_u128(65),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(65),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,

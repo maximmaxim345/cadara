@@ -1570,10 +1570,7 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
     if axis_of(operation).is_some_and(|axis| axis.reference == reference) {
         return;
     }
-    let axis = Axis {
-        reference,
-        flip: false,
-    };
+    let axis = Axis::picked(reference);
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
         ModelingOperation::Coil(c) => c.axis = Some(axis),
@@ -2259,14 +2256,8 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
-        let gives_axis = |reference: &AxisRef| {
-            model
-                .axis_line(&Axis {
-                    reference: reference.clone(),
-                    flip: false,
-                })
-                .is_some()
-        };
+        let gives_axis =
+            |reference: &AxisRef| model.axis_line(&Axis::picked(reference.clone())).is_some();
         preselection.fill(
             operation,
             &ReadContext {
@@ -2805,14 +2796,8 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();
         let body_faces = |id: &BodyId| built.body_faces(id);
-        let gives_axis = |reference: &AxisRef| {
-            built
-                .axis_line(&Axis {
-                    reference: reference.clone(),
-                    flip: false,
-                })
-                .is_some()
-        };
+        let gives_axis =
+            |reference: &AxisRef| built.axis_line(&Axis::picked(reference.clone())).is_some();
         let curved = field == PickField::EndFace
             && matches!(operation, ModelingOperation::Hole(_))
             && read

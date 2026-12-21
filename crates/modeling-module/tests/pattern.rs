@@ -166,10 +166,7 @@ fn circular_pattern_repeats_holes_around_datum() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 4,
             angle: TAU,
         }),
@@ -201,10 +198,7 @@ fn circular_pattern_below_full_turn_ends_on_angle() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 3,
             angle: PI,
         }),
@@ -623,10 +617,7 @@ fn linear_pattern_follows_a_flat_face_normal() {
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             // Copies along X would leave the plate, so they only fit along the normal.
-            direction: Axis {
-                reference: AxisRef::Face(Box::new(face)),
-                flip: false,
-            },
+            direction: Axis::picked(AxisRef::Face(Box::new(face))),
             count: 3,
             spacing: 1.0,
         }),
@@ -648,8 +639,8 @@ fn linear_pattern_flips_a_picked_direction() {
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
             direction: Axis {
-                reference: AxisRef::Face(Box::new(face)),
                 flip: true,
+                ..Axis::picked(AxisRef::Face(Box::new(face)))
             },
             count: 3,
             spacing: 1.0,
@@ -697,15 +688,12 @@ fn circular_pattern_turns_about_a_cylindrical_face() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Circular {
             source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
-            axis: Axis {
-                reference: AxisRef::Face(Box::new(TopoRef {
-                    name: built.names.name_of(&wall).unwrap().clone(),
-                    selector: RefSelector::Single,
-                    fingerprint: NameRegistry::fingerprint(&wall),
-                    adjacency: vec![],
-                })),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Face(Box::new(TopoRef {
+                name: built.names.name_of(&wall).unwrap().clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&wall),
+                adjacency: vec![],
+            }))),
             count: 4,
             angle: TAU,
         }),
@@ -745,15 +733,12 @@ fn linear_pattern_follows_the_axis_of_a_circular_edge() {
         PATTERN,
         ModelingOperation::Pattern(Pattern::Linear {
             source: PatternSource::Features(vec![Uuid::from_u128(BUMP_EXTRUDE)]),
-            direction: Axis {
-                reference: AxisRef::Edge(Box::new(TopoRef {
-                    name: before.names.name_of(&rim).unwrap().clone(),
-                    selector: RefSelector::Single,
-                    fingerprint: NameRegistry::fingerprint(&rim),
-                    adjacency: vec![],
-                })),
-                flip: false,
-            },
+            direction: Axis::picked(AxisRef::Edge(Box::new(TopoRef {
+                name: before.names.name_of(&rim).unwrap().clone(),
+                selector: RefSelector::Single,
+                fingerprint: NameRegistry::fingerprint(&rim),
+                adjacency: vec![],
+            }))),
             count: 2,
             spacing: 0.2,
         }),
@@ -895,10 +880,7 @@ fn circular_pattern_of_a_boss_leaves_a_touching_body_alone() {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count: 4,
             angle: TAU,
         }),
@@ -1030,10 +1012,7 @@ fn turned_bump(count: u32) -> PersistentData {
                 Uuid::from_u128(BUMP_SKETCH),
                 Uuid::from_u128(BUMP_EXTRUDE),
             ]),
-            axis: Axis {
-                reference: AxisRef::Datum(Uuid::from_u128(DATUM)),
-                flip: false,
-            },
+            axis: Axis::picked(AxisRef::Datum(Uuid::from_u128(DATUM))),
             count,
             angle: TAU,
         }),

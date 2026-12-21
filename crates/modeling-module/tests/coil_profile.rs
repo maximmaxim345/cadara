@@ -172,13 +172,10 @@ fn thread(z: f64) -> Vec<(f64, f64)> {
 }
 
 fn centerline() -> Axis {
-    Axis {
-        reference: AxisRef::SketchLine {
-            sketch: Uuid::from_u128(SKETCH),
-            entity: Uuid::from_u128(CENTERLINE),
-        },
-        flip: false,
-    }
+    Axis::picked(AxisRef::SketchLine {
+        sketch: Uuid::from_u128(SKETCH),
+        entity: Uuid::from_u128(CENTERLINE),
+    })
 }
 
 fn coil(pitch: f64, revolutions: f64, mode: ExtrudeMode) -> Coil {

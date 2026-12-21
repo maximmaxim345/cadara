@@ -53,12 +53,18 @@ pub struct Axis {
 }
 
 impl Axis {
+    /// The axis a new pick of `reference` makes.
     #[must_use]
-    pub const fn world(axis: WorldAxis) -> Self {
+    pub const fn picked(reference: AxisRef) -> Self {
         Self {
-            reference: AxisRef::World(axis),
+            reference,
             flip: false,
         }
+    }
+
+    #[must_use]
+    pub const fn world(axis: WorldAxis) -> Self {
+        Self::picked(AxisRef::World(axis))
     }
 }
 
@@ -246,8 +252,8 @@ pub fn fitted_linear(
     let world = [WorldAxis::X, WorldAxis::Y, WorldAxis::Z][axis];
     (
         Axis {
-            reference: AxisRef::World(world),
             flip: sign < 0.0,
+            ..Axis::world(world)
         },
         spacing,
     )
