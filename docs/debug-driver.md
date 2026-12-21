@@ -1105,7 +1105,15 @@ space.
   A built in material the library lacks is copied in first. The edit goes
   in the undo history of the tab on screen, `msg undo` there takes it back.
 - `msg material:delete:<material>` deletes it, keeping its values, in the
-  undo history of the tab on screen.
+  undo history of the tab on screen. The same change clears it from every
+  body of every Part that holds it, logging `debug material: the delete
+  clears <n> parts` when any did.
+- `msg material:assign:<n>:<material>` gives body `n` (from 0, in the
+  order the Design tree lists the bodies of the model on screen) a
+  material, using it first like `add` does, and `none` sets no material,
+  also on a body that inherits one (`msg material:assign:0:PLA`). The
+  assignment goes in the undo history of the Part tab on screen, under the
+  id it is stored under when the body was renamed or assigned before.
 
 Each logs `debug material: <command> done`, or `refused:` with the reason
 (`A density is above 0 and at most 50,000 kg/m³.`). `dump` logs the
@@ -1116,3 +1124,10 @@ one line per material in the order added:
 color=(0.791, 0.761, 0.687) srgb=#E6E2D8 metalness=0 roughness=0.45
 built_in=true deleted=false`, `shown` being the name the lists show
 ("PLA (2)", "Steel (deleted)").
+
+On a Part tab `dump` logs one line per body before the library:
+`debug dump body material: 1 "Part 2" "PLA" <id> (inherited from Part 1)`,
+the material being `no material` or `missing <id>` when the library lacks
+it, and the end `own`, `own none` for a body set to no material, `inherited
+from <body>` for a split piece or a copy that takes the material of the
+body it came from, or `none`.

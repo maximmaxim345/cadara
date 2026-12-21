@@ -16,6 +16,8 @@ enum MaterialMessageError {
     Edit(#[from] materials::EditError),
     #[error(transparent)]
     Delete(#[from] materials::DeleteError),
+    #[error("The tab shows no body {0}.")]
+    NoBody(usize),
 }
 
 impl App {
@@ -28,7 +30,8 @@ impl App {
         Some((self.home_view.project_path()?.to_path_buf(), None))
     }
 
-    /// Runs `material:add:<x>`, `material:edit:<x>:<field>:<value>` or `material:delete:<x>`.
+    /// Runs `material:add:<x>`, `material:edit:<x>:<field>:<value>`, `material:delete:<x>` or
+    /// `material:assign:<n>:<x or none>`.
     pub(crate) fn debug_material(&mut self, command: &str) {
         let Some((path, tab_data)) = self.material_project() else {
             log::error!("debug material: no project is shown");
@@ -61,11 +64,26 @@ impl App {
                 .debug_material_resolve(&path, library, rest)
                 .and_then(|id| {
                     self.edit_project(&path, Some(edit_scope), |view, cb| {
-                        materials::plan_delete(view, library, id, cb)
-                            .map_err(MaterialMessageError::from)
+                        materials::plan_delete(view, library, id, cb)?;
+                        let cleared = modeling_module::fields::plan_clear_material(view, id, cb);
+                        if !cleared.is_empty() {
+                            log::error!(
+                                "debug material: the delete clears {} parts",
+                                cleared.len()
+                            );
+                        }
+                        Ok::<(), MaterialMessageError>(())
                     })
                     .map_err(|e| e.to_string())
                 }),
+            "assign" => match (rest.split_once(':'), tab_data) {
+                (Some((body, material)), Some(part)) => body.parse::<usize>().map_or_else(
+                    |_| Err(format!("{body:?} is not a body number")),
+                    |body| self.debug_material_assign(&path, library, part, body, material),
+                ),
+                (None, _) => Err("write material:assign:<body n>:<id, name or none>".into()),
+                (_, None) => Err("no tab is shown".into()),
+            },
             _ => Err(format!("unknown material command {verb:?}")),
         };
         match result {
@@ -143,6 +161,120 @@ impl App {
         .map_err(|e| e.to_string())
     }
 
+    /// The model the tab of `part` shows, as built last.
+    fn debug_shown_model(
+        &self,
+        path: &std::path::Path,
+        part: project::DataId,
+    ) -> Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>> {
+        let (_, view) = self.project_of(path)?;
+        let shown = self.model_cache_of(path)?.shown_ready(view, part)?;
+        Some(std::sync::Arc::clone(shown.model()))
+    }
+
+    /// Gives the `body`-th body of the tab's Part the material `name` names, copying a built in
+    /// one into the library first, or no material for `none`.
+    fn debug_material_assign(
+        &mut self,
+        path: &std::path::Path,
+        library: project::DataId,
+        part: project::DataId,
+        body: usize,
+        name: &str,
+    ) -> Result<(), String> {
+        let material = match name {
+            "none" => None,
+            name => Some(self.debug_material_resolve(path, library, name)?),
+        };
+        let model = self
+            .debug_shown_model(path, part)
+            .ok_or_else(|| "the tab shows no model".to_string())?;
+        let id = model
+            .bodies
+            .get(body)
+            .map(|b| b.id.clone())
+            .ok_or_else(|| MaterialMessageError::NoBody(body).to_string())?;
+        if let Some(material) = material {
+            self.edit_project(path, Some(library), |view, cb| {
+                materials::plan_use(view, library, material, cb).map(drop)
+            })
+            .map_err(|e| e.to_string())?;
+        }
+        self.edit_project(path, Some(part), |view, cb| {
+            let data = view
+                .open_data_by_id::<modeling_module::ModelingModule>(part)
+                .ok_or(MaterialMessageError::NoBody(body))?;
+            let stored = data
+                .persistent
+                .material_entry(&model, &id)
+                .map_or_else(|| id.clone(), |(stored, _)| stored.clone());
+            data.apply_persistent(
+                modeling_module::persistent_data::ModelingTransaction::SetBodyMaterial(
+                    modeling_module::persistent_data::SetBodyMaterial {
+                        id: stored,
+                        material,
+                    },
+                ),
+                cb,
+            );
+            Ok::<(), MaterialMessageError>(())
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    /// Logs the material of every body of the tab's Part and where it comes from.
+    fn debug_dump_body_materials(&self, path: &std::path::Path, part: project::DataId) {
+        let Some(((_, view), model)) = self
+            .project_of(path)
+            .zip(self.debug_shown_model(path, part))
+        else {
+            return;
+        };
+        let Some(data) = view.open_data_by_id::<modeling_module::ModelingModule>(part) else {
+            return;
+        };
+        let persistent = data.persistent;
+        let project = self.project_of(path).map(|(p, _)| p);
+        let library = project.and_then(|p| materials::library(view, materials::library_id(p)));
+        let named = |material: Option<uuid::Uuid>| {
+            material.map_or_else(
+                || "no material".to_string(),
+                |id| {
+                    library
+                        .and_then(|l| l.shown_name(id))
+                        .map_or_else(|| format!("missing {id}"), |name| format!("{name:?} {id}"))
+                },
+            )
+        };
+        let body_name = |id: &modeling_module::body::BodyId| {
+            model.body(id).map_or_else(
+                || "a body gone".to_string(),
+                |b| {
+                    persistent
+                        .body_name_in(&model, &b.id)
+                        .map_or_else(|| b.default_name(), str::to_string)
+                },
+            )
+        };
+        for (n, body) in model.bodies.iter().enumerate() {
+            use modeling_module::persistent_data::BodyMaterial;
+            let resolved = persistent.body_material(&model, &body.id);
+            let how = match &resolved {
+                BodyMaterial::Own(Some(_)) => "own".to_string(),
+                BodyMaterial::Own(None) => "own none".to_string(),
+                BodyMaterial::Inherited { from, .. } => {
+                    format!("inherited from {}", body_name(from))
+                }
+                BodyMaterial::None => "none".to_string(),
+            };
+            log::error!(
+                "debug dump body material: {n} {:?} {} ({how})",
+                body_name(&body.id),
+                named(resolved.material()),
+            );
+        }
+    }
+
     /// Logs the material library of the shown project, one line per material in the order added.
     pub(crate) fn debug_dump_materials(&self) {
         let Some((path, _)) = self.material_project() else {
@@ -151,6 +283,12 @@ impl App {
         let Some((project, view)) = self.project_of(&path) else {
             return;
         };
+        if let Some(part) = self.tab().map(|tab| tab.data).filter(|&data| {
+            view.open_data_by_id::<modeling_module::ModelingModule>(data)
+                .is_some()
+        }) {
+            self.debug_dump_body_materials(&path, part);
+        }
         let id = materials::library_id(project);
         let Some(library) = materials::library(view, id) else {
             log::error!(
