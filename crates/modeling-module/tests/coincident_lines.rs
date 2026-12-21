@@ -158,9 +158,10 @@ fn for_every_rounding(check: impl Fn(&BuiltModel, f64, &str)) {
 }
 
 #[test]
-fn a_region_drawn_over_lines_builds_alike_under_every_rounding() {
+fn a_region_drawn_over_lines_builds_alike_without_a_warning_under_every_rounding() {
     for_every_rounding(|built, volume, case| {
         assert_eq!(built.errors, [], "{case}");
+        assert_eq!(built.warnings.len(), 0, "{case}: {:?}", built.warnings);
         let found = built.shape.volume();
         assert!((found - volume).abs() < 1e-6, "{case}: {found}");
     });

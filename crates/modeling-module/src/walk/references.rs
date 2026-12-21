@@ -269,13 +269,21 @@ pub(super) fn choose_regions(
     }
 }
 
-/// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it.
+/// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
 fn same_outline(profile: &Profile, sketch: &Sketch, stored: &RegionKey, now: &RegionKey) -> bool {
-    let circle = |entity: Uuid| {
+    let is = |entity: Uuid, kind: fn(&SketchEntity) -> bool| {
         sketch
             .entities
             .iter()
-            .any(|(id, e)| *id == entity && matches!(e, SketchEntity::Circle { .. }))
+            .any(|(id, e)| *id == entity && kind(e))
+    };
+    let circle = |entity: Uuid| is(entity, |e| matches!(e, SketchEntity::Circle { .. }));
+    let line = |entity: Uuid| is(entity, |e| matches!(e, SketchEntity::Line { .. }));
+    let outline = || {
+        profile
+            .fragments
+            .iter()
+            .filter(|f| now.boundary.contains(&f.key))
     };
     stored.boundary.iter().all(|k| {
         let pieces = || {
@@ -297,12 +305,12 @@ fn same_outline(profile: &Profile, sketch: &Sketch, stored: &RegionKey, now: &Re
                         .iter()
                         .all(|w| w.entity == k.entity || w.entity < by),
                 });
-        pieces().any(|f| f.starts.contains(&k.start) && now.boundary.contains(&f.key))
+        // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
+        let slipped = matches!(k.start, FragmentStart::Cut { by, .. }
+            if line(k.entity) && line(by) && profile.fragments.iter().any(|f| f.runs_along(k.entity) && f.runs_along(by)));
+        outline().any(|f| f.is_named(k) || slipped && f.runs_along(k.entity))
             || whole && pieces().next().is_some() && pieces().all(|f| now.boundary.contains(&f.key))
-    }) && now
-        .boundary
-        .iter()
-        .all(|k| stored.boundary.iter().any(|s| s.entity == k.entity))
+    }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
 }
 
 pub fn face_frame(
