@@ -422,8 +422,10 @@ The complete list found, since it is the part most likely to matter:
   `SOON_WAIT`), meshing
   a deep copy of each solid for STL and 3MF
   (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
-  writing STEP (`occara::step::write`), all inside the workspace's `update`
-  (`crates/workspace-kit/src/export.rs`, `crates/part-workspace/src/export.rs`,
+  writing STEP (`occara::step::write`), with one file per part all of them
+  held in memory before the first is written or zipped, all inside the
+  workspace's `update` (`crates/workspace-kit/src/export.rs` and `export/`,
+  `crates/part-workspace/src/export.rs`,
   `crates/assembly-workspace/src/export.rs`).
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
@@ -1284,8 +1286,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
-  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
-  with the STL and 3MF writers in
+  `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
+  The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
+  (`ExportDialog`), generic over how a workspace names its parts: a
+  workspace lists them and builds the checked ones, the dialog keeps the
+  choices and saves. `export/files.rs` names the files of an export per part
+  and writes them into a folder, or into one zip on the web. The STL and 3MF
+  writers are in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file
   imports as in `crates/model-io/src/step_import.rs` (`add_document`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the

@@ -39,6 +39,8 @@ log.workspace = true
 uuid.workspace = true
 glam.workspace = true
 nalgebra.workspace = true
+unicode-normalization.workspace = true
+zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

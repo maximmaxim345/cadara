@@ -44,7 +44,7 @@ pub struct AssemblyWorkspace {
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
-    export: Option<workspace_kit::export::Choices>,
+    export: Option<export::ExportDialog>,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
     /// Inline rename in progress in the Parts or Joints panel.

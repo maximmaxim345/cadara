@@ -103,6 +103,14 @@ impl AssemblyWorkspace {
                     path.into(),
                 ),
             }),
+            "exportreplace" => Message::Export(ExportMessage::Save),
+            _ if head.starts_with("export") => {
+                let message = self
+                    .export
+                    .as_ref()?
+                    .debug_message(head, arg, &self.listed(cx))?;
+                Message::Export(ExportMessage::Dialog(message))
+            }
             "joint" => Message::AddJoint,
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),

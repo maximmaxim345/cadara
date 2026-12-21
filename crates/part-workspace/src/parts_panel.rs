@@ -285,7 +285,7 @@ impl PartWorkspace {
     }
 
     /// The bodies of the faces and edges selected in the view, in Measure the bodies it picked.
-    fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
+    pub(crate) fn picked_bodies(cx: &ViewCx<'_>) -> Vec<modeling_module::body::BodyId> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
         };
@@ -325,7 +325,7 @@ impl PartWorkspace {
             .position(|(PartId::Body(part), _)| part == body)
     }
 
-    /// Highlights in the view the part whose row is selected and the one whose row is hovered,
+    /// Highlights in the view the part whose row is selected and the one whose row is hovered, also in the Export dialog,
     /// while no draft is open. A hovered row whose part went away or moved under the pointer is
     /// forgotten: its widget then sends no exit, or the exit of another part.
     pub(crate) fn sync_part_highlight(&mut self, cx: &ViewCx<'_>) {
@@ -333,10 +333,10 @@ impl PartWorkspace {
             .take_if(|(body, at)| Self::part_place(cx, body) != Some(*at));
         let shown = Self::draft(cx).is_none();
         let selected = self.body_selected.as_ref().filter(|_| shown);
-        let hovered = self
-            .hovered_part
-            .as_ref()
-            .map(|(body, _)| body)
+        let exported = self.export.as_ref().and_then(|dialog| dialog.hovered());
+        let hovered = exported
+            .map(|PartId::Body(body)| body)
+            .or_else(|| self.hovered_part.as_ref().map(|(body, _)| body))
             .filter(|_| shown);
         if cx
             .viewport
@@ -358,7 +358,7 @@ impl PartWorkspace {
     }
 
     /// Whether `part` shows selected, `picked` holding the bodies of the faces and edges selected in the view.
-    fn part_row_selected(
+    pub(crate) fn part_row_selected(
         &self,
         cx: &ViewCx<'_>,
         part: &PartId,

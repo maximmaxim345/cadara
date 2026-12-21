@@ -1033,10 +1033,16 @@ in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
 
 `msg export` opens the Export dialog and `msg cancel` closes it like its
 Cancel, `msg export:<step|stl|3mf>:<path>`
-writes that file right away with the open dialog's refinement and part,
-then a notice names the file ("Exported Untitled 1.stl").
-They work the same in an Assembly tab, which exports its shown instances in
-place.
+writes that file right away with the open dialog's other choices, without a
+dialog the shown parts in one file, then a notice names the file ("Exported
+Untitled 1.stl"). In the open dialog `msg exportformat:<step|stl|3mf>` picks the
+format, `msg exportpart:<n>` clicks the checkbox of the n-th part of its
+list, counted from 0, `msg exportparts:<all|none>` presses `All` or `None`
+and `msg exportfiles:<one|each>` picks `One file` or `One file per part`.
+With one file per part `msg export:<format>:<path>` takes the folder to
+write into. When that has files of these names the dialog asks, and
+`msg exportreplace` presses its `Replace`.
+They work the same in an Assembly tab, which exports its instances in place.
 
 ## History
 

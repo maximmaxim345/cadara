@@ -515,7 +515,7 @@ impl AssemblyWorkspace {
         {
             return true;
         }
-        if self.export.take().is_some()
+        if crate::export::ExportDialog::escape(&mut self.export)
             || self.menu.take().is_some()
             || self.params.menu.take().is_some()
             || self.params.edit.take().is_some()
@@ -969,7 +969,7 @@ impl AssemblyWorkspace {
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| Self::part_drag_label(cx)),
         ];
-        let dialog = self.export_dialog().or_else(|| {
+        let dialog = self.export_dialog(cx).or_else(|| {
             self.draft_dialog(cx)
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {

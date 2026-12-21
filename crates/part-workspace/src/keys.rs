@@ -207,7 +207,9 @@ impl PartWorkspace {
         if Self::close_pick_list(cx.viewport) {
             return true;
         }
-        if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
+        if workspace_kit::box_select::cancel_box(cx.viewport)
+            || crate::export::ExportDialog::escape(&mut self.export)
+        {
             return true;
         }
         if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()

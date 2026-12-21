@@ -1,5 +1,10 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
+mod dialog;
+pub mod files;
+
+pub use dialog::{DialogMessage, ExportDialog, Listed, Output};
+
 use model_io::mesh_export::{Refinement, Triangles};
 use occara::step::{Content, Location, Product, IDENTITY};
 
@@ -38,11 +43,21 @@ impl Format {
     }
 }
 
+/// The files an export of several parts writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Files {
+    /// Every part in one file.
+    #[default]
+    One,
+    PerPart,
+}
+
 /// What an Export dialog writes besides which solids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Choices {
     pub format: Format,
     pub refinement: Refinement,
+    pub files: Files,
 }
 
 /// Why an export produced no file.
@@ -60,6 +75,17 @@ pub enum ExportError {
     Failed,
     #[error("Writing the file failed: {0}")]
     Write(#[from] std::io::Error),
+    #[error("{part}: {source}")]
+    Part { part: String, source: Box<Self> },
+    #[error("Only {written} of {files} files were written, {file} could not be: {source}")]
+    Partly {
+        written: usize,
+        files: usize,
+        file: String,
+        source: std::io::Error,
+    },
+    #[error("The zip file could not be made: {0}")]
+    Archive(#[from] zip::result::ZipError),
     #[cfg(target_arch = "wasm32")]
     #[error(transparent)]
     Download(#[from] crate::ui::download::DownloadError),
@@ -98,17 +124,23 @@ pub fn named_bodies<'a>(
         .collect()
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// An instance of an assembly with its solids, where the assembly places it.
+pub struct PlacedInstance {
+    pub listed: Listed<uuid::Uuid>,
+    pub location: Location,
+    /// Named after the instance.
+    pub product: Product,
+}
+
+/// The instances of the assembly `data` that hold a solid, as the view places them.
 ///
 /// # Errors
-/// Returns [`ExportError`] while the assembly builds, when its build failed or when its
-/// shown instances hold no solid.
-pub fn assembly_product(
+/// Returns [`ExportError`] while the assembly builds or when its build failed.
+pub fn assembly_instances(
     cache: &std::sync::Arc<model_cache::ModelCache>,
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
-) -> Result<Product, ExportError> {
+) -> Result<Vec<PlacedInstance>, ExportError> {
     let Some(built) =
         landed(cache.shown_soon(view, data))?.output::<assembly_module::build::BuiltAssembly>()
     else {
@@ -121,46 +153,76 @@ pub fn assembly_product(
     if let Some(draft) = &assembly.session_data.draft {
         draft.splice_into(&mut instances, &mut Vec::new());
     }
+    Ok(built
+        .model
+        .occurrences
+        .iter()
+        .filter_map(|occurrence| {
+            let (location, product) = placed(view, &instances, occurrence)?;
+            Some(PlacedInstance {
+                listed: Listed {
+                    id: occurrence.id,
+                    name: product.name.clone(),
+                    hidden: assembly.session_data.hidden.contains(&occurrence.id),
+                },
+                location,
+                product,
+            })
+        })
+        .collect())
+}
+
+/// The assembly `data` named after its document, holding its shown instances as the view
+/// places them.
+///
+/// # Errors
+/// Returns [`ExportError`] while the assembly builds, when its build failed or when its
+/// shown instances hold no solid.
+pub fn assembly_product(
+    cache: &std::sync::Arc<model_cache::ModelCache>,
+    view: &std::sync::Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Result<Product, ExportError> {
+    let shown = assembly_instances(cache, view, data)?
+        .into_iter()
+        .filter(|instance| !instance.listed.hidden)
+        .map(|instance| (instance.location, instance.product))
+        .collect();
     let name = view
         .owner_of(data)
         .and_then(|document| view.open_document(document))
         .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-    let placed = placed(
-        view,
-        &instances,
-        &built.model.occurrences,
-        &assembly.session_data.hidden,
-    );
-    if placed.is_empty() {
+    assembled(name, shown)
+}
+
+/// The assembly `name` of the placed products `parts`.
+///
+/// # Errors
+/// Returns [`ExportError::Empty`] without parts.
+pub fn assembled(name: String, parts: Vec<(Location, Product)>) -> Result<Product, ExportError> {
+    if parts.is_empty() {
         return Err(ExportError::Empty);
     }
     Ok(Product {
         name,
-        content: Content::Assembly(placed),
+        content: Content::Assembly(parts),
     })
 }
 
-/// The products `occurrences` place, named as `instances` name them, leaving out `hidden`.
+/// The product `occurrence` places, named as `instances` name it, `None` without a solid.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
-    occurrences: &[modeling_module::occurrence::Occurrence],
-    hidden: &std::collections::BTreeSet<uuid::Uuid>,
-) -> Vec<(Location, Product)> {
-    occurrences
-        .iter()
-        .filter(|o| !hidden.contains(&o.id))
-        .filter_map(|occurrence| {
-            let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::documents::instance_name(view, instances, occurrence.id);
-            let product = source_product(view, name, source, &occurrence.source)?;
-            let m = occurrence.placement.to_homogeneous();
-            Some((
-                std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
-                product,
-            ))
-        })
-        .collect()
+    occurrence: &modeling_module::occurrence::Occurrence,
+) -> Option<(Location, Product)> {
+    let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
+    let name = crate::documents::instance_name(view, instances, occurrence.id);
+    let product = source_product(view, name, source, &occurrence.source)?;
+    let m = occurrence.placement.to_homogeneous();
+    Some((
+        std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
+        product,
+    ))
 }
 
 /// The source `data` as `built` builds it, named `name`: an assembly of its instances or
@@ -172,12 +234,12 @@ fn source_product(
     built: &modeling_module::persistent_data::BuiltModel,
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
-        let placed = placed(
-            view,
-            assembly.persistent.instances(),
-            &built.occurrences,
-            &std::collections::BTreeSet::new(),
-        );
+        let instances = assembly.persistent.instances();
+        let placed: Vec<_> = built
+            .occurrences
+            .iter()
+            .filter_map(|occurrence| placed(view, instances, occurrence))
+            .collect();
         return (!placed.is_empty()).then_some(Product {
             name,
             content: Content::Assembly(placed),
@@ -229,24 +291,12 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
     })
 }
 
-/// The name of the file of `name` in `format`, with `stamp` after the name.
-fn file_name(name: &str, stamp: Option<&str>, format: Format) -> String {
-    let stamp = stamp.map(|stamp| format!(" {stamp}"));
-    format!("{name}{}.{}", stamp.unwrap_or_default(), format.extension())
-}
-
-/// Asks where to save the file `name`, with `stamp` after it, and writes `product` there, or
-/// downloads it in the browser, naming the file made.
+/// Asks where to save the file `stem` and writes `product` there, or downloads it in the browser, naming the file made.
 ///
 /// # Errors
 /// Returns [`ExportError`] when `product` can not be written.
-pub fn save(
-    name: &str,
-    stamp: Option<&str>,
-    choices: Choices,
-    product: &Product,
-) -> Result<Option<String>, ExportError> {
-    let file_name = file_name(name, stamp, choices.format);
+fn save(stem: &str, choices: Choices, product: &Product) -> Result<Option<String>, ExportError> {
+    let file_name = format!("{stem}.{}", choices.format.extension());
     #[cfg(not(target_arch = "wasm32"))]
     {
         let extensions: &[&str] = if choices.format == Format::Step {
@@ -282,73 +332,4 @@ pub fn landed<T>(soon: Option<model_cache::Soon<T>>) -> Result<T, ExportError> {
         Some(model_cache::Soon::Failed) => Err(ExportError::Failed),
         Some(model_cache::Soon::Built(Err(_))) | None => Err(ExportError::Empty),
     }
-}
-
-/// The notice naming the file an export made, or the error why it made none.
-#[must_use]
-pub fn outcome(saved: Result<Option<String>, ExportError>) -> Option<workspace::Request> {
-    match saved {
-        Ok(file) => file.map(|file| {
-            let made = if cfg!(target_arch = "wasm32") {
-                "Downloading"
-            } else {
-                "Exported"
-            };
-            workspace::Request::Notice(format!("{made} {file}"))
-        }),
-        Err(e) => Some(workspace::Request::FileError(format!("Export failed. {e}"))),
-    }
-}
-
-/// The modal Export dialog, `extra` below its format and refinement.
-pub fn dialog<'a, M: Clone + 'a>(
-    choices: Choices,
-    choose: impl Fn(Choices) -> M,
-    extra: Option<iced::Element<'a, M>>,
-    save: M,
-    close: M,
-) -> workspace::Dialog<'a, M> {
-    use icara::caption;
-    use iced::widget::{column, row};
-    let format = |format: Format| {
-        icara::segment_button(
-            format.label(),
-            choices.format == format,
-            Some(choose(Choices { format, ..choices })),
-        )
-    };
-    let mut body = column![caption(
-        "Format",
-        row![
-            format(Format::Step),
-            format(Format::Stl),
-            format(Format::ThreeMf)
-        ]
-    )]
-    .spacing(10);
-    if choices.format != Format::Step {
-        let refinement = |label, refinement: Refinement| {
-            icara::segment_button(
-                label,
-                choices.refinement == refinement,
-                Some(choose(Choices {
-                    refinement,
-                    ..choices
-                })),
-            )
-        };
-        body = body.push(caption(
-            "Refinement",
-            row![
-                refinement("Low", Refinement::Low),
-                refinement("Medium", Refinement::Medium),
-                refinement("High", Refinement::High),
-            ],
-        ));
-    }
-    if let Some(extra) = extra {
-        body = body.push(extra);
-    }
-    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
-    workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

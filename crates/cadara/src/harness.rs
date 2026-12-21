@@ -1120,6 +1120,12 @@ impl WorkspaceHarness {
         self.workspace.panels(self.show()).dialog.is_some()
     }
 
+    /// Why Export is greyed, `None` while it takes a press.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).export_tip
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {

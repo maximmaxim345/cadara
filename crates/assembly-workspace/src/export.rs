@@ -1,15 +1,22 @@
-//! The Export dialog of an assembly: its shown instances in place.
+//! The Export dialog of an assembly: its instances in place.
 
 use crate::boundary::Message;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use workspace_kit::export::Choices;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Read;
+use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+
+/// The open Export dialog over the assembly's instances.
+pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
 
 #[derive(Debug, Clone)]
 pub enum ExportMessage {
+    /// Opens the dialog with the selected instances checked.
     Open,
-    Choose(Choices),
+    Dialog(DialogMessage<Uuid>),
     Save,
-    /// Writes to `path` without asking, with the open dialog's other choices.
+    /// Writes to the file or folder `path` without asking, with the open dialog's other choices.
     #[cfg(debug_driver)]
     SaveTo(workspace_kit::export::Format, std::path::PathBuf),
     Close,
@@ -17,49 +24,137 @@ pub enum ExportMessage {
 
 impl AssemblyWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
-        let done = match message {
+        match message {
             ExportMessage::Open => {
                 self.menu = None;
                 self.picker = None;
-                self.export = Some(Choices::default());
+                self.export = Some(ExportDialog::new(
+                    self.selected_to_export(&cx.read()),
+                    cx.export_stamp,
+                ));
                 cx.request(workspace::Request::ShowView);
-                Ok(None)
             }
-            ExportMessage::Choose(choices) => {
-                if let Some(open) = &mut self.export {
-                    *open = choices;
+            ExportMessage::Dialog(message) => {
+                if let Some(dialog) = &mut self.export {
+                    dialog.update(message);
                 }
-                Ok(None)
             }
-            ExportMessage::Save => self.export.take().map_or(Ok(None), |choices| {
-                let name = cx
-                    .view
-                    .open_document(cx.document)
-                    .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data).and_then(
-                    |product| {
-                        workspace_kit::export::save(&name, cx.export_stamp, choices, &product)
-                    },
-                )
-            }),
+            ExportMessage::Save => {
+                if let Some(dialog) = self.export.take() {
+                    self.save_export(cx, dialog, None);
+                }
+            }
             #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
-                let choices = Choices {
-                    format,
-                    ..self.export.take().unwrap_or_default()
-                };
-                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data)
-                    .and_then(|product| workspace_kit::export::write(&product, choices, &path))
-                    .map(Some)
+                let open = self.export.take();
+                let was_open = open.is_some();
+                let mut dialog =
+                    open.unwrap_or_else(|| ExportDialog::new(Vec::new(), cx.export_stamp));
+                dialog.choices.format = format;
+                self.save_export(cx, dialog, Some(path));
+                let closed = self.export.take_if(|_| !was_open);
+                if let Some(error) = closed.as_ref().and_then(ExportDialog::failed) {
+                    cx.request(workspace::Request::FileError(error.to_owned()));
+                }
             }
-            ExportMessage::Close => {
-                self.export = None;
-                Ok(None)
-            }
+            ExportMessage::Close => self.export = None,
+        }
+    }
+
+    /// The instances selected as whole parts or by a face or edge, none while Measure takes the
+    /// picks or the assembly has one instance.
+    fn selected_to_export(&self, cx: &ViewCx<'_>) -> Vec<Uuid> {
+        if self.analysis.measuring() || self.listed(cx).len() == 1 {
+            return Vec::new();
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
         };
-        if let Some(request) = workspace_kit::export::outcome(done) {
+        let faces = state
+            .view
+            .selected
+            .iter()
+            .filter(|pick| pick.name.tag == modeling_module::topo::name::NameTag::Inserted)
+            .map(|pick| pick.name.step);
+        state
+            .view
+            .selected_parts
+            .iter()
+            .copied()
+            .chain(faces)
+            .collect()
+    }
+
+    /// Writes the instances `dialog` checks to `to`, or where the user says, or downloads them
+    /// in the browser.
+    fn save_export(
+        &mut self,
+        cx: &mut Cx<'_>,
+        dialog: ExportDialog,
+        to: Option<std::path::PathBuf>,
+    ) {
+        let output = self.export_output(&cx.read(), &dialog);
+        let (dialog, request) = dialog.save(output, to);
+        self.export = dialog;
+        if let Some(request) = request {
             cx.request(request);
         }
+    }
+
+    /// The checked instances where the assembly places them, named as the Parts panel names them.
+    fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+        let (listed, placed): (Vec<_>, Vec<_>) =
+            workspace_kit::export::assembly_instances(&self.cache, cx.view, self.data)?
+                .into_iter()
+                .map(|instance| (instance.listed, (instance.location, instance.product)))
+                .unzip();
+        let mut parts = placed
+            .into_iter()
+            .zip(dialog.checks(&listed))
+            .filter_map(|(placed, checked)| checked.then_some(placed))
+            .collect::<Vec<_>>();
+        let document = Self::exported_document(cx);
+        if dialog.per_part(&listed) {
+            return Ok(Output::PerPart {
+                name: document,
+                parts: parts
+                    .into_iter()
+                    .map(|(location, product)| product.placed(&location))
+                    .collect(),
+            });
+        }
+        let name = dialog.file_name(&document, &listed);
+        let one_of_several = listed.len() > 1 && parts.len() == 1;
+        let product = match parts.pop_if(|_| one_of_several) {
+            Some((location, product)) => product.placed(&location),
+            None => workspace_kit::export::assembled(document, parts)?,
+        };
+        Ok(Output::One { name, product })
+    }
+
+    fn exported_document(cx: &ViewCx<'_>) -> String {
+        cx.view
+            .open_document(cx.document)
+            .map_or_else(|| "Untitled".into(), |d| d.name().into_owned())
+    }
+
+    /// The instances an export can write, none while the assembly has not been built yet.
+    pub(crate) fn listed(&self, cx: &ViewCx<'_>) -> Vec<Listed<Uuid>> {
+        let hidden = &Self::session(cx).hidden;
+        let instances = Self::instances(cx);
+        self.built(cx).map_or_default(|built| {
+            built
+                .model
+                .occurrences
+                .iter()
+                .filter(|o| has_body(&o.source) && instances.iter().any(|i| i.id == o.id))
+                .map(|o| Listed {
+                    id: o.id,
+                    name: workspace_kit::documents::instance_name(cx.view, &instances, o.id),
+                    hidden: hidden.contains(&o.id),
+                })
+                .collect()
+        })
     }
 
     /// Whether no placed part has a body to export, hidden ones counted.
@@ -72,34 +167,27 @@ impl AssemblyWorkspace {
 
     /// Why the assembly has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        let instances = Self::assembly(cx).instances();
-        if instances.is_empty() {
+        if Self::assembly(cx).instances().is_empty() {
             return Some("Insert a part first");
         }
-        let hidden = &Self::session(cx).hidden;
-        if instances
-            .iter()
-            .all(|instance| hidden.contains(&instance.id))
-        {
-            return Some("Show a part first");
-        }
-        let modeled = self.built(cx).is_none_or(|built| {
-            built
-                .model
-                .occurrences
-                .iter()
-                .any(|o| !hidden.contains(&o.id) && has_body(&o.source))
-        });
-        (!modeled).then_some("Model a placed part first")
+        self.nothing_to_export(cx)
+            .then_some("Model a placed part first")
     }
 
-    pub(crate) fn export_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
-        Some(workspace_kit::export::dialog(
-            self.export?,
-            |choices| Message::Export(ExportMessage::Choose(choices)),
-            None,
-            Message::Export(ExportMessage::Save),
-            Message::Export(ExportMessage::Close),
+    pub(crate) fn export_dialog<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<workspace::Dialog<'a, Message>> {
+        Some(self.export.as_ref()?.view(
+            &Self::exported_document(cx),
+            &self.listed(cx),
+            &cx.layout,
+            cx.viewport.bounds().size(),
+            |message| Message::Export(ExportMessage::Dialog(message)),
+            (
+                Message::Export(ExportMessage::Save),
+                Message::Export(ExportMessage::Close),
+            ),
         ))
     }
 }

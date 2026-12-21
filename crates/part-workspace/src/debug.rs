@@ -845,6 +845,14 @@ impl PartWorkspace {
                     path.into(),
                 ),
             }),
+            "exportreplace" => Message::Export(crate::export::ExportMessage::Save),
+            _ if head.starts_with("export") => {
+                let message = self
+                    .export
+                    .as_ref()?
+                    .debug_message(head, arg, &self.listed(cx))?;
+                Message::Export(crate::export::ExportMessage::Dialog(message))
+            }
             "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,

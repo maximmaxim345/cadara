@@ -1,0 +1,590 @@
+//! The open Export dialog: which parts it writes, into which files, and what it says of them.
+
+use super::files::{self, Replace};
+use super::{Choices, ExportError, Files, Format};
+use model_io::mesh_export::Refinement;
+use occara::step::Product;
+
+/// A part the Export dialog can write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed<Id> {
+    pub id: Id,
+    /// The name its row in the Parts panel shows.
+    pub name: String,
+    pub hidden: bool,
+}
+
+/// The choices of an open Export dialog. With one part it lists none and writes that part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportDialog<Id> {
+    pub choices: Choices,
+    /// The parts selected before it opened, which alone start checked while the model has one
+    /// of them, else the shown ones do.
+    selected: Vec<Id>,
+    /// The parts checked or unchecked by hand.
+    toggled: Vec<(Id, bool)>,
+    /// The part whose row the pointer rests on.
+    hovered: Option<Id>,
+    /// Files of the last chosen folder waiting for the user to let them go.
+    replace: Option<Replace>,
+    /// Why the last export made no file, until the next one or a changed choice.
+    failed: Option<String>,
+    /// What file names end in, the date and time of an earlier state shown in History.
+    stamp: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum DialogMessage<Id> {
+    Choose(Choices),
+    Check(Vec<Id>, bool),
+    /// The pointer entered or left the row of a part.
+    Hover(Id, bool),
+    /// Leaves the files the chosen folder has alone.
+    KeepExisting,
+}
+
+/// What an export writes.
+pub enum Output {
+    /// The file `name` holding `product`.
+    One { name: String, product: Product },
+    /// A file per part of the document `name`.
+    PerPart { name: String, parts: Vec<Product> },
+}
+
+/// Most rows of the part list a floating dialog shows before it scrolls.
+const MOST_ROWS: f32 = 10.0;
+/// Fewest rows a part list scrolls in, below which all inputs of a floating dialog scroll.
+const FEWEST_ROWS: f32 = 3.0;
+/// Files a line names before it counts the rest.
+const NAMED_FILES: usize = 3;
+
+impl<Id: Clone + PartialEq> ExportDialog<Id> {
+    /// The dialog opened with the parts `selected` selected. File names end in `stamp`, the date
+    /// and time of an earlier state shown in History.
+    #[must_use]
+    pub fn new(selected: Vec<Id>, stamp: Option<&str>) -> Self {
+        Self {
+            stamp: stamp.map(str::to_owned),
+            choices: Choices::default(),
+            selected,
+            toggled: Vec::new(),
+            hovered: None,
+            replace: None,
+            failed: None,
+        }
+    }
+
+    pub fn update(&mut self, message: DialogMessage<Id>) {
+        if !matches!(message, DialogMessage::Hover(..)) {
+            self.failed = None;
+        }
+        match message {
+            DialogMessage::Choose(choices) => {
+                self.choices = choices;
+                self.replace = None;
+            }
+            DialogMessage::Check(ids, checked) => {
+                self.toggled.retain(|(id, _)| !ids.contains(id));
+                self.toggled.extend(ids.into_iter().map(|id| (id, checked)));
+                self.replace = None;
+            }
+            DialogMessage::Hover(id, true) => self.hovered = Some(id),
+            DialogMessage::Hover(id, false) => {
+                self.hovered.take_if(|hovered| *hovered == id);
+            }
+            DialogMessage::KeepExisting => self.replace = None,
+        }
+    }
+
+    /// Why the last export made no file.
+    #[must_use]
+    pub fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
+    /// The part whose row the pointer rests on.
+    #[must_use]
+    pub const fn hovered(&self) -> Option<&Id> {
+        self.hovered.as_ref()
+    }
+
+    /// For each of `parts`, whether the export writes it.
+    #[must_use]
+    pub fn checks(&self, parts: &[Listed<Id>]) -> Vec<bool> {
+        if parts.len() == 1 {
+            return vec![true];
+        }
+        let selected = parts.iter().any(|part| self.selected.contains(&part.id));
+        parts
+            .iter()
+            .map(|part| {
+                self.toggled
+                    .iter()
+                    .find(|(id, _)| *id == part.id)
+                    .map_or_else(
+                        || {
+                            if selected {
+                                self.selected.contains(&part.id)
+                            } else {
+                                !part.hidden
+                            }
+                        },
+                        |(_, checked)| *checked,
+                    )
+            })
+            .collect()
+    }
+
+    /// The file name an export of `parts` into one file starts from: the part's when it writes
+    /// one of several or the one selected, else the name of the `document`.
+    #[must_use]
+    pub fn file_name(&self, document: &str, parts: &[Listed<Id>]) -> String {
+        let checks = self.checks(parts);
+        let mut checked = parts.iter().zip(checks).filter(|(_, checked)| *checked);
+        match (checked.next(), checked.next()) {
+            (Some((part, _)), None) if parts.len() > 1 || self.selected.contains(&part.id) => {
+                part.name.clone()
+            }
+            _ => document.to_owned(),
+        }
+    }
+
+    /// Whether an export of `parts` writes a file for each.
+    #[must_use]
+    pub fn per_part(&self, parts: &[Listed<Id>]) -> bool {
+        self.choices.files == Files::PerPart
+            && self
+                .checks(parts)
+                .into_iter()
+                .filter(|checked| *checked)
+                .count()
+                > 1
+    }
+
+    /// Esc: answers the question about files a folder already has like `Back`, else closes the
+    /// dialog. Returns whether `open` held one.
+    pub fn escape(open: &mut Option<Self>) -> bool {
+        let Some(dialog) = open else {
+            return false;
+        };
+        if dialog.replace.take().is_none() {
+            *open = None;
+        }
+        true
+    }
+
+    /// Writes `output`, asking where to unless `to` says, or downloads it in the browser. Gives
+    /// back the dialog unless it made a file, saying why it made none, and the notice to show.
+    pub fn save(
+        mut self,
+        output: Result<Output, ExportError>,
+        to: Option<std::path::PathBuf>,
+    ) -> (Option<Self>, Option<workspace::Request>) {
+        let replace = self.replace.take();
+        self.failed = None;
+        let stamp = self.stamp.as_deref();
+        let written = output
+            .and_then(|output| write_output(output, stamp, self.choices, to, replace.as_ref()));
+        match written {
+            Ok(Saved::Cancelled) => (Some(self), None),
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Saved::Exists(replace)) => {
+                self.replace = Some(replace);
+                (Some(self), None)
+            }
+            Ok(Saved::Made(made)) => {
+                let verb = if cfg!(target_arch = "wasm32") {
+                    "Downloading"
+                } else {
+                    "Exported"
+                };
+                (
+                    None,
+                    Some(workspace::Request::Notice(format!("{verb} {made}"))),
+                )
+            }
+            Err(e) => {
+                self.failed = Some(format!("Export failed. {e}"));
+                (Some(self), None)
+            }
+        }
+    }
+
+    /// The modal dialog over `parts` of the `document`, laid out as `layout` says in a window of
+    /// the size `window`.
+    pub fn view<'a, M: Clone + 'a>(
+        &self,
+        document: &str,
+        parts: &[Listed<Id>],
+        layout: &workspace::Layout,
+        window: iced::Size,
+        send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
+        (save, close): (M, M),
+    ) -> workspace::Dialog<'a, M>
+    where
+        Id: 'a,
+    {
+        let choose = |choices| send(DialogMessage::Choose(choices));
+        let mut body = format_rows(self.choices, choose);
+        let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
+        let hint = |line: String| {
+            let line = iced::widget::text(line)
+                .size(icara::theme::TEXT_SMALL)
+                .color_maybe(ink);
+            iced::widget::container(line).padding(iced::Padding::ZERO.top(8))
+        };
+        if parts.len() < 2 {
+            let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+            return workspace::Dialog::unmeasured(
+                icara::Dialog::new("Export", body)
+                    .hint(self.failed.clone().map(hint))
+                    .footer(footer),
+            )
+            .modal();
+        }
+        let floating = match layout.dialog {
+            workspace::DialogPlace::Float { at, .. } => Some(window.height - at.y),
+            _ => None,
+        };
+        let list_height = floating.and_then(|room| self.list_height(room, parts.len()));
+        let files = |label, files| {
+            icara::segment_button(
+                label,
+                self.choices.files == files,
+                Some(choose(Choices {
+                    files,
+                    ..self.choices
+                })),
+            )
+        };
+        body = body
+            .push(icara::caption(
+                "Save as",
+                iced::widget::row![
+                    files("One file", Files::One),
+                    files("One file per part", Files::PerPart),
+                ],
+            ))
+            .push(self.part_list(parts, send, list_height));
+        let hint = hint(self.summary(document, parts));
+        let writes = self.checks(parts).contains(&true);
+        let footer = if self.replace.is_some() {
+            icara::dialog_footer(
+                ("Back", Some(send(DialogMessage::KeepExisting))),
+                ("Replace", Some(save)),
+            )
+        } else {
+            icara::dialog_footer(("Cancel", Some(close)), ("Export", writes.then_some(save)))
+        };
+        let content = if floating.is_some() {
+            let inputs: iced::Element<'a, M> = if list_height.is_some() {
+                body.into()
+            } else {
+                iced::widget::scrollable(body).spacing(4).into()
+            };
+            // The inputs give up height first, so the hint stays in view.
+            let body = icara::share_column(vec![inputs, hint.into()], 0, 0.0, 0.0, 0.0);
+            icara::Dialog::new("Export", body)
+        } else {
+            icara::Dialog::new("Export", body).hint(Some(hint))
+        };
+        workspace::Dialog::unmeasured(content.footer(footer)).modal()
+    }
+
+    /// The caption over the list with how many of `parts` are checked, and a row for each, which
+    /// scroll past `height`.
+    fn part_list<'a, M: Clone + 'a>(
+        &self,
+        parts: &[Listed<Id>],
+        send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
+        height: Option<f32>,
+    ) -> iced::Element<'a, M>
+    where
+        Id: 'a,
+    {
+        use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
+        let checks = self.checks(parts);
+        let count = checks.iter().filter(|checked| **checked).count();
+        let all = |label, checked, on: bool| {
+            let ids = parts.iter().map(|part| part.id.clone()).collect();
+            icara::link_button(label, on.then(|| send(DialogMessage::Check(ids, checked))))
+        };
+        let head = row![
+            text(format!("Parts, {count} of {}", parts.len())).size(icara::theme::TEXT_SMALL),
+            space().width(iced::Length::Fill),
+            all("All", true, count < parts.len()),
+            all("None", false, count > 0),
+        ]
+        .align_y(iced::Alignment::Center);
+        let rows = column(parts.iter().zip(checks).map(|(part, checked)| {
+            let row = icara::check_row(
+                part.name.clone(),
+                checked,
+                part.hidden.then_some("hidden"),
+                send(DialogMessage::Check(vec![part.id.clone()], !checked)),
+            );
+            mouse_area(row)
+                .on_enter(send(DialogMessage::Hover(part.id.clone(), true)))
+                .on_exit(send(DialogMessage::Hover(part.id.clone(), false)))
+                .into()
+        }));
+        let rows: iced::Element<'a, M> = match height {
+            Some(height) => container(scrollable(rows).spacing(4))
+                .max_height(height)
+                .into(),
+            None => rows.into(),
+        };
+        column![head, rows].spacing(2).into()
+    }
+
+    /// Most height of the list of `parts` parts in a floating dialog with `room` from its top to
+    /// the bottom of the window, in whole rows. `None` when too few rows fit.
+    fn list_height(&self, room: f32, parts: usize) -> Option<f32> {
+        let row = icara::density::height(icara::CHECK_ROW_HEIGHT);
+        let controls: f32 = if self.choices.format == Format::Step {
+            2.0
+        } else {
+            3.0
+        };
+        let controls = controls * (icara::density::height(25.0) + 28.0);
+        let caption = icara::density::height(24.0) + 2.0;
+        let hint = if self.replace.is_some() || self.failed.is_some() {
+            42.0
+        } else {
+            25.0
+        };
+        // The title, the footer and the margins.
+        let frame = icara::density::height(32.0) + 71.0;
+        let rows = ((room - controls - caption - hint - frame) / row).floor();
+        let needed = f32::from(u16::try_from(parts).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
+        (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
+    }
+
+    /// What Export writes, what it needs first or why it just failed.
+    fn summary(&self, document: &str, parts: &[Listed<Id>]) -> String {
+        if let Some(failed) = &self.failed {
+            return failed.clone();
+        }
+        if let Some(replace) = &self.replace {
+            let them = if replace.existing.len() == 1 {
+                "it"
+            } else {
+                "them"
+            };
+            return format!(
+                "The folder {} already has {}. Replace {them}?",
+                folder_name(&replace.folder),
+                some_files(&replace.existing)
+            );
+        }
+        let checks = self.checks(parts);
+        let count = checks.iter().filter(|checked| **checked).count();
+        let verb = if cfg!(target_arch = "wasm32") {
+            "Downloads"
+        } else {
+            "Writes"
+        };
+        let format = self.choices.format;
+        let stamp = self.stamp.as_deref();
+        if count == 0 {
+            return "Check at least one part to export.".into();
+        }
+        if self.per_part(parts) {
+            if cfg!(target_arch = "wasm32") {
+                let zip = files::stamped(document, stamp);
+                return format!("{verb} {zip}.zip with {count} {} files.", format.label());
+            }
+            let checked = parts.iter().zip(checks).filter(|(_, checked)| *checked);
+            let stems = files::stems(checked.map(|(part, _)| part.name.as_str()), stamp);
+            let first = stems.first().map_or("", String::as_str);
+            return format!(
+                "{verb} {count} files into a folder, such as {first}.{}.",
+                format.extension()
+            );
+        }
+        let file = format!(
+            "{}.{}",
+            files::stamped(&self.file_name(document, parts), stamp),
+            format.extension()
+        );
+        match (count, format) {
+            (1, _) => format!("{verb} {file}."),
+            (_, Format::Stl) => format!("{verb} {file}, its {count} parts in one mesh."),
+            _ => format!("{verb} {file} with {count} separate parts."),
+        }
+    }
+
+    /// The message of `msg exportpart:<n>` and the other debug commands of the open dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn debug_message(
+        &self,
+        head: &str,
+        arg: &str,
+        parts: &[Listed<Id>],
+    ) -> Option<DialogMessage<Id>> {
+        let choices = self.choices;
+        let all = || parts.iter().map(|part| part.id.clone()).collect();
+        Some(match (head, arg) {
+            ("exportformat", format) => DialogMessage::Choose(Choices {
+                format: Format::from_extension(format)?,
+                ..choices
+            }),
+            ("exportfiles", "one") => DialogMessage::Choose(Choices {
+                files: Files::One,
+                ..choices
+            }),
+            ("exportfiles", "each") => DialogMessage::Choose(Choices {
+                files: Files::PerPart,
+                ..choices
+            }),
+            ("exportparts", "all") => DialogMessage::Check(all(), true),
+            ("exportparts", "none") => DialogMessage::Check(all(), false),
+            ("exportpart", n) => {
+                let n: usize = n.parse().ok()?;
+                let checked = *self.checks(parts).get(n)?;
+                DialogMessage::Check(vec![parts[n].id.clone()], !checked)
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// How writing an export ended.
+enum Saved {
+    /// The user closed the file or folder picker.
+    Cancelled,
+    /// What was made, after "Exported" or "Downloading".
+    Made(String),
+    #[cfg(not(target_arch = "wasm32"))]
+    Exists(Replace),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_output(
+    output: Output,
+    stamp: Option<&str>,
+    choices: Choices,
+    to: Option<std::path::PathBuf>,
+    replace: Option<&Replace>,
+) -> Result<Saved, ExportError> {
+    use super::files::Written;
+    match output {
+        Output::One { name, product } => {
+            let file = match to {
+                Some(path) => Some(super::write(&product, choices, &path)?),
+                None => super::save(&files::stamped(&name, stamp), choices, &product)?,
+            };
+            Ok(file.map_or(Saved::Cancelled, Saved::Made))
+        }
+        Output::PerPart { parts, .. } => {
+            let agreed = replace.map_or(&[][..], |r| &r.existing);
+            let folder = to
+                .or_else(|| replace.map(|r| r.folder.clone()))
+                .or_else(|| rfd::FileDialog::new().pick_folder());
+            let Some(folder) = folder else {
+                return Ok(Saved::Cancelled);
+            };
+            Ok(
+                match files::write_each(parts, stamp, choices, &folder, agreed)? {
+                    Written::Exists(replace) => Saved::Exists(replace),
+                    Written::Files(files) => Saved::Made(format!(
+                        "{} to {}",
+                        some_files(&files),
+                        folder_name(&folder)
+                    )),
+                },
+            )
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn write_output(
+    output: Output,
+    stamp: Option<&str>,
+    choices: Choices,
+    _to: Option<std::path::PathBuf>,
+    _replace: Option<&Replace>,
+) -> Result<Saved, ExportError> {
+    match output {
+        Output::One { name, product } => {
+            Ok(
+                super::save(&files::stamped(&name, stamp), choices, &product)?
+                    .map_or(Saved::Cancelled, Saved::Made),
+            )
+        }
+        // One download, since a browser asks before it lets a page start several.
+        Output::PerPart { name, parts } => {
+            let count = parts.len();
+            let file = format!("{}.zip", files::stamped(&name, stamp));
+            crate::ui::download::offer(&file, &files::archive(parts, stamp, choices)?)?;
+            Ok(Saved::Made(format!(
+                "{file} with {count} {} files",
+                choices.format.label()
+            )))
+        }
+    }
+}
+
+/// `a`, `a, b and c`, or `a, b and 12 more files`.
+fn some_files(names: &[String]) -> String {
+    if names.len() <= NAMED_FILES {
+        return crate::documents::and_list(names);
+    }
+    let (first, rest) = names.split_at(NAMED_FILES - 1);
+    format!("{} and {} more files", first.join(", "), rest.len())
+}
+
+fn folder_name(folder: &std::path::Path) -> String {
+    folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The format and, for a mesh, the refinement.
+fn format_rows<'a, M: Clone + 'a>(
+    choices: Choices,
+    choose: impl Fn(Choices) -> M,
+) -> iced::widget::Column<'a, M> {
+    use icara::caption;
+    use iced::widget::{column, row};
+    let format = |format: Format| {
+        icara::segment_button(
+            format.label(),
+            choices.format == format,
+            Some(choose(Choices { format, ..choices })),
+        )
+    };
+    let mut body = column![caption(
+        "Format",
+        row![
+            format(Format::Step),
+            format(Format::Stl),
+            format(Format::ThreeMf)
+        ]
+    )]
+    .spacing(10);
+    if choices.format != Format::Step {
+        let refinement = |label, refinement: Refinement| {
+            icara::segment_button(
+                label,
+                choices.refinement == refinement,
+                Some(choose(Choices {
+                    refinement,
+                    ..choices
+                })),
+            )
+        };
+        body = body.push(caption(
+            "Refinement",
+            row![
+                refinement("Low", Refinement::Low),
+                refinement("Medium", Refinement::Medium),
+                refinement("High", Refinement::High),
+            ],
+        ));
+    }
+    body
+}
