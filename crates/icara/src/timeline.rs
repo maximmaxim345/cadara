@@ -1,7 +1,7 @@
 //! The design timeline: a vertical history rail beside a list of rows.
 
 use crate::pointer::{Kind, Phase, Pointer, Press};
-use crate::theme::{ACCENT, DANGER, OUTLINE};
+use crate::theme::{ACCENT, DANGER, OUTLINE, PANEL};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -159,9 +159,6 @@ impl<'a, Message> Timeline<'a, Message> {
         };
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
             let gap = self.gap_at(layout, position.y);
-            if let Some((_, moving)) = &mut state.moving {
-                *moving = gap;
-            }
             if state.dragging.is_some_and(|dragging| dragging != gap) {
                 state.dragging = Some(gap);
                 if let Some(on_drag) = &self.on_cursor_drag {
@@ -186,6 +183,35 @@ impl<'a, Message> Timeline<'a, Message> {
             index += 1;
         }
         None
+    }
+
+    /// The gap `moving` would drop into, with the list scrolled by `translation`.
+    fn drop_gap(&self, layout: Layout<'_>, moving: Moving, translation: Vector) -> usize {
+        self.gap_at(layout, moving.y - translation.y)
+    }
+
+    /// The row `from` held by its middle at the height `y` in the window.
+    fn held_by_middle(&self, layout: Layout<'_>, from: usize, y: f32) -> Moving {
+        let row = self.row_bounds(layout, from);
+        let grab = row.map_or(0.0, |row| row.height / 2.0);
+        Moving { from, y, grab }
+    }
+
+    /// Bounds of the row `index`, counted like gaps.
+    fn row_bounds(&self, layout: Layout<'_>, index: usize) -> Option<Rectangle> {
+        self.row_child(index)
+            .and_then(|child| layout.children().nth(child))
+            .map(|row| row.bounds())
+    }
+
+    /// Index among the children of the row `index`, counted like gaps.
+    fn row_child(&self, index: usize) -> Option<usize> {
+        self.marks
+            .iter()
+            .enumerate()
+            .filter(|(_, mark)| **mark != RailMark::Cursor)
+            .nth(index)
+            .map(|(child, _)| child)
     }
 
     /// Height of the insertion line of `gap`, between the rows around it.
@@ -231,24 +257,30 @@ impl<'a, Message> Timeline<'a, Message> {
                 let Some(position) = cursor.land().position() else {
                     return false;
                 };
-                let from = match (state.moving, state.pressed) {
-                    (Some((from, _)), _) => from,
+                let (from, grab) = match (state.moving, state.pressed) {
+                    (Some(moving), _) => (moving.from, moving.grab),
                     (None, Some((row, start))) if (position.y - start.y).abs() > DRAG_START => {
                         state.pressed = None;
-                        row
+                        let top = self.row_bounds(layout, row).map_or(start.y, |r| r.y);
+                        (row, start.y - top)
                     }
                     _ => return false,
                 };
-                state.moving = Some((from, self.gap_at(layout, position.y)));
+                state.moving = Some(Moving {
+                    from,
+                    y: position.y + state.translation.y,
+                    grab,
+                });
                 shell.request_redraw();
                 true
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 state.pressed = None;
-                let Some((from, gap)) = state.moving.take() else {
+                let Some(moving) = state.moving.take() else {
                     return false;
                 };
-                shell.publish(on_drop(from, gap));
+                let gap = self.drop_gap(layout, moving, state.translation);
+                shell.publish(on_drop(moving.from, gap));
                 shell.capture_event();
                 true
             }
@@ -337,9 +369,9 @@ impl<'a, Message> Timeline<'a, Message> {
                 }
                 let target = drag.target;
                 if let Some(position) = cursor.land().position() {
-                    let gap = self.gap_at(layout, position.y);
                     match target {
                         TouchTarget::Cursor => {
+                            let gap = self.gap_at(layout, position.y);
                             if state.dragging != Some(gap) {
                                 state.dragging = Some(gap);
                                 if let Some(on_drag) = &self.on_cursor_drag {
@@ -347,7 +379,10 @@ impl<'a, Message> Timeline<'a, Message> {
                                 }
                             }
                         }
-                        TouchTarget::Row(from) => state.moving = Some((from, gap)),
+                        TouchTarget::Row(from) => {
+                            let y = position.y + state.translation.y;
+                            state.moving = Some(self.held_by_middle(layout, from, y));
+                        }
                     }
                 }
                 shell.request_redraw();
@@ -368,10 +403,9 @@ impl<'a, Message> Timeline<'a, Message> {
                     shell.publish(message.clone());
                 }
                 let moved = state.moving.take();
-                if let (true, Some((from, gap)), Some((_, on_drop))) =
-                    (lifted, moved, &self.on_reorder)
-                {
-                    shell.publish(on_drop(from, gap));
+                if let (true, Some(moved), Some((_, on_drop))) = (lifted, moved, &self.on_reorder) {
+                    let gap = self.drop_gap(layout, moved, state.translation);
+                    shell.publish(on_drop(moved.from, gap));
                 }
                 if drag.moving {
                     shell.capture_event();
@@ -454,14 +488,27 @@ struct State {
     dragging: Option<usize>,
     /// Row pressed and where, until it moves far enough to drag.
     pressed: Option<(usize, Point)>,
-    /// Row being moved and the gap it would drop into.
-    moving: Option<(usize, usize)>,
+    /// Row being moved.
+    moving: Option<Moving>,
+    /// The state the moved row draws with at the pointer, apart from its own so both keep
+    /// their text and icons.
+    ghost: Option<Tree>,
     /// Row count of the last view, whose change cancels every drag.
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
     /// The scroll translation from layout to window coordinates, which only `overlay` receives.
     translation: Vector,
+}
+
+/// A row being moved, counted like gaps, and where the pointer holds it.
+#[derive(Debug, Clone, Copy)]
+struct Moving {
+    from: usize,
+    /// Height of the pointer in the window, which a scroll of the list leaves alone.
+    y: f32,
+    /// Height of the pointer above the top of the row when it was picked up.
+    grab: f32,
 }
 
 /// A finger press on the cursor or a row, moving it once held.
@@ -598,16 +645,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             &Path::line(dot_center, Point::new(RAIL_X, rail_end)),
             stroke(),
         );
-        if let (Some((from, gap)), Some((allowed, _))) =
-            (tree.state.downcast_ref::<State>().moving, &self.on_reorder)
-        {
-            let y = self.gap_y(layout, gap) - bounds.y;
-            let color = if allowed(from, gap) { ACCENT } else { DANGER };
-            frame.stroke(
-                &Path::line(Point::new(GUTTER, y), Point::new(bounds.width, y)),
-                Stroke::default().with_width(2.0).with_color(color),
-            );
-        }
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
             renderer.draw_geometry(frame.into_geometry());
         });
@@ -753,7 +790,39 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        tree.state.downcast_mut::<State>().translation = translation;
+        let state = tree.state.downcast_mut::<State>();
+        state.translation = translation;
+        let moving = state.moving.zip(self.on_reorder.as_ref());
+        if let Some((moving, (allowed, _))) = moving {
+            let child = self.row_child(moving.from)?;
+            let row = layout.children().nth(child)?.bounds();
+            let gap = self.drop_gap(layout, moving, translation);
+            let y = self.gap_y(layout, gap) + translation.y;
+            let line = (viewport.y..=viewport.y + viewport.height)
+                .contains(&y)
+                .then(|| Rectangle {
+                    x: row.x + translation.x,
+                    y: y - LINE / 2.0,
+                    width: row.width,
+                    height: LINE,
+                });
+            let color = if allowed(moving.from, gap) {
+                ACCENT
+            } else {
+                DANGER
+            };
+            let element = &mut self.children[child];
+            let ghost = &mut tree.state.downcast_mut::<State>().ghost;
+            let ghost = ghost.get_or_insert_with(Tree::empty);
+            ghost.diff(&*element);
+            return Some(overlay::Element::new(Box::new(Ghost {
+                row: element,
+                tree: ghost,
+                at: Point::new(row.x + translation.x, moving.y - moving.grab),
+                width: row.width,
+                line: line.map(|line| (line, color)),
+            })));
+        }
         overlay::from_children(
             &mut self.children,
             tree,
@@ -768,5 +837,80 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
 impl<'a, Message: Clone + 'a> From<Timeline<'a, Message>> for Element<'a, Message> {
     fn from(timeline: Timeline<'a, Message>) -> Self {
         Self::new(timeline)
+    }
+}
+
+/// The row being moved, drawn faded where the pointer holds it, under the line of the gap it
+/// would drop into.
+struct Ghost<'a, 'b, Message> {
+    row: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+    at: Point,
+    width: f32,
+    line: Option<(Rectangle, iced::Color)>,
+}
+
+/// Opacity of the row being moved.
+const GHOST_OPACITY: f32 = 0.7;
+/// Width of the insertion line.
+const LINE: f32 = 2.0;
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Ghost<'_, '_, Message> {
+    fn layout(&mut self, renderer: &iced::Renderer, _bounds: Size) -> layout::Node {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(self.width, f32::INFINITY));
+        let row = self
+            .row
+            .as_widget_mut()
+            .layout(self.tree, renderer, &limits);
+        layout::Node::with_children(row.size(), vec![row]).move_to(self.at)
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+    ) {
+        use iced::advanced::Renderer as _;
+
+        let bounds = layout.bounds();
+        let card = |renderer: &mut iced::Renderer, alpha: f32| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: iced::Border::default().rounded(crate::theme::RADIUS_MD),
+                    ..renderer::Quad::default()
+                },
+                iced::Color { a: alpha, ..PANEL },
+            );
+        };
+        card(renderer, 1.0);
+        if let Some(row) = layout.children().next() {
+            self.row.as_widget().draw(
+                self.tree,
+                renderer,
+                theme,
+                style,
+                row,
+                mouse::Cursor::Unavailable,
+                &bounds,
+            );
+        }
+        // Text draws over the quads of its layer, so what lies over the row takes the next one.
+        let above = self.line.map_or(bounds, |(line, _)| bounds.union(&line));
+        renderer.with_layer(above, |renderer| {
+            card(renderer, 1.0 - GHOST_OPACITY);
+            if let Some((line, color)) = self.line {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: line,
+                        ..renderer::Quad::default()
+                    },
+                    color,
+                );
+            }
+        });
     }
 }
