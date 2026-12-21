@@ -1,0 +1,15 @@
+Bar (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:10  other  ● Create
+     3  +  0:00:15  other  ● Create
+     5  +  0:00:17  other  ● Set material
+     6  +  0:00:25  other  ● Create
+     7  +  0:00:30  other  ● Create
+     8  +  0:00:45  other  ● Create
+     9  +  0:00:50  other  ● Create
+    12  +  0:01:01  other  ● Set material
+    14  +  0:01:03  other  ● Set material
+    15  +  0:01:06  other  ● Delete material
+    16  +  0:01:20  other  ● Create
+    17  +  0:01:25  other  ● Create
+    19  +  0:02:07  other  ● Rename to Bar

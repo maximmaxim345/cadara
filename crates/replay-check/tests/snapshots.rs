@@ -140,6 +140,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    body_materials: "body-materials",
     coil: "coil",
     drybox: "Drybox",
     drybox_1: "Drybox-1",

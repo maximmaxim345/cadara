@@ -406,7 +406,7 @@ baselines!(
 );
 
 /// Baselines written in format version 2, which hold entries the reader of old logs refuses.
-const VERSION_2: &[&str] = &["materials"];
+const VERSION_2: &[&str] = &["body-materials", "materials"];
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

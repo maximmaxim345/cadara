@@ -259,3 +259,50 @@ fn a_project_saved_before_opens_with_no_material_on_any_body() {
         assert!(json.get("body_materials").is_none());
     }
 }
+
+#[test]
+fn a_saved_project_resolves_own_inherited_and_cleared_materials_as_saved() {
+    use modeling_module::persistent_data::BodyMaterial;
+    let reg = modules::registry();
+    let project = Project::from_bytes(&baseline("body-materials"), &reg).expect("it opens");
+    let view = project.create_view(&reg).expect("it replays");
+    let part = view
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .expect("the baseline holds a Part");
+    let library = library(&view, library_id(&project)).expect("the library was created");
+    let resin = library
+        .materials()
+        .iter()
+        .find(|m| m.name == "Shop resin")
+        .map(|m| m.id)
+        .expect("the project added Shop resin");
+    let built = part.persistent.build();
+    let resolved: Vec<_> = built
+        .bodies
+        .iter()
+        .map(|b| {
+            (
+                b.default_name(),
+                part.persistent.body_material(&built, &b.id),
+            )
+        })
+        .collect();
+    let part_1 = built.bodies[0].id.clone();
+    assert_eq!(
+        resolved,
+        [
+            ("Part 1".to_string(), BodyMaterial::Own(Some(pla()))),
+            ("Part 2".to_string(), BodyMaterial::Own(None)),
+            ("Part 3".to_string(), BodyMaterial::Own(Some(resin))),
+            (
+                "Part 4".to_string(),
+                BodyMaterial::Inherited {
+                    from: part_1,
+                    material: Some(pla()),
+                },
+            ),
+        ]
+    );
+    assert!(library.get(steel()).is_some_and(|m| m.deleted));
+}
