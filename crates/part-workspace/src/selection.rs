@@ -313,7 +313,7 @@ impl PickField {
             Self::Axis => "Pick a line, edge or face",
             Self::Centers => "Pick a face or sketch points",
             Self::References => "Pick straight edges",
-            Self::MoveBody => "Pick a face of the body to move",
+            Self::MoveBody => "Pick a face",
             Self::Target => "Pick a face or body row",
         }
     }
