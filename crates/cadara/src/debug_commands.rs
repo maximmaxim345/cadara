@@ -1007,9 +1007,8 @@ impl App {
             "owndoc" if arg.is_empty() => Message::Title(TitleMessage::MoveToOwnDocument),
             "owndoc" => explorer(ExplorerMessage::OwnDocument(self.debug_inline_part(arg)?)),
             "docparts" => explorer(ExplorerMessage::ToggleParts(self.debug_document(arg)?)),
-            "deldoc" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Document(
-                self.debug_document(arg)?,
-            ))),
+            "deldoc" => explorer(ExplorerMessage::AskDelete(self.debug_document_item(arg)?)),
+            "seldoc" => explorer(ExplorerMessage::Select(self.debug_document_item(arg)?)),
             "delinline" => explorer(ExplorerMessage::AskDelete(crate::explorer::Item::Part(
                 self.debug_inline_part(arg)?,
             ))),
@@ -1025,9 +1024,7 @@ impl App {
             "confirmdelproject" => Message::Home(HomeMessage::DeleteProject),
             "showassembly" => Message::Title(TitleMessage::ShowAssembly),
             "backtohost" => Message::BackToHost,
-            "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
-                self.debug_document(arg)?,
-            ))),
+            "opendoc" => explorer(ExplorerMessage::Activate(self.debug_document_item(arg)?)),
             "tab" => Message::Tab(TabMessage::Jump(arg.parse().ok()?)),
             "closetab" => Message::Tab(TabMessage::Close(
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
@@ -1141,6 +1138,10 @@ impl App {
             .collect();
         docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
         Some(docs.get(n.parse::<usize>().ok()?)?.1)
+    }
+
+    fn debug_document_item(&self, n: &str) -> Option<crate::explorer::Item> {
+        self.debug_document(n).map(crate::explorer::Item::Document)
     }
 
     /// The `n`-th inline part of the shown project, by assembly name and then part name.
