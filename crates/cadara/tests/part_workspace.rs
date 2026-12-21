@@ -1347,7 +1347,9 @@ fn a_move_without_a_body_among_several_waits_for_one() {
 
 #[test]
 fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
-    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    use modeling_workspace::viewport::overlays::{
+        EdgeLook, Highlights, OverlayContent, OverlayInput,
+    };
     let mut part = WorkspaceHarness::part();
     extruded_rectangle(&mut part);
     part.msg("fit");
@@ -1378,7 +1380,13 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
         sketch: std::sync::Arc::default(),
         images: Default::default(),
     };
-    let drawn: Vec<_> = Highlights::of(&content)
+    let input = OverlayInput {
+        view: &content.state.view.camera.view(),
+        clip: &scene::Clip::default(),
+        materials: &[],
+        content: &content,
+    };
+    let drawn: Vec<_> = Highlights::of(&input)
         .edges
         .into_iter()
         .filter(|(_, look)| *look == EdgeLook::Selected)

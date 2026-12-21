@@ -153,6 +153,8 @@ pub(super) struct OverlayLayer {
     /// Faces to tint, as ranges of the mesh's indices.
     hovered_faces: Vec<Range<u32>>,
     selected_faces: Vec<Range<u32>>,
+    pale_hovered_faces: Vec<Range<u32>>,
+    pale_selected_faces: Vec<Range<u32>>,
     /// Faces of the previewed step, and whether the step subtracts.
     previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
@@ -346,6 +348,8 @@ impl OverlayLayer {
             faces: None,
             hovered_faces: Vec::new(),
             selected_faces: Vec::new(),
+            pale_hovered_faces: Vec::new(),
+            pale_selected_faces: Vec::new(),
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
@@ -589,7 +593,7 @@ impl OverlayLayer {
         );
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
-        let highlights = Highlights::of(content);
+        let highlights = Highlights::of(&input);
         let edges = &highlights.edge_mesh(content).edges;
         self.edge_highlights = StrokeBuffer::build(
             device,
@@ -607,6 +611,8 @@ impl OverlayLayer {
         );
         self.hovered_faces = highlights.hovered_faces;
         self.selected_faces = highlights.selected_faces;
+        self.pale_hovered_faces = highlights.pale_hovered_faces;
+        self.pale_selected_faces = highlights.pale_selected_faces;
         self.previewed_faces = highlights.previewed_faces;
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
@@ -618,6 +624,14 @@ impl OverlayLayer {
         if let Some(faces) = &self.faces {
             faces.draw(render_pass, spans);
         }
+    }
+
+    /// Tints the hovered faces, with the highlight pipeline and the camera set.
+    fn draw_hovered_faces(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.hovered_faces);
+        render_pass.set_bind_group(1, &self.colors.pale_hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.pale_hovered_faces);
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
@@ -648,9 +662,10 @@ impl OverlayLayer {
             self.draw_faces(render_pass, &self.previewed_faces);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
+            render_pass.set_bind_group(1, &self.colors.pale_selected.bind_group, &[]);
+            self.draw_faces(render_pass, &self.pale_selected_faces);
             if sketch.overlay.is_none() {
-                render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                self.draw_faces(render_pass, &self.hovered_faces);
+                self.draw_hovered_faces(render_pass);
             }
             draw_grid(render_pass);
 
@@ -911,8 +926,7 @@ impl OverlayLayer {
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
             self.draw_faces(render_pass, &self.dimmed_faces);
             // What the Project tool would project shows over the dimmed model.
-            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            self.draw_faces(render_pass, &self.hovered_faces);
+            self.draw_hovered_faces(render_pass);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,

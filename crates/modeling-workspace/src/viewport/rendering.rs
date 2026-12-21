@@ -191,13 +191,13 @@ impl RenderPipeline {
 
     fn new(
         device: &wgpu::Device,
-        _queue: &wgpu::Queue,
+        queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         target_size: iced::Size<u32>,
     ) -> Self {
         let (depth_texture, depth_texture_view) = create_depth_texture(device, target_size);
         Self {
-            rasterizer: Rasterizer::new(device, format),
+            rasterizer: Rasterizer::new(device, queue, format),
             tracer: None,
             pending: tracer::Pending::default(),
             can_trace: tracer::supported(device),

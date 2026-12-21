@@ -19,6 +19,8 @@ struct SectionUniform {
     viewport: vec4<f32>,
     // Toward the light faces are shaded by, in the scene's coordinates.
     light: vec4<f32>,
+    // Up from the floor of the frame the light is set in, in the scene's coordinates.
+    up: vec4<f32>,
 }
 
 @group(0) @binding(1)
