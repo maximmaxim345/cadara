@@ -147,9 +147,12 @@ impl Peer {
         self.clock
     }
 
-    /// Unrelated work that raised the clock.
+    /// Unrelated work of this peer, user state written until its next entry has the clock
+    /// `clock`, which other peers receive like any entry.
     pub fn tick_to(&mut self, clock: u64) {
-        self.clock = self.clock.max(clock);
+        while self.clock < clock {
+            self.user_ops(Vec::new());
+        }
     }
 
     /// Opens `branch`, which this peer shows, and parks the session of the branch it leaves. The

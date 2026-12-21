@@ -3,7 +3,7 @@
 //! example 35).
 
 use crate::prototype::entry::Key;
-use crate::prototype::{sync_all, Entry, Op, Payload, Peer, Value, MAIN};
+use crate::prototype::{send, sync_all, Entry, Op, Payload, Peer, Value, MAIN};
 use crate::support::{three_peers, Rng, DEPTH, E1, PART};
 use std::collections::BTreeSet;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -154,7 +154,8 @@ fn hostile_entries_never_panic_and_end_the_same_in_every_order() {
         let (mut a, mut b, mut c) = three_peers();
         a.fork("detail");
         let k = a.set_num(E1, DEPTH, 8);
-        a.tick_to(k.clock + 4);
+        b.tick_to(k.clock + 4);
+        send(&b, &mut a);
         a.set_num(E1, DEPTH, 9);
         b.set_num(E1, "width", 3);
         sync_all(&mut [&mut a, &mut b, &mut c]);

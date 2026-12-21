@@ -631,7 +631,7 @@ fn a_log_holding_two_roots_derives_from_the_lowest_in_every_order() {
     let mut a = Peer::new("A");
     a.create_part(PART, E1);
     let other = Entry {
-        key: Key::new(50, "Z"),
+        key: Key::new(0, "Z"),
         scope: None,
         seen: Some(Vec::new()),
         payload: Payload::NewSession {

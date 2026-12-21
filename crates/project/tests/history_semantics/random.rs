@@ -240,14 +240,14 @@ fn forged(rng: &mut Rng, log: &Log, n: usize) -> Vec<Entry> {
             vec![head.clone()],
         );
         let on_top = set(
-            Key::new(head.clock + 50, &format!("G{n}")),
+            Key::new(head.clock, &format!("G{n}")),
             vec![below.key.clone()],
         );
         out.extend([below, on_top]);
     }
     if head != first && rng.chance(70) {
         out.push(Entry {
-            key: Key::new(head.clock + 60, &format!("T{n}")),
+            key: Key::new(first.clock + 1, &format!("T{n}")),
             scope: None,
             seen: Some(vec![first]),
             payload: Payload::Merge {
