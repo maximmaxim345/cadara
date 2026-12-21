@@ -452,16 +452,32 @@ promise covers more than the bytes:
   while each gap between them in sorted order is under 1e-6, and a pick of
   one whose subshape no longer matches its stored fingerprint takes the one
   subshape numbered alike that does, warning that it was repaired.
-- Face normals: a face plane, a face extrude and a joint snap saved without
-  `PlaneFrame::oriented`, `Extrude::faces_oriented` or `Snap::oriented`
-  read a flat face's normal from the plane's axis turned by the face's
-  orientation, which points into the material on revolve caps, mirrored
-  faces and some chamfer faces. A new pick sets the flag and reads the
-  normal out of the material. A face extrude whose faces change sets
-  `faces_oriented` for every face it holds (`ExtrudeChange::SetFacesOriented`). A hole saved with `Drill::oriented` on a
-  plane without `PlaneFrame::oriented` takes the normal from the face's
-  orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
-  or Pattern on a flat face keep the axis formula on every face.
+- Face normals: a face plane, a face extrude, a joint snap and the axis
+  of a Revolve, Coil, Pattern or Angle datum saved without
+  `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
+  `Axis::oriented` read a flat face's normal from the plane's axis
+  turned by the face's orientation, which points into the material on
+  revolve caps, mirrored faces and some chamfer faces. A new pick sets
+  the flag and reads the normal out of the material. A face extrude
+  whose faces change sets `faces_oriented` for every face it holds
+  (`ExtrudeChange::SetFacesOriented`). A hole saved with
+  `Drill::oriented` on a plane without `PlaneFrame::oriented` takes the
+  normal from the face's orientation (`hole.md`). `GeometryKey::Plane`
+  keeps the axis formula on every face.
+- Picking an axis from a face (`BuiltModel::repicked_axis`) sets
+  `Axis::oriented`. The face the axis already holds, found by what both
+  picks resolve to in the model and not by their names, turns Flip over
+  where the two normals are opposite, so the step runs the way it did,
+  also when the face was found again under another name. Any other face,
+  also another piece of the same split face, starts with Flip off and
+  runs out of the material. When the held face is gone, an axis saved
+  without the flag keeps the way it ran: its direction is read from the
+  pick's stored fingerprint, and Flip turns on where the new face points
+  against it. An axis with the flag takes the new face like any other. A
+  clicked face that resolves to nothing leaves the axis as it is. An
+  edit that leaves the axis alone leaves the flag alone. A build from
+  before the flag leaves it out, so on a face whose plane axis points
+  in, it runs an axis carrying the flag the other way.
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -543,6 +559,13 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/cadara/tests/face_axis_saved_before.rs`: a Pattern and a Revolve
+  about the bottom cap of a tube saved before `Axis::oriented` build what
+  main built at 53ca3bdc5 (faces, edges, vertices, volume and bounds of
+  each body, each number within 1e-6 of its size), also after a click on
+  the cap they hold, and keep their direction when another number is
+  edited. The Revolve also keeps it after a click on the cap once the
+  sketch line under it was deleted and drawn again.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

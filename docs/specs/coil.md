@@ -92,7 +92,9 @@ seeds the tool).
       the box was extruded or turned, and Flip starts it at the other end,
     - the first point of a sketch line, from which the coil runs toward
       its second point, or away from it with Flip,
-    - the center of a flat face,
+    - the center of a flat face, from which the coil runs out of the part
+      (into it on some faces for a coil saved before `Axis::oriented`,
+      `picking.md`, Axis fields),
     - a datum plane's origin, from which the coil runs along the plane's
       normal,
     - the origin for an origin axis, from which the coil runs along that

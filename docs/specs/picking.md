@@ -197,6 +197,16 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   picked.
 - While the dialog is open its axis draws as a dashed line with an arrow
   where it points.
+- Before Flip the arrow of a flat face points out of the part, also on
+  revolve caps, mirrored copies and chamfers. A step saved before
+  `Axis::oriented` keeps the way its axis ran, into the part on some of
+  those faces, until another axis is picked (`saved-format.md` section 11).
+  Picking the face it already holds turns nothing round, also after the
+  sketch line that made the face was drawn again: the arrow and the model
+  stay, and Flip then shows pressed where the arrow points into the part.
+  When the face such a step held is gone, the next face picked keeps the
+  way its axis ran as well. Any other face, also another piece of the same
+  split face, starts with Flip off.
 
 ## Fields that take one pick
 
