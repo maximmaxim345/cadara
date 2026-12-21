@@ -10,6 +10,9 @@ pub struct Layout {
     pub top: f32,
     /// The shown side panels, `None` while they are hidden or dim the view as a drawer.
     pub column: Option<Column>,
+    /// Right edge of the open drawer of the side panels, `None` while it is closed or they show
+    /// as a column.
+    pub drawer: Option<f32>,
     /// Where an open dialog shows.
     pub dialog: DialogPlace,
     /// Top left corner of a dialog that shows as a chip, `None` where dialogs show whole.
@@ -56,6 +59,13 @@ impl Layout {
 }
 
 impl Layout {
+    /// Whether a press at `at` in the window lands on the dimmed view beside the open drawer.
+    #[must_use]
+    pub fn beside_drawer(&self, at: iced::Point) -> bool {
+        self.drawer
+            .is_some_and(|right| at.x >= self.safe_area.left + right)
+    }
+
     /// The layout counting the tool strip a workspace shows as part of the suggestion bar, and
     /// `Finish` among the floating buttons.
     #[must_use]
