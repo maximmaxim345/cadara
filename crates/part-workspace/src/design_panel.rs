@@ -784,6 +784,20 @@ impl PartWorkspace {
                         | crate::selection::PickField::SecondPlane
                 )
             );
+        let tip = match &draft {
+            Some(draft) if finish_first && !self.finish_tip_held => {
+                let name = &draft.item.name;
+                RowTip::Finish(
+                    if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
+                        format!("Finish or cancel {name} first")
+                    } else {
+                        format!("Press Accept or Cancel in {name} first")
+                    },
+                )
+            }
+            Some(_) if finish_first => RowTip::None,
+            _ => RowTip::Own,
+        };
         let mut rows = Vec::with_capacity(steps.len() + 1);
         for (i, step) in steps.iter().enumerate() {
             if draft_index.is_none() && i == cursor {
@@ -815,7 +829,7 @@ impl PartWorkspace {
                     draft.is_some(),
                     (error, warning),
                     picked.contains(&step.id),
-                    !finish_first,
+                    tip.clone(),
                 ),
                 mark,
             ));
@@ -851,18 +865,6 @@ impl PartWorkspace {
         }
         let body =
             icara::tap_area(timeline).on_press(Message::Step(StepMessage::ClearRowSelection));
-        let body = match draft {
-            Some(draft) if finish_first && !self.finish_tip_held => {
-                let name = &draft.item.name;
-                let tip = if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
-                    format!("Finish or cancel {name} first")
-                } else {
-                    format!("Press Accept or Cancel in {name} first")
-                };
-                icara::tooltip(body, tip)
-            }
-            _ => body.into(),
-        };
         iced::widget::mouse_area(body)
             .on_enter(Message::Step(StepMessage::HoverTimeline(true)))
             .on_exit(Message::Step(StepMessage::HoverTimeline(false)))
@@ -880,7 +882,7 @@ impl PartWorkspace {
         drafting: bool,
         (error, warning): (Option<String>, Option<String>),
         picked: bool,
-        tip: bool,
+        tip: RowTip,
     ) -> iced::Element<'_, Message> {
         let kind = step_kind(&step.operation);
         let feature_pick = mark == RailMark::Active && self.picks_feature_row(cx, step);
@@ -953,11 +955,25 @@ impl PartWorkspace {
         let row = iced::widget::mouse_area(row)
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
-        match error.or(warning).filter(|_| tip) {
-            Some(notice) => icara::tooltip(row, notice),
-            None => row.into(),
+        match tip {
+            RowTip::Own => match error.or(warning) {
+                Some(notice) => icara::tooltip(row, notice),
+                None => row.into(),
+            },
+            RowTip::Finish(tip) => icara::tooltip(row, tip),
+            RowTip::None => row.into(),
         }
     }
+}
+
+/// The tip a hovered Design row shows.
+#[derive(Debug, Clone)]
+enum RowTip {
+    /// Its error or warning.
+    Own,
+    /// Leaving the open dialog first, which the timeline asks instead of the row's own tip.
+    Finish(String),
+    None,
 }
 
 /// The steps that made the faces, edges, regions, curves and datums selected in the view.
