@@ -264,7 +264,7 @@ impl ModelCache {
                     .insert(key, Failed::on(&self.kinds, &view, key));
             }
         }
-        self.landed.notify_all();
+        self.notify_landed();
         background.landed();
     }
 
@@ -312,7 +312,7 @@ impl ModelCache {
             self.walks().retain(|_, walk| walk.try_walk().is_some());
             self.walking_now().remove(&data);
         }
-        self.landed.notify_all();
+        self.notify_landed();
         if let Some(background) = &self.background {
             background.landed();
         }
@@ -325,9 +325,36 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
         build: Option<Build>,
-    ) -> Option<(Shown, Option<Arc<[crate::reads::Read]>>)> {
+    ) -> crate::ShownReads {
         let shown = crate::shown_build(&self.kinds, view, data)?;
         let key = (data, build.unwrap_or(shown));
+        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        if let Some(answer) = self
+            .answers()
+            .get(&key)
+            .filter(|answer| answer.generation == generation && Arc::ptr_eq(&answer.view, view))
+        {
+            return answer.shown.clone();
+        }
+        let shown = self.ready_shown_now(view, key);
+        self.answers().insert(
+            key,
+            crate::Answer {
+                view: Arc::clone(view),
+                generation,
+                shown: shown.clone(),
+            },
+        );
+        shown
+    }
+
+    /// [`Self::ready_shown`] of `key`, checking the kept builds again.
+    fn ready_shown_now(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        key: (DataId, Build),
+    ) -> crate::ShownReads {
+        let data = key.0;
         // A host's own builds still show the instance edited in front of it, so none stands in.
         let other = match key.1 {
             Build::Shown | Build::Drafted => Some(Build::Built),
@@ -527,7 +554,7 @@ impl ModelCache {
                 running.remove(&key);
             }
             drop(running);
-            self.landed.notify_all();
+            self.notify_landed();
             background.landed();
             match next {
                 Some(next) => view = next,
@@ -575,6 +602,12 @@ impl ModelCache {
                 .expect("no build panics while holding the lock")
                 .0;
         }
+    }
+
+    /// Wakes the threads waiting for a build, one having landed or ended.
+    pub(crate) fn notify_landed(&self) {
+        self.changed();
+        self.landed.notify_all();
     }
 
     /// Whether builds run away from the threads asking for them.

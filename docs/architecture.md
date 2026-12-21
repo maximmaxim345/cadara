@@ -806,7 +806,15 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). Every build claims its data and view while it
+(`OLDER`, `drop_oldest`). The shown model a view got stays the answer
+for that view while the kept and running builds stay as they were
+(`answers`, `generation`), so the places of one frame that ask for it,
+each row of the Parts panel among them, check the kept builds once. The
+generation moves when a build is kept (`entry`), when an older entry
+becomes the one used last (`cached`), when a background or remote build
+lands, fails, crashes, is stopped or its shown build is dropped, and
+when a replica that never runs is given up (`notify_landed`), when `retain` drops entries and on `release_hosting`.
+`retain` also lets go of the answers of data its view no longer holds. Every build claims its data and view while it
 runs (`src/building.rs`), a placed source inside another build too, so a
 second build of the same data, a thumbnail's or another tab's, waits for
 the first and takes its entry. A build inside another waits only for a

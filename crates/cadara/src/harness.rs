@@ -1035,6 +1035,12 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// How many times the model cache checked whether a kept build holds on a view.
+    #[must_use]
+    pub fn build_checks(&self) -> u64 {
+        self.cache.checks()
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
