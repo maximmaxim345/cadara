@@ -1811,6 +1811,56 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Runs the debug driver's `msg material:NAME`, then draws a frame.
+    pub fn material(&mut self, name: &str) {
+        // `assign` needs the model, which a slow build lands only later.
+        while (self.app.tab()).is_some_and(|tab| self.app.model_cache.building(tab.data)) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.frame();
+        }
+        self.app.debug_material(name);
+        let _ = self.app.refresh();
+        self.frame();
+    }
+
+    /// Renders the thumbnails asked for so far, as the render worker does, and returns the names
+    /// of the documents rendered.
+    pub fn render_thumbnails(&mut self) -> std::collections::BTreeSet<String> {
+        let mut rendered = std::collections::BTreeSet::new();
+        for data in self.app.thumbnails.waiting_data() {
+            rendered.extend(self.document_name(data));
+        }
+        while let Some(event) = self.app.thumbnails.run_waiting() {
+            let _ = self.app.update(crate::Message::Thumbnails(event));
+        }
+        rendered
+    }
+
+    /// The stored thumbnail of the document `name` of the open project as RGBA pixels.
+    #[must_use]
+    pub fn thumbnail(&self, name: &str) -> Option<Vec<u8>> {
+        let document = self
+            .app
+            .project_view
+            .documents()
+            .find(|document| self.document_name(document.primary()).as_deref() == Some(name))?;
+        let path =
+            storage::layout::thumbnail_path(&storage::layout::projects_root(), document.primary());
+        Some(image::open(path).ok()?.into_rgba8().into_raw())
+    }
+
+    /// The name of the document of the tab on screen.
+    #[must_use]
+    pub fn shown_document(&self) -> Option<String> {
+        self.document_name(self.app.tab()?.data)
+    }
+
+    fn document_name(&self, data: DataId) -> Option<String> {
+        let view = &self.app.project_view;
+        let document = view.open_document(view.owner_of(data)?)?;
+        Some(document.name().to_string())
+    }
+
     /// The name of the kind of the tab on screen, like `Part`, `None` on the Projects page.
     #[must_use]
     pub fn tab_kind(&self) -> Option<&'static str> {
