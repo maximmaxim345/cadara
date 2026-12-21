@@ -181,7 +181,7 @@ name = "assembly-workspace"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
- "glam 0.33.1",
+ "glam 0.34.4",
  "icara",
  "iced",
  "model-cache",
@@ -494,7 +494,7 @@ dependencies = [
  "console_error_panic_hook",
  "console_log",
  "getrandom 0.4.4",
- "glam 0.33.1",
+ "glam 0.34.4",
  "icara",
  "iced",
  "iced_runtime",
@@ -1541,6 +1541,12 @@ name = "glam"
 version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "898f5a568a84989b6c0f8caa50a93074b97dbdc58fc6d9543157bb4562758933"
+
+[[package]]
+name = "glam"
+version = "0.34.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
 dependencies = [
  "bytemuck",
  "serde_core",
@@ -2444,7 +2450,7 @@ name = "model-io"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "glam 0.33.1",
+ "glam 0.34.4",
  "model-cache",
  "modeling-module",
  "modules",
@@ -2463,7 +2469,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "bytemuck",
- "glam 0.33.1",
+ "glam 0.34.4",
  "modeling-module",
  "module",
  "nalgebra",
@@ -2499,7 +2505,7 @@ dependencies = [
  "block",
  "bytemuck",
  "computegraph",
- "glam 0.33.1",
+ "glam 0.34.4",
  "iced",
  "image",
  "js-sys",
@@ -2540,7 +2546,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
- "glam 0.33.1",
+ "glam 0.34.4",
  "model-cache",
  "model-mesh",
  "modeling-module",
@@ -3276,7 +3282,7 @@ name = "part-workspace"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
- "glam 0.33.1",
+ "glam 0.34.4",
  "icara",
  "iced",
  "image",
@@ -3780,7 +3786,7 @@ name = "scene"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
- "glam 0.33.1",
+ "glam 0.34.4",
  "model-mesh",
  "modeling-module",
  "module",
@@ -5481,7 +5487,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "computegraph",
- "glam 0.33.1",
+ "glam 0.34.4",
  "icara",
  "iced",
  "js-sys",
