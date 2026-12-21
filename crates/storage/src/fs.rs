@@ -17,7 +17,7 @@ mod memory;
 pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
-pub use browser::{swap_tab, OtherTab};
+pub use browser::{close_storage, swap_tab, OtherTab};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
