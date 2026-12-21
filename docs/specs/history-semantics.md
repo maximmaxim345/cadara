@@ -1119,11 +1119,11 @@ left.
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- Only the Materials module has a hook, its field writes
-  (`saved-format.md` section 15), so no other data has review items. No
-  module has taken histories or the remap of a copy, so a copy keeps its
-  references where section 9 remaps them, and only the branch list is
-  project wide.
+- Only field writes have a hook, those of the Materials module and of the
+  material of a body (`saved-format.md` sections 15 and 16), so nothing
+  else has review items. No module has taken histories or the remap of a
+  copy, so a copy keeps its references where section 9 remaps them, and
+  only the branch list is project wide.
   Each hook lands with the module that needs it.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).

@@ -3,8 +3,10 @@
 Status: decided (step 37 of the foundations plan, the open questions as
 picked, by the lead with the owner's delegation on 2026-12-20). The library
 of section 2 and the built in list of section 4 are built (step 38,
-`crates/materials`). Assigning, drawing, mass and export colors are not
-built yet: each open question left in section 8 names the step that
+`crates/materials`), and so are the assignment in the Part and the rules of
+section 3 (step 39, `crates/modeling-module`, through debug driver messages
+only). The Parts panel's `Material…`, drawing, mass and export colors are
+not built yet: each open question left in section 8 names the step that
 builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
@@ -177,7 +179,11 @@ Esc drop what it changed. The shell places it like every workspace dialog.
 - A Delete that clears assignments in other Parts writes them in the same
   entry, so one Undo brings back the material and every assignment, like
   "Move to own document" changes several data in one step
-  (`document-kinds.md`).
+  (`document-kinds.md`). Until that Undo the clearing counts as the last
+  change of every body it cleared: a body set to Steel and then to PLA has
+  no material after PLA was deleted from another Part's tab, also once an
+  Undo in its own tab took back the PLA, and shows Steel when the other tab
+  undoes the Delete.
 - Undoing an edit in one Part's tab changes every body of the project that
   uses the material, as the edit did.
 
@@ -415,11 +421,19 @@ pub struct SetBodyMaterial {
   a body never holds two entries that a later reorder could swap.
 - An assignment is never removed by a change of geometry. One whose body
   is gone stays stored and applies again when the body comes back.
-- The assignment changes no geometry. Once plan step 39 lets a build
-  depend only on the parts of the data it read (today the cache compares
-  the whole `PersistentData`, `crates/project/src/tracked.rs:151-160`), no
-  build reads it (plan decision 30): assigning, editing and deleting
-  materials walk and mesh nothing, and still refresh what draws them.
+- The assignment changes no geometry, and no build reads it (plan
+  decision 30). A build reads the Part through
+  `TrackedDataView::persistent_part(WALKED)`, which compares the steps,
+  parameters and units only (`DataSection::part_eq`), and a build that asks
+  which parts a document reaches records only the references of the data
+  it visits. So assigning, renaming a body and editing or deleting a
+  material walk and mesh nothing, natively and in the worker
+  (`crates/model-cache/tests/unbuilt_changes.rs`). What draws them refreshes
+  from the view (step 40).
+- `PersistentData::body_material` resolves a body by section 3 to its own
+  entry, the material it inherits and from which body, or none, and
+  `modeling_module::fields::plan_clear_material` writes the clearing a
+  Delete makes in every Part.
 
 ### Saved format and compatibility
 
@@ -466,7 +480,12 @@ Part's assignments and the library:
    from resolves by these same rules now, so setting Steel on the
    original body later turns every piece cut from it and every copy of it
    to Steel, also a piece of a piece, unless a body has its own entry
-   (open question 2).
+   (open question 2). A piece of a split came from the oldest body it
+   shares a face with, else from the oldest body with a face the step
+   divided onto it: one piece keeps the name of a divided face, the others
+   get names of the step that point back to it. A copy came from the body
+   holding the face its first copied face was made from
+   (`BuiltModel::came_from`).
 3. Else no material.
 
 An assignment naming a material missing from the library resolves as no
@@ -478,7 +497,7 @@ material still resolves.
 | A cut splits a body | The piece with the oldest faces keeps the body's id, name and assignment, as built and as `combine.md` says (open question 3). The other pieces get new ids and new `Part N` names and take the same material by rule 2. |
 | Two bodies with different materials join (an Extrude Join, Combine Join, a Pattern fusing copies) | The joined body keeps the id of the body with the oldest faces, the Target in a Combine, and takes its material. The other assignment stays stored and applies again if the join is undone, rolled back or suppressed. Measure weighs the whole joined body with the kept material's density. |
 | A body is deleted (its step deleted or suppressed, rolled back) and restored by Undo, Unsuppress or the rollback bar | The assignment stays stored, the body comes back with its material. |
-| Steps are reordered | The material follows the body through the resolver, as names do (`crates/modeling-module/tests/reordered_bodies.rs`). |
+| Steps are reordered | The material follows the body through the resolver, as names do (`crates/modeling-module/tests/reordered_bodies.rs`). Not the pieces of a split: when another cut dividing the same body comes above the cut that made a piece, the piece can get another id. That happens when a cut moves there, when a new one is inserted there with the rollback bar, and when the cuts of two users merge. The piece's own entry then no longer finds it and it shows the material of the body it came from, and a name set on it is lost the same way. The entry stays stored and applies again once the cut above is gone. |
 | A body Pattern or Mirror with New body | Every copy takes its source body's material, until it gets its own. Copies fused into the source join it. |
 | A feature Pattern adds to a body | The added material is part of that body. |
 | An inline part in an Assembly | Its assignments are in its own data, edited in its own tab ("Part 1 (in Table)"). The library is the project's, the same for every document. |
@@ -508,6 +527,7 @@ the review come from plan step 21 and 22):
 | A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes, from plan step 22, as the plan's edit against delete row |
 | A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes, from plan step 22 |
 | A assigns PLA to a body B's edit removed | The assignment stays stored and has no effect | No |
+| A and B each cut the same body, and A sets a material on a piece its cut made | When B's cut comes first in the steps, the piece can get another id and show the material of the body it came from, see "Steps are reordered" above. Both sides show the same | No |
 
 ## 4. The built in list
 
@@ -650,20 +670,21 @@ this, and only this:
 When this is accepted and built:
 
 - `design-panel.md`: the Parts panel menu gains `Material…`, the row glyph
-  fills with the material, "part appearance and materials" leaves Out of
-  scope, and a split keeps the name on the piece with the oldest faces
-  (open question 3).
+  fills with the material, and "part appearance and materials" leaves Out
+  of scope (step 41). A split keeps the name on the piece with the oldest
+  faces (open question 3) since step 39.
 - `section-measure.md`: Mass, its sentences, and "Density, mass, materials
   and a mass unit" leaves Left out.
 - `export.md`: colors in 3MF and STEP.
 - `combine.md`: the Target keeping "its color" becomes true as the
   Target's material.
-- `saved-format.md`: the Materials module, the assignment field and the
-  modeling module's version, data without a document in the guards, and
-  what section 11 promises about materials.
-- The module doc of `crates/modeling-module/src/body.rs:1` says a split's
+- `saved-format.md`: the Materials module (section 15, step 38), the
+  assignment field and the modeling module's version (section 16, step
+  39), data without a document in the guards, and what section 11 promises
+  about materials.
+- The module doc of `crates/modeling-module/src/body.rs:1` said a split's
   largest piece keeps the identity, while the code keeps the piece with
-  the oldest names (`body.rs:230-238`). It changes with `design-panel.md`.
+  the oldest names. It says so since step 39.
 - `attachments-and-step-import.md`: colors stay out of import for now.
 - `docs/debug-driver.md`: the messages of the acceptance items.
 
@@ -678,6 +699,21 @@ other names, since `msg material:<name>` would read `add`, `edit` and
 checked by tests of step 38 (`crates/materials/tests/projects.rs`,
 `crates/cadara/tests/every_change.rs`, the `materials` baseline of the
 replay check).
+
+Built with the assignment (step 39), before the dialog: `msg
+material:assign:<n>:<material>` gives body `n` of the Part on screen a
+material or `none`, `msg material:delete` clears it from every Part, and
+`dump` lists per body its resolved material and where it came from
+(`docs/debug-driver.md`, Materials). Tests of step 39 check item 5 without
+the thumbnail and the mass (`crates/model-cache/tests/unbuilt_changes.rs`
+counts builds of a part and the assembly placing it), item 7
+(`reordered_bodies.rs`), items 8 to 12 without Measure and drawing
+(`crates/modeling-module/tests/body_materials.rs`, `body_pattern.rs`),
+item 15 without the confirm (`crates/modules/tests/assigned_materials.rs`)
+and item 22 (the same file, a build one modeling version before). The
+`body-materials` baseline holds a bar cut in four with an own, an
+inherited, a cleared and a custom material, and the replay check and
+`assigned_materials.rs` read it back.
 
 Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a
