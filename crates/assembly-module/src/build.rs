@@ -4,7 +4,7 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
-use crate::session::{splice, AssemblySession, ShownSession};
+use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
@@ -83,6 +83,8 @@ pub struct BuiltAssembly {
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
     pub seated: Vec<Uuid>,
+    /// The session's drafted joint as this build joined it, `None` without one.
+    pub drafted_joint: Option<Joint>,
     /// Instances joined into a group, each pointing towards its group's root.
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
@@ -111,6 +113,7 @@ pub struct WrittenAssembly {
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
+    drafted_joint: Option<Joint>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
 }
@@ -128,6 +131,7 @@ impl BuiltAssembly {
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
             seated: self.seated.clone(),
+            drafted_joint: self.drafted_joint.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
         }
@@ -147,6 +151,7 @@ impl WrittenAssembly {
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
+            drafted_joint: self.drafted_joint,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
         })
@@ -196,7 +201,13 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             state.join(&resolved);
         }
-        state.into_built(session.map(|s| s.hidden))
+        BuiltAssembly {
+            drafted_joint: match session.and_then(|s| s.draft) {
+                Some(DraftItem::Joint(joint)) => Some(joint.clone()),
+                Some(DraftItem::Instance(_)) | None => None,
+            },
+            ..state.into_built(session.map(|s| s.hidden))
+        }
     }
 }
 
@@ -580,6 +591,7 @@ impl BuildState {
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
             seated: self.seated,
+            drafted_joint: None,
             joined: self.joined,
             applied,
         }
