@@ -15,6 +15,7 @@ use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
 use occara::shape::{Compound, OperationError, Shape};
+use project::DataId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeSet, HashMap};
@@ -55,6 +56,7 @@ impl Writer {
             .iter()
             .map(|occurrence| PlacedSource {
                 id: occurrence.id,
+                data: occurrence.data,
                 source: self.model(&occurrence.source),
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
@@ -219,6 +221,7 @@ impl Reader {
             .map(|placed| {
                 Some(Occurrence {
                     id: placed.id,
+                    data: placed.data,
                     source: Arc::clone(self.model(placed.source)?),
                     placement: placed.placement,
                     grounded: placed.grounded,
@@ -328,6 +331,7 @@ struct Model {
 #[derive(Debug, Serialize, Deserialize)]
 struct PlacedSource {
     id: Uuid,
+    data: DataId,
     source: ModelIndex,
     placement: Isometry3<f64>,
     grounded: bool,

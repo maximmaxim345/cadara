@@ -329,6 +329,7 @@ impl BuildState {
             }
             Ok(source) => self.occurrences.push(Occurrence {
                 id: instance.id,
+                data: instance.source,
                 source,
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
