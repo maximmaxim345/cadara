@@ -120,7 +120,7 @@ fn a_build_a_replica_landed_holds_until_the_part_changes() {
 }
 
 #[test]
-fn a_body_rename_after_a_landed_build_sends_nothing_to_the_replica() {
+fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
@@ -137,6 +137,14 @@ fn a_body_rename_after_a_landed_build_sends_nothing_to_the_replica() {
         ModelingTransaction::RenameBody(modeling_module::persistent_data::RenameBody {
             id,
             new_name: "Bracket".into(),
+        }),
+    );
+    let id = landed.model().bodies[0].id.clone();
+    f.part_change(
+        part,
+        ModelingTransaction::SetBodyMaterial(modeling_module::persistent_data::SetBodyMaterial {
+            id,
+            material: Some(uuid::Uuid::from_u128(0x91a)),
         }),
     );
     let renamed = cache.shown_ready(&f.view(), part).unwrap();

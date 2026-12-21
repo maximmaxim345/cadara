@@ -56,6 +56,16 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
     },
+    SetBodyMaterial(SetBodyMaterial),
+}
+
+/// Gives the body `id` its own material, replacing the entry it has.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SetBodyMaterial {
+    pub id: BodyId,
+    /// A material of the project's library, `None` for no material on purpose, which the body
+    /// it came from never overrides.
+    pub material: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -106,6 +116,7 @@ impl ModelingTransaction {
             | Self::Reorder(_)
             | Self::Suppress { .. }
             | Self::RenameBody(_)
+            | Self::SetBodyMaterial(_)
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
@@ -158,6 +169,7 @@ impl ModelingTransaction {
             Self::Delete(_) => "Delete",
             Self::Rename(_) => "Rename",
             Self::RenameBody(_) => "Rename part",
+            Self::SetBodyMaterial(_) => "Set material",
             Self::Reorder(_) => "Reorder",
             Self::Suppress {
                 suppressed: true, ..

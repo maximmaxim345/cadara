@@ -216,6 +216,17 @@ impl Fixture {
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
+    /// Writes what `plan` plans for the project's material library, in the library's scope.
+    pub fn library(&mut self, plan: impl FnOnce(&ProjectView, DataId, &mut ChangeBuilder)) {
+        let library = materials::library_id(&self.project);
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        plan(&view, library, &mut cb);
+        self.project
+            .apply_changes_in(cb, library, &self.reg)
+            .unwrap();
+    }
+
     pub fn change(&mut self, assembly: DataId, change: AssemblyTransaction) {
         let view = self.view();
         let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();

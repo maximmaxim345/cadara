@@ -21,7 +21,9 @@ pub use crate::built_model::{
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
-pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
+pub use transaction::{
+    Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Step {
@@ -36,8 +38,8 @@ pub struct Step {
     pub suppressed: bool,
 }
 
-/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but what names the
-/// bodies, so a build holds through a rename.
+/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but the names and
+/// the materials of the bodies, so a build holds through a rename and a material change.
 pub const WALKED: &str = "walked";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,8 +47,37 @@ pub struct PersistentData {
     pub(crate) steps: Vec<Step>,
     /// Names given to bodies, which otherwise show a default name.
     body_names: Vec<(BodyId, String)>,
+    /// The material each body was given, `None` for no material on purpose
+    /// (`docs/specs/materials.md` section 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    body_materials: Vec<(BodyId, Option<Uuid>)>,
     parameters: Parameters,
     units: Units,
+}
+
+/// Where the material of a body comes from (`docs/specs/materials.md` section 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyMaterial {
+    /// Its own entry, `None` for no material on purpose.
+    Own(Option<Uuid>),
+    /// The entry of `from`, the nearest body it was cut or copied from that has one.
+    Inherited {
+        from: BodyId,
+        material: Option<Uuid>,
+    },
+    /// Neither it nor a body it came from has an entry.
+    None,
+}
+
+impl BodyMaterial {
+    /// The material it resolves to, `None` for no material.
+    #[must_use]
+    pub const fn material(&self) -> Option<Uuid> {
+        match self {
+            Self::Own(material) | Self::Inherited { material, .. } => *material,
+            Self::None => None,
+        }
+    }
 }
 
 impl Step {
@@ -220,6 +251,80 @@ impl PersistentData {
             .map(|(named, name)| (named, name.as_str()))
     }
 
+    /// The id the body `id` of `model` has its material entry under, with that entry, also when
+    /// a reorder changed its id. The dialog writes under it, so a body never holds two entries.
+    #[must_use]
+    pub fn material_entry(
+        &self,
+        model: &BuiltModel,
+        id: &BodyId,
+    ) -> Option<(&BodyId, Option<Uuid>)> {
+        self.body_materials
+            .iter()
+            .find(|(set, _)| set == id)
+            .or_else(|| {
+                self.body_materials
+                    .iter()
+                    .find(|(set, _)| model.body(set).is_some_and(|body| body.id == *id))
+            })
+            .map(|(set, material)| (set, *material))
+    }
+
+    /// The material the body `id` of `model` has by the rules of `docs/specs/materials.md`
+    /// section 3, before the library says whether it holds that material.
+    #[must_use]
+    pub fn body_material(&self, model: &BuiltModel, id: &BodyId) -> BodyMaterial {
+        if let Some((_, material)) = self.material_entry(model, id) {
+            return BodyMaterial::Own(material);
+        }
+        let mut seen = vec![id];
+        let mut from = model.came_from(id);
+        while let Some(source) = from.filter(|source| !seen.contains(source)) {
+            if let Some((_, material)) = self.material_entry(model, source) {
+                return BodyMaterial::Inherited {
+                    from: source.clone(),
+                    material,
+                };
+            }
+            seen.push(source);
+            from = model.came_from(source);
+        }
+        BodyMaterial::None
+    }
+
+    /// The entry stored under exactly `id`.
+    #[must_use]
+    pub fn stored_material(&self, id: &BodyId) -> Option<Option<Uuid>> {
+        self.body_materials
+            .iter()
+            .find(|(set, _)| set == id)
+            .map(|(_, material)| *material)
+    }
+
+    /// Whether a body entry names `material`.
+    #[must_use]
+    pub fn uses_material(&self, material: Uuid) -> bool {
+        self.body_materials
+            .iter()
+            .any(|(_, set)| *set == Some(material))
+    }
+
+    /// The changes that give every body entry naming `material` no material, also the entry of a
+    /// body not in the model now, as deleting the material does.
+    #[must_use]
+    pub fn clear_material(&self, material: Uuid) -> Vec<ModelingTransaction> {
+        self.body_materials
+            .iter()
+            .filter(|(_, set)| *set == Some(material))
+            .map(|(id, _)| {
+                ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                    id: id.clone(),
+                    material: None,
+                })
+            })
+            .collect()
+    }
+
     #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters
@@ -364,6 +469,12 @@ impl DataSection for PersistentData {
                 self.body_names.retain(|(named, _)| *named != id);
                 self.body_names.push((id, new_name));
             }
+            ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
+                match self.body_materials.iter_mut().find(|(set, _)| *set == id) {
+                    Some((_, held)) => *held = material,
+                    None => self.body_materials.push((id, material)),
+                }
+            }
             ModelingTransaction::Reorder(Reorder { id, before }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
                     return;
@@ -413,6 +524,7 @@ impl DataSection for PersistentData {
         let Self {
             steps,
             body_names: _,
+            body_materials: _,
             parameters,
             units,
         } = self;

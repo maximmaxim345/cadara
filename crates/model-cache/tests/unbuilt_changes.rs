@@ -1,10 +1,14 @@
-//! Changes no build reads, such as a body name, walk and mesh nothing, counted by the builds of
-//! each kind, while a geometry edit still builds the part and the assembly placing it.
+//! Changes no build reads, a body's name and material and the material library, walk and mesh
+//! nothing, counted by the builds of each kind, while a geometry edit still builds the part and
+//! the assembly placing it (plan step 39, `docs/specs/materials.md` acceptance item 5).
 
+use materials::MaterialChange;
 use model_cache::{AssemblyKind, Kind, KindBuild, Kinds, ModelCache, PartKind, Shown, SourceError};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, RenameBody};
+use modeling_module::persistent_data::{
+    BuiltModel, ModelingTransaction, RenameBody, SetBodyMaterial,
+};
 use project::{DataId, ProjectView, TrackedProjectView};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -159,4 +163,31 @@ fn a_geometry_edit_still_builds_the_part_and_its_assembly() {
     let after = models(&f, &cache, part, assembly);
     assert!(before.iter().zip(&after).all(|(a, b)| !Arc::ptr_eq(a, b)));
     assert_eq!(builds.counts(), (2, 2));
+}
+
+#[test]
+fn assigning_a_material_and_editing_its_color_and_density_build_nothing() {
+    let (mut f, part, assembly, cache, builds) = placed();
+    let before = models(&f, &cache, part, assembly);
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    f.library(|view, library, cb| {
+        materials::plan_use(view, library, pla, cb).unwrap();
+    });
+    f.part_change(
+        part,
+        ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+            id: before[0].bodies[0].id.clone(),
+            material: Some(pla),
+        }),
+    );
+    for change in [
+        MaterialChange::SetBaseColor([0.1, 0.2, 0.7]),
+        MaterialChange::SetDensity(Some(1250.0)),
+    ] {
+        f.library(|view, library, cb| {
+            materials::plan_edit(view, library, pla, change, cb).unwrap();
+        });
+    }
+    assert!(same(&before, &models(&f, &cache, part, assembly)));
+    assert_eq!(builds.counts(), (1, 1));
 }
