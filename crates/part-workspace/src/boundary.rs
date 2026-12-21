@@ -458,14 +458,24 @@ impl Workspace for PartWorkspace {
         if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
             Self::arm_preview_guard(cx);
         }
+        // The part's own tab and editing it in place show one draft: a dialog the other view
+        // changed takes its numbers, expressions and picks from the draft again.
+        let left = self.left_draft.take();
+        if left.is_some_and(|left| Self::draft(&cx.read()).is_some_and(|d| d.item != left)) {
+            self.show_draft_dialog(cx);
+        }
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
         self.forget_hovered_rows();
         self.end_typing(cx);
+        self.left_draft = Self::draft(&cx.read()).map(|d| d.item.clone());
         Self::disarm_preview_guard(cx);
         Self::hover_named(&cx.read(), None);
-        Self::save_view(cx);
+        // In place the camera belongs to the assembly, which keeps its own.
+        if cx.in_place.is_none() {
+            Self::save_view(cx);
+        }
         cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);

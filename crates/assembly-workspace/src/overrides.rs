@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 impl AssemblyWorkspace {
     /// The design of the part `source` places, `None` for a placed assembly.
-    fn placed_part<'v>(cx: &ViewCx<'v>, source: DataId) -> Option<&'v PersistentData> {
+    pub(crate) fn placed_part<'v>(cx: &ViewCx<'v>, source: DataId) -> Option<&'v PersistentData> {
         Some(
             cx.view
                 .open_data_by_id::<ModelingModule>(source)?

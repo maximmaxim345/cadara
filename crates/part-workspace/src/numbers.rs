@@ -482,7 +482,7 @@ impl PartWorkspace {
         expression.is_some() || operation == step.operation
     }
 
-    fn field_text(&self, cx: &ViewCx<'_>, field: Field) -> Option<String> {
+    pub(crate) fn field_text(&self, cx: &ViewCx<'_>, field: Field) -> Option<String> {
         match field {
             Field::Step(number) => {
                 let draft = Self::draft(cx)?;

@@ -24,6 +24,8 @@ pub enum Request {
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.
     ShowView,
+    /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
+    EditInPlace { instance: uuid::Uuid },
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.
@@ -44,6 +46,8 @@ pub struct Context<'a, S> {
     /// The tab is on screen rather than behind the Projects page.
     pub shown: bool,
     pub layout: crate::Layout,
+    /// The instance of an assembly the data is edited at in place, `None` in its own tab.
+    pub in_place: Option<crate::InPlace>,
     pub requests: &'a mut Vec<Request>,
 }
 
@@ -111,6 +115,8 @@ pub struct ViewContext<'a, S> {
     /// The tab is on screen rather than behind the Projects page.
     pub shown: bool,
     pub layout: crate::Layout,
+    /// The instance of an assembly the data is edited at in place, `None` in its own tab.
+    pub in_place: Option<crate::InPlace>,
 }
 
 impl<S> Clone for ViewContext<'_, S> {
@@ -141,6 +147,7 @@ impl<S> Read<S> for Context<'_, S> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
+            in_place: self.in_place,
         }
     }
 }

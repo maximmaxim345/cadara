@@ -81,6 +81,17 @@ impl Shape {
     }
 }
 
+/// One action of a suggestion bar.
+#[derive(Debug, Clone)]
+pub struct Tile<Message> {
+    pub icon: Icon,
+    pub label: String,
+    /// `None` greys the tile.
+    pub message: Option<Message>,
+    /// Why a greyed tile is greyed, shown as its tip.
+    pub reason: Option<String>,
+}
+
 /// One pick of the armed tool, as a numbered chip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PickChip {
@@ -104,8 +115,8 @@ pub struct SuggestionBar<Message> {
     pub label: String,
     /// Under the label: the armed tool's prompt or the state of what is shown.
     pub detail: Option<String>,
-    /// A tile per `(icon, label, message)`, as many as the shape has slots for, greyed without a message.
-    pub tiles: Vec<(Icon, String, Option<Message>)>,
+    /// The tiles, as many as the shape has slots for.
+    pub tiles: Vec<Tile<Message>>,
     /// Ends the armed tool, the first tile.
     pub done: Option<Message>,
     /// The armed tool's picks in pick order, in place of the tiles after `Done`.
@@ -115,6 +126,42 @@ pub struct SuggestionBar<Message> {
     pub busy: bool,
 }
 
+/// One tile of the bar, greyed without `message` or while `busy`, with `reason` as the tip of a greyed tile.
+fn tile<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    label: String,
+    message: Option<Message>,
+    reason: Option<String>,
+    width: f32,
+    busy: bool,
+) -> Element<'a, Message> {
+    let greyed = busy || message.is_none();
+    let glyph = if greyed {
+        icon(glyph, TOOL_ICON, DISABLED_INK)
+    } else {
+        inline_icon(glyph, TOOL_ICON)
+    };
+    let content = column![
+        glyph,
+        text(label)
+            .size(TEXT_CAPTION)
+            .color_maybe(greyed.then_some(DISABLED_INK))
+            .align_x(iced::alignment::Horizontal::Center)
+    ]
+    .align_x(Alignment::Center)
+    .spacing(2);
+    let tile = button(container(content).center(Length::Fill))
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([4, 2])
+        .width(width)
+        .height(TILE_HEIGHT)
+        .on_press_maybe(message.filter(|_| !busy));
+    match reason.filter(|_| greyed && !busy) {
+        Some(reason) => crate::tooltip(tile, reason),
+        None => tile.into(),
+    }
+}
+
 /// `bar` laid out as `shape`.
 pub fn suggestion_bar<'a, Message: Clone + 'a>(
     bar: SuggestionBar<Message>,
@@ -122,40 +169,18 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let busy = bar.busy;
     let width = shape.tile;
-    let tile = move |glyph, label: String, message: Option<Message>| -> Element<'a, Message> {
-        let greyed = busy || message.is_none();
-        let glyph = if greyed {
-            icon(glyph, TOOL_ICON, DISABLED_INK)
-        } else {
-            inline_icon(glyph, TOOL_ICON)
-        };
-        let content = column![
-            glyph,
-            text(label)
-                .size(TEXT_CAPTION)
-                .color_maybe(greyed.then_some(DISABLED_INK))
-                .align_x(iced::alignment::Horizontal::Center)
-        ]
-        .align_x(Alignment::Center)
-        .spacing(2);
-        button(container(content).center(Length::Fill))
-            .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-            .padding([4, 2])
-            .width(width)
-            .height(TILE_HEIGHT)
-            .on_press_maybe(message.filter(|_| !busy))
-            .into()
-    };
+    let tile =
+        move |glyph, label, message, reason| tile(glyph, label, message, reason, width, busy);
     let done = bar
         .done
-        .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message)));
+        .map(|message| tile(Icon::Check, "Done".to_owned(), Some(message), None));
     let used = usize::from(done.is_some());
     let rest = shape.slots.saturating_sub(used);
     let middle: Vec<Element<'a, Message>> = if bar.picks.is_empty() {
         let empty = std::iter::repeat_with(|| empty_slot(width));
         bar.tiles
             .into_iter()
-            .map(|(glyph, label, message)| tile(glyph, label, message))
+            .map(|t| tile(t.icon, t.label, t.message, t.reason))
             .chain(empty)
             .take(rest)
             .collect()
@@ -176,7 +201,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
             .align_y(Alignment::Center)
             .into()]
     };
-    let more = tile(Icon::Tools, "More".to_owned(), Some(bar.more));
+    let more = tile(Icon::Tools, "More".to_owned(), Some(bar.more), None);
     let tiles = row(done.into_iter().chain(middle).chain([more])).spacing(SPACING);
     let ink = if busy { DISABLED_INK } else { INK };
     let dim = if busy { DISABLED_INK } else { DIMMED_INK };

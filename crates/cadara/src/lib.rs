@@ -20,6 +20,7 @@ mod gallery;
 #[doc(hidden)]
 pub mod harness;
 mod home;
+mod in_place;
 mod keys;
 mod layout;
 #[cfg(target_os = "macos")]
@@ -194,6 +195,8 @@ enum Message {
     Touched,
     /// Shows or hides the side panels.
     TogglePanels,
+    /// Ends editing a part in place, back to its Assembly.
+    BackToHost,
     /// A press on the dimmed view closed the drawer.
     CloseDrawer,
     /// A dialog came on screen.
@@ -354,6 +357,7 @@ impl App {
             Message::StopBuild => self.stop_build(),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.panels_shown = !self.panels_shown,
+            Message::BackToHost => self.back_to_host(),
             Message::CloseDrawer => self.panels_shown = false,
             Message::Gallery(gallery) => {
                 self.gallery = gallery;

@@ -70,6 +70,7 @@ fn scene_of(world: &Arc<model_mesh::rich_mesh::RichMesh>) -> Scene {
         clip: Clip::default(),
         view: looking_from(Vec3::new(40.0, -30.0, 30.0)),
         backdrop: None,
+        light: glam::DQuat::IDENTITY,
     }
 }
 

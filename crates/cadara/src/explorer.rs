@@ -557,7 +557,7 @@ impl App {
         while let Some(index) = self
             .tabs
             .iter()
-            .position(|t| t.path == path && t.data == part)
+            .position(|t| t.path == path && t.home().1 == part)
         {
             self.close_tab(index);
         }
@@ -594,7 +594,7 @@ impl App {
         while let Some(index) = self
             .tabs
             .iter()
-            .position(|t| t.path == path && doomed.contains(&t.document))
+            .position(|t| t.path == path && doomed.contains(&t.home().0))
         {
             self.close_tab(index);
         }
@@ -666,15 +666,17 @@ impl App {
         let view = self.page_project().and_then(|p| self.project_view_of(p))?;
         let question = match item {
             Item::Document(id) => {
-                let name = view.open_document(*id)?.name().into_owned();
-                match users_outside(view, &[*id]).as_slice() {
+                let document = view.open_document(*id)?;
+                let name = document.name().into_owned();
+                let question = match users_outside(view, &[*id]).as_slice() {
                     [] => format!("Delete {name}?"),
                     [user] => format!("Delete {name}? {user} uses it."),
                     users => format!(
                         "Delete {name}? {} use it.",
                         workspace_kit::documents::and_list(users)
                     ),
-                }
+                };
+                workspace_kit::documents::with_draft_note(view, document.data(), question)
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;

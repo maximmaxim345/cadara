@@ -129,6 +129,8 @@ pub struct Suggestion<M> {
     pub icon: icara::Icon,
     /// `None` greys the tile, keeping the place of an action the selection can't take now.
     pub message: Option<M>,
+    /// Why a greyed tile is greyed, shown as its tip.
+    pub reason: Option<String>,
 }
 
 impl<M> Suggestion<M> {
@@ -138,6 +140,7 @@ impl<M> Suggestion<M> {
             label: self.label,
             icon: self.icon,
             message: self.message.map(f),
+            reason: self.reason,
         }
     }
 }

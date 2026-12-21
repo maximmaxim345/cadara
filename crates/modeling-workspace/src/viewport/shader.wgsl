@@ -17,6 +17,8 @@ struct SectionUniform {
     clip_planes: array<vec4<f32>, 6>,
     // The viewport in physical pixels: x, y, width and height.
     viewport: vec4<f32>,
+    // Toward the light faces are shaded by, in the scene's coordinates.
+    light: vec4<f32>,
 }
 
 @group(0) @binding(1)

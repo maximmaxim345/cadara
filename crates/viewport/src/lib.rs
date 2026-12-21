@@ -217,6 +217,15 @@ impl Viewport {
         *self.state.bounds.lock().unwrap()
     }
 
+    /// Takes `bounds` as the widget bounds until the next real event, for a viewport that
+    /// replaces another in the same widget.
+    ///
+    /// # Panics
+    /// Panics when the bounds mutex is poisoned.
+    pub fn set_bounds(&self, bounds: iced::Rectangle) {
+        *self.state.bounds.lock().unwrap() = bounds;
+    }
+
     /// Feeds a synthetic event through the same path as real shader events,
     /// using the last observed widget bounds. Debug automation only.
     ///

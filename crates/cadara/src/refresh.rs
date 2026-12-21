@@ -15,6 +15,7 @@ impl App {
         self.close_stale_submenu();
         self.expand_hovered_folder();
         self.show_held_tab();
+        self.sync_in_place();
         self.close_vanished_tabs();
         self.sync_scroll_input();
         self.sync_touch_density();

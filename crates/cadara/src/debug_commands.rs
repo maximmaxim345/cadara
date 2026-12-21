@@ -135,6 +135,16 @@ impl App {
         iced::Task::batch(tasks)
     }
 
+    /// What still runs that the debug driver's `wait` waits for.
+    pub(crate) fn debug_busy(&self) -> Vec<String> {
+        self.still_running(LineWait {
+            limit: std::time::Duration::from_secs(5),
+            camera: true,
+            refined: false,
+            sketch: false,
+        })
+    }
+
     /// What still runs that a waiting line waits for: background builds, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
@@ -502,8 +512,6 @@ impl App {
                     }
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);
-                } else if let Some(n) = name.strip_prefix("embedpart:") {
-                    self.debug_embed_part(n);
                 } else if let Some(region) = name.strip_prefix("cube:") {
                     self.debug_click_cube(driver, region);
                 } else if name == "quit" {
@@ -729,51 +737,6 @@ impl App {
         }
     }
 
-    /// Opens the part of the `n`th instance of the assembly on screen embedded in it at the
-    /// instance's placement, the assembly dimmed behind it.
-    fn debug_embed_part(&mut self, n: &str) {
-        let Some(tab) = self.tab() else {
-            return;
-        };
-        let (path, host) = (tab.path.clone(), tab.data);
-        let (Some(view), Some(cache)) = (
-            self.project_view_of(&path).cloned(),
-            self.model_cache_of(&path).cloned(),
-        ) else {
-            return;
-        };
-        let Some(instance) = view
-            .open_data_by_id::<assembly_module::AssemblyModule>(host)
-            .and_then(|assembly| {
-                let instances = assembly.persistent.instances();
-                instances.get(n.parse::<usize>().ok()?).cloned()
-            })
-        else {
-            log::error!("debug embedpart: no instance {n} in the assembly on screen");
-            return;
-        };
-        let placement = cache.shown(&view, host).and_then(|shown| {
-            shown
-                .model()
-                .occurrences
-                .iter()
-                .find(|occurrence| occurrence.id == instance.id)
-                .map(|occurrence| occurrence.placement)
-        });
-        let (Some(document), Some(placement)) = (view.owner_of(instance.source), placement) else {
-            log::error!("debug embedpart: instance {n} places nothing the assembly builds");
-            return;
-        };
-        self.open_embedded(
-            &path,
-            document,
-            instance.source,
-            host,
-            instance.id,
-            placement,
-        );
-    }
-
     /// Logs the data of the tab on screen and its kind.
     fn debug_dump_data(&self) {
         let Some(tab) = self.tab() else {
@@ -789,10 +752,11 @@ impl App {
             .map_or_default(|(_, name, host)| format!(" inline {name} in {host}"));
         let embedded = tab.host.as_ref().map_or_default(|host| {
             format!(
-                " embedded in {} {} at instance {}",
+                " in place in {} {} at instance {} ({})",
                 host.workspace.kind().label(),
                 host.data.uuid(),
-                host.instance
+                host.instance,
+                host.names.0
             )
         });
         log::error!(
@@ -1060,6 +1024,7 @@ impl App {
             "confirmdel" => explorer(ExplorerMessage::ConfirmDelete),
             "confirmdelproject" => Message::Home(HomeMessage::DeleteProject),
             "showassembly" => Message::Title(TitleMessage::ShowAssembly),
+            "backtohost" => Message::BackToHost,
             "opendoc" => explorer(ExplorerMessage::Activate(crate::explorer::Item::Document(
                 self.debug_document(arg)?,
             ))),

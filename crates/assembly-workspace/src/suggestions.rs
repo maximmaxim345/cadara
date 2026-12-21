@@ -75,7 +75,7 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Ground or Unground, Open, and Hide or Show, each in its own
+    /// Joint, Move or Edit joint, Ground or Unground, Open, Edit in place, and Hide or Show, each in its own
     /// slot whatever the part's state, so a second press never lands on another action.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
@@ -107,13 +107,26 @@ impl AssemblyWorkspace {
             Message::Row(RowMessage::ToggleGround(id)),
         );
         let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
+        let in_place = Self::in_place_blocker(cx, id).map_or_else(
+            || {
+                tile(
+                    "Edit in place",
+                    Icon::Sketch,
+                    Message::Row(RowMessage::EditInPlace(id)),
+                )
+            },
+            |reason| Suggestion {
+                reason: Some(reason),
+                ..greyed("Edit in place", Icon::Sketch)
+            },
+        );
         let (label, icon) = if hidden {
             ("Show", Icon::Eye)
         } else {
             ("Hide", Icon::EyeHidden)
         };
         let hide = tile(label, icon, Message::Row(RowMessage::ToggleHidden(id)));
-        vec![joint, moves, ground, open, hide]
+        vec![joint, moves, ground, open, in_place, hide]
     }
 }
 
@@ -154,6 +167,7 @@ fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
         label: label.to_owned(),
         icon,
         message: None,
+        reason: None,
     }
 }
 
@@ -162,5 +176,6 @@ fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
         label: label.to_owned(),
         icon,
         message: Some(message),
+        reason: None,
     }
 }

@@ -19,6 +19,9 @@ const TITLE_INSET: f32 = 4.0;
 const SIDE_MAIN_SHARE: f32 = 0.4;
 /// Least height the side panels after the first keep when the panels don't fit.
 const SIDE_PANEL_FLOOR: f32 = 120.0;
+/// Width the button back to the assembly of a part edited in place takes in the bottom row.
+const BACK_WIDTH: f32 = 96.0;
+
 /// Most width of the panel button and the document switcher at the bottom left.
 pub const FLOATING_LEFT: f32 = 264.0;
 /// Gap between a dialog's chip and its popover or note.
@@ -241,12 +244,11 @@ impl App {
                 tiles: bar
                     .suggestions
                     .into_iter()
-                    .map(|suggestion| {
-                        (
-                            suggestion.icon,
-                            suggestion.label,
-                            suggestion.message.map(Message::Workspace),
-                        )
+                    .map(|suggestion| icara::Tile {
+                        icon: suggestion.icon,
+                        label: suggestion.label,
+                        message: suggestion.message.map(Message::Workspace),
+                        reason: suggestion.reason,
                     })
                     .collect(),
                 more,
@@ -489,18 +491,27 @@ impl App {
         history_only: bool,
     ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
+        let back = self.in_place_names().map(|(_, assembly)| {
+            shield(icara::floating_button(
+                iced::widget::text(format!("‹ {assembly}"))
+                    .size(icara::theme::TEXT_BODY)
+                    .wrapping(iced::widget::text::Wrapping::None),
+                false,
+                Some(Message::BackToHost),
+            ))
+        });
+        let beside = if history.finish.is_some() {
+            crate::layout::FINISH_WIDTH
+        } else {
+            0.0
+        } + if back.is_some() { BACK_WIDTH } else { 0.0 };
         let left = row![shield(icara::panel_button(
             page.panels,
             icara::PanelButton::Round,
             Message::TogglePanels,
         ))]
-        .push((!upright_drawer).then(|| {
-            shield(self.switcher_button(if history.finish.is_some() {
-                crate::layout::FINISH_WIDTH
-            } else {
-                0.0
-            }))
-        }))
+        .push((!upright_drawer).then(|| shield(self.switcher_button(beside))))
+        .push(back.filter(|_| !upright_drawer))
         .spacing(8);
         let left: iced::Element<'a, Message> = if history_only {
             icara::inert(left)

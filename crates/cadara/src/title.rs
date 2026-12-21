@@ -138,22 +138,40 @@ impl App {
             .and_then(|tab| self.project_view.module_of(tab.data))
             .and_then(crate::workspaces::kind_of)
             == Some(crate::workspaces::ASSEMBLY);
-        let under = match self.tab().and_then(|tab| self.inline_of(tab)) {
-            Some((_, _, host)) => Some(format!("in {host}")),
-            None => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
+        let host = self.in_place_names();
+        let under = match (&host, self.tab().and_then(|tab| self.inline_of(tab))) {
+            (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
+            (None, Some((_, _, host))) => Some(format!("in {host}")),
+            (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
         };
         let page = self.page();
         let lead = (!page.small())
             .then(|| icara::panel_button(true, icara::PanelButton::Inline, Message::TogglePanels));
+        let back = host.map(|(_, assembly)| {
+            icara::link_button(format!("‹ Back to {assembly}"), Some(Message::BackToHost)).into()
+        });
         iced::widget::sensor(title_box(
             self.document_name(),
             under,
             Message::OpenMenu(ShellMenu::Title, below),
             lead,
+            back,
         ))
         .on_show(|size| Message::Title(TitleMessage::TitleResized(size)))
         .on_resize(|size| Message::Title(TitleMessage::TitleResized(size)))
         .into()
+    }
+
+    /// The name of the instance the tab on screen edits in place and of its assembly.
+    pub(crate) fn in_place_names(&self) -> Option<(String, String)> {
+        let tab = self.tab()?;
+        let host = tab.host.as_ref()?;
+        let assembly = self
+            .project_view_of(&tab.path)?
+            .open_document(host.document)?
+            .name()
+            .into_owned();
+        Some((host.names.0.clone(), assembly))
     }
 
     /// Where the title box menu opens, below the title box in the column or the drawer.
@@ -239,13 +257,14 @@ impl App {
 
 /// The document title box: plain wrapping text in a translucent panel,
 /// with a hover fill and a chevron hinting at the menu a press opens.
-/// `kind` shows in small type below the name, `lead` before it.
-fn title_box(
+/// `kind` shows in small type below the name, `lead` before it, `back` above it.
+fn title_box<'a>(
     label: String,
     kind: Option<String>,
     on_press: Message,
-    lead: Option<iced::Element<'_, Message>>,
-) -> iced::Element<'_, Message> {
+    lead: Option<iced::Element<'a, Message>>,
+    back: Option<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
     let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
     let body = move |hovered: bool| {
         let name =
@@ -279,15 +298,14 @@ fn title_box(
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);
     let inset = if lead.is_some() { 4 } else { 0 };
-    iced::widget::container(
-        iced::widget::row![]
-            .push(lead)
-            .push(name)
-            .spacing(2)
-            .align_y(iced::Alignment::Center),
-    )
-    .style(icara::theme::panel_translucent_style)
-    .padding(inset)
-    .width(iced::Length::Fill)
-    .into()
+    let row = iced::widget::row![]
+        .push(lead)
+        .push(name)
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+    iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))
+        .style(icara::theme::panel_translucent_style)
+        .padding(inset)
+        .width(iced::Length::Fill)
+        .into()
 }

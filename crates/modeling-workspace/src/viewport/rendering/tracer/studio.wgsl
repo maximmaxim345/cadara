@@ -4,6 +4,7 @@ const PI = 3.14159265;
 const KEY = vec3f(-0.58920853, -0.36825533, 0.71918100);
 const KEY_COS = 0.948;
 
+// The light arriving from `w`, in the studio's directions.
 fn studio(w: vec3f) -> vec3f {
     let floor = vec3f(0.22, 0.24, 0.27);
     let sky = vec3f(0.55, 0.60, 0.71);
@@ -58,14 +59,15 @@ fn scatter(n: vec3f, wo: vec3f, material: Material, u: vec3f) -> Bounce {
     let f0 = mix(vec3f(0.04), albedo, metal);
     let diffuse = albedo * (1.0 - metal) * 0.96;
     let specular = clamp(luminance(f0) / max(0.001, luminance(f0 + diffuse)), 0.12, 1.0);
-    let key_chance = 0.27 * clamp(1.5 * (dot(KEY, n) + 0.1), 0.0, 1.0) * (1.0 - specular);
+    let key = from_studio(KEY);
+    let key_chance = 0.27 * clamp(1.5 * (dot(key, n) + 0.1), 0.0, 1.0) * (1.0 - specular);
     let glossy_chance = (1.0 - key_chance) * specular;
     let phi = 2.0 * PI * u.y;
     var wi: vec3f;
     if u.z < glossy_chance {
         wi = tangent * reflect(-v, sample_ggx(v, alpha, u.x, phi));
     } else if u.z < glossy_chance + key_chance {
-        wi = basis(KEY) * azimuth(1.0 - u.x * (1.0 - KEY_COS), phi);
+        wi = basis(key) * azimuth(1.0 - u.x * (1.0 - KEY_COS), phi);
     } else {
         wi = tangent * azimuth(sqrt(u.x), phi);
     }
@@ -77,7 +79,7 @@ fn scatter(n: vec3f, wo: vec3f, material: Material, u: vec3f) -> Bounce {
     let d = 1.0 - nh * nh + nh * nh * a2;
     let distribution = a2 / (PI * d * d);
     let glossy_pdf = distribution * smith(nv, a2) / (4.0 * nv);
-    let light_pdf = select(0.0, 1.0 / (2.0 * PI * (1.0 - KEY_COS)), dot(wi, KEY) >= KEY_COS);
+    let light_pdf = select(0.0, 1.0 / (2.0 * PI * (1.0 - KEY_COS)), dot(wi, key) >= KEY_COS);
     let pdf = glossy_chance * glossy_pdf + key_chance * light_pdf +
         (1.0 - glossy_chance - key_chance) * nl / PI;
     let response = f * (glossy_pdf * smith(nl, a2)) + diffuse * (nl / PI);

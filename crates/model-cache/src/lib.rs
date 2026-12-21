@@ -144,21 +144,70 @@ enum Build {
     Overridden(Uuid),
     /// A part to its end with the open draft of its session spliced in, as if accepted.
     Drafted,
+    /// [`Build::Drafted`] with overrides of its parameters, keyed as [`Build::Overridden`].
+    DraftedOverridden(Uuid),
     /// An assembly as its session shows it behind its `instance` of `edited` edited in place:
-    /// that instance left out, and `edited` placed as [`Build::Drafted`] builds it.
+    /// that instance left out, and `edited` placed with its open draft as [`Build::Drafted`]
+    /// and [`Build::DraftedOverridden`] build it.
     Hosting { instance: Uuid, edited: DataId },
+    /// A part edited in place at `instance` of `host`, with the overrides of that instance read
+    /// from `host`: as its session shows it, or up to its open draft for `before_draft`.
+    InPlace {
+        host: DataId,
+        instance: Uuid,
+        before_draft: bool,
+    },
 }
 
 impl Build {
     /// Whether the build shows its data as its session does.
     const fn shown(self) -> bool {
-        matches!(self, Self::Shown | Self::Hosting { .. })
+        matches!(
+            self,
+            Self::Shown
+                | Self::Hosting { .. }
+                | Self::InPlace {
+                    before_draft: false,
+                    ..
+                }
+        )
     }
 
     /// Whether the build reads the session of its data.
     const fn reads_session(self) -> bool {
-        matches!(self, Self::Shown | Self::Hosting { .. } | Self::Drafted)
+        matches!(
+            self,
+            Self::Shown
+                | Self::Hosting { .. }
+                | Self::Drafted
+                | Self::DraftedOverridden(_)
+                | Self::InPlace { .. }
+        )
     }
+
+    /// Whether the build is of the steps before an open draft.
+    const fn before_draft(self) -> bool {
+        matches!(
+            self,
+            Self::BeforeDraft
+                | Self::InPlace {
+                    before_draft: true,
+                    ..
+                }
+        )
+    }
+
+    /// Whether the build is of a part with its open draft spliced in.
+    const fn drafted(self) -> bool {
+        matches!(self, Self::Drafted | Self::DraftedOverridden(_))
+    }
+}
+
+/// An instance of an assembly at which a part is edited in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Placed {
+    pub host: DataId,
+    pub instance: Uuid,
 }
 
 #[derive(Debug)]
@@ -348,25 +397,79 @@ impl ModelCache {
         self.tracked(view, host, Some(Build::Hosting { instance, edited }))
     }
 
-    /// Drops the builds of `host` drawn behind its `instance` edited in place, and the drafted
-    /// builds of parts no entry left places, once nothing draws that host any more. A build of
+    /// Drops the builds of `host` drawn behind its `instance` edited in place, the builds of the
+    /// part edited there with that instance's overrides, and the drafted builds of parts no entry
+    /// left places, once nothing draws that host any more. A build of
     /// them still running keeps its result when it lands, until [`Self::retain`] finds its data
     /// gone.
     pub fn release_hosting(&self, host: DataId, instance: Uuid) {
         let mut entries = self.lock();
-        entries.retain(|key, _| {
-            !matches!(key, (data, Build::Hosting { instance: hosted, .. })
-                if *data == host && *hosted == instance)
+        entries.retain(|&(data, build), _| match build {
+            Build::Hosting {
+                instance: hosted, ..
+            } => data != host || hosted != instance,
+            Build::InPlace {
+                host: placed_in,
+                instance: hosted,
+                ..
+            } => placed_in != host || hosted != instance,
+            _ => true,
         });
         let placed: HashSet<(DataId, Build)> = entries
             .values()
             .flatten()
             .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
             .collect();
-        entries.retain(|key, _| key.1 != Build::Drafted || placed.contains(key));
+        entries.retain(|key, _| !key.1.drafted() || placed.contains(key));
         self.answers().retain(|key, _| entries.contains_key(key));
         drop(entries);
         self.changed();
+    }
+
+    /// Like [`Self::shown_tracked`], for the part `data` edited in place at `placed`: built with
+    /// the overrides of that instance, as its session shows it, while they change it.
+    #[must_use]
+    pub fn placed_tracked(
+        self: &Arc<Self>,
+        view: &TrackedProjectView,
+        data: DataId,
+        placed: Placed,
+    ) -> Option<(Shown, bool)> {
+        Read::Data(placed.host).repeat(view, &self.kinds);
+        let build = placed_build(view.untracked(), data, placed, false);
+        self.tracked(view, data, build)
+    }
+
+    /// Like [`Self::shown_ready`], for the part `data` edited in place at `placed`.
+    #[must_use]
+    pub fn placed_ready(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Placed,
+    ) -> Option<Shown> {
+        let build = placed_build(view, data, placed, false);
+        self.ready_shown(view, data, build).map(|(found, _)| found)
+    }
+
+    /// Where the assembly `host` drawn behind its `instance` of `edited` edited in place placed
+    /// that instance when it was last built, `None` before its first build lands. Starts no build.
+    #[must_use]
+    pub fn hosted_placement(
+        &self,
+        host: DataId,
+        instance: Uuid,
+        edited: DataId,
+    ) -> Option<nalgebra::Isometry3<f64>> {
+        let shown = self
+            .last_used((host, Build::Hosting { instance, edited }))?
+            .ok()?;
+        shown
+            .model()
+            .occurrences
+            .iter()
+            .find(|occurrence| occurrence.id == instance)
+            .map(|occurrence| occurrence.placement)
     }
 
     /// The build of `data` its session shows, or `build` in its place.
@@ -427,9 +530,24 @@ impl ModelCache {
                 plain_session(&self.kinds, view, key.0).is_some() && placed.contains(key)
             }
             Build::Drafted => drafted_build(view, key.0) == Build::Drafted,
+            Build::DraftedOverridden(_) => {
+                drafted_build(view, key.0) == Build::Drafted && placed.contains(key)
+            }
             Build::Hosting { edited, .. } => {
                 plain_session(&self.kinds, view, key.0).is_some()
                     && plain_session(&self.kinds, view, edited).is_some()
+            }
+            Build::InPlace {
+                host,
+                before_draft: before,
+                ..
+            } => {
+                plain_session(&self.kinds, view, host).is_some()
+                    && if before {
+                        before_draft(view, key.0).is_some()
+                    } else {
+                        plain_session(&self.kinds, view, key.0).is_some()
+                    }
             }
         });
         let dropped = entries.len() != kept;
@@ -493,7 +611,7 @@ impl ModelCache {
             return found;
         }
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
-        let named = build != Build::BeforeDraft;
+        let named = !build.before_draft();
         let edited = match build {
             Build::Hosting { edited, .. } => Some(edited),
             _ => None,
@@ -800,7 +918,15 @@ fn holds_alone(
     validator.is_cache_valid(built, view)
         && match key.1 {
             Build::Built | Build::Overridden(_) => true,
-            Build::Shown | Build::Hosting { .. } | Build::Drafted => {
+            Build::BeforeDraft
+            | Build::InPlace {
+                before_draft: true, ..
+            } => before_draft(built, key.0) == before_draft(view, key.0),
+            Build::Shown
+            | Build::Hosting { .. }
+            | Build::Drafted
+            | Build::DraftedOverridden(_)
+            | Build::InPlace { .. } => {
                 kinds.of_data(view, key.0).map_or_else(
                     || kinds.of_data(built, key.0).is_none(),
                     |kind| kind.same_session(built, view, key.0),
@@ -812,7 +938,6 @@ fn holds_alone(
                     _ => true,
                 }
             }
-            Build::BeforeDraft => before_draft(built, key.0) == before_draft(view, key.0),
         }
 }
 
@@ -842,6 +967,33 @@ fn drafted_build(view: &ProjectView, data: DataId) -> Build {
     } else {
         Build::Built
     }
+}
+
+/// How the part `data` edited in place at `placed` builds when the overrides of that instance
+/// change it, `None` when it builds as its own tab shows it.
+fn placed_build(
+    view: &ProjectView,
+    data: DataId,
+    placed: Placed,
+    before_draft: bool,
+) -> Option<Build> {
+    let overrides = placed_overrides(view, placed)?;
+    let changes = view
+        .open_data_by_id::<ModelingModule>(data)
+        .is_some_and(|part| !part.persistent.effective_overrides(&overrides).is_empty());
+    changes.then_some(Build::InPlace {
+        host: placed.host,
+        instance: placed.instance,
+        before_draft,
+    })
+}
+
+/// The overrides of the instance at `placed`, `None` when its assembly no longer holds it.
+fn placed_overrides(view: &ProjectView, placed: Placed) -> Option<ParameterOverrides> {
+    view.open_data_by_id::<assembly_module::AssemblyModule>(placed.host)?
+        .persistent
+        .instance(placed.instance)
+        .map(|instance| instance.overrides.clone())
 }
 
 /// Whether the session of `data` shows it as built, `None` when `data` is

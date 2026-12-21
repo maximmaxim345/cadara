@@ -8,13 +8,24 @@ struct Frame {
     front: vec4f,
     right: vec4f, // half width of the image plane, horizontal lens shift
     up: vec4f, // half height, vertical lens shift
-    ground: vec4f, // center of the base, model diagonal or zero without a studio
+    ground: vec4f, // center of the base in the studio's directions, model diagonal or zero without a studio
     previous_eye: vec4f,
     previous_front: vec4f,
     previous_matrix: mat4x4f,
     planes: array<vec4f, 6>,
+    // From the scene's directions to the studio's, whose floor lies below along its z.
+    studio: mat4x4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
+
+// `w` of the scene in the studio's directions, and back.
+fn to_studio(w: vec3f) -> vec3f {
+    return (frame.studio * vec4f(w, 0.0)).xyz;
+}
+
+fn from_studio(w: vec3f) -> vec3f {
+    return (transpose(frame.studio) * vec4f(w, 0.0)).xyz;
+}
 
 const FLOOR = 0xfffffffeu;
 fn luminance(rgb: vec3f) -> f32 {

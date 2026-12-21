@@ -707,6 +707,7 @@ impl PartWorkspace {
                     label,
                     icon,
                     message: None,
+                    reason: None,
                 })
             }
             Candidate::ConstraintWith(kind, label, extra) => {
@@ -781,6 +782,7 @@ impl PartWorkspace {
             label,
             icon,
             message: Some(message),
+            reason: None,
         })
     }
 

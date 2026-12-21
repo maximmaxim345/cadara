@@ -218,7 +218,8 @@ rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
-empty). The counts in the `debug dump:` line are the view's own picks
+empty), and the text of its number fields as they show it (`debug dump
+numbers: Depth="6"`). The counts in the `debug dump:` line are the view's own picks
 (`selected` faces and edges, `picked_regions`, `picked_curves`), which a
 dialog may hold elsewhere.
 
@@ -945,20 +946,19 @@ accept: blocked=...`, as for a step).
 It also logs each inline part with its data id and how many instances place
 it.
 
-`msg embedpart:<n>` is the test hook of editing in place (plan step 56)
-until `Edit in place` exists: it opens the part the n-th instance places in
-a new tab, closing a tab of that part already open, with the assembly drawn
-dimmed around it from a second plugin chain (`ViewportPipeline::set_host`).
-The part's own chain draws, picks and sketches in the part's coordinates,
-the assembly lies around it moved by the inverse of the instance's
-placement at the time of the message, without that instance. Its other
-instances of the part that override none of its parameters show the
-part's open draft built to the end, also a draft opened, changed or closed
-after the message, the others the committed part with their overrides.
-The host takes no clicks.
-`dump` adds where the tab's data is embedded (`debug dump data: <uuid>
-kind Part embedded in Assembly <uuid> at instance <id> tab Leg`). Nothing
-goes back to the assembly: closing the tab ends it.
+`msg partinplace:<n>` (or `msg embedpart:<n>`) edits the part the n-th
+instance places in place, like `Edit in place` in its row menu
+(`docs/specs/edit-in-place.md`), and does nothing where that is greyed.
+The tab shows the part's workspace with the assembly drawn dimmed around
+it from a second plugin chain (`ViewportPipeline::set_host`). The part's
+own chain draws, picks and sketches in the part's coordinates, with the
+instance's overrides, the assembly lying around it moved by the inverse of
+the instance's placement, without that instance. Its other instances
+show the part's open draft built to the end with their own overrides.
+The assembly takes no clicks. `msg backtohost` goes back to the assembly
+as `‹ Back to Table` does. `dump` adds where the tab's data is edited
+(`debug dump data: <uuid> kind Part in place in Assembly <uuid> at
+instance <id> (Leg 2) tab Table`).
 
 ## Reference images
 

@@ -58,6 +58,7 @@ impl App {
         let mut requests = Vec::new();
         let result = {
             let tab = &mut self.tabs[index];
+            let in_place = tab.in_place();
             let lend = Lend {
                 path: &tab.path,
                 document: tab.document,
@@ -74,6 +75,7 @@ impl App {
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
                 layout,
+                in_place,
                 requests: &mut requests,
             };
             call(&mut tab.workspace, lend)
@@ -119,6 +121,7 @@ impl App {
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.page().layout(),
+            in_place: tab.in_place(),
         };
         Some((&tab.workspace, show))
     }
@@ -162,6 +165,7 @@ impl App {
             Request::ShowView if self.page().small() => self.panels_shown = false,
             Request::ShowDialogInputs | Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
+            Request::EditInPlace { instance } => self.edit_in_place(instance),
         }
     }
 }

@@ -137,15 +137,34 @@ impl Packed {
     }
 }
 
-/// Bottom center and diagonal of the shown mesh, including all placed instances.
+/// Bottom center and diagonal of the shown mesh, including all placed instances and the
+/// `backdrop` drawn around them, in the directions of the studio `studio` turns the scene's into.
+/// So a part edited in place stands on its assembly's floor.
 /// Use the triangles, as the mesh may also contain isolated construction vertices.
-pub(super) fn ground(geometry: &Geometry) -> glam::Vec4 {
+#[allow(clippy::cast_possible_truncation, reason = "shaders operate in f32")]
+pub(super) fn ground(
+    geometry: &Geometry,
+    backdrop: Option<&scene::Backdrop>,
+    studio: glam::Quat,
+) -> glam::Vec4 {
     let mut low = Vec3::splat(f32::INFINITY);
     let mut high = Vec3::splat(f32::NEG_INFINITY);
-    for &index in geometry.world_indices() {
-        let p = geometry.world_positions()[index as usize];
+    let mut add = |p: Vec3| {
+        let p = studio * p;
         low = low.min(p);
         high = high.max(p);
+    };
+    for &index in geometry.world_indices() {
+        add(geometry.world_positions()[index as usize]);
+    }
+    if let Some(backdrop) = backdrop {
+        let positions = backdrop.geometry.world_positions();
+        for &index in backdrop.geometry.world_indices() {
+            add(backdrop
+                .transform
+                .transform_point3(positions[index as usize].as_dvec3())
+                .as_vec3());
+        }
     }
     let center = low.midpoint(high);
     glam::vec4(center.x, center.y, low.z, low.distance(high))

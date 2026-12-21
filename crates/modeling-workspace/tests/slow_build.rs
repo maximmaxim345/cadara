@@ -151,6 +151,7 @@ impl View {
                     data_uuid: data,
                     cache: cache.clone(),
                     hosting: None,
+                    in_place: None,
                 },
                 "model".to_string(),
             )
@@ -208,6 +209,7 @@ impl View {
                 lens_shift: glam::Vec2::ZERO,
             },
             backdrop: None,
+            light: glam::DQuat::IDENTITY,
         };
         let drawn = Drawn {
             world: geometry.geometry.id(),

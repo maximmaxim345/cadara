@@ -102,18 +102,25 @@ pub struct ModelNode {
     pub cache: super::SharedCache,
     /// The instance edited in place in front of this model, which the model leaves out.
     pub hosting: Option<workspace::Hosting>,
+    /// The instance of a host this model is edited at, whose overrides it builds with.
+    pub in_place: Option<workspace::InPlace>,
 }
 
 #[node(ModelNode)]
 fn run(&self, project: &ProjectState) -> SharedModel {
-    let shown = self.hosting.map_or_else(
-        || self.cache.0.shown_tracked(project, self.data_uuid),
-        |hosting| {
+    let shown = match (self.hosting, self.in_place) {
+        (Some(hosting), _) => {
             self.cache
                 .0
                 .hosting_tracked(project, self.data_uuid, hosting.instance, hosting.source)
-        },
-    );
+        }
+        (None, Some(in_place)) => {
+            self.cache
+                .0
+                .placed_tracked(project, self.data_uuid, placed(in_place))
+        }
+        (None, None) => self.cache.0.shown_tracked(project, self.data_uuid),
+    };
     shown.map_or_else(
         || SharedModel(std::sync::Arc::new(PersistentData::default().build()), true),
         |(shown, settled)| SharedModel(std::sync::Arc::clone(shown.model()), settled),
@@ -135,6 +142,8 @@ fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
 pub struct BeforeDraftNode {
     pub data_uuid: project::DataId,
     pub cache: super::SharedCache,
+    /// The instance of a host this model is edited at, whose overrides it builds with.
+    pub in_place: Option<workspace::InPlace>,
 }
 
 #[node(BeforeDraftNode)]
@@ -149,8 +158,20 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     if !draft.preview || !picks_edges {
         return None;
     }
-    let model = self.cache.0.before_draft_tracked(project, self.data_uuid)?;
+    let model = self.cache.0.before_draft_placed_tracked(
+        project,
+        self.data_uuid,
+        self.in_place.map(placed),
+    )?;
     Some(SharedModel(model, true))
+}
+
+/// Where the model cache finds the overrides of a part edited in place.
+const fn placed(in_place: workspace::InPlace) -> model_cache::Placed {
+    model_cache::Placed {
+        host: in_place.host,
+        instance: in_place.instance,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,8 +265,11 @@ pub fn run(&self, backdrop: &viewport::Backdrop) -> Option<scene::Backdrop> {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RenderNode {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderNode {
+    /// Where this plugin's model sits in its host, whose light it is lit by.
+    pub placement: nalgebra::Isometry3<f64>,
+}
 
 #[node(RenderNode -> !)]
 /// The frame to draw, sharing the parts of the view state and the meshes by reference count.
@@ -275,6 +299,10 @@ pub fn run(
             clip: state.clip(mesh),
             view: state.view.camera.view(),
             backdrop: backdrop.clone(),
+            light: {
+                let turn = self.placement.rotation.into_inner().coords;
+                glam::DQuat::from_xyzw(turn.x, turn.y, turn.z, turn.w)
+            },
         },
         overlays: OverlayContent {
             state: state.clone(),

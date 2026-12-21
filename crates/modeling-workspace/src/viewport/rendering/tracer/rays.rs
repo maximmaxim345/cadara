@@ -50,6 +50,10 @@ pub(super) struct Buffers {
     slots: Arc<[Option<scene::Material>]>,
     finish: Finish,
     pub ground: glam::Vec4,
+    /// The turn into the studio's directions `ground` was found in.
+    studio: glam::DQuat,
+    /// The backdrop `ground` stands under too.
+    backdrop: Option<scene::Backdrop>,
     pub materials: wgpu::Buffer,
     /// The scene has no faces, so no rays are traced.
     pub empty: bool,
@@ -155,6 +159,8 @@ impl Rays {
         if !geometry_changed
             && self.buffers.as_ref().is_some_and(|b| {
                 b.finish == finish
+                    && b.studio == scene.light
+                    && b.backdrop == scene.backdrop
                     && (Arc::ptr_eq(&b.slots, &scene.materials) || b.slots == scene.materials)
             })
         {
@@ -203,15 +209,23 @@ impl Rays {
                 upload(device, "ray tracing hierarchy", forest.bytes()),
             ]);
         }
-        let ground = match self.buffers.take().filter(|b| b.id == id) {
+        let ground = match self
+            .buffers
+            .take()
+            .filter(|b| b.id == id && b.studio == scene.light && b.backdrop == scene.backdrop)
+        {
             Some(old) => old.ground,
-            None => super::geometry::ground(geometry),
+            None => {
+                super::geometry::ground(geometry, scene.backdrop.as_ref(), scene.light.as_quat())
+            }
         };
         self.buffers = Some(Buffers {
             id,
             slots: Arc::clone(&scene.materials),
             finish,
             ground,
+            studio: scene.light,
+            backdrop: scene.backdrop.clone(),
             materials: upload(device, "body finishes", buffers[3]),
             empty: false,
         });
@@ -230,7 +244,7 @@ impl Rays {
         if self
             .buffers
             .as_ref()
-            .is_some_and(|b| b.id == id && b.finish == finish)
+            .is_some_and(|b| b.id == id && b.finish == finish && b.studio == scene.light)
         {
             return false;
         }
@@ -240,6 +254,8 @@ impl Rays {
             slots: Arc::clone(&scene.materials),
             finish,
             ground: EMPTY_GROUND,
+            studio: scene.light,
+            backdrop: None,
             materials: upload(device, "body finishes", bytemuck::cast_slice(&looks)),
             empty: true,
         });

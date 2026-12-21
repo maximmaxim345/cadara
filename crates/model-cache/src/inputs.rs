@@ -89,7 +89,7 @@ pub struct Inputs<'a> {
     view: &'a Arc<ProjectView>,
     tracked: &'a TrackedProjectView,
     chain: &'a Chain,
-    /// The source placed with its open draft where it overrides nothing, else as built.
+    /// The source placed with its open draft, with the overrides of each instance.
     showing: Option<DataId>,
     sources: RefCell<Vec<Source>>,
     reads: RefCell<Vec<Read>>,
@@ -121,7 +121,7 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    /// These inputs placing `showing` with its open draft, wherever its overrides change nothing.
+    /// These inputs placing `showing` with its open draft at every instance.
     pub const fn showing(mut self, showing: Option<DataId>) -> Self {
         self.showing = showing;
         self
@@ -160,10 +160,14 @@ impl<'a> Inputs<'a> {
 
     fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
         let mut build = crate::source_build(self.view, data, overrides);
-        if build == Build::Built && self.showing == Some(data) {
+        if self.showing == Some(data) {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
             self.note(Read::Session(data));
-            build = crate::drafted_build(self.view, data);
+            build = match (build, crate::drafted_build(self.view, data)) {
+                (Build::Overridden(id), Build::Drafted) => Build::DraftedOverridden(id),
+                (_, drafted) if build == Build::Built => drafted,
+                _ => build,
+            };
         }
         let found = self
             .cache

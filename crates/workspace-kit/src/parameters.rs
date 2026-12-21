@@ -9,6 +9,9 @@ pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
 /// Widest the name column of the Parameters rows grows, past which names end in an ellipsis.
 const NAME_COLUMN_MAX: f32 = 90.0;
+/// What a note keeps free at its right end, where the panel's scrollbar (10 px) draws over its
+/// rows, with the rows' own 4 px.
+const SCROLLBAR_ROOM: f32 = 14.0;
 
 /// A parameter row being typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,6 +293,8 @@ pub struct Row {
     pub expression: String,
     /// The value beside the expression.
     pub value: Option<String>,
+    /// Lines under the row, like the values at the placements of a part edited in place.
+    pub notes: Vec<String>,
 }
 
 impl Row {
@@ -317,6 +322,7 @@ impl Row {
             name: parameter.name.clone(),
             expression,
             value,
+            notes: Vec::new(),
         }
     }
 }
@@ -473,6 +479,28 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .align_y(iced::Alignment::Center)
     }
 
+    /// A line under a row, lined up with the expression past the name column `width` wide and
+    /// wrapped clear of the scrollbar.
+    fn note(note: &str, width: f32) -> iced::Element<'a, M> {
+        use iced::widget::{container, text};
+
+        container(
+            text(note.to_string())
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DISABLED_INK)
+                .width(iced::Length::Fill)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        )
+        .width(iced::Length::Fill)
+        .padding(iced::Padding {
+            left: icara::tree_row::NAME_INSET + width + 12.0,
+            right: SCROLLBAR_ROOM,
+            bottom: 2.0,
+            ..iced::Padding::ZERO
+        })
+        .into()
+    }
+
     pub fn view(self) -> iced::Element<'a, M> {
         use iced::widget::{column, container, scrollable, text};
 
@@ -507,6 +535,9 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 .on_double_click(wrap(ParamMessage::Edit(name.clone())))
                 .on_right_press(move |at| on_menu(name.clone(), at)),
             );
+            for note in &row.notes {
+                rows = rows.push(Self::note(note, name_column));
+            }
         }
         if let Some(edit) = self.edit.filter(|e| e.original.is_none()) {
             rows = rows.push(self.editor(edit));

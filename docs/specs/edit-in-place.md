@@ -1,9 +1,9 @@
 # Editing a part in place in its assembly
 
-Status: draft for the owner's review (step 54 of the foundations plan).
-Nothing here is built yet. Replaces the description of editing in place
-in `document-kinds.md` section 4 ("Nested workspaces"), which keeps the
-interfaces.
+Status: specified in step 54 of the foundations plan, built in step 56
+except what "Not built yet" lists. Replaces the description of editing in
+place in `document-kinds.md` section 4 ("Nested workspaces"), which keeps
+the interfaces.
 
 Scope: editing a placed part with the Part's tools inside the Assembly
 tab, the rest of the assembly dimmed around it, how the part's values and
@@ -30,22 +30,18 @@ nothing outside itself. Decided by the owner in the review of this spec:
 a part has one draft, shared by its own tab and every placement it is
 edited at (section 4).
 
-A sentence ending in "(open point N)" states the proposal of that open
-point, which is not decided yet.
+The open points of this spec were decided in step 56 as they were
+proposed. Where building one showed a nearer fit, the section says so
+under "Departures".
 
-## Today
+## Not built yet
 
-- A placed part is edited in its own tab: `Open` in the instance row
-  menu and on the suggestion bar for one selected part, or a double click
-  on its row in the Parts panel, opens the Part document's tab or the
-  inline part's tab ("Leg (in Table)").
-- The tab already has a place for the assembly it is edited inside
-  (`Tab::host`), and every viewport plugin takes an `Embedding` with a
-  placement and a draw mode, `Normal` or `Dimmed`. Only the debug
-  driver's `embedpart` sets them, the test hook of editing in place
-  (`docs/debug-driver.md`).
-- An assembly draws the committed model of its parts, never an open
-  draft of them, except behind a part `embedpart` opened.
+- The status lines of section 3.2 for the other builds, and "Leg builds
+  with its own values." in a failed step's status.
+- The note under a dialog's number field (section 3.3).
+- Measure on the dimmed parts (section 2).
+- The pencil mark on the placement's row in the Parts panel (section 5).
+- The `dump` lines of section 8 beyond the instance edited in place.
 
 ## 1. Entering
 
@@ -54,17 +50,25 @@ point, which is not decided yet.
 - `Open` and a double click on the row still open the part's own tab.
 - It works for a placed Part document and for an inline part alike.
 - `Edit in place` is greyed with its reason:
-  - on a placed assembly: "Open Pedestal to edit its parts in place"
-    (open point 1),
+  - on a placed assembly: "Open Pedestal to edit its parts in place",
   - while the Assembly has a draft open, like `Move` and `Ground`,
   - on a placement whose source is missing, with the reason its Parts row
     shows,
   - where the project shows read only (an old state, or a guest with
     `View only` access in a live session): the reason that greys every
-    writing tool there.
+    writing tool there. No such state exists yet, so nothing greys it
+    for this reason today.
+- On the suggestion bar the greyed tile gives the same reason as its tip.
+- A placement hidden in the assembly is offered too. It shows while it
+  is edited and is hidden again on Back.
+- A placement whose overrides keep the part from building is offered
+  too, since editing in place is where its failure is seen and fixed. It
+  opens at the placement it was last solved at, and the Design tree
+  shows the failing step.
 - Entering keeps the Assembly tab. Its camera, selection, open panels and
   where the Parts panel was scrolled are put aside for Back (section 5).
-  The camera stays where it was (open point 7).
+- The camera stays where it was: the edited part sits on screen where
+  its placement sat.
 
 ## 2. What the tab shows
 
@@ -98,9 +102,23 @@ point, which is not decided yet.
   dialog says what it found there before Accept (section 3.2).
 - Steps pick only on the edited part. The dimmed parts are there to see,
   and no step can pick, project or reference them, since a part
-  references nothing outside itself (Measure: open point 9).
+  references nothing outside itself. A click that hits only a dimmed part
+  does what a click on empty ground does: it clears the selection.
+- Measure takes picks on the dimmed parts as well, since it writes
+  nothing.
 - The camera works as everywhere: orbit, pan, zoom, the view cube and
-  `View ▾`.
+  `View ▾`. It works in the part's own coordinates, with the part where
+  its placement sits, so `View ▾` Top looks down the part's Z.
+- The light follows the assembly: a part lights as it did in the
+  Assembly a moment before, its placement turning the light into the
+  part's axes. In the ray traced view the studio floor and the shadows
+  on it lie where the Assembly has them, under all of its parts. The view cube follows the part's own axes, as in its own
+  tab (Departures).
+- Export exports the source part with its own values, as from its own
+  tab.
+- The Design tree shows the step errors of the edited placement's build.
+  A step that fails only there says "Leg builds with its own values." in
+  its status.
 
 ## 3. Values and overrides
 
@@ -132,8 +150,9 @@ point, which is not decided yet.
   Leg 1, 3 and 4 overriding nothing, Leg builds twice to its end.
 - The joints solve on those results, every placement as the draft would
   leave it. The edited placement draws only up to the draft's step
-  (section 2), and sits where the joints place its whole result (open
-  point 4).
+  (section 2), and sits where the joints place its whole result.
+- When the joints move the edited placement, it moves on screen with
+  them and the camera stays, so the rest of the assembly stays put.
 - What it costs: for every change of the draft the build reads (a typed
   value, a pick, a handle drag), one build to the end per distinct set of
   overrides plus the source check, besides the edited placement's own
@@ -151,7 +170,7 @@ point, which is not decided yet.
 ### 3.2 What the dialog says before Accept
 
 The dialog's status block (`steps.md`) shows the edited placement's own
-errors and warnings as the part's own tab would (open point 2). Under
+errors and warnings as the part's own tab would. Under
 them it shows what the other builds of section 3.1 found that the edited
 placement's build did not, before Accept:
 
@@ -198,6 +217,12 @@ the placements' badges stay, as for any committed step.
   view draws Leg 2 82 mm wide.
 - The values are those of the open draft. A value is never shown as the
   source's at a placement where it differs.
+- A step dialog's number field that reads a parameter whose value
+  differs at the edited placement shows the source's expression and
+  value, which it edits, with the edited placement's value under it in
+  the words of the Parameters row: "Leg 2 (this one) uses 820 mm", or
+  "Leg 2 (this one): 82 mm, from its `length`". The view draws Leg 2's
+  value.
 
 ## 4. Drafts, Accept and Undo
 
@@ -223,11 +248,10 @@ the placements' badges stay, as for any committed step.
 - The Assembly comes back as it was left: its camera, selection, panels
   and toolbar, every placement drawn from the committed part, no preview.
 - The kept draft shows the pencil mark on the source part's row and tab,
-  as any kept draft does, and on the placement's row in the Parts panel
-  (open point 11). `Edit in place` on any of its placements, or opening
+  as any kept draft does, and on the placement's row in the Parts panel. `Edit in place` on any of its placements, or opening
   the part's tab, shows the draft and its dialog again.
 - Esc keeps its ladder in place (`steps.md`, Esc) and never leaves
-  editing in place on its own (open point 6).
+  editing in place on its own. Only Back does.
 - Switching to another tab and back returns to editing in place.
   Closing the tab or the app keeps the open draft like any other
   (`projects.md`, Document tabs), and the Assembly opens again outside
@@ -238,10 +262,10 @@ the placements' badges stay, as for any committed step.
 Removing one placement leaves the part and its draft. Deleting the part
 takes the draft with it.
 
-- When Leg 2 is removed while it is edited in place (its Delete in
-  another tab of the Table, an Undo of its insert, a merge), the tab goes
-  back to the assembly with "Leg 2 was removed, so editing in place
-  ended.". An open draft stays with Leg as a kept draft, and editing in
+- When Leg 2 is removed while it is edited in place (an Undo of its
+  insert on the project page, a merge, another person's change), the tab
+  goes back to the assembly with "Leg 2 was removed, so editing in place
+  ended.". A tab that is not on screen then says it once it shows again. An open draft stays with Leg as a kept draft, and editing in
   place at another placement or Leg's own tab takes it up again. An
   inline part whose last placement goes stays in the assembly unplaced
   (`document-kinds.md` section 3), its draft with it.
@@ -276,7 +300,8 @@ takes the draft with it.
   top of the drawer (`ux-core.md` section 5.4), and a `‹ Table` button
   floats in the bottom row beside the panel button and the document
   switcher (`ux-core.md` section 5.5), clear of the sketch chip and a
-  collapsed side sheet at the top left (open point 8).
+  collapsed side sheet at the top left. An upright phone with the drawer
+  open leaves the button out, since the drawer's title box holds Back.
 - A long press on a part's row opens its menu with `Edit in place`, and
   the suggestion bar's tile has the size of a touch target on touch
   (`ux-core.md` section 6.2).
@@ -315,7 +340,7 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
    editing in place, the draft comes back under Leg.
 9. An override that makes a step of Leg fail: the failure shows for Leg
    2 only, the other placements build.
-10. Leg 2 deleted in another tab of the Table while in place: the tab
+10. Leg 2 removed while in place (another person's change): the tab
     goes back with "Leg 2 was removed, so editing in place ended.", the
     draft stays under Leg, and `Edit in place` on Leg 3 shows it.
 11. The same with an inline part, "Leg (in Table)".
@@ -351,9 +376,10 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
 
 ## 8. Debug driver
 
-In an Assembly tab `msg partinplace:<n>` edits the n-th instance in place,
-counting instances from 0 as `msg partopen:<n>` does, and `msg
-backtohost` goes back. `dump` names the instance edited in place, the
+In an Assembly tab `msg partinplace:<n>` (or `msg embedpart:<n>`) edits
+the n-th instance in place, counting instances from 0 as `msg
+partopen:<n>` does, and `msg backtohost` goes back. `dump` names the
+instance edited in place, and once built the
 override each placement previews with, the builds to the end the open
 draft runs (Leg's own values and each set of overrides) with their
 errors, the status lines of section 3.2, the Parameters notes of the
@@ -384,46 +410,12 @@ overrides.
   in place shows the overrides as in section 3 here.
 - `docs/debug-driver.md`: the messages of section 8.
 
-## Open points
+## Departures
 
-Ordered by how much an implementer is blocked without the answer. "Blocks
-step 56" marks those the first step that builds the UI (plan step 56)
-needs. None blocks step 55, the two plugin chains in one viewport.
-
-1. A placed assembly. Blocks step 56. Proposal: `Edit in place` greyed
-   with "Open Pedestal to edit its parts in place". Alternative: edit a
-   part inside a placed subassembly in place from the outer assembly.
-2. A placement whose overrides make a step fail. Blocks step 56.
-   Proposal: the Design tree shows the step errors of the edited
-   placement's build, with "Leg builds with its own values." in the
-   step's status. Alternative: the Design tree shows the source's own
-   build, and only the view and the Parts row show the placement's error.
-3. A step dialog's number that reads a parameter whose value differs at
-   the edited placement, by its override or through one. Blocks step 56.
-   Proposal: the field shows the source's expression and value, which it
-   edits, with the edited placement's value under it in the words of the
-   Parameters row (section 3.3): "Leg 2 (this one) uses 820 mm", or
-   "Leg 2 (this one): 82 mm, from its `length`", while the view draws
-   Leg 2's value. Alternative: the field shows the placement's value and
-   is greyed.
-4. The edited placement while a joint re-solves on the whole results of
-   section 3.1. Blocks step 56. Proposal: it moves with its joint, the
-   camera stays. Alternative: it stays put while in place and the joint
-   shows its error until Accept.
-5. A placement hidden in the assembly. Proposal: `Edit in place` is
-   offered and the placement shows while edited, hidden again on Back.
-   Alternative: greyed with "Show Leg 2 to edit it in place".
-6. Esc. Proposal: Esc never leaves editing in place, only Back does.
-   Alternative: an Esc with nothing left on the ladder goes back.
-7. The camera on entering. Proposal: it stays where it was, the edited
-   part sits where it sat. Alternative: frame the edited part.
-8. Back on Compact and Phone. Proposal: the `‹ Table` button in the
-   bottom row of section 6. Alternative: only the drawer's title box.
-9. Measure in place. Proposal: Measure takes picks on the dimmed parts as
-   well, since it writes nothing. Alternative: Measure only on the
-   edited part.
-10. Export in place. Proposal: Export exports the source part with its
-    own values, as from its own tab. Alternative: Export exports the
-    assembly.
-11. The kept draft mark. Proposal: also on the placement's row in the
-    Parts panel. Alternative: only on the source part's row and tab.
+- The view cube follows the part's own axes, as in the part's own tab,
+  not the assembly's: on a part its placement turns over it shows the
+  side of the part the camera looks at, which is the side `View ▾` and
+  the cube's faces turn to. On a copy its placement flips, the cube's
+  labels can read upside down.
+- `Edit in place` on Wide joins the suggestion bar's One part row after
+  `Open`, which moves `Hide` behind `More` there.

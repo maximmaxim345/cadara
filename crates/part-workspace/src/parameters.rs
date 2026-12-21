@@ -352,6 +352,7 @@ impl PartWorkspace {
                                 name: parameter.name.clone(),
                                 expression: expression::spaced_units(&parameter.expression.text),
                                 value: Some("hidden by own".into()),
+                                notes: Vec::new(),
                             };
                         }
                         let uses = cx
@@ -380,6 +381,7 @@ impl PartWorkspace {
                     name: parameter.name.clone(),
                     expression: Self::parameter_expression_text(cx, parameter),
                     value: Self::parameter_value_text(cx, parameter),
+                    notes: Self::parameter_notes(cx, parameter),
                 })
                 .collect(),
             outer,

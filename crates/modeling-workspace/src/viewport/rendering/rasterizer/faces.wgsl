@@ -191,8 +191,8 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
         return out;
     }
 
-    // Blue-gray metal with a fixed-direction diffuse term, per the mockups.
-    let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
+    // Blue-gray metal with a diffuse term from the light of the frame the scene is set in.
+    let light = normalize(section.light.xyz);
     let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
     let base = vec3<f32>(0.72, 0.76, 0.88);
 
@@ -207,7 +207,7 @@ fn fs_backdrop(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> @loc
         discard;
     }
     let facet = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
-    let light = normalize(vec3<f32>(0.4, 0.8, 0.45));
+    let light = normalize(section.light.xyz);
     let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
     let shaded = vec3<f32>(0.72, 0.76, 0.88) * diffuse;
     return vec4<f32>(mix(shaded, BACKDROP_PAPER, BACKDROP_FADE), 1.0);

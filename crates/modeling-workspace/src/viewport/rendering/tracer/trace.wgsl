@@ -61,7 +61,7 @@ fn clip_distance(origin: vec3f, direction: vec3f) -> f32 {
 fn shadow(p: vec3f, u: vec3f) -> f32 {
     let phi = 2.0 * PI * u.y;
     let key = basis(KEY) * azimuth(1.0 - u.x * (1.0 - KEY_COS), phi);
-    let direction = select(azimuth(sqrt(u.x), phi), key, u.z < 0.64);
+    let direction = from_studio(select(azimuth(sqrt(u.x), phi), key, u.z < 0.64));
     var near = 0.000002 * frame.ground.w;
     var far = 3.0 * frame.ground.w;
     for (var i = 0u; i < frame.sequence.w; i++) {
@@ -74,20 +74,22 @@ fn shadow(p: vec3f, u: vec3f) -> f32 {
     }
     if near >= far { return 0.0; }
     let blocker = intersect(p, direction, near, far, true);
-    let radius = distance(p.xy, frame.ground.xy) / frame.ground.w;
+    let radius = distance(to_studio(p).xy, frame.ground.xy) / frame.ground.w;
     return select(1.0 - smoothstep(0.9, 1.5, radius), 0.0, blocker.instance == 0xffffffffu);
 }
 
 // A metal face can also see the floor and the shadow under nearby parts.
 // Towards the horizon the floor blends back into the lighting rig.
 fn environment(p: vec3f, wi: vec3f, u: vec3f) -> vec3f {
-    let light = studio(wi);
-    if frame.ground.w <= 0.0 || wi.z >= -0.01 { return light; }
-    let table = p + wi * ((frame.ground.z - p.z) / wi.z);
+    let toward = to_studio(wi);
+    let light = studio(toward);
+    if frame.ground.w <= 0.0 || toward.z >= -0.01 { return light; }
+    let at = to_studio(p);
+    let table = at + toward * ((frame.ground.z - at.z) / toward.z);
     let extent = distance(table.xy, frame.ground.xy) / frame.ground.w;
     if extent > 1.5 { return light; }
-    let reflectance = vec3f(0.49, 0.50, 0.51) * (1.0 - 0.82 * shadow(table, u));
-    let amount = smoothstep(0.01, 0.45, -wi.z) * (1.0 - smoothstep(0.9, 1.5, extent));
+    let reflectance = vec3f(0.49, 0.50, 0.51) * (1.0 - 0.82 * shadow(from_studio(table), u));
+    let amount = smoothstep(0.01, 0.45, -toward.z) * (1.0 - smoothstep(0.9, 1.5, extent));
     return mix(light, reflectance, amount);
 }
 
@@ -103,7 +105,7 @@ fn first_bounce(n: vec3f, wo: vec3f, material: Material, seed: u32) -> Bounce {
     for (var k = 0u; k < 4u; k++) {
         let key = select(hash(seed + k), seed, k == 0u);
         let b = scatter(n, wo, material, samples(key, index, 0u));
-        let score = 0.03 + luminance(b.weight * (0.12 + studio(b.direction)));
+        let score = 0.03 + luminance(b.weight * (0.12 + studio(to_studio(b.direction))));
         total += score;
         let random = f32(hash(jitter + k) >> 8u) * (1.0 / 16777216.0);
         if k == 0u || random * total < score {

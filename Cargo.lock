@@ -2429,6 +2429,7 @@ dependencies = [
  "modeling-module",
  "module",
  "modules",
+ "nalgebra",
  "occara",
  "project",
  "serde",

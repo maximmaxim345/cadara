@@ -170,6 +170,9 @@ impl AssemblyWorkspace {
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
+            "partinplace" | "embedpart" => {
+                Message::Row(RowMessage::EditInPlace(nth_instance(arg)?))
+            }
             "partdelete" => Message::Row(RowMessage::Delete(nth_instance(arg)?)),
             "partowndoc" => Message::Row(RowMessage::OwnDocument(nth_instance(arg)?)),
             "place" => Message::Row(RowMessage::Place(nth_part(arg)?)),

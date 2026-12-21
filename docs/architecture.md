@@ -792,13 +792,21 @@ one build. Two more serve a part edited in its assembly
 draft spliced in and every step to the end
 (`PersistentData::build_drafted`), and `Hosting { instance, edited }`
 builds the assembly as its session shows it without `instance`, placing
-`edited` without overrides as `Drafted` (`Inputs::showing`). Placements
-of `edited` with overrides stay on their committed `Overridden` builds.
-Export, thumbnails and the assembly's own tabs never ask for either. A
+`edited` without overrides as `Drafted` and with overrides as
+`DraftedOverridden` (`Inputs::showing`), the draft spliced in under each
+placement's overrides. `InPlace { host, instance, before_draft }` builds
+the edited placement itself with the overrides of `instance`, read from
+`host` (`ModelCache::placed_tracked`, `before_draft_placed_tracked`), up to
+the open draft as `Shown` does or before it as `BeforeDraft` does. A
+placement whose overrides change nothing shares the plain `Shown` and
+`BeforeDraft` builds. `ModelCache::hosted_placement` reads where the last
+`Hosting` build placed the edited instance, starting no build.
+Export, thumbnails and the assembly's own tabs never ask for any of them. A
 `Hosting` build reads the edited part's session, so opening, changing,
 closing or accepting its draft builds the host again, and
-`ModelCache::release_hosting` drops a host's builds and the `Drafted`
-builds nothing else places once the tab drawing them closes. An
+`ModelCache::release_hosting` drops a host's builds, the `InPlace` builds
+of that instance and the drafted builds nothing else places once editing
+in place ends or its tab closes. An
 overridden build walks without the part's walk cache. Each entry
 keeps its view, its validator, the entries of the sources it placed, and
 its reads. An inline part's walk reads the parameters of its host
@@ -968,7 +976,12 @@ nodes (`sketch_overlay.rs`) and reference images.
   `scene::Backdrop` moved by the inverse of `Embedding.placement`
   (`HostBackdropNode`), so the edited part keeps its own coordinates for
   the camera, picks, manipulators, overlays and sketches, and
-  `RenderNode` puts it into `Scene::backdrop`.
+  `RenderNode` puts it into `Scene::backdrop`. `RenderNode` sets
+  `Scene::light` to the placement's turn, so the rasterizer's faces and
+  the tracer's studio light and floor are lit from the assembly's frame,
+  as the part was lit in the Assembly. The tracer lays its floor under
+  the backdrop's positions too (`tracer::geometry::ground`), so the floor
+  and its shadows lie where the Assembly has them.
 - **Rendering.** `RenderPipeline` (`rendering.rs`) draws a frame in two
   stages sharing one render pass and its depth texture. The surface stage
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
@@ -1117,13 +1130,22 @@ through the parts (`overlay_layer/ghosts.rs`).
   them with `std::mem::replace` (`src/tabs.rs`, `activate_project`).
   `update` runs `handle` then `refresh` after every message.
 - **Tabs.** `Tab` (`src/tabs.rs`) is a project folder, a document, a data,
-  its `WorkspaceState` and its `Viewport`. `host` and `Host` exist for
-  editing a part inside an assembly. Only the debug driver's `embedpart`
-  sets them (`App::open_embedded` in `src/tabs.rs`, with
-  `WorkspaceState::embedded_viewport` in
-  `crates/workspace-kit/src/kinds.rs`), and closing such a tab calls
-  `ModelCache::release_hosting` (`App::close_tab`). Elsewhere they are
-  `#[expect(dead_code)]`.
+  its `WorkspaceState` and its `Viewport`. While the tab edits a part in
+  place (`src/in_place.rs`) those are the part's, and `host` keeps the
+  Assembly's document, data, workspace and viewport with its camera, the
+  instance's placement and names for Back. `Tab::home` is what the tab
+  stands for in the tab strip, its name, opening and closing documents:
+  the Assembly's. `App::edit_in_place` answers `Request::EditInPlace`: it
+  reads the placement and camera from the Assembly's view, builds the
+  part's `WorkspaceState` and a viewport with
+  `WorkspaceState::embedded_pipeline` (`crates/workspace-kit/src/kinds.rs`),
+  and hands the camera over through `ModelingViewportState::adopt_view`.
+  `App::sync_in_place` runs in every refresh before `close_vanished_tabs`:
+  it ends editing in place where the instance or the part is gone, with a
+  notice the tab keeps until it is on screen, and when the `Hosting`
+  build places the instance elsewhere it moves the camera by the change
+  (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
+  closing the tab call `ModelCache::release_hosting`.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state
@@ -1733,13 +1755,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `Line` would add up the data a snapshot does not share with the one
     before it, and `Line::thin` would drop the farthest snapshots past the
     budget.
-14. **Dead or interface only code.** (cosmetic) `Tab::host` and `Host`
-    (`crates/cadara/src/tabs.rs`, `#[expect(dead_code)]` outside debug
-    builds), the host
-    chain of `ViewportPipeline` and a non-default `Embedding`
-    (`crates/workspace/src/embedding.rs`), which only the debug driver's
-    `embedpart` uses until editing in place, and
-    `merge_remote`, `merge_branch` and `switch_branch` in `project`.
+14. **Dead or interface only code.** (cosmetic) `merge_remote`,
+    `merge_branch` and `switch_branch` in `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`

@@ -98,6 +98,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
                 data_uuid: self.data_uuid,
                 cache: self.cache.clone(),
                 hosting: self.embedding.hosting,
+                in_place: self.embedding.in_place,
             },
             "model".to_string(),
         )
@@ -115,6 +116,7 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             scene_nodes::BeforeDraftNode {
                 data_uuid: self.data_uuid,
                 cache: self.cache.clone(),
+                in_place: self.embedding.in_place,
             },
             "before_draft".to_string(),
         )
@@ -152,7 +154,12 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
         )
         .expect("just created the nodes");
     let render_node = graph
-        .add_node(scene_nodes::RenderNode {}, "render".to_string())
+        .add_node(
+            scene_nodes::RenderNode {
+                placement: self.embedding.placement,
+            },
+            "render".to_string(),
+        )
         .unwrap();
     let geometry_node = graph
         .add_node(scene_nodes::SceneGeometryNode {}, "geometry".to_string())

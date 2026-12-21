@@ -158,7 +158,11 @@ impl PartWorkspace {
         }
         self.restore_pending = false;
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data);
-        if let Some(saved) = data.and_then(|d| d.persistent_user.view) {
+        // In place the view stays where the assembly showed it, which the shell hands over.
+        let saved = data
+            .and_then(|d| d.persistent_user.view)
+            .filter(|_| cx.in_place.is_none());
+        if let Some(saved) = saved {
             let cx = &cx.read();
             self.sync_free_frame(cx);
             workspace_kit::view_frame::restore_view(
