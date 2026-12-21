@@ -68,21 +68,15 @@ pub fn card<'a, Message: Clone + 'a>(
 
 /// Semibold title text of a card, in the card's text color.
 pub fn card_title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label).size(TEXT_TITLE).font(iced::Font {
-        family: crate::theme::SANS,
-        weight: iced::font::Weight::Semibold,
-        ..iced::Font::DEFAULT
-    })
+    text(label)
+        .size(TEXT_TITLE)
+        .font(crate::fonts::SANS_SEMIBOLD)
 }
 
 /// Large serif heading of a page section.
 pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
-        .font(iced::Font {
-            family: crate::theme::SERIF,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
-        })
+        .font(crate::fonts::SERIF_SEMIBOLD)
         .size(TEXT_DISPLAY)
         .color(INK)
 }

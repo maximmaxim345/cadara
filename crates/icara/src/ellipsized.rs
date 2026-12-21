@@ -43,10 +43,7 @@ pub fn text_width(content: &str, size: f32) -> f32 {
         bounds: Size::INFINITE,
         size: Pixels(size),
         line_height: text::LineHeight::default(),
-        font: iced::Font {
-            family: crate::theme::SANS,
-            ..iced::Font::DEFAULT
-        },
+        font: crate::fonts::SANS,
         align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),

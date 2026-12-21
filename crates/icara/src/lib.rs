@@ -23,6 +23,7 @@ pub mod field;
 pub mod finger_tap;
 mod first_input;
 pub mod floating;
+pub mod fonts;
 pub mod gallery;
 pub mod grab;
 mod held_height;

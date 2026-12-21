@@ -227,11 +227,9 @@ fn reading<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let line = row![
         text(label).size(TEXT_SMALL).color(DISABLED_INK),
-        text(value).size(TEXT_BODY).font(iced::Font {
-            family: crate::theme::SANS,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::default()
-        }),
+        text(value)
+            .size(TEXT_BODY)
+            .font(crate::fonts::SANS_SEMIBOLD),
         text(unit).size(TEXT_SMALL),
     ]
     .spacing(GAP)

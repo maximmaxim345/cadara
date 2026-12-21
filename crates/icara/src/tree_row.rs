@@ -128,11 +128,7 @@ fn row_content<'a, Message: Clone + 'a>(
                 .color(ink)
                 .wrapping(text::Wrapping::None);
             if state == RowState::Draft {
-                label = label.font(iced::Font {
-                    family: crate::theme::SANS,
-                    style: iced::font::Style::Italic,
-                    ..iced::Font::DEFAULT
-                });
+                label = label.font(crate::fonts::SANS_ITALIC);
             }
             label.into()
         }

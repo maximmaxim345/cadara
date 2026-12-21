@@ -600,15 +600,8 @@ fn install_store(store: Box<dyn storage::fs::Store>) {
 }
 
 fn run_app() {
-    let app = iced::application(App::boot, App::update, App::view).default_font(iced::Font {
-        family: icara::theme::SANS,
-        ..iced::Font::DEFAULT
-    });
-    let app = icara::theme::SERIF_FONTS
-        .into_iter()
-        .chain(icara::theme::SANS_FONTS)
-        .chain([icara::theme::SYMBOL_FONT])
-        .fold(app, iced::Application::font);
+    icara::fonts::load();
+    let app = iced::application(App::boot, App::update, App::view).default_font(icara::fonts::SANS);
     let background = cfg!(debug_driver)
         && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
