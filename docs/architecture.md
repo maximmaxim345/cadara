@@ -46,7 +46,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
-| `materials` | The material library of a project, a data without a document at a fixed id, and the built in materials, without a UI |
+| `materials` | The material library of a project, a data without a document at a fixed id, the built in materials and the material of each body of a built model, without a UI |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -133,6 +133,7 @@ flowchart TD
     modeling-workspace --> scene
     modeling-workspace --> assembly-module
     modeling-workspace --> modeling-module
+    modeling-workspace --> materials
     modeling-workspace --> viewport
     modeling-workspace --> computegraph
     modeling-workspace --> sketch-solver
@@ -165,6 +166,8 @@ flowchart TD
     assembly-module --> occara
     materials --> project
     materials --> module
+    materials --> modeling-module
+    materials --> occara
     modeling-module --> project
     modeling-module --> module
     modeling-module --> occara
@@ -617,9 +620,14 @@ A body without its own entry takes the material of the body it came from,
 which the walk records for every new body (`Origins::came_from`,
 `crates/modeling-module/src/body.rs`) and which crosses to the worker with
 the built model. A Delete clears the material from every Part in the same
-change (`plan_clear_material`). Nothing draws or weighs a material yet,
-and the app reaches the library and the assignments only through debug
-driver messages (`crates/cadara/src/debug_materials.rs`).
+change (`plan_clear_material`). `materials::of_bodies` and `of_solids`
+(`crates/materials/src/bodies.rs`) resolve the bodies of a built model
+against the library, in the order its mesh or its shape holds them, an
+assembly's through the part each `Occurrence` names (`data`). The view and
+the thumbnails draw with them. No build and no mesh reads a material, so a
+change of one walks and meshes nothing. The app writes the library and the
+assignments only through debug driver messages
+(`crates/cadara/src/debug_materials.rs`).
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
@@ -1009,8 +1017,8 @@ chain's coordinates. The program
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
-`BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`, `RenderNode`,
-`UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
+`BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`,
+`SceneMaterialsNode`, `RenderNode`, `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
 nodes (`sketch_overlay.rs`) and reference images.
 
 - **State.** `ModelingViewportState` (`src/viewport/state.rs`) has four
@@ -1062,7 +1070,9 @@ nodes (`sketch_overlay.rs`) and reference images.
   sent with the placed part. A Part's source mesh is its world mesh. An
   assembly placed in another, or one body of a part, from the worker has
   the occurrence's run of the world mesh as its source mesh, at the
-  identity. `RenderNode` adds the clip planes (`state.clip`, through
+  identity. `SceneMaterialsNode` resolves the material of each body of the
+  shown mesh in the project as it is now, so an edited color shows while a
+  build still runs. `RenderNode` adds the clip planes (`state.clip`, through
   `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into the
   `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
   the contract: units, what identifies an occurrence, what the revision
@@ -1108,19 +1118,24 @@ nodes (`sketch_overlay.rs`) and reference images.
   the pixel center. The studio backdrop and floor shadow write only color.
   The overlay layer (`OverlayLayer`, `overlay_layer.rs` and
   `overlay_layer/`) then draws everything over the surface from an
-  `OverlayInput` (`viewport/overlays.rs`): the scene's `View` and `Clip`
-  and its own `OverlayContent` (the view state, the `RichMesh`, the sketch
-  and the reference images), never a buffer of the surface stage. What a
+  `OverlayInput` (`viewport/overlays.rs`): the scene's `View`, `Clip` and
+  materials and its own `OverlayContent` (the view state, the `RichMesh`,
+  the sketch and the reference images), never a buffer of the surface
+  stage. What a
   `View` leaves out (the orbit target that sets pixel sizes, the camera's
   right vector, the view cube's angles) it reads from the view state's
   camera the view is made from. It keeps its own copy of the `RichMesh`:
   the edges (`ModelEdges`, which finds the normals beside an edge only when
   a cut first draws it) and the triangles of the shown mesh (`ModelFaces`),
   which the face tints and the veil of sketch mode draw as index ranges.
-  `Highlights::of` decides which faces and edges light up.
+  `Highlights::of` decides which faces and edges light up, and which faces
+  take the paler tint, on a body whose material nearly has the usual one's
+  color.
   The view cube draws last, in a pass of its own. `shader.wgsl` holds what
-  both stages' shaders share. The rasterizer does not read
-  `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped_with_normals` at a
+  both stages' shaders share. The rasterizer reads the look of each body
+  from a small texture (`BodyLooks`, `rendering/rasterizer/looks.rs`),
+  written when the materials change, and draws a body without a material in
+  its blue gray. Meshes come from `occara::Shape::mesh_mapped_with_normals` at a
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by
   `model-mesh` (section 3.13). Shading normals come from each face at its
   triangulation nodes. They rotate with a placement and follow the body
@@ -1627,7 +1642,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, kept for
-  the session, and the files under `.library/thumbnails`.
+  the session, and the files under `.library/thumbnails`. After every
+  message `refresh_recolored` compares the materials of the open project's
+  view with those of the view before (`materials::recolored`) and renders
+  the parts showing another color with every assembly placing them.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources
@@ -2322,8 +2340,8 @@ The overlay layer reads of the surface stage that depth and, through the
 view state's `Appearance`, the status the tracer writes there: in a traced
 view with Edges and grid off it leaves out the model's ordinary edges and
 the ground grid (`Appearance::show_guides`, `overlay_layer.rs`). Of the
-scene it reads only `Scene::view` and `Scene::clip` (`OverlayInput`,
-`viewport/overlays.rs`), and the view state's camera for what a `View`
+scene it reads only `Scene::view`, `Scene::clip` and `Scene::materials`
+(`OverlayInput`, `viewport/overlays.rs`), and the view state's camera for what a `View`
 leaves out. The overlay layer lives outside `rendering`,
 so Rust privacy keeps it from naming the rasterizer, `Surface` and their
 buffers. `RenderPipeline` (`rendering.rs`) is the one place both meet, and
@@ -2344,8 +2362,8 @@ with wgpu (`ShaderPrimitive`).
   `RenderNodePorts`, `DynamicViewportPlugin`, `add_dynamic_plugin`.
 - `crates/modeling-workspace/src/viewport.rs` (`ModelingViewportPlugin`)
   and `viewport/scene_nodes.rs` (`ModelNode`, `MeshingNode`,
-  `SceneGeometryNode`, `RenderNode`): where the model and its mesh enter
-  the frame and become a `Scene`.
+  `SceneGeometryNode`, `SceneMaterialsNode`, `RenderNode`): where the
+  model, its mesh and its materials enter the frame and become a `Scene`.
 - `crates/model-mesh/src/rich_mesh.rs` (`RichMesh`: triangles and
   polylines with their names and a body per vertex, `MeshData` of
   positions) and `mesh_cache.rs`: the mesh a renderer draws, with no

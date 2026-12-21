@@ -237,7 +237,9 @@ press outside while the name can't name it.
 - Rendered from the document's viewport: isometric standard view, fit to all
   visible parts, transparent background, no grid, triad or panels.
 - Refreshed when a document tab is closed, when switching away from its tab,
-  and at most once every 60 s after an autosave while it stays open.
+  and at most once every 60 s after an autosave while it stays open. A
+  change of a material's color also refreshes every other document showing
+  it, open or not (`materials.md`).
 - Documents with no geometry show an outline cube placeholder in
   `DISABLED_OUTLINE`. A document that fails to build shows its last good
   thumbnail.
