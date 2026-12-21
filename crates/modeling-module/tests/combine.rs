@@ -663,3 +663,35 @@ fn imported_bodies_combine_as_target_and_as_tool() {
     assert!(built.bodies.iter().any(|b| b.id == native));
     assert!(built.bodies.iter().all(|b| !pins.contains(&b.id)));
 }
+
+#[test]
+fn every_piece_a_combine_cut_makes_came_from_the_target() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 9.0), (1.0, 10.0), 1.0);
+    block(&mut pd, 3, (0.0, 0.0), (5.0, 1.0), 1.0);
+    block(&mut pd, 5, (1.0, -1.0), (1.2, 2.0), 1.0);
+    block(&mut pd, 7, (3.0, -1.0), (3.2, 2.0), 1.0);
+    let whole = pd.build();
+    let target = body_at(&whole, 0.0, 0.0);
+    add(
+        &mut pd,
+        COMBINE,
+        ModelingOperation::Combine(Combine {
+            target: Some(target.clone()),
+            tools: vec![body_at(&whole, 1.0, -1.0), body_at(&whole, 3.0, -1.0)],
+            mode: CombineMode::Cut,
+            keep_tools: true,
+        }),
+    );
+    let built = pd.build();
+    let pieces: Vec<&BodyId> = built
+        .bodies
+        .iter()
+        .map(|b| &b.id)
+        .filter(|id| id.step == Uuid::from_u128(COMBINE))
+        .collect();
+    assert_eq!(pieces.len(), 2);
+    for piece in pieces {
+        assert_eq!(built.came_from(piece), Some(&target));
+    }
+}

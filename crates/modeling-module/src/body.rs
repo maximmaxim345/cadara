@@ -1,6 +1,7 @@
-//! Body identity across rebuilds: solids match earlier bodies by face names, and a split's largest piece keeps the identity.
+//! Body identity across rebuilds: solids match earlier bodies by face names, the piece of a split
+//! with the oldest names keeps the identity, and every new body records the body it came from.
 
-use crate::topo::name::TopoName;
+use crate::topo::name::{NameTag, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
@@ -48,9 +49,15 @@ impl Body {
     }
 }
 
-/// Each body a walk created, with its step and its face names as that step left them.
+/// Each body a walk created, with its step and its face names as that step left them, and the
+/// body each new one came from.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Origins(Vec<(Uuid, Vec<TopoName>)>);
+pub struct Origins {
+    created: Vec<(Uuid, Vec<TopoName>)>,
+    /// A new body, with the body it was cut from or a body Pattern or Mirror copied
+    /// (`docs/specs/materials.md` section 3).
+    came_from: Vec<(BodyId, BodyId)>,
+}
 
 impl Origins {
     /// The body of `bodies` with identity `id`, else the only body of its step that still has the
@@ -71,7 +78,7 @@ impl Origins {
         let holds_seed =
             |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
         let [(_, origin)] = self
-            .0
+            .created
             .iter()
             .filter(|(step, faces)| holds_seed(step, faces))
             .collect::<Vec<_>>()[..]
@@ -94,6 +101,15 @@ impl Origins {
             return None;
         };
         Some(body)
+    }
+
+    /// The body `id` was cut from or copied from by the step that made it.
+    #[must_use]
+    pub fn came_from(&self, id: &BodyId) -> Option<&BodyId> {
+        self.came_from
+            .iter()
+            .find(|(new, _)| new == id)
+            .map(|(_, from)| from)
     }
 }
 
@@ -139,7 +155,10 @@ impl BodyTracker {
             reserved,
             labels: Vec::new(),
             read_reserved: false,
-            created: Origins(Vec::new()),
+            created: Origins {
+                created: Vec::new(),
+                came_from: Vec::new(),
+            },
         }
     }
 
@@ -210,7 +229,8 @@ impl BodyTracker {
         heir: Option<&Heir>,
     ) {
         let mut kept: Vec<(usize, Candidate)> = Vec::new();
-        let mut fresh: Vec<Candidate> = Vec::new();
+        // A new solid, with the body it lost the claim on to an older piece.
+        let mut fresh: Vec<(Candidate, Option<usize>)> = Vec::new();
         for (index, shape) in model.solids().into_iter().enumerate() {
             let mut faces: Vec<TopoName> = shape
                 .faces()
@@ -230,24 +250,31 @@ impl BodyTracker {
             };
             // Only the claimant with the oldest names keeps a body.
             let Some(owner) = self.claim(&candidate, heir) else {
-                fresh.push(candidate);
+                fresh.push((candidate, None));
                 continue;
             };
             match kept.iter_mut().find(|(o, _)| *o == owner) {
                 Some((_, holder)) if candidate.rank < holder.rank => {
-                    fresh.push(std::mem::replace(holder, candidate));
+                    fresh.push((std::mem::replace(holder, candidate), Some(owner)));
                 }
-                Some(_) => fresh.push(candidate),
+                Some(_) => fresh.push((candidate, Some(owner))),
                 None => kept.push((owner, candidate)),
             }
         }
         kept.sort_by_key(|(owner, _)| *owner);
-        fresh.sort_by(|a, b| {
+        fresh.sort_by(|(a, _), (b, _)| {
             a.faces
                 .cmp(&b.faces)
                 .then(a.rank.cmp(&b.rank))
                 .then(a.index.cmp(&b.index))
         });
+        let came_from: Vec<Option<BodyId>> = fresh
+            .iter()
+            .map(|(candidate, owner)| {
+                let from = owner.or_else(|| self.made_from(step, candidate))?;
+                Some(self.bodies[from].id.clone())
+            })
+            .collect();
         let mut bodies: Vec<Body> = kept
             .into_iter()
             .map(|(owner, candidate)| {
@@ -263,7 +290,7 @@ impl BodyTracker {
             .collect();
         let mut previous: Option<BodyId> = None;
         let mut wanted = part_number.unwrap_or(1);
-        for candidate in fresh {
+        for ((candidate, _), from) in fresh.into_iter().zip(came_from) {
             let seed = candidate.faces.first().cloned();
             let index = previous
                 .as_ref()
@@ -271,6 +298,9 @@ impl BodyTracker {
                 .map_or(0, |p| p.index + 1);
             let id = BodyId { step, seed, index };
             previous = Some(id.clone());
+            if let Some(from) = from {
+                self.created.came_from.push((id.clone(), from));
+            }
             self.read_reserved |= part_number.is_none();
             let number = (wanted..=u32::MAX)
                 .find(|n| {
@@ -284,7 +314,7 @@ impl BodyTracker {
                 .iter()
                 .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
                 .map(|(_, label)| label.clone());
-            self.created.0.push((step, candidate.faces.clone()));
+            self.created.created.push((step, candidate.faces.clone()));
             bodies.push(Body {
                 id,
                 number,
@@ -294,6 +324,27 @@ impl BodyTracker {
             });
         }
         self.bodies = bodies;
+    }
+
+    /// The body before `step` that `candidate` was made from though it shares no face with one: the
+    /// oldest with a face `step` divided, whose pieces beside the first take a name of `step`, else
+    /// the one whose faces a body Pattern or Mirror copied.
+    fn made_from(&self, step: Uuid, candidate: &Candidate) -> Option<usize> {
+        let holding = |face: &TopoName| {
+            self.bodies
+                .iter()
+                .position(|body| body.faces.binary_search(face).is_ok())
+        };
+        let made = || candidate.faces.iter().filter(|face| face.step == step);
+        made()
+            .filter(|face| matches!(face.tag, NameTag::SplitPiece { .. }))
+            .filter_map(|face| holding(face.parents.first()?))
+            .min()
+            .or_else(|| {
+                let copied =
+                    made().find(|face| matches!(face.tag, NameTag::PatternInstance { .. }))?;
+                holding(copied.parents.first()?)
+            })
     }
 
     /// The current body with identity `id`, see [`Origins::find`].
