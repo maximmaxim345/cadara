@@ -6,9 +6,7 @@ asked for are worked in, and no questions remain open.
 Scope: one gesture scheme for mouse, touchpad and touch, handles on
 the selection with their value box and snap steps, the suggestion bar, the
 view cube menu, the layout at each screen size, touch in the custom
-widgets and the on-screen keyboard on the web. It covers the four phase 6
-branches `feat/gestures`, `feat/selection-handles`, `feat/touch-widgets`
-and `feat/responsive-layout`.
+widgets and the on-screen keyboard on the web.
 
 Builds on: the tool fits of `refactor/pick-fields`
 (`crates/part-workspace/src/tool_fit.rs`) and the preselection
@@ -1220,44 +1218,6 @@ Each step in its own command file with a short sleep, as the other specs.
     open, and the sheet's top stays where it was while the field lists
     tools. A press on the sheet below the rows keeps the focus in the
     field.
-
-## Branch cut
-
-- `feat/gestures` (M, `modeling-workspace`, `cadara`): the recognizer,
-  the pivot rules with the dot, touchpad detection and its
-  setting, pinch (native check, ctrl wheel in the browser), touch on the
-  viewport and the view cube, long press and double tap hooks, the
-  `View ▾` menu, driver commands. Commits:
-  1. `refactor(modeling-workspace)`: camera functions take gestures, mouse
-     only, no behavior change.
-  2. `feat(modeling-workspace)`: the recognizer with touch and touchpad.
-  3. `feat(modeling-workspace)`: the orbit pivot and its dot.
-  4. `feat(cadara)`: the `View ▾` menu, scroll input setting, driver
-     commands.
-- `feat/touch-widgets` (M, `icara`, `cadara`), parallel to gestures since
-  it stays out of the viewport: `icara::pointer`, every custom widget on it,
-  tap, long press, drag scroll, touch density, relayout on resize on the
-  web, the hidden input keyboard.
-- `feat/selection-handles` (L, `modeling-module`, `modeling-workspace`,
-  `cadara`, after gestures): handles on the selection, drafts from a drag,
-  the Fillet and Chamfer switch, the value box on every handle, value based
-  snap steps, the suggestion bar with presets, `Panels::suggestions`
-  and `Tool::fit`. Commits:
-  1. `feat(modeling-module)`: Fillet and Chamfer convert in a draft.
-  2. `feat(modeling-workspace)`: snap steps from the value with a zoom
-     floor, the value box.
-  3. `feat(modeling-workspace,cadara)`: selection handles, drafts from a
-     drag.
-  4. `feat(workspace,cadara)`: suggestion bar, candidates, presets.
-  5. `feat(icara,cadara)`: the callout on a press of a greyed tool.
-- `feat/responsive-layout` (L, `cadara`, `icara`, `workspace`, after
-  touch-widgets and selection-handles): size classes, the panel button on
-  every size, drawer, sheets with
-  `Panels::dialog`, bottom and side sheets with the grab bar, the toolbar
-  groups that scroll, the tool gallery with its Document group (also
-  behind the suggestion bar's `More`), Export in the title box menu, the
-  document switcher, the floating buttons of Compact and Phone and the
-  Projects page on small screens.
 
 ## Decisions from the review
 
