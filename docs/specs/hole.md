@@ -44,9 +44,11 @@ frames (sketch.md).
    where both distances meet. A click on a picked edge removes it, a third
    edge replaces the second. A new click on the same face keeps the
    references at the distances the new point has, a click on another face
-   drops them. A distance typed as an expression stays with its edge: when
-   edge 1 is removed, edge 2's expression moves to "From edge 1", and the
-   expression of a removed or replaced edge is dropped. Distances are above
+   drops them. A sketch point as the center takes the field away, and its
+   place stays free so Type and the rows below keep theirs. A distance
+   typed as an expression stays with its edge: when edge 1 is removed,
+   edge 2's expression moves to "From edge 1", and the expression of a
+   removed or replaced edge is dropped. Distances are above
    0, so the center keeps its side of each edge (`held_center`). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
