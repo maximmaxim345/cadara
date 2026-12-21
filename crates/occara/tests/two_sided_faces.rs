@@ -70,3 +70,17 @@ fn only_faces_that_were_surface_before_count_as_new() {
     assert!(skinned.has_new_two_sided_face(&cuboid([0.0; 3], [3.0; 3]), STEP));
     assert!(!skinned.has_new_two_sided_face(&skinned, STEP));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_sliver_beside_a_face_of_its_plane_has_two_sides() {
+    wasm_libc::init();
+    // Three faces of a pocket wall a coil passed 1.2e-6 mm outside of, the sliver it cut off among
+    // them, and the two faces of the wall before, as a fuse left them. The probe line of the sliver
+    // meets the wall's other piece only on the edge they share.
+    let read = |bytes: &[u8]| Shape::read_binary(bytes).unwrap();
+    let wall = read(include_bytes!("data/sliver-wall.bin"));
+    let before = read(include_bytes!("data/sliver-wall-before.bin"));
+    assert_eq!(wall.faces().count(), 3);
+    assert!(!wall.has_two_sided_face(STEP));
+    assert!(!wall.has_new_two_sided_face(&before, STEP));
+}
