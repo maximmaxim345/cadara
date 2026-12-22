@@ -2966,13 +2966,13 @@ impl PartWorkspace {
         operation
     }
 
-    /// Shows the axis of the open draft in the view, where the model resolves it.
-    pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
+    /// Shows the axes of the open draft in the view, where the model resolves them.
+    pub(crate) fn sync_shown_axes(cx: &ViewCx<'_>) {
         let vector = |v: [f64; 3]| {
             #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
             glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32)
         };
-        let shown = Self::draft(cx)
+        let shown: Vec<ShownAxis> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
             .and_then(|d| {
                 let axis = axis_of(&d.item.operation)?;
@@ -2989,12 +2989,14 @@ impl PartWorkspace {
                     origin: vector(origin),
                     direction: vector(direction),
                 })
-            });
+            })
+            .into_iter()
+            .collect();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.shown_axis != shown {
-                    s.inbox.shown_axis = shown;
+                if s.inbox.shown_axes != shown {
+                    s.inbox.shown_axes = shown;
                 }
             });
     }

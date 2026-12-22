@@ -560,7 +560,7 @@ impl PartWorkspace {
             lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.inbox.shown_axis,
+                s.inbox.shown_axes,
                 s.view
                     .axis_hover
                     .as_ref()
