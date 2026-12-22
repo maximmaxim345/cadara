@@ -159,6 +159,8 @@ pub enum Icon {
     Select,
     /// A pointer arrow on the corner of a dashed box, for selecting with a box.
     BoxSelect,
+    /// A block with its pocket dashed under a cross, for deleting faces.
+    DeleteFace,
 }
 
 impl Icon {
@@ -264,6 +266,7 @@ impl Icon {
             Self::Tools => outlines::TOOLS,
             Self::Select => outlines::SELECT,
             Self::BoxSelect => outlines::BOX_SELECT,
+            Self::DeleteFace => outlines::DELETE_FACE,
         };
         (outline, matches!(self, Self::ChevronUp))
     }
