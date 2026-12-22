@@ -340,6 +340,8 @@ pub struct Inbox {
     pub named: Option<TopoName>,
     /// The faces of `picked_bodies`, whose edges draw selected, set by the application.
     pub picked_body_faces: BTreeSet<TopoName>,
+    /// The materials the open Material dialog previews, set by the application.
+    pub material_preview: Option<super::scene_nodes::MaterialPreview>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
     /// The next drag draws a box from wherever it starts, set by the application's Box select.
