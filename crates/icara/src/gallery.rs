@@ -266,16 +266,19 @@ pub fn find_tools<Message: Clone>(
                     reason: reason(),
                     on_press: tool.on_press.as_ref().and_then(|_| entry.on_press.clone()),
                 });
+                let names = tool.search_entries.iter().map(|entry| entry.search_names);
+                let names = tiles_of(tool).into_iter().map(|_| &[][..]).chain(names);
                 tiles
                     .chain(entries)
-                    .map(move |found| (found, tool.search_names))
+                    .zip(names)
+                    .map(move |(found, own)| (found, own.iter().chain(tool.search_names)))
             })
         })
         .filter_map(|(tool, others)| {
             let key =
                 |name: &str, other| match_rank(name, &query).map(|rank| (rank == 2, other, rank));
             let rank = std::iter::once(key(&tool.label, false))
-                .chain(others.iter().map(|name| key(name, true)))
+                .chain(others.map(|name| key(name, true)))
                 .flatten()
                 .min()?;
             Some((rank, tool))
