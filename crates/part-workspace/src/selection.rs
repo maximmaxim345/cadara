@@ -15,7 +15,7 @@ use modeling_module::operation::{
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
-    sweep::CurveChain,
+    sweep::{CurveChain, PathCurve, Sweep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -81,7 +81,8 @@ impl PickField {
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
-            Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
+            Self::Path => PickMode::CurvesAndEdges,
+            Self::GuideRail | Self::Centerline => PickMode::Curves,
             Self::Centers => PickMode::Points,
         }
     }
@@ -156,8 +157,10 @@ impl PickField {
             WalkError::Profile(
                 ProfileError::MissingPathSketch
                 | ProfileError::MissingPath
+                | ProfileError::MissingPathEdges { .. }
                 | ProfileError::Path(_)
                 | ProfileError::SweepPathCorner
+                | ProfileError::TurningPath
                 | ProfileError::ClosedPath,
             )
             | WalkError::InputFailed {
@@ -221,17 +224,22 @@ impl PickField {
     pub const fn picks_model(self) -> bool {
         !matches!(
             self,
-            Self::Profiles | Self::Path | Self::GuideRail | Self::Sections | Self::Centerline
+            Self::Profiles | Self::GuideRail | Self::Sections | Self::Centerline
         )
     }
 
-    /// Whether picking into the field turns the preview off. Fields of a datum and fields picking whole features, bodies, edges or hole centers keep it.
+    /// Whether picking into the field turns the preview off. Fields of a datum and fields picking whole features, bodies, edges, a path or hole centers keep it.
     pub const fn hides_preview(self, operation: &ModelingOperation) -> bool {
         !matches!(operation, ModelingOperation::Datum(_))
             && self.picks_model()
             && !matches!(
                 self,
-                Self::Features | Self::Bodies | Self::Edges | Self::References | Self::Centers
+                Self::Features
+                    | Self::Bodies
+                    | Self::Edges
+                    | Self::Path
+                    | Self::References
+                    | Self::Centers
             )
     }
 
@@ -305,7 +313,8 @@ impl PickField {
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
-            Self::Path | Self::GuideRail => "Pick a sketch curve",
+            Self::Path => "Pick a sketch curve or edge",
+            Self::GuideRail => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges => "Pick edges",
@@ -464,7 +473,17 @@ impl PickField {
                 .profile
                 .as_ref()
                 .and_then(|profile| profile_summary(&profile.regions)),
-            (Self::Path, ModelingOperation::Sweep(s)) => count(s.path.len(), "curve", "curves"),
+            (Self::Path, ModelingOperation::Sweep(s)) => {
+                let edges = (s.along.iter())
+                    .filter(|c| matches!(c, PathCurve::Edge { .. }))
+                    .count();
+                let counts = [
+                    count(s.path_len() - edges, "curve", "curves"),
+                    count(edges, "edge", "edges"),
+                ];
+                let counts: Vec<String> = counts.into_iter().flatten().collect();
+                (!counts.is_empty()).then(|| counts.join(" and "))
+            }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => s
                 .guide
                 .as_ref()
@@ -579,7 +598,7 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
             }
-            (Self::Path, ModelingOperation::Sweep(s)) => s.path.clear(),
+            (Self::Path, ModelingOperation::Sweep(s)) => s.set_path_curves(Vec::new()),
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
                 if let Some(guide) = &mut s.guide {
                     guide.rail.curves.clear();
@@ -724,7 +743,7 @@ impl PickField {
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                state.view.picked_curves = s.path.iter().map(|e| (s.path_sketch, *e)).collect();
+                show_path(&s.path_curves(), state);
             }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
                 if let Some(guide) = &s.guide {
@@ -864,7 +883,7 @@ impl PickField {
                 .insert(to_pick(face, SubshapeKind::Face));
         }
         picks.view.selected.retain(|p| match mode {
-            PickMode::Edges => p.kind == SubshapeKind::Edge,
+            PickMode::Edges | PickMode::CurvesAndEdges => p.kind == SubshapeKind::Edge,
             PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
@@ -883,7 +902,10 @@ impl PickField {
         if mode == PickMode::Profiles && !picks.view.picked_regions.is_empty() {
             picks.view.selected = Shared::default();
         }
-        if !matches!(mode, PickMode::Curves | PickMode::Axis) {
+        if !matches!(
+            mode,
+            PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Axis
+        ) {
             picks.view.picked_curves.clear();
         }
         if mode != PickMode::Points {
@@ -966,7 +988,7 @@ impl PickField {
                         .then_some(CoilProfile { sketch_id, regions });
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                read_chain((&mut s.path_sketch, &mut s.path), s.chain, state, steps);
+                read_path(s, state, context);
             }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
                 if let Some(guide) = &mut s.guide {
@@ -1146,6 +1168,10 @@ struct ReadContext<'a> {
     circle_center: &'a dyn Fn(&TopoRef) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+    /// The edges carrying on smoothly from an edge and the edge itself, `None` when it is gone.
+    edge_chain: &'a dyn Fn(&TopoRef) -> Option<Vec<TopoRef>>,
+    /// Whether an edge is still there in one piece.
+    holds_edge: &'a dyn Fn(&TopoRef) -> bool,
 }
 
 /// The selection made before a tool opens, which seeds the tool's pick fields.
@@ -1884,20 +1910,111 @@ fn read_chain(
             .map(|(_, entity)| *entity)
             .collect();
     } else if let Some((sketch, entity)) = newest {
-        let walked = state
-            .tools
-            .walked_sketches
-            .iter()
-            .find(|(id, _, _)| *id == sketch)
-            .map(|(_, _, walked)| walked);
         *chain_sketch = sketch;
-        *curves = walked
-            .or_else(|| sketch_of(steps, sketch))
-            .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
+        *curves = sketch_chain(state, steps, sketch, entity);
     } else if held.iter().any(|c| !state.view.picked_curves.contains(c)) {
         curves.clear();
     }
     state.view.picked_curves = curves.iter().map(|e| (*chain_sketch, *e)).collect();
+}
+
+/// The tangent chain of a curve of `sketch` as the walk built the sketch.
+fn sketch_chain(
+    state: &ModelingViewportState,
+    steps: &[Step],
+    sketch: Uuid,
+    curve: Uuid,
+) -> Vec<Uuid> {
+    (state.tools.walked_sketches.iter())
+        .find(|(id, _, _)| *id == sketch)
+        .map(|(_, _, walked)| walked)
+        .or_else(|| sketch_of(steps, sketch))
+        .map_or_else(|| vec![curve], |s| s.tangent_chain(curve))
+}
+
+/// A picked curve or edge takes its smooth chain into the path, unpicking one of the chain drops
+/// it. Without chain selection every picked curve and edge joins the path.
+fn read_path(sweep: &mut Sweep, state: &mut ModelingViewportState, context: &ReadContext) {
+    let held = sweep.path_curves();
+    let is_pick = |curve: &PathCurve, pick: &SelectedPick| {
+        matches!(curve, PathCurve::Edge { reference, .. }
+            if reference.name == pick.name && reference.fingerprint == pick.fingerprint)
+    };
+    let edge = |reference: TopoRef| {
+        let pick = to_pick(&reference, SubshapeKind::Edge);
+        // An edge picked again keeps the id its swept faces are named by.
+        (held.iter().find(|c| is_pick(c, &pick)).cloned()).unwrap_or_else(|| PathCurve::Edge {
+            id: Uuid::new_v4(),
+            reference: Box::new(reference),
+        })
+    };
+    let (kept, unpicked): (Vec<PathCurve>, Vec<PathCurve>) =
+        held.iter().cloned().partition(|curve| match curve {
+            PathCurve::Sketch { sketch, curve } => {
+                state.view.picked_curves.contains(&(*sketch, *curve))
+            }
+            PathCurve::Edge { .. } => state.view.selected.iter().any(|p| is_pick(curve, p)),
+        });
+    let mut new: Vec<PathCurve> = (state.view.selected.iter())
+        .filter(|p| p.kind == SubshapeKind::Edge && held.iter().all(|c| !is_pick(c, p)))
+        .map(|p| edge(p.reference()))
+        .collect();
+    let last = |curve: &PathCurve| {
+        matches!(curve, PathCurve::Edge { reference, .. }
+            if state.view.last_pick.as_ref() == Some(&reference.name))
+    };
+    new.sort_by_key(last);
+    new.extend(
+        (state.view.picked_curves.iter())
+            .map(|&(sketch, curve)| PathCurve::Sketch { sketch, curve })
+            .filter(|curve| !held.contains(curve)),
+    );
+    let gone = |curve: &PathCurve| {
+        matches!(curve, PathCurve::Edge { reference, .. }
+            if !(context.holds_edge)(reference))
+    };
+    let chain = |curve: PathCurve| match curve {
+        PathCurve::Sketch { sketch, curve } => sketch_chain(state, context.steps, sketch, curve)
+            .into_iter()
+            .map(|curve| PathCurve::Sketch { sketch, curve })
+            .collect(),
+        PathCurve::Edge { ref reference, .. } => (context.edge_chain)(reference).map_or_else(
+            || vec![curve.clone()],
+            |chain| chain.into_iter().map(edge).collect(),
+        ),
+    };
+    let curves = if !sweep.chain {
+        kept.into_iter().chain(new).collect()
+    } else if let Some(newest) = new.pop() {
+        chain(newest)
+    } else if let Some(clicked) = unpicked.into_iter().find(|curve| !gone(curve)) {
+        // A click on what is left of a path with lost edges picks the path again.
+        if held.iter().any(gone) {
+            chain(clicked)
+        } else {
+            Vec::new()
+        }
+    } else {
+        held
+    };
+    show_path(&curves, state);
+    sweep.set_path_curves(curves);
+}
+
+/// Shows the curves of a path as viewport picks.
+fn show_path(curves: &[PathCurve], state: &mut ModelingViewportState) {
+    state.view.picked_curves.clear();
+    state.view.selected = Shared::default();
+    for curve in curves {
+        match curve {
+            PathCurve::Sketch { sketch, curve } => {
+                state.view.picked_curves.push((*sketch, *curve));
+            }
+            PathCurve::Edge { reference, .. } => {
+                (state.view.selected).insert(to_pick(reference, SubshapeKind::Edge));
+            }
+        }
+    }
 }
 
 fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
@@ -2259,6 +2376,11 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
+        let edge_chain = |edge: &TopoRef| {
+            model.names.resolve_single(edge)?;
+            Some(model.edge_chain(edge))
+        };
+        let holds_edge = |edge: &TopoRef| model.holds_edge(edge);
         let gives_axis = |reference: &AxisRef| {
             model
                 .axis_line(&Axis {
@@ -2278,6 +2400,8 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                edge_chain: &edge_chain,
+                holds_edge: &holds_edge,
             },
             &|faces| model.face_boundary_edges(faces),
             row_face.as_ref(),
@@ -2338,10 +2462,10 @@ impl PartWorkspace {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
+        // A previewed Fillet, Chamfer, Hole or Sweep picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
-            Some(PickField::Edges | PickField::References | PickField::Centers)
+            Some(PickField::Edges | PickField::Path | PickField::References | PickField::Centers)
         ) && Self::draft(cx).is_some_and(|d| d.preview)
         {
             self.cache
@@ -2725,11 +2849,11 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    /// Draws the edges of the open Fillet, Chamfer or Sweep as picked while their field does not pick.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| {
-                self.active_field != Some(PickField::Edges)
+                !matches!(self.active_field, Some(PickField::Edges | PickField::Path))
                     && Self::session(cx).active_sketch.is_none()
             })
             .map_or_else(Vec::new, |d| match &d.item.operation {
@@ -2741,6 +2865,12 @@ impl PartWorkspace {
                     let ChamferTarget::Edges(edges) = &c.target;
                     edges.clone()
                 }
+                ModelingOperation::Sweep(s) => (s.along.iter())
+                    .filter_map(|curve| match curve {
+                        PathCurve::Edge { reference, .. } => Some((**reference).clone()),
+                        PathCurve::Sketch { .. } => None,
+                    })
+                    .collect(),
                 _ => Vec::new(),
             })
             .iter()
@@ -2805,6 +2935,20 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();
         let body_faces = |id: &BodyId| built.body_faces(id);
+        // The picks lie on the body before the draft, which may have cut the chain apart.
+        let before = (draft.preview)
+            .then(|| {
+                (self.cache).before_draft_placed_ready(cx.view, cx.data, Self::placed(&cx.read()))
+            })
+            .flatten();
+        let below = before.as_ref().unwrap_or(&built);
+        let holds_edge = |edge: &TopoRef| below.holds_edge(edge);
+        let edge_chain = |edge: &TopoRef| {
+            below.names.resolve_single(edge)?;
+            let mut chain = below.edge_chain(edge);
+            chain.retain(|e| !later.contains(&e.name.step));
+            Some(chain)
+        };
         let gives_axis = |reference: &AxisRef| {
             built
                 .axis_line(&Axis {
@@ -2832,6 +2976,8 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                edge_chain: &edge_chain,
+                holds_edge: &holds_edge,
             },
         );
         if curved {

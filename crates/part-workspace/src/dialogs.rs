@@ -1027,7 +1027,7 @@ impl PartWorkspace {
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
                     Some(PickField::Profiles)
-                } else if sw.path.is_empty() {
+                } else if sw.path_len() == 0 {
                     Some(PickField::Path)
                 } else if sw.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()) {
                     Some(PickField::GuideRail)
