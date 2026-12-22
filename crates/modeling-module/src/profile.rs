@@ -216,6 +216,45 @@ enum EntityGeom {
     },
 }
 
+/// An axis aligned box around a curve or a polygon.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    low: Point2D,
+    high: Point2D,
+}
+
+impl Bounds {
+    fn of(points: &[Point2D]) -> Self {
+        let (min, max) = (f64::INFINITY, f64::NEG_INFINITY);
+        points.iter().fold(
+            Self {
+                low: Point2D::new(min, min),
+                high: Point2D::new(max, max),
+            },
+            |Self { low, high }, p| Self {
+                low: Point2D::new(low.x.min(p.x), low.y.min(p.y)),
+                high: Point2D::new(high.x.max(p.x), high.y.max(p.y)),
+            },
+        )
+    }
+
+    /// Whether more than `margin` lies between this box and `other`.
+    fn apart(&self, other: &Self, margin: f64) -> bool {
+        other.low.x > self.high.x + margin
+            || self.low.x > other.high.x + margin
+            || other.low.y > self.high.y + margin
+            || self.low.y > other.high.y + margin
+    }
+
+    /// A distance far above the rounding of anything computed inside the box.
+    fn slack(&self) -> f64 {
+        let reach = [self.low.x, self.low.y, self.high.x, self.high.y]
+            .into_iter()
+            .fold(1e3, |reach: f64, v| reach.max(v.abs()));
+        reach * 1e-7
+    }
+}
+
 fn sub(a: Point2D, b: Point2D) -> (f64, f64) {
     (a.x - b.x, a.y - b.y)
 }
@@ -225,6 +264,21 @@ fn cross(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 impl EntityGeom {
+    fn bounds(&self) -> Bounds {
+        match *self {
+            Self::Line { a, b } => Bounds::of(&[a, b]),
+            Self::Arc { c, r, .. } => Bounds::of(&[
+                Point2D::new(c.x - r, c.y - r),
+                Point2D::new(c.x + r, c.y + r),
+            ]),
+        }
+    }
+
+    /// The directions of shorter lines are too coarse for [`line_line`] to tell how far apart they lie.
+    fn is_tiny_line(&self) -> bool {
+        matches!(*self, Self::Line { a, b } if a.distance(b) < 1e-2)
+    }
+
     fn point_at(&self, param: f64) -> Point2D {
         match *self {
             Self::Line { a, b } => Point2D::new(
@@ -597,8 +651,22 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
         })
         .collect();
     let mut crossing_points: Vec<Point2D> = Vec::new();
+    let boxes: Vec<(Bounds, f64, bool)> = geoms
+        .iter()
+        .map(|(_, g)| {
+            let bounds = g.bounds();
+            (bounds, bounds.slack(), g.is_tiny_line())
+        })
+        .collect();
+    let meet = |i: usize, j: usize| {
+        let ((a, slack_a, tiny_a), (b, slack_b, tiny_b)) = (&boxes[i], &boxes[j]);
+        *tiny_a || *tiny_b || !a.apart(b, slack_a.max(*slack_b))
+    };
     for i in 0..geoms.len() {
         for j in (i + 1)..geoms.len() {
+            if !meet(i, j) {
+                continue;
+            }
             for p in intersections(&geoms[i].1, &geoms[j].1) {
                 let (Some(pi), Some(pj)) = (
                     geoms[i].1.param_of(p, POINT_TOLERANCE),
@@ -626,7 +694,7 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
     // intersection math found the touch (tangent ends, T-junctions).
     for i in 0..geoms.len() {
         for j in 0..geoms.len() {
-            if i == j {
+            if i == j || !meet(i, j) {
                 continue;
             }
             for (end, along_j) in geoms[j].1.ends() {
@@ -756,29 +824,17 @@ pub const REGION_CROSSING_LIMIT: usize = 1500;
 /// Whether the curves of `sketch` cross at more than [`REGION_CROSSING_LIMIT`] points, ends two curves share left out.
 #[must_use]
 pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
-    let geoms: Vec<(EntityGeom, [f64; 4])> = sketch
+    let geoms: Vec<(EntityGeom, Bounds)> = sketch
         .entities
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(_, e)| entity_geom(sketch, e))
-        .map(|g| {
-            let bounds = match g {
-                EntityGeom::Line { a, b } => {
-                    [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]
-                }
-                EntityGeom::Arc { c, r, .. } => [c.x - r, c.y - r, c.x + r, c.y + r],
-            };
-            (g, bounds)
-        })
+        .map(|g| (g, g.bounds()))
         .collect();
     let mut crossings = 0;
     for (i, (a, box_a)) in geoms.iter().enumerate() {
         for (b, box_b) in &geoms[i + 1..] {
-            if box_b[0] > box_a[2] + POINT_TOLERANCE
-                || box_a[0] > box_b[2] + POINT_TOLERANCE
-                || box_b[1] > box_a[3] + POINT_TOLERANCE
-                || box_a[1] > box_b[3] + POINT_TOLERANCE
-            {
+            if box_a.apart(box_b, POINT_TOLERANCE) {
                 continue;
             }
             let shared = |p: Point2D| {
@@ -1698,6 +1754,40 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
     loops
 }
 
+/// The loop of `ccw` each loop of `cw` is a hole of: the smallest one containing a point just
+/// outside the clockwise loop's interior.
+fn assign_holes(
+    fragments: &[CurveFragment],
+    ccw: &[&LoopData],
+    cw: &[&LoopData],
+) -> Vec<Option<usize>> {
+    let boxes: Vec<(Bounds, f64)> = ccw
+        .iter()
+        .map(|outer| {
+            let bounds = Bounds::of(&outer.polygon);
+            (bounds, bounds.slack())
+        })
+        .collect();
+    let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
+    for (hole_idx, hole) in cw.iter().enumerate() {
+        let Some(sample) = sample_outside(fragments, hole) else {
+            continue;
+        };
+        let at = Bounds::of(&[sample]);
+        let mut best: Option<(usize, f64)> = None;
+        for (region_idx, (outer, (bounds, slack))) in ccw.iter().zip(&boxes).enumerate() {
+            if !bounds.apart(&at, *slack)
+                && point_in_polygon(&outer.polygon, sample)
+                && best.is_none_or(|(_, a)| outer.area < a)
+            {
+                best = Some((region_idx, outer.area));
+            }
+        }
+        hole_assignment[hole_idx] = best.map(|(i, _)| i);
+    }
+    hole_assignment
+}
+
 /// Assembles loops via half-edge traversal, then groups them into regions.
 fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
     let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
@@ -1729,22 +1819,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
     let ccw: Vec<&LoopData> = loops.iter().filter(|l| l.area > AREA_EPS).collect();
     let cw: Vec<&LoopData> = loops.iter().filter(|l| l.area < -AREA_EPS).collect();
 
-    // Assign each clockwise loop as a hole of the smallest counterclockwise
-    // loop containing a point just outside the clockwise loop's interior.
-    let mut hole_assignment: Vec<Option<usize>> = vec![None; cw.len()];
-    for (hole_idx, hole) in cw.iter().enumerate() {
-        let Some(sample) = sample_outside(fragments, hole) else {
-            continue;
-        };
-        let mut best: Option<(usize, f64)> = None;
-        for (region_idx, outer) in ccw.iter().enumerate() {
-            if point_in_polygon(&outer.polygon, sample) && best.is_none_or(|(_, a)| outer.area < a)
-            {
-                best = Some((region_idx, outer.area));
-            }
-        }
-        hole_assignment[hole_idx] = best.map(|(i, _)| i);
-    }
+    let hole_assignment = assign_holes(fragments, &ccw, &cw);
 
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
