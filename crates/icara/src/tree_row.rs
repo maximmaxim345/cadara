@@ -205,8 +205,8 @@ impl<Message> From<String> for NameCell<'_, Message> {
     }
 }
 
-/// A row from [`tree_row`]. Without an `on_press` handler it is inert and
-/// shows no hover fill.
+/// A row from [`tree_row`]. Without a handler it is inert and shows no
+/// hover fill.
 pub struct TreeRow<'a, Message> {
     glyph: RowIcon,
     name: NameCell<'a, Message>,
@@ -284,7 +284,7 @@ struct Row<'a, Message> {
 
 impl<Message> Row<'_, Message> {
     const fn interactive(&self) -> bool {
-        self.on_press.is_some()
+        self.on_press.is_some() || self.on_double_click.is_some() || self.on_right_press.is_some()
     }
 }
 
