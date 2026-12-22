@@ -89,10 +89,7 @@ fn a_new_project_holds_both_modules_at_version_2() {
 fn a_build_before_the_bump_refuses_a_new_project() {
     let error = Project::from_bytes(&saved_project(), &registry_at_version_1())
         .expect_err("version 1 builds refuse version 2 files");
-    assert_eq!(
-        error.to_string(),
-        "This project was saved by a newer CADara. Update CADara to open it."
-    );
+    assert_eq!(error.to_string(), project::format::NEWER_CADARA);
 }
 
 #[test]

@@ -8,12 +8,19 @@ pub const FORMAT_VERSION: u16 = 1;
 const MAGIC: &[u8; 6] = b"CADARA";
 const PREFIX_LEN: usize = MAGIC.len() + 2;
 
+/// What opening a project this build is too old for says, with the way out.
+pub const NEWER_CADARA: &str = if cfg!(target_arch = "wasm32") {
+    "This project was saved by a newer CADara. Reload the page to open it."
+} else {
+    "This project was saved by a newer CADara. Update CADara to open it."
+};
+
 /// Error of [`decode`].
 #[derive(thiserror::Error, Debug)]
 pub enum DecodeError {
     #[error("The file is not a CADara file.")]
     NotCadara,
-    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    #[error("{}", NEWER_CADARA)]
     NewerFormat,
     #[error("The file is damaged: {0}.")]
     Inflate(#[from] std::io::Error),
