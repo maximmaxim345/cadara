@@ -105,6 +105,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     Version 2 args and drafts read unchanged.
   - 4, of modeling: a Fillet radius that changes along its edge. Version 3
     args and drafts read unchanged.
+  - 5, of modeling: a Chamfer of two distances or of a distance and an
+    angle. Version 4 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -517,6 +519,22 @@ promise covers more than the bytes:
   at the other end in more than a number given by position, which an edit
   can swap, since only then the name tells the ends apart. Which end the
   kernel calls first is never stored.
+- Chamfer sides: `Chamfer::uneven` holds the second distance or the angle
+  (in radians), left out while the chamfer has one distance, so that one
+  saves the bytes it always did. `sides` pairs each picked edge with a
+  reference to the face its distance lies on, told by its name and never by
+  its place in an order, and `flip` turns them all. When both faces beside
+  the edge have that name but for a number given by position, the face is
+  the one still where it was stored, else for twins (faces a step names
+  alike) the flat one whose direction is clearly nearer to the stored one,
+  and the step fails when neither is. When the name is gone, the face the
+  repair of a pick finds counts if it lies beside the edge, with the
+  repair's warning. Of the edges on one chain of tangent edges the first in
+  `target` that has a stored side decides, whatever `sides` holds for the
+  others, and only when none has one does the app choose. An edge that is
+  lost doesn't count. A step with an edge without a side is unfinished: it
+  builds with a face the app chooses and warns, and how the app chooses may
+  change in any version.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
