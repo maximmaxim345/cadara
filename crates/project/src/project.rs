@@ -70,6 +70,12 @@ impl ProjectView {
         &self.reports
     }
 
+    /// The user whose user state the view shows.
+    #[must_use]
+    pub const fn user(&self) -> UserId {
+        self.user
+    }
+
     /// The purpose of data with an id fixed by it, `None` for data with a random id.
     #[must_use]
     pub fn purpose_of(&self, data: DataId) -> Option<&str> {

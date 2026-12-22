@@ -601,7 +601,7 @@ impl Project {
         } else {
             replay.state.into_view(reg)
         };
-        self.finish_view(reg, parts)
+        self.finish_view(reg, parts, self.user)
     }
 
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
@@ -620,14 +620,15 @@ impl Project {
         let rules = rules::Rules::new(&self.log, reg);
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
-        self.finish_view(reg, state.into_view(reg))
+        self.finish_view(reg, state.into_view(reg), viewer)
     }
 
-    /// The view of the replayed `parts` with this project's session and shared data.
+    /// The view of the replayed `parts` for `viewer` with this project's session and shared data.
     fn finish_view(
         &self,
         reg: &ModuleRegistry,
         (mut data, documents, folders, reports, fixed): replay::ViewParts,
+        viewer: UserId,
     ) -> Result<ProjectView, ProjectViewError> {
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -666,7 +667,7 @@ impl Project {
         }
 
         Ok(ProjectView {
-            user: UserId::local(),
+            user: viewer,
             data,
             documents,
             folders,
@@ -1307,8 +1308,17 @@ impl Project {
         }
     }
 
-    /// Sets the user new sessions write as, and the display name they record.
+    /// Sets the user new sessions write as and views show user state for, and the display name
+    /// sessions record. The sessions of another user end, on every branch.
     pub fn set_user(&mut self, user: UserId, name: Option<String>) {
+        if user != self.user {
+            // The kept replay applied the user state of the user before.
+            *self
+                .replay
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.reset_session();
+        }
         self.user = user;
         self.name = name;
     }
