@@ -774,6 +774,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   tap on the title, `Inputs` or the grab bar opens it short again, as does
   typing into a dialog number. The draft stays open, since it closes only with Cancel or
   Accept.
+- Inputs a dialog pins (`icara::Dialog::pinned`, the Material dialog's Bodies,
+  search field and buttons) stay under the title of a sheet while the rest
+  scrolls. Such a bottom sheet has only its full height.
 - A side sheet runs from under the header (the window's top on Phone) to
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights. It collapses from
@@ -927,7 +930,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   each right after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
   Datum with that Type, which the selection doesn't change (`steps.md`,
   Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
-  is greyed with the tool's reason while the tool can't run.
+  is greyed with the tool's reason while the tool can't run. `Material`,
+  after Measure in a Part, opens the Material dialog (`materials.md`), which
+  no toolbar button does. It has search names of its own, color, appearance,
+  density, mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its

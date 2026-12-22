@@ -37,7 +37,7 @@ the browser.
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
 | `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
-| `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels |
+| `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
 | `modeling-workspace` | The 3D view of parts and assemblies: view state, gestures, picking, camera, sketch interaction, rendering |
@@ -46,7 +46,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
-| `materials` | The material library of a project, a data without a document at a fixed id, the built in materials and the material of each body of a built model, without a UI |
+| `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -92,6 +92,7 @@ flowchart TD
     part-workspace --> model-cache
     part-workspace --> assembly-module
     part-workspace --> modeling-module
+    part-workspace --> materials
     part-workspace --> icara
     part-workspace --> viewport
     part-workspace --> project
@@ -106,6 +107,7 @@ flowchart TD
     assembly-workspace --> model-mesh
     assembly-workspace --> assembly-module
     assembly-workspace --> modeling-module
+    assembly-workspace --> materials
     assembly-workspace --> icara
     assembly-workspace --> viewport
     assembly-workspace --> project
@@ -120,6 +122,7 @@ flowchart TD
     workspace-kit --> scene
     workspace-kit --> assembly-module
     workspace-kit --> modeling-module
+    workspace-kit --> materials
     workspace-kit --> icara
     workspace-kit --> viewport
     workspace-kit --> computegraph
@@ -625,9 +628,18 @@ change (`plan_clear_material`). `materials::of_bodies` and `of_solids`
 against the library, in the order its mesh or its shape holds them, an
 assembly's through the part each `Occurrence` names (`data`). The view and
 the thumbnails draw with them. No build and no mesh reads a material, so a
-change of one walks and meshes nothing. The app writes the library and the
-assignments only through debug driver messages
-(`crates/cadara/src/debug_materials.rs`).
+change of one walks and meshes nothing. The Material dialog
+(`crates/part-workspace/src/material_dialog.rs`, drawn by
+`material_view.rs`) holds what it changed as a `materials::MaterialDraft`
+(`crates/materials/src/draft.rs`), which writes nothing before Accept. The
+draft gives the library and the Part as Accept leaves them
+(`materials::Preview`), the workspace resolves the bodies against those and
+hands the view a `MaterialPreview` through the inbox, which `RenderNode`
+draws in place of the project's materials. Accept writes two entries, the
+materials added or first used in the scope of the library
+(`Context::commit_in`), the rest in that of the Part. Measure takes the
+density of each solid from the workspace of its tab
+(`workspace_kit::materials`) and multiplies it with the volume it holds.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
@@ -1170,7 +1182,9 @@ group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
 ladder, enter and leave, a word when the side panels went off screen
-(`side_panels_hidden`), the draft for the recovery file
+(`side_panels_hidden`), `close` for what an open dialog writes when its tab
+or the window closes or editing in place ends (the Material dialog, whose
+changes the recovery file does not hold), the draft for the recovery file
 (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout

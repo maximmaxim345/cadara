@@ -1087,11 +1087,38 @@ instance's and joint's expressions and each number that does not evaluate
 
 ## Materials
 
-The material library has no UI yet (`docs/specs/materials.md`). These
-messages act on the library of the project the tab on screen shows, else
-the one the Projects page shows. A material is named by its id, by the name
-of a project material, or by the name of a built in one, `_` typing a
-space.
+`msg material` opens the Material dialog of a Part on the selection
+(`docs/specs/materials.md`). While it is open, `msg
+part:<n>` and clicks on bodies add and remove bodies, and:
+
+- `msg material:<name>` chooses a listed material and `msg material:none`
+  no material, `_` typing a space in every name.
+- `msg materialsearch:<text>` types into the search field, `msg
+  materialmenu:<name>` opens the menu of a row.
+- `msg materialedit` shows or hides the fields of the chosen material. `msg
+  materialname:<name>`, `msg materialcolor:<#RRGGBB>`, `msg
+  value:density=<number>`, `msg value:metalness=<number>` and `msg
+  value:roughness=<number>` type into them, `msg
+  densityunit:<g/cm3|kg/m3|lb/in3>` switches the unit and `msg
+  materialpicker` shows or hides the color picker.
+- `msg materialnew` adds a material, `msg materialduplicate:<name>` copies
+  one, `msg materialdelete:<name>` deletes one or asks first, `msg
+  confirmdelete` answers.
+- `msg accept` and `msg cancel` press the footer.
+
+`dump` logs the dialog, the listed materials and the open fields with what
+they refuse: `debug dump material dialog: bodies=["Part 1"] chosen="PLA"
+changed=true accept=true deleting=false` (`chosen="open"` while the bodies
+have different ones), `debug dump listed material: "PLA" 1.24 g/cm³
+(project)`, `debug dump material fields: Name="PLA" Density="1.24" ...` and
+`debug dump material also used by: ["Part 2", "Lid"]`.
+With Measure open on one body its `debug dump measure:` line holds the mass
+or why it is unknown, `mass=Some(Ok("1.24 g"))`.
+
+These messages act without the dialog, on the library of the project the
+tab on screen shows, else the one the Projects page shows. A material is
+named by its id, by the name of a project material, or by the name of a
+built in one, `_` typing a space.
 
 - `msg material:add:<material>` uses a material: a built in one the
   library lacks is copied in with its built in values, a deleted one comes

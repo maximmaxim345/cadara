@@ -509,6 +509,9 @@ pub trait Workspace {
     fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Default: nothing. The tab closes for good, on screen or not: write what an open
+    /// dialog would lose and the recovery file does not keep.
+    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
