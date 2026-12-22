@@ -47,6 +47,10 @@ the saved view in `saved-format.md` section 6.
   same way for those parts, the suggestion bar counted, once they build
   (`AssemblyWorkspace::history_fit`), also when it brings back the only
   part (`Inbox::body_from_history`).
+- An undo or redo that brings a body back into an empty Part keeps the view,
+  so undoing a part to its start and redoing it ends at the view it began
+  with (`Inbox::body_from_history`). The next first body the user makes
+  frames as usual.
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the
