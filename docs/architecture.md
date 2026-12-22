@@ -1339,7 +1339,10 @@ handle's box and a sketch tool's drawn size of one number use. The Width
 x Height of a rectangle too small for its own pills keeps its own pill
 (`crates/part-workspace/src/draw_size.rs` `joined_size_layer`), which shows both numbers and
 types into one of them. `pointer.rs` and `system_keyboard.rs` keep
-thread locals. Few tests cover it.
+thread locals. `one_line.rs` keeps the characters that end a paragraph out
+of every text field: the fields build their input with its `line_input`,
+and `system_keyboard.rs`, which wraps each of them, cleans what is typed and
+pasted. Few tests cover it.
 
 ### 3.11 `occara` and `opencascade-sys`
 

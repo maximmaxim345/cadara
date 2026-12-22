@@ -97,7 +97,7 @@ impl<'a, Message> SearchField<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Message> {
     fn from(field: SearchField<'a, Message>) -> Self {
-        let mut input = text_input(field.placeholder, field.value)
+        let mut input = crate::one_line::line_input(field.placeholder, field.value)
             .size(TEXT_LARGE)
             .padding([4, 2])
             .style(|theme, status| {
