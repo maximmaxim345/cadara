@@ -478,6 +478,14 @@ the file format.
   viewer may write. `renumber.rs` makes the copy of `Save a copy`, with
   the clocks numbered anew where the log has no next one. The shell shows
   a refusal in the file banner (`edit_project`, `Context::commit`).
+- `beside.rs` writes and reads what a project keeps beside its log over a
+  restart: the entries waiting aside with the refused keys, and a viewer's
+  access and user state (`waiting_to_bytes`, `viewer_to_bytes`).
+  `beside_mark` says when either changed. `receive.rs` bounds what waits
+  and what was refused.
+- `switch_branch` parks the session and the session data of the branch it
+  leaves (`Project::parked`, `parked_data`) and resumes those of the
+  branch it opens, so each branch keeps its Undo and open drafts.
 - `branches.rs` is the module of the project wide branch list and writes
   forks (`create_branch`), `duplicate.rs` writes the copy of a document,
   and `hooks.rs` holds the optional module hooks a review and a copy use.
@@ -1316,8 +1324,18 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
-  app (`draft.opening`). Spec:
+  app (`draft.opening`). Autosave writes the drafts of the open branch
+  and keeps those of the other branches as it last wrote them, reopening
+  puts each branch's drafts into that branch's parked session data, and
+  `PreviewGuards` key a guard by folder, branch and data, the branch being
+  the one open in the folder (`PreviewGuards::open_branch`). Spec:
   `docs/specs/saved-format.md` section 7.
+- **Beside the log.** `crates/storage/src/beside.rs` keeps
+  `waiting.entries` and `viewer.state` in the project folder. Autosave
+  writes them after the log and only once the log holds every entry of the
+  project, `ensure_open` reads them before the drafts. A file that no
+  longer reads is dropped with a line in the log. Spec:
+  `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,

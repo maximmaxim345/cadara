@@ -1250,7 +1250,9 @@ migrates with the same steps, and a body `version` of their own, 1:
   project wide data. It exists while the copy is a viewer's or keeps such
   state, so a viewer who opens the project offline stays a viewer and
   sees the view they left. State kept for another user than the one of
-  the install is dropped.
+  the install is dropped. Until the user of the install is read or stored
+  (14.10) the file stays as it is, and what it holds shows once that user
+  turns out to be its own.
 - They are written on the autosave timing after the log, so a crash
   between the writes leaves an entry in both, never in neither, and are
   removed once they would hold nothing. A browser has only queued the
