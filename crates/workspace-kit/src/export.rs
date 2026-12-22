@@ -234,11 +234,7 @@ fn placed(
     let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
     let name = crate::documents::instance_name(view, instances, occurrence.id);
     let product = source_product(view, name, source, &occurrence.source)?;
-    let m = occurrence.placement.to_homogeneous();
-    Some((
-        std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
-        product,
-    ))
+    Some((occurrence.location(), product))
 }
 
 /// The source `data` as `built` builds it, named `name`: an assembly of its instances or

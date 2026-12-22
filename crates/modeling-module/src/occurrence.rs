@@ -8,6 +8,7 @@ use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
 use occara::shape::{Shape, ShapeHistory};
+use occara::step::Location;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -89,6 +90,13 @@ impl Occurrence {
         normal: FaceNormal,
     ) -> Result<Isometry3<f64>, SnapError> {
         Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on, normal)?)
+    }
+
+    /// Its placement as rows, the last column the translation.
+    #[must_use]
+    pub fn location(&self) -> Location {
+        let m = self.placement.to_homogeneous();
+        std::array::from_fn(|row| std::array::from_fn(|column| m[(row, column)]))
     }
 
     /// The source shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.
