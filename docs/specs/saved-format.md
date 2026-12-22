@@ -89,8 +89,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, 1 and 2 the same for both modules, 3 of the Part
-  module only:
+- Module versions so far, 1 and 2 the same for both modules, 3 and 4 of
+  the Part module only:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -104,6 +104,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, Part module: the Split step (`split.md`) and the names of its
     pieces. Version 1 and 2 args and drafts read unchanged.
+  - 4, Part module: the Scale step (`scale.md`) and its factor as an input
+    an expression can set. Version 1 to 3 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
