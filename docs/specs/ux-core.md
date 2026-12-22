@@ -398,7 +398,8 @@ suggestion bar can never disagree with the toolbar.
 
 - A step dialog with numbers has one number that takes typing: the
   step's first number (Extrude depth, Fillet radius, Chamfer distance,
-  Revolve angle, Shell thickness, Hole diameter, Pattern count) when it
+  Revolve angle, Shell thickness, Draft angle, Hole diameter, Pattern
+  count) when it
   opens (`PartWorkspace::typing_target`). It takes typing while a pick
   field picks, so Extrude opens with
   Profiles picking and its Depth ready. While an Image calibrates no number
@@ -472,7 +473,8 @@ suggestion bar can never disagree with the toolbar.
   steps by 1 mm, and the knob lags the finger, which covers it anyway
   (`value_handle::Travel`).
 - An angle step is 15 degrees while the knob's circle is under 150 px in
-  radius on screen, 5 degrees under 600 px and 1 degree above.
+  radius on screen, 5 degrees under 600 px and 1 degree above. The angle
+  of a Draft is a few degrees, so its knob always steps by 1.
 - Shift (mouse, touchpad) drags without snapping. On touch the user zooms
   in or types into the value box.
 - With a mouse the floor is computed when the drag starts and kept for
@@ -904,8 +906,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink. Fillet by
-    round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
-    subtract, intersect. Pattern by array, linear pattern, rectangular
+    round. Chamfer by bevel. Shell by hollow. Draft by taper, tilt, slope.
+    Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
     image.

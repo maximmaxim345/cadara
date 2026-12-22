@@ -20,7 +20,7 @@ const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 15] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 16] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
@@ -31,6 +31,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 15] = [
     ("Fillet", StepKind::Fillet),
     ("Chamfer", StepKind::Chamfer),
     ("Shell", StepKind::Shell),
+    ("Draft", StepKind::Draft),
     ("Combine", StepKind::Combine),
     ("Pattern", StepKind::Pattern),
     ("Move", StepKind::Move),
@@ -49,6 +50,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Fillet => &["round"],
         StepKind::Chamfer => &["bevel"],
         StepKind::Shell => &["hollow"],
+        StepKind::Draft => &["taper", "tilt", "slope"],
         StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
         StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
         StepKind::Move => &["transform", "translate", "rotate"],

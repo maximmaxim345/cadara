@@ -66,6 +66,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// The slope of a Draft's faces from the pull direction.
+    DraftAngle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +91,7 @@ impl Number {
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle => "Angle",
+            Self::Angle | Self::DatumAngle | Self::DraftAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -143,7 +145,8 @@ impl Number {
             | Self::TipAngle
             | Self::Taper
             | Self::Twist
-            | Self::DatumAngle => Unit::Degree,
+            | Self::DatumAngle
+            | Self::DraftAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
@@ -234,6 +237,7 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Draft(_) => &[Self::DraftAngle],
             _ => &[],
         }
     }
@@ -292,6 +296,7 @@ impl Number {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
             },
+            (Self::DraftAngle, ModelingOperation::Draft(d)) => Some(d.angle.to_degrees()),
             (Self::Height, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
@@ -366,6 +371,7 @@ impl Number {
                     *pitch = value;
                 }
             }
+            (Self::DraftAngle, ModelingOperation::Draft(d)) => d.angle = value.to_radians(),
             (Self::Height, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Height { height } = &mut c.size {
                     *height = value;
@@ -601,6 +607,8 @@ impl Number {
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
+            // The kernel leaves a face alone below about 0.006 degrees.
+            Self::DraftAngle => value.abs() >= 0.01 && value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
             | Self::X
@@ -659,6 +667,7 @@ impl Number {
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
+            Self::DraftAngle => "Enter an angle from -89 to 89 other than 0, like 3 or -5 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."

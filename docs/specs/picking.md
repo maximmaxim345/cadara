@@ -75,7 +75,7 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   features mirrored about it) and Measure for two faces, edges or datums.
 - A selected datum seeds the tools that take a plane
   (`selection::Preselection`): the Plane field of Sketch, Datum (Base
-  plane, First and Second plane), Mirror and Image, the Axis field of
+  plane, First and Second plane), Mirror, Image and Draft (Neutral plane), the Axis field of
   Revolve, Coil, Pattern (Direction of a Linear one) and an Angle Datum
   (as the datum's normal), and Section's Plane. Two planes picked before
   Datum, faces and datums alike, make it Midway. Measure takes it as a

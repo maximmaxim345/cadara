@@ -463,7 +463,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .as_object()
         .unwrap()
         .values()
-        .all(|v| v == 2));
+        .all(|v| v.as_u64() > Some(1)));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

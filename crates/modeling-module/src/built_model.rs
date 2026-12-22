@@ -1,8 +1,11 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
+use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
-use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sketch::{
+    PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
+};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
@@ -491,6 +494,37 @@ impl BuiltModel {
         })?;
         let face = around.reference(&Shape::from_face(&face))?;
         Some((face, [center.x(), center.y(), center.z()]))
+    }
+
+    /// A point on the neutral plane of `draft` in this model and the direction it pulls, `None` when the plane doesn't resolve.
+    #[must_use]
+    pub fn pull_line(&self, draft: &DraftFaces) -> Option<([f64; 3], [f64; 3])> {
+        let frame = self.plane_frame(draft.neutral.as_ref()?)?;
+        let pull = if draft.flipped {
+            -frame.normal
+        } else {
+            frame.normal
+        };
+        Some((frame.origin.into(), pull.into()))
+    }
+
+    /// The frame of `plane` in this model.
+    fn plane_frame(&self, plane: &SketchPlane) -> Option<ResolvedFrame> {
+        match plane {
+            SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane)),
+            SketchPlane::Offset { base, distance } => {
+                Some(self.plane_frame(base)?.offset(*distance))
+            }
+            SketchPlane::Datum(id) => self
+                .datum_frames
+                .iter()
+                .find(|(datum, _)| datum == id)
+                .map(|(_, frame)| frame.clone()),
+            SketchPlane::Face {
+                reference,
+                frame_hint,
+            } => self.face_frame(reference, frame_hint),
+        }
     }
 
     /// The sketch frame on a planar face, as a face sketch plane resolves it.

@@ -10,10 +10,12 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{CoilProfile, CoilSection},
     datum::{DatumKind, DatumPlane},
+    draft::DraftFaces,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    shell::Shell,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
@@ -47,7 +49,7 @@ pub enum PickField {
     Centers,
     /// The edges a face hole's center keeps its distances to.
     References,
-    /// The plane of a Datum, Mirror or Image.
+    /// The plane of a Datum, Mirror or Image, or the neutral plane of a Draft.
     Plane,
     /// The Second plane of a Midway datum.
     SecondPlane,
@@ -90,8 +92,9 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
+            ChamferError, CoilError, CombineError, DatumError, DraftFacesError, ExtentError,
+            FilletError, HoleError, MoveError, PatternError, ProfileError, ProfileFeature,
+            ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -112,6 +115,13 @@ impl PickField {
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
+            )
+            | WalkError::Draft(
+                DraftFacesError::MissingFace
+                | DraftFacesError::Parallel { .. }
+                | DraftFacesError::AxisNotSquare { .. }
+                | DraftFacesError::Curved { .. }
+                | DraftFacesError::Chain { .. },
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -204,7 +214,8 @@ impl PickField {
                 Self::Features
             }
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
-            WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
+            WalkError::Pattern(PatternError::Plane(_))
+            | WalkError::Draft(DraftFacesError::Neutral(_)) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             WalkError::Combine(CombineError::MissingTarget) => Self::Target,
             WalkError::Combine(
@@ -262,12 +273,14 @@ impl PickField {
                 }) => "First plane",
                 ModelingOperation::Datum(_) => "Base plane",
                 ModelingOperation::Pattern(_) => "Mirror plane",
+                ModelingOperation::Draft(_) => "Neutral plane",
                 _ => "Plane",
             },
             Self::SecondPlane => "Second plane",
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges => "Edges",
+            Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => "Faces",
             Self::OpenFaces => "Faces to remove",
             Self::Axis
                 if matches!(
@@ -354,8 +367,14 @@ impl PickField {
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 _ => "Pick the axis to revolve around.",
             },
+            Self::Plane if matches!(operation, ModelingOperation::Draft(_)) => {
+                "Pick the neutral plane."
+            }
             Self::Plane => "Pick the plane.",
             Self::SecondPlane => "Pick the second plane.",
+            Self::OpenFaces if matches!(operation, ModelingOperation::Draft(_)) => {
+                "Pick the faces to tilt."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -376,7 +395,7 @@ impl PickField {
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
-            ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Shell(_) | ModelingOperation::Draft(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -430,6 +449,7 @@ impl PickField {
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
+            ModelingOperation::Draft(_) => vec![Self::OpenFaces, Self::Plane],
             _ => vec![],
         }
     }
@@ -514,6 +534,7 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::OpenFaces, ModelingOperation::Draft(d)) => count(d.faces.len(), "face", "faces"),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -547,6 +568,8 @@ impl PickField {
                 c.target = ChamferTarget::Edges(vec![]);
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::Draft(d)) => d.faces.clear(),
+            (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -665,11 +688,15 @@ impl PickField {
                     .selected
                     .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+            (
+                Self::OpenFaces,
+                ModelingOperation::Shell(Shell { faces, .. })
+                | ModelingOperation::Draft(DraftFaces { faces, .. }),
+            ) => {
                 state
                     .view
                     .selected
-                    .extend(s.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+                    .extend(faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
@@ -1015,20 +1042,11 @@ impl PickField {
             }
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::References, ModelingOperation::Hole(h)) => read_references(h, state, context),
-            (Self::Plane, operation) => {
-                if let Some(plane) = plane_of_mut(operation) {
-                    if let Some(picked) =
-                        read_datum(state).or_else(|| read_face_plane(state, plane))
-                    {
-                        *plane = picked;
-                    }
-                }
-            }
-            (Self::SecondPlane, operation) => {
-                let current = second_plane_of(operation).cloned().unwrap_or_default();
+            (Self::Plane | Self::SecondPlane, operation) => {
+                let current = plane_in(self, operation).cloned().unwrap_or_default();
                 if let Some(picked) = read_datum(state).or_else(|| read_face_plane(state, &current))
                 {
-                    put_plane(Self::SecondPlane, operation, picked);
+                    put_plane(self, operation, picked);
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -1074,8 +1092,12 @@ impl PickField {
                 let ChamferTarget::Edges(current) = &c.target;
                 c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
-                s.faces = refs(state, SubshapeKind::Face, &s.faces);
+            (
+                Self::OpenFaces,
+                ModelingOperation::Shell(Shell { faces, .. })
+                | ModelingOperation::Draft(DraftFaces { faces, .. }),
+            ) => {
+                *faces = refs(state, SubshapeKind::Face, faces);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
@@ -1452,6 +1474,7 @@ pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
         ModelingOperation::Datum(d) => Some(&d.base),
         ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
         ModelingOperation::ReferenceImage(i) => Some(&i.plane),
+        ModelingOperation::Draft(d) => d.neutral.as_ref(),
         _ => None,
     }
 }
@@ -1502,6 +1525,11 @@ fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchP
             plane,
         ) => *second = Some(plane),
         (PickField::SecondPlane | PickField::EndFace, ..) => {}
+        (_, ModelingOperation::Draft(d), plane) => {
+            // Another plane faces another way, so Flip starts off like on another axis.
+            d.flipped &= d.neutral.as_ref() == Some(&plane);
+            d.neutral = Some(plane);
+        }
         (_, operation, plane) => {
             if let Some(current) = plane_of_mut(operation) {
                 *current = plane;
@@ -2538,6 +2566,7 @@ impl PartWorkspace {
     }
 
     /// Puts `plane` into the draft's Plane or Second plane `field`, ending picking into it like the sketch plane picker.
+    /// A Draft that has its faces then also stops picking them, so its preview shows.
     pub(crate) fn set_plane_field(
         &mut self,
         cx: &mut Cx<'_>,
@@ -2545,7 +2574,10 @@ impl PartWorkspace {
         plane: SketchPlane,
     ) {
         self.edit_draft(cx, |op| put_plane(field, op, plane));
-        if self.active_field == Some(field) {
+        let filled = self.active_field == Some(PickField::OpenFaces)
+            && Self::draft(&cx.read())
+                .is_some_and(|d| PickField::opening(&d.item.operation).is_none());
+        if self.active_field == Some(field) || filled {
             self.deactivate_field(cx);
         }
     }
@@ -2675,7 +2707,7 @@ impl PartWorkspace {
         operation
     }
 
-    /// Shows the axis of the open draft in the view, where the model resolves it.
+    /// Shows the axis or pull direction of the open draft in the view, where the model resolves it.
     pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
         let vector = |v: [f64; 3]| {
             #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -2683,8 +2715,14 @@ impl PartWorkspace {
         };
         let shown = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
-            .and_then(|d| axis_of(&d.item.operation).cloned())
-            .and_then(|axis| Self::shown_model(cx)?.axis_line(&axis))
+            .map(|d| d.item.operation.clone())
+            .and_then(|operation| {
+                let model = Self::shown_model(cx)?;
+                if let ModelingOperation::Draft(d) = &operation {
+                    return model.pull_line(d);
+                }
+                model.axis_line(axis_of(&operation)?)
+            })
             .map(|(origin, direction)| ShownAxis {
                 origin: vector(origin),
                 direction: vector(direction),
