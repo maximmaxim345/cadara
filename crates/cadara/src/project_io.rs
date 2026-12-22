@@ -94,6 +94,7 @@ impl App {
             &self.home_listing,
             &open,
         );
+        self.drop_stale_tag_filter();
         let latest: Vec<project::DocumentId> = self
             .home_listing
             .projects

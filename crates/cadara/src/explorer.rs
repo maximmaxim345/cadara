@@ -747,18 +747,20 @@ impl App {
         }
     }
 
-    /// The project's panel: its name, `description` and `count` of documents, and what brings
-    /// documents in, a STEP file into `root`, and out.
+    /// The project's panel: its name, what `info` says of it, `count` of documents, and what
+    /// brings documents in, a STEP file into `root`, and out.
     fn project_panel<'a>(
         &'a self,
         path: &Path,
-        description: String,
+        info: project_info::ProjectInfo,
         count: usize,
         root: &FolderPath,
     ) -> iced::widget::Container<'a, Message> {
         use iced::widget::{column, text};
 
         let of = Described::Project(path.to_path_buf());
+        let tags = info.shown_tags();
+        let description = info.description;
         let described = !description.is_empty();
         let shown = (described && !self.describing(&of)).then(|| {
             icara::tap_area(text(description).size(icara::theme::TEXT_BODY))
@@ -771,6 +773,7 @@ impl App {
             ))]
             .push(shown)
             .push(self.description_editor(of, described))
+            .push(self.tag_editor(path, tags))
             .push(
                 text(match count {
                     0 => "No documents yet".to_string(),
@@ -817,7 +820,7 @@ impl App {
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let info = project_info::info(view, project_info::info_id(project));
-        let side = self.project_panel(path, info.description, count, &root);
+        let side = self.project_panel(path, info, count, &root);
         let filter = crate::home::filter_field("Filter documents", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)

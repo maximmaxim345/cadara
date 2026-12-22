@@ -36,7 +36,7 @@ pub enum SearchMessage {
 
 /// One search result.
 struct Hit {
-    /// Only the description matches, so it lists after the names that do.
+    /// Only the description or a tag matches, so it lists after the names that do.
     described: bool,
     name: String,
     location: String,
@@ -75,8 +75,9 @@ impl App {
                 let mut card = p.clone();
                 if let Some((project, view)) = self.project_of(&p.path) {
                     (card.documents, card.folders) = library::summarize(project, view);
-                    card.description =
-                        project_info::info(view, project_info::info_id(project)).description;
+                    let info = project_info::info(view, project_info::info_id(project));
+                    card.tags = info.shown_tags();
+                    card.description = info.description;
                 }
                 card
             })
@@ -96,7 +97,10 @@ impl App {
                     .join(" / ")
             };
             let named = card.name.to_lowercase().contains(&needle);
-            if named || card.description.to_lowercase().contains(&needle) {
+            if named
+                || (card.tags.iter().chain([&card.description]))
+                    .any(|text| text.to_lowercase().contains(&needle))
+            {
                 projects.push(Hit {
                     described: !named,
                     name: card.name.clone(),

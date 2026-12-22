@@ -1,6 +1,7 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
+use project_info::ProjectInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -43,6 +44,8 @@ pub struct ProjectCard {
     pub collection: String,
     /// One paragraph saying what the project is, empty for none.
     pub description: String,
+    /// Its tags, sorted ignoring case.
+    pub tags: Vec<String>,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
@@ -725,17 +728,17 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents, folders and description of the project folder at `path`.
+/// Documents, folders, description and tags of the project folder at `path`.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>, String), storage::files::LoadError> {
+) -> Result<(Vec<DocumentEntry>, Vec<project::Path>, ProjectInfo), storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
     let (documents, folders) = summarize(&project, &view);
     let info = project_info::info(&view, project_info::info_id(&project));
-    Ok((documents, folders, info.description))
+    Ok((documents, folders, info))
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
@@ -752,7 +755,7 @@ fn read_card(
         |(project, view)| {
             let (documents, folders) = summarize(project, view);
             let info = project_info::info(view, project_info::info_id(project));
-            Ok((documents, folders, info.description))
+            Ok((documents, folders, info))
         },
     );
     let (contents, error) = match contents {
@@ -770,7 +773,8 @@ fn read_card(
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
-        description: contents.2,
+        tags: contents.2.shown_tags(),
+        description: contents.2.description,
         modified,
         opened: None,
         documents: contents.0,
