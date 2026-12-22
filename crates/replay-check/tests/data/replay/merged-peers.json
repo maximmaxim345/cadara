@@ -1,0 +1,91 @@
+{
+  "Bracket 0": {
+    "data": "318dda12-224e-46e7-a8c0-86e59ea79ca5",
+    "persistent": {
+      "body_names": [],
+      "parameters": [
+        {
+          "numbers": [],
+          "shape": "11502025718997134579"
+        }
+      ],
+      "steps": [
+        {
+          "numbers": [
+            0.0,
+            0.0,
+            40.0,
+            0.0,
+            40.0,
+            25.0,
+            0.0,
+            25.0
+          ],
+          "shape": "10783689050365862888"
+        },
+        {
+          "numbers": [
+            20.0
+          ],
+          "shape": "10816000176367827303"
+        }
+      ],
+      "units": {
+        "numbers": [],
+        "shape": "18081534253079505666"
+      }
+    },
+    "user": {
+      "numbers": [],
+      "shape": "5132317362627881337"
+    }
+  },
+  "Pin 0": {
+    "data": "89ab2bc0-d1df-4d0d-8f73-0d7c04c02ed1",
+    "persistent": {
+      "body_names": [],
+      "parameters": [],
+      "steps": [],
+      "units": {
+        "numbers": [],
+        "shape": "18081534253079505666"
+      }
+    },
+    "user": {
+      "numbers": [],
+      "shape": "5132317362627881337"
+    }
+  },
+  "Plate (2) 0": {
+    "data": "f3a1e5aa-a5e3-4db9-b1c5-1c79aea7ed72",
+    "persistent": {
+      "body_names": [],
+      "parameters": [],
+      "steps": [],
+      "units": {
+        "numbers": [],
+        "shape": "18081534253079505666"
+      }
+    },
+    "user": {
+      "numbers": [],
+      "shape": "5132317362627881337"
+    }
+  },
+  "Plate 0": {
+    "data": "9046ac1c-0cd8-486a-98b9-ee8b7e22cfd8",
+    "persistent": {
+      "body_names": [],
+      "parameters": [],
+      "steps": [],
+      "units": {
+        "numbers": [],
+        "shape": "18081534253079505666"
+      }
+    },
+    "user": {
+      "numbers": [],
+      "shape": "5132317362627881337"
+    }
+  }
+}

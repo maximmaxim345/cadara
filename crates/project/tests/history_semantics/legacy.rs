@@ -405,6 +405,9 @@ baselines!(
     "tester-b",
 );
 
+/// Every baseline of format version 1 is read. The one of version 2, `merged-peers`, holds
+/// entries the prototype reads as new ones, which `crates/modules/tests/merged_baseline.rs`
+/// checks.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {
@@ -414,6 +417,10 @@ fn every_baseline_is_read() {
         .expect("the baselines are listed")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter(|p| {
+            let zip = std::fs::read(p).expect("the baseline is readable");
+            project_log(&zip)[6..8] == 1u16.to_le_bytes()
+        })
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
         .collect();
     files.sort();

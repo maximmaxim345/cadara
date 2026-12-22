@@ -1,4 +1,4 @@
-//! The baselines, `.cadara` exports of format version 1, open and save as format version 2
+//! The baselines of format version 1, `.cadara` exports, open and save as format version 2
 //! with every old entry as written and the same view (`docs/specs/saved-format.md` section 14).
 //! The size of each file before and after is printed, for the record of the format change
 //! (`cargo nextest run -p cadara --test format_upgrade --no-capture`).
@@ -21,6 +21,7 @@ fn baselines() -> Vec<(String, Vec<u8>)> {
                 .project_file;
             (name, log)
         })
+        .filter(|(_, log)| log[6..8] == 1u16.to_le_bytes())
         .collect();
     files.sort();
     files

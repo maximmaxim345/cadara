@@ -406,6 +406,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
