@@ -383,6 +383,62 @@ fn a_pattern_whose_feature_was_deleted_says_so() {
     );
 }
 
+const LOST_HOLE: u128 = 550;
+
+/// A hole on a datum plane the part does not have, which fails.
+fn failing_hole() -> ModelingOperation {
+    ModelingOperation::Hole(Hole {
+        plane: SketchPlane::Datum(Uuid::from_u128(DATUM)),
+        centers: vec![Point2D::new(0.5, 0.2)],
+        kind: HoleKind::Simple { diameter: 0.2 },
+        extent: ExtrudeExtent::ThroughAll,
+        points: None,
+        references: Vec::new(),
+        drill: None,
+    })
+}
+
+fn row_of_three(features: &[u128]) -> ModelingOperation {
+    ModelingOperation::Pattern(Pattern::Linear {
+        source: PatternSource::Features(features.iter().copied().map(Uuid::from_u128).collect()),
+        direction: Axis::world(WorldAxis::X),
+        count: 3,
+        spacing: 1.0,
+    })
+}
+
+#[test]
+fn a_pattern_of_a_failed_feature_names_it() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, LOST_HOLE, failing_hole());
+    add(&mut pd, PATTERN, row_of_three(&[LOST_HOLE]));
+    assert_eq!(
+        pattern_errors(&pd),
+        ["Step 550 failed, so Step 700 can't build."]
+    );
+}
+
+#[test]
+fn a_pattern_with_one_failed_feature_copies_the_others_and_warns() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, LOST_HOLE, failing_hole());
+    add(&mut pd, PATTERN, row_of_three(&[HOLE, LOST_HOLE]));
+    assert_eq!(pattern_errors(&pd), Vec::<String>::new());
+    let built = pd.build();
+    let warnings: Vec<_> = (built.warnings.iter())
+        .map(|w| (w.step, w.message.as_str()))
+        .collect();
+    assert_eq!(
+        warnings,
+        [(
+            Uuid::from_u128(PATTERN),
+            "Step 550 failed, so Step 700 copies only the other features."
+        )]
+    );
+    let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
+    assert!((built.shape.volume() - expected).abs() < 1e-6);
+}
+
 #[test]
 fn a_pattern_whose_feature_moved_after_it_names_the_order() {
     let mut pd = patterned_hole();
