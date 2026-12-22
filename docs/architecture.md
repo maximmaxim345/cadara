@@ -761,7 +761,10 @@ the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
 beside its caller's `PatternDialog` (`tests/pattern_tool.rs`), and
 `src/tool/copies.rs` the edits leaving copies out, taking them out as
 instances under their own ids and breaking a pattern up
-(`tests/copies.rs`).
+(`tests/copies.rs`). `src/removal.rs` finds what goes with a deleted part or
+pattern, for the question and for the edits. A joint names only the id of
+its copy, so it computes the ids the patterns could give at any count to
+find joints whose copy is not placed now (`tests/removal.rs`).
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
@@ -780,8 +783,10 @@ part share the step, size and side of the one its joint's snap lies in, by
 their names without the index telling siblings apart, and names each copy
 by its wall and the sketch point it is drilled at. The search runs once per
 model, in the assembly build when a joint sits on something round, and is
-kept in `BuiltModel::holes`, which a web worker sends along. The joints never see
-copies. `src/freedom.rs`
+kept in `BuiltModel::holes`, which a web worker sends along. A joint on a
+copy waits until the pattern placing it is filled. From then on the parts
+the pattern read (`BuildState::followed`) hold still like grounded ones, so
+no later joint moves a part from under its copies. `src/freedom.rs`
 says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
