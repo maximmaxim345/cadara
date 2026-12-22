@@ -26,6 +26,7 @@ pub mod floating;
 pub mod gallery;
 pub mod grab;
 mod held_height;
+mod help_tip;
 pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
@@ -114,7 +115,7 @@ pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
-    TOOL_STRIP_HEIGHT,
+    ToolHelp, TOOL_STRIP_HEIGHT,
 };
 pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
 pub use touch_hover::touch_hover;

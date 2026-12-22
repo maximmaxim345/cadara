@@ -145,8 +145,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
                 }
             }
         }
-        // The content's own hover tip stays closed while the pressed one shows.
-        let content_cursor = if state.until.is_some() || !state.left {
+        // The content's own hover tip stays closed while the pressed one shows. A finger opens it
+        // with a long press.
+        let hovers = crate::pointer::last_kind() != crate::pointer::Kind::Touch;
+        let content_cursor = if hovers && (state.until.is_some() || !state.left) {
             cursor.levitate()
         } else {
             cursor
@@ -199,16 +201,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
             viewport,
             translation,
         );
-        let tip = shown.then(|| {
+        let tip = (shown && content.is_none()).then(|| {
             overlay::Element::new(Box::new(TipOverlay {
                 tip: &mut self.tip,
                 tree: tip_tree,
                 anchor: layout.bounds() + translation,
             }))
         });
-        if content.is_none() && tip.is_none() {
-            return None;
-        }
-        Some(overlay::Group::with_children(content.into_iter().chain(tip).collect()).overlay())
+        content.or(tip)
     }
 }

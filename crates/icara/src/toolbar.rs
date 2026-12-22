@@ -1,7 +1,8 @@
 //! Toolbar strips holding groups of buttons.
 
 use crate::button::{sized_tool_button, tool_label, Look, STRIP_TOOL, TOUCH_TOOL};
-use crate::icon::{inline_icon, Icon};
+use crate::help_tip::HelpTip;
+use crate::icon::{inline_icon, Drawing, Icon};
 use crate::menu::MenuItem;
 use crate::overflow::anchored;
 use crate::share_row::{share_row, Cell};
@@ -45,6 +46,15 @@ pub enum Fit {
     Complete,
 }
 
+/// What a tool does, shown once its tip has grown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToolHelp {
+    /// One to three drawings, from what the tool takes to what it makes. Two fit side by side.
+    pub frames: &'static [Drawing],
+    /// What it makes, then what to pick first.
+    pub text: &'static str,
+}
+
 /// One button of a [`ToolGroup`].
 #[derive(Debug, Clone)]
 #[allow(
@@ -66,6 +76,8 @@ pub struct Tool<Message> {
     pub tip: Option<String>,
     /// The key that runs the tool, shown on hover after the tip or else the label.
     pub key: Option<&'static str>,
+    /// What the tool does, which its tip grows into.
+    pub help: Option<ToolHelp>,
     /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
     pub fit: Fit,
     /// Other ways to run the tool, listed by a chevron beside its button.
@@ -99,6 +111,7 @@ impl<Message> Tool<Message> {
             on_press,
             tip: None,
             key: None,
+            help: None,
             variants: Vec::new(),
             search_names: &[],
             search_entries: Vec::new(),
@@ -122,6 +135,44 @@ impl<Message> Tool<Message> {
     pub const fn key(mut self, key: &'static str) -> Self {
         self.key = Some(key);
         self
+    }
+
+    #[must_use]
+    pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
+        self.help = help;
+        self
+    }
+
+    /// `button`, the tool's own, with its tip: why it is disabled, what it leaves out or its
+    /// name, and what it does once the pointer rests on it.
+    pub(crate) fn hinted<'a, B: 'a>(&self, button: Element<'a, B>) -> Element<'a, B> {
+        let keyed = |name: &str| {
+            self.key
+                .map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
+        };
+        let disabled = self.on_press.is_none();
+        let hint = match &self.tip {
+            Some(reason) if disabled => reason.clone(),
+            Some(tip) => keyed(tip),
+            None if self.key.is_some() || self.help.is_some() => keyed(&self.label),
+            None => return button,
+        };
+        let tipped = match self.help {
+            Some(help) => crate::help_tip::help_tip(
+                button,
+                HelpTip {
+                    hint: Some(hint),
+                    reason: self.tip.clone(),
+                    name: keyed(&self.label),
+                    help,
+                },
+            ),
+            None => crate::tooltip(button, hint),
+        };
+        match &self.tip {
+            Some(reason) if disabled => crate::press_tip::press_tip(tipped, reason.clone()),
+            _ => tipped,
+        }
     }
 
     #[must_use]
@@ -171,6 +222,7 @@ impl<Message> Tool<Message> {
             on_press: self.on_press.map(&f),
             tip: self.tip,
             key: self.key,
+            help: self.help,
             fit: self.fit,
             variants: self.variants.into_iter().map(|item| item.map(&f)).collect(),
             search_names: self.search_names,
@@ -254,21 +306,7 @@ impl<Message: Clone> ToolGroup<Message> {
                 } else {
                     button
                 };
-                let button = match &tool.tip {
-                    Some(tip) if tool.on_press.is_none() => crate::press_tip::press_tip(
-                        crate::tooltip(button, tip.clone()),
-                        tip.clone(),
-                    ),
-                    Some(tip) => crate::tooltip(
-                        button,
-                        tool.key
-                            .map_or_else(|| tip.clone(), |key| format!("{tip} ({key})")),
-                    ),
-                    None => match tool.key {
-                        Some(key) => crate::tooltip(button, format!("{} ({key})", tool.label)),
-                        None => button,
-                    },
-                };
+                let button = tool.hinted(button);
                 let mark = |button| {
                     let button = if tool.inert {
                         crate::inert(button)
