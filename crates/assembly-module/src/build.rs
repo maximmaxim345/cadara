@@ -1,9 +1,10 @@
 //! Building an assembly: its instances placed, its joints solved and its patterns filled.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::joint::{Joint, JointKind, Snap};
+use crate::freedom::Freedom;
+use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::number::{Expressions, Numbered};
+use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::pattern::{
     copy_id, held_elsewhere, CopyKey, InstancePattern, InstancePatternKind, PatternError,
     PlacedCopy, MAX_COPIES,
@@ -24,7 +25,7 @@ use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 /// Builds the sources of an assembly's instances.
@@ -108,17 +109,71 @@ pub struct BuiltAssembly {
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
     pub(crate) applied: Vec<AppliedJoint>,
+    /// How far each instance can move, found when a view first asks.
+    pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
 }
 
 /// A joint as it holds the built placements.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct AppliedJoint {
-    pub kind: JointKind,
-    pub parts: [Uuid; 2],
+    pub id: Uuid,
+    pub constraint: JointConstraint,
+    pub angle_deg: f64,
+    /// Shift along the joint axis.
+    pub offset: f64,
+    pub limits: JointLimits,
+    /// Whether an expression gives the angle and the offset.
+    pub bound: [bool; 2],
     /// Z along the joint axis through the offset second snap, reversed when the
     /// second snap's part moved, so a positive turn or slide about Z moves
     /// that part as a growing angle or offset does.
     pub axis: Isometry3<f64>,
+}
+
+impl AppliedJoint {
+    /// `joint` between `parts` with its snaps at `frames` in them, its axis set once all joints stand.
+    fn of(joint: &Joint, parts: [Uuid; 2], frames: [Isometry3<f64>; 2], seated: bool) -> Self {
+        Self {
+            id: joint.id,
+            constraint: JointConstraint {
+                kind: joint.kind,
+                parts,
+                frames,
+                rest: Isometry3::from_parts(
+                    Translation3::from(Vector3::from(joint.offset)),
+                    UnitQuaternion::from_scaled_axis(
+                        joint.axis.direction() * joint.angle_deg.to_radians(),
+                    ),
+                ),
+                facing: joint.facing(seated),
+                axis: joint.axis.from_z(),
+            },
+            angle_deg: joint.angle_deg,
+            offset: joint.offset[axis_index(joint.axis)],
+            limits: joint.limits,
+            bound: [Number::Angle, Number::Offset]
+                .map(|number| joint.expressions.get(number).is_some()),
+            axis: Isometry3::identity(),
+        }
+    }
+
+    pub const fn kind(&self) -> JointKind {
+        self.constraint.kind
+    }
+
+    pub const fn parts(&self) -> [Uuid; 2] {
+        self.constraint.parts
+    }
+
+    /// The part the joint holds with `part`.
+    pub fn other(&self, part: Uuid) -> Uuid {
+        let [first, second] = self.parts();
+        if part == first {
+            second
+        } else {
+            first
+        }
+    }
 }
 
 /// A [`BuiltAssembly`] in a message, its model among the message's models.
@@ -182,6 +237,7 @@ impl WrittenAssembly {
             seated: self.seated,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
+            freedoms: OnceLock::new(),
         })
     }
 }
@@ -205,12 +261,11 @@ impl Assembly {
         let mut instances = self.instances().to_vec();
         let mut joints = self.joints().to_vec();
         let mut patterns = self.patterns().to_vec();
-        for shown in session
-            .into_iter()
-            .flat_map(|s| [s.draft, s.drag])
-            .flatten()
-        {
-            shown.splice_into(&mut instances, &mut joints, &mut patterns);
+        if let Some(draft) = session.and_then(|s| s.draft) {
+            draft.splice_into(&mut instances, &mut joints, &mut patterns);
+        }
+        for dragged in session.iter().flat_map(|s| s.drag) {
+            dragged.splice_into(&mut instances, &mut joints, &mut patterns);
         }
         for played in session.iter().flat_map(|s| s.animated) {
             // An animation shows the values it plays, not those its expressions give.
@@ -384,8 +439,8 @@ struct BuildState {
     numbers: HashMap<Uuid, u32>,
     /// Instances joined so far, each pointing towards its rigid group's root.
     joined: HashMap<Uuid, Uuid>,
-    /// Name and constraint of every joint applied so far.
-    joints: Vec<(String, JointConstraint)>,
+    /// Every joint applied so far with its name, its axis found once all parts are placed.
+    joints: Vec<(String, AppliedJoint)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
@@ -522,23 +577,13 @@ impl BuildState {
         if seated {
             self.seated.push(joint.id);
         }
-        let facing = joint.facing(seated);
-        let rest = Isometry3::from_parts(
-            Translation3::from(Vector3::from(joint.offset)),
-            UnitQuaternion::from_scaled_axis(joint.axis.direction() * joint.angle_deg.to_radians()),
-        );
         let parts = [first.instance, second.instance];
-        let constraint = JointConstraint {
-            kind: joint.kind,
-            parts,
-            frames: [
-                self.pose(first.instance).inverse() * first_frame,
-                self.pose(second.instance).inverse() * second_frame,
-            ],
-            rest,
-            facing,
-            axis: joint.axis.from_z(),
-        };
+        let frames = [
+            self.pose(first.instance).inverse() * first_frame,
+            self.pose(second.instance).inverse() * second_frame,
+        ];
+        let applied = AppliedJoint::of(joint, parts, frames, seated);
+        let constraint = &applied.constraint;
         let (mut moving_group, mut fixed_group) = (
             self.group_of(first.instance),
             self.group_of(second.instance),
@@ -546,7 +591,8 @@ impl BuildState {
         let grounded = [self.group_held(moving_group), self.group_held(fixed_group)];
         let mut moved = None;
         if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
-            let mut delta = second_frame * rest * facing * first_frame.inverse();
+            let mut delta =
+                second_frame * constraint.rest * constraint.facing * first_frame.inverse();
             moved = Some(first.instance);
             if grounded[0] {
                 std::mem::swap(&mut moving_group, &mut fixed_group);
@@ -566,7 +612,7 @@ impl BuildState {
                     .push((joint.id, self.held_error(parts, groups)));
                 return;
             }
-            if !self.solve_joints(&constraint, groups) {
+            if !self.solve_joints(constraint, groups) {
                 if let Some(error) = self.moves_followed(groups) {
                     self.joint_errors.push((joint.id, error));
                     return;
@@ -576,9 +622,9 @@ impl BuildState {
                     .iter()
                     .rev()
                     .find(|(_, held)| {
-                        groups.contains(&self.group_of(held.parts[0]))
+                        groups.contains(&self.group_of(held.parts()[0]))
                             && held
-                                .parts
+                                .parts()
                                 .iter()
                                 .any(|p| parts.contains(p) && !self.part_grounded(*p))
                     })
@@ -594,7 +640,7 @@ impl BuildState {
             self.link(moving_group, fixed_group, moved.is_none());
         }
         self.joint_moves.push((joint.id, moved));
-        self.joints.push((joint.name.clone(), constraint));
+        self.joints.push((joint.name.clone(), applied));
     }
 
     /// Makes one group of two, `fixed` its root. Of two groups that both stood still a copy is not
@@ -761,7 +807,7 @@ impl BuildState {
         let joints: Vec<&JointConstraint> = self
             .joints
             .iter()
-            .map(|(_, j)| j)
+            .map(|(_, j)| &j.constraint)
             .filter(|j| groups.contains(&self.group_of(j.parts[0])))
             .chain([added])
             .collect();
@@ -796,7 +842,7 @@ impl BuildState {
         while left.len() < before {
             before = left.len();
             left.retain(|index| {
-                let [first, second] = self.joints[*index].1.parts;
+                let [first, second] = self.joints[*index].1.parts();
                 let hanging = match (held.contains(&first), held.contains(&second)) {
                     (true, false) => second,
                     (false, true) => first,
@@ -817,17 +863,17 @@ impl BuildState {
             .iter()
             .zip(&self.joint_moves)
             .map(|((_, joint), (_, moved))| {
-                let mut axis = self.pose(joint.parts[1])
-                    * joint.frames[1]
-                    * Isometry3::from_parts(joint.rest.translation, joint.axis);
-                if *moved == Some(joint.parts[1]) {
+                let constraint = &joint.constraint;
+                let mut axis = self.pose(constraint.parts[1])
+                    * constraint.frames[1]
+                    * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
+                if *moved == Some(constraint.parts[1]) {
                     axis *=
                         UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
                 }
                 AppliedJoint {
-                    kind: joint.kind,
-                    parts: joint.parts,
                     axis,
+                    ..joint.clone()
                 }
             })
             .collect();
@@ -881,6 +927,7 @@ impl BuildState {
             seated: self.seated,
             joined: self.joined,
             applied,
+            freedoms: OnceLock::new(),
         }
     }
 }

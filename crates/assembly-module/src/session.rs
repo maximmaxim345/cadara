@@ -20,8 +20,8 @@ pub struct AssemblySession {
     pub hidden: BTreeSet<Uuid>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
-    /// The instance, joint or pattern a drag in the view changes, as the drag leaves it so far.
-    pub drag: Option<DraftItem>,
+    /// The instance or joints a part drag in the view changes, as the drag leaves them so far.
+    pub drag: Vec<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
     pub animated: Vec<Joint>,
 }
@@ -35,7 +35,7 @@ impl AssemblySession {
                 .as_ref()
                 .filter(|d| d.draft.preview)
                 .map(|d| &d.draft.item),
-            drag: self.drag.as_ref(),
+            drag: &self.drag,
             animated: &self.animated,
             hidden: &self.hidden,
         }
@@ -47,7 +47,7 @@ impl AssemblySession {
 pub struct ShownSession<'a> {
     /// The draft's item while the build includes it, without the draft's undo history.
     pub draft: Option<&'a DraftItem>,
-    pub drag: Option<&'a DraftItem>,
+    pub drag: &'a [DraftItem],
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
 }
@@ -305,8 +305,8 @@ pub enum SessionChange {
     NoteDraft(Option<String>),
     CloseDraft,
     ToggleHidden(Uuid),
-    /// Shows the item a part drag changes as dragged, `None` when the drag ends.
-    Drag(Option<DraftItem>),
+    /// Shows the items a part drag changes as dragged, empty when the drag ends.
+    Drag(Vec<DraftItem>),
     /// Shows the joints an animation plays at these values, empty when it stops.
     Animate(Vec<Joint>),
     /// Puts `to` in place of parameter `from` in the open draft, also in its overrides when `overrides` is set.
@@ -366,7 +366,7 @@ impl DataSection for AssemblySession {
                     self.hidden.insert(id);
                 }
             }
-            SessionChange::Drag(item) => self.drag = item,
+            SessionChange::Drag(items) => self.drag = items,
             SessionChange::Animate(joints) => self.animated = joints,
             SessionChange::ReplaceParameter {
                 from,

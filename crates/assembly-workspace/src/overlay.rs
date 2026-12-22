@@ -334,13 +334,20 @@ impl AssemblyWorkspace {
             }
         }
         if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
-            if let Freedom::Joint {
-                joint: id,
-                axis,
-                turns,
-                slides,
-            } = built.freedom(drag.instance)
-            {
+            let moved = match built.freedom(drag.instance) {
+                Freedom::Joint {
+                    joint,
+                    axis,
+                    turns,
+                    slides,
+                } => Some((joint, axis, (turns, slides))),
+                Freedom::Linkage { joint } => built.joint_axis(joint).and_then(|axis| {
+                    let kind = Self::assembly(cx).joint(joint)?.kind;
+                    Some((joint, axis, (kind.turns(), kind.slides())))
+                }),
+                Freedom::Held | Freedom::Free { .. } => None,
+            };
+            if let Some((id, axis, (turns, slides))) = moved {
                 let slide = slide_arrow(&|h| h.instance == drag.instance);
                 projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
                 let dragged = Self::draft_joint(cx)
@@ -391,6 +398,10 @@ impl AssemblyWorkspace {
                 let drag = state.tools.part_drag.as_ref()?;
                 matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id)
                     .then_some((drag.angle_deg, drag.offset))
+            })
+            .or_else(|| {
+                self.linkage_value(joint.id)
+                    .map(|own| (own.angle_deg, own.offset))
             })
             .unwrap_or_else(|| (joint.angle_deg, joint.offset[axis_index(joint.axis)]));
         let second_moves = self
@@ -449,7 +460,7 @@ impl AssemblyWorkspace {
         let id = Self::selected_part(cx)?;
         let built = self.built(cx)?;
         let moves = match built.freedom(id) {
-            Freedom::Joint { .. } => true,
+            Freedom::Joint { .. } | Freedom::Linkage { .. } => true,
             Freedom::Free { root } => root != id,
             Freedom::Held => false,
         };
