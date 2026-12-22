@@ -53,6 +53,8 @@ struct App {
     project_view: Arc<project::ProjectView>,
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
+    /// Makes the model cache of each project opened.
+    builds: builds::Builds,
     reg: project::ModuleRegistry,
     /// The user this install writes every project as.
     user: workspace_kit::ui::install_user::CurrentUser,
@@ -150,6 +152,7 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    BuildAgain,
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -256,8 +259,9 @@ impl App {
         native_quit::install();
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
-        let model_cache = builds::model_cache();
         let root = storage::layout::projects_root();
+        let builds = builds::Builds::new(&root);
+        let model_cache = builds.model_cache();
         let example = crate::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
             log::error!("adding the example project failed: {e}");
             None
@@ -269,6 +273,7 @@ impl App {
             project,
             project_view,
             model_cache,
+            builds,
             reg,
             user: workspace_kit::ui::install_user::CurrentUser::default(),
             shared: workspaces::kinds().shared(&library_state, &preview_guards),
@@ -364,6 +369,7 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::BuildAgain => self.build_again(),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),

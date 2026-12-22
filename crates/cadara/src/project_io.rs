@@ -145,6 +145,7 @@ impl App {
         let failed = self.flush_autosave().is_err();
         // Changes autosave could not store go to a copy, so closing loses none.
         if failed && self.keep_unsaved_as_copies() == Some(true) {
+            self.builds.close();
             return iced::window::close(window);
         }
         if failed && !self.close_refused {
@@ -155,6 +156,7 @@ impl App {
             self.with_workspace(WorkspaceState::enter);
             return iced::Task::none();
         }
+        self.builds.close();
         iced::window::close(window)
     }
 
@@ -601,7 +603,7 @@ impl App {
                 self.open_projects.push(OpenProject {
                     project,
                     view,
-                    cache: crate::builds::model_cache(),
+                    cache: self.builds.model_cache(),
                     autosave,
                 });
                 self.receive_attachments();

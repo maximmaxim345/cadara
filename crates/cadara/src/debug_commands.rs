@@ -1038,6 +1038,7 @@ impl App {
             )),
             "save" => Message::File(FileMessage::FlushProject),
             "build" if arg == "stop" => Message::StopBuild,
+            "build" if arg == "again" => Message::BuildAgain,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
@@ -1050,20 +1051,6 @@ impl App {
                     .get(index.parse::<usize>().ok()?)?;
                 Message::ExportProjectTo(path.path.clone(), target.into())
             }
-            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
-            "openproject" => Message::Home(HomeMessage::OpenProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1131,6 +1118,8 @@ impl App {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
             "delproject" => HomeMessage::AskDeleteProject(path),
+            "renameproject" => HomeMessage::StartRenameProject(path),
+            "openproject" => HomeMessage::OpenProject(path),
             _ => return None,
         }))
     }
