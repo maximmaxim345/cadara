@@ -146,6 +146,18 @@ impl EdgeFeature {
         }
     }
 
+    /// The warning of a feature whose solid fails the kernel's checks.
+    const fn broken_warning(self) -> &'static str {
+        match self {
+            Self::Fillet { .. } => {
+                "The fillet left faces that don't fit together, so later steps and exports can go wrong. Try a smaller radius, or fewer edges at once."
+            }
+            Self::Chamfer { .. } => {
+                "The chamfer left faces that don't fit together, so later steps and exports can go wrong. Try a smaller distance, or fewer edges at once."
+            }
+        }
+    }
+
     /// Whether the feature builds on `edges`, leaving `body` as it was.
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
         let untouched = body.state();
@@ -234,6 +246,12 @@ fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
     (0..3).all(|i| a.0[i] <= b.1[i] + ROOM && b.0[i] <= a.1[i] + ROOM)
 }
 
+struct Built {
+    shape: Shape,
+    /// Whether the kernel's checks pass the shape.
+    valid: bool,
+}
+
 enum EdgeBuilder {
     Fillet(FilletBuilder),
     Chamfer(ChamferBuilder),
@@ -242,16 +260,19 @@ enum EdgeBuilder {
 impl EdgeBuilder {
     /// The shape built on `body`, `None` also when its shells don't close, since every later boolean takes such a solid as empty,
     /// and when a face it made doesn't mesh, since the view and exports would leave that face out.
-    fn build(&mut self, body: &Shape) -> Option<Shape> {
+    fn build(&mut self, body: &Shape) -> Option<Built> {
         let shape = match self {
             Self::Fillet(builder) => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
         }?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
         let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
+        if !sized || !shape.shells_are_closed() {
+            return None;
+        }
         // The check of the whole result is cheap and nearly always passes. The faces the step made decide otherwise.
-        let draws = || shape.is_valid() || made_faces_mesh(body, &shape);
-        (sized && shape.shells_are_closed() && draws()).then_some(shape)
+        let valid = shape.is_valid();
+        (valid || made_faces_mesh(body, &shape)).then_some(Built { shape, valid })
     }
 
     fn contours(&self) -> Vec<Vec<Shape>> {
@@ -377,14 +398,14 @@ impl WalkState<'_> {
         });
     }
 
-    /// Warns of picked edges the feature left as they are and of a result crossing itself.
+    /// Warns of picked edges the feature left as they are, and of a result that crosses itself or fails the kernel's checks.
     fn warn_of_result(
         &mut self,
         step: Uuid,
         chosen: &[Edge],
         feature: EdgeFeature,
         history: &dyn ShapeHistory,
-        result: &Shape,
+        result: &Built,
     ) {
         let smooth = chosen
             .iter()
@@ -402,15 +423,23 @@ impl WalkState<'_> {
                 pick_again: Some(feature.smooth_edge_error()),
             });
         }
-        // A handle drag rebuilds every frame, so the check waits for its release.
-        if !self.handle_drag && made_faces_cross(chosen, history, result) {
-            self.warnings.push(StepWarning {
-                step,
-                message: feature.crossing_warning().into(),
-                accept: None,
-                pick_again: None,
-            });
+        // A handle drag rebuilds every frame, so the checks wait for its release.
+        if self.handle_drag {
+            return;
         }
+        let message = if made_faces_cross(chosen, history, &result.shape) {
+            feature.crossing_warning()
+        } else if !result.valid && self.body.is_valid() {
+            feature.broken_warning()
+        } else {
+            return;
+        };
+        self.warnings.push(StepWarning {
+            step,
+            message: message.into(),
+            accept: None,
+            pick_again: None,
+        });
     }
 
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
@@ -460,6 +489,7 @@ impl WalkState<'_> {
         let result = built.expect("a failed build returned above");
         let history = builder.into_history();
         self.warn_of_result(step, chosen, feature, &*history, &result);
+        let result = result.shape;
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()

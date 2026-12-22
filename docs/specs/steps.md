@@ -152,6 +152,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- A fillet or chamfer that makes a solid the kernel's checks refuse out of
+  one they pass also builds, and warns on release "The fillet left faces
+  that don't fit together, so later steps and exports can go wrong. Try a
+  smaller radius, or fewer edges at once." (a chamfer says distance). The
+  warning above goes first, so a step shows one of the two.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and
