@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use workspace::{
-    Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
+    Context, Embedding, History, NumbersSet, Panels, Request, RestoreError, ViewContext, Workspace,
 };
 
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
@@ -411,6 +411,12 @@ trait Dispatch {
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet>;
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
@@ -507,6 +513,15 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::change_name(self, &show.context(), changes)
     }
 
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet> {
+        Workspace::numbers_set(self, before, after, data)
+    }
+
     fn enter(&mut self, mut lend: Lend<'_>) {
         Workspace::enter(self, &mut lend.context());
     }
@@ -567,6 +582,17 @@ impl WorkspaceState {
     #[must_use]
     pub fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
         self.workspace.change_name(show, changes)
+    }
+
+    /// The numbers that differ in `data` between the views right `before` and `after` a change.
+    #[must_use]
+    pub fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<NumbersSet> {
+        self.workspace.numbers_set(before, after, data)
     }
 
     /// Whether `message` of a tool, the title menu or a shortcut works here.

@@ -23,6 +23,7 @@ mod in_place;
 mod keys;
 mod manipulator;
 mod numbers;
+mod numbers_set;
 mod parameters;
 mod params;
 mod parts_panel;

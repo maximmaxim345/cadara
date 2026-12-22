@@ -1413,6 +1413,15 @@ impl Workspace for AssemblyWorkspace {
         Self::changes_name(cx, changes)
     }
 
+    fn numbers_set(
+        &self,
+        before: &ProjectView,
+        after: &ProjectView,
+        data: DataId,
+    ) -> Option<workspace::NumbersSet> {
+        crate::numbers_set::numbers_set(before, after, data)
+    }
+
     fn reads_only(&self, message: &Message) -> bool {
         Self::reads(message)
     }
