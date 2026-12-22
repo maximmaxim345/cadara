@@ -921,7 +921,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
     lock.
   - Part and Assembly: Section by cross section, clipping. Measure by
-    distance, ruler. Export by step, stl, 3mf, save as, download.
+    distance, ruler. Export by step, stl, 3mf, obj, save as,
+    download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
   way, found by their own name and the tool's search names, each right
   after the tool: `Offset datum`, `Angle datum` and `Midway datum` open

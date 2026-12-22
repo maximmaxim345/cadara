@@ -303,7 +303,7 @@ proposal: where the text below depends on one, it names the open point.
   section draft open in the present stays hidden, and `V` opens a second,
   temporary one.
 - Export: the Export dialog of the title menu and the history group
-  exports the shown model as STEP, STL or 3MF, by the rules of
+  exports the shown model as STEP, STL, 3MF or OBJ, by the rules of
   `export.md`, including its refusal while the model still builds ("The
   model is still building. Export again once it shows."). Its file name
   is open point 13. `Export project…` on the project page always writes

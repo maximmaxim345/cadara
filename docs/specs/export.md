@@ -1,14 +1,14 @@
 # Export
 
-Scope: exporting a Part or an Assembly as STEP, STL or 3MF from the
+Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
 export in `attachments-and-step-import.md`.
 
 ## The dialog and its notices
 
-- The web exports STEP, STL and 3MF like the desktop, and the dialog opens
-  on STEP.
+- The web exports STEP, STL, 3MF and OBJ like the desktop, and the dialog
+  opens on STEP.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer, and
@@ -74,7 +74,7 @@ export in `attachments-and-step-import.md`.
   Lamp.step with 3 separate parts.", "Writes 3 files into a folder, such as
   Base.stl."
 - One STL file holds the triangles of every checked part and nothing that
-  tells them apart. STEP and 3MF keep the parts apart and named in one
+  tells them apart. STEP, 3MF and OBJ keep the parts apart and named in one
   file, so one file is enough for most programs there, and a file per part
   is for those that open one part at a time.
 - One file is named after the document, after the part when it holds one of
@@ -118,11 +118,32 @@ On the web:
   ask for permission, some keep only the first without a word, and phones
   open a zip in their file app.
 
+## OBJ
+
+- OBJ is for renderers, game engines and the slicers that take it. Each body
+  is one object (`o`), its triangles sharing the vertices they have in
+  common, so a closed body reads as a closed mesh. It writes no materials.
+- Every corner has the normal of its surface (`vn`), so a cylinder shades
+  smooth and the edges between faces stay sharp in a program that reads
+  normals, whatever the Refinement.
+- The file can't say its unit or which way is up. The dialog does while OBJ
+  is chosen: "OBJ has no unit. The numbers are millimeters, with Z up." A
+  comment on the file's first line says the same.
+- Z is up, as in the other formats. Programs disagree here: slicers read a
+  mesh with Z up, while Blender's OBJ import and game engines such as Unity
+  and Godot expect Y up. With Z up an OBJ lines up with an STL or 3MF of the
+  same model and stands on the print bed. In Blender, set Up to Z and
+  Forward to Y in the import dialog, else the model lies on its back.
+- Some programs end an object's name at the first space and read "Part 1"
+  and "Part 2" as one object "Part". So `_` takes the place of a space, and
+  of `#` and `\`, which mean something else in the format ("Bolt #4" becomes
+  "Bolt__4"). A second object of one name is numbered ("Lid", "Lid_2").
+
 ## Assemblies
 
 - An Assembly exports its checked instances where they are placed, each
-  instance's solids separate and sub-assemblies flattened in STL and 3MF,
-  nested in STEP.
+  instance's solids separate and sub-assemblies flattened in STL, 3MF
+  and OBJ, nested in STEP.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
 - Exports carry the names the Parts panel shows
@@ -131,3 +152,4 @@ On the web:
   bodies and the body of a one-body Part a product named after the
   document, an instance of a Part with several bodies one holding them,
   and each 3MF object takes the name of its body or single-body instance.
+  OBJ objects take the same names, spelled as OBJ above says.

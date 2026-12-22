@@ -47,7 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -420,7 +420,7 @@ The complete list found, since it is the part most likely to matter:
   Interference.
 - Export, whole: waiting for the model (`ModelCache::built_soon`,
   `SOON_WAIT`), meshing
-  a deep copy of each solid for STL and 3MF
+  a deep copy of each solid for STL, 3MF and OBJ
   (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
   writing STEP (`occara::step::write`), with one file per part all of them
   held in memory before the first is written or zipped, all inside the
@@ -1285,14 +1285,14 @@ through the parts (`overlay_layer/ghosts.rs`).
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
+  `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
   The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
   (`ExportDialog`), generic over how a workspace names its parts: a
   workspace lists them and builds the checked ones, the dialog keeps the
   choices and saves. `export/files.rs` names the files of an export per part
-  and writes them into a folder, or into one zip on the web. The STL and 3MF
-  writers are in
+  and writes them into a folder, or into one zip on the web. The STL, 3MF and
+  OBJ writers are in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file
   imports as in `crates/model-io/src/step_import.rs` (`add_document`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
@@ -1943,7 +1943,7 @@ that moves what a recipe names updates the recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, those of Measure, of STL and 3MF files and of STEP
+or `model-cache`, those of Measure, of STL, 3MF and OBJ files and of STEP
 import in `model-io`,
 and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
@@ -1965,7 +1965,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.
-- STL and 3MF files, Measure's quantities and STEP import:
+- STL, 3MF and OBJ files, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
@@ -2360,8 +2360,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
   below them.
-- Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
-  `three_mf`), `occara::step::write` and `model_io::measure`.
+- Export and Measure: `model_io::mesh_export` (`Triangles`, `ShadedTriangles`,
+  `stl`, `three_mf`, `obj`), `occara::step::write` and `model_io::measure`.
 - Import: `model_io::step_import::add_document` records a STEP file as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
