@@ -923,8 +923,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, save as, download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
-  way, found by their own name and the tool's search names, each right
-  after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
+  way, found by their own name and search names, here those of the tool,
+  each right after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
   Datum with that Type, which the selection doesn't change (`steps.md`,
   Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
   is greyed with the tool's reason while the tool can't run.

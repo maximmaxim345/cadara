@@ -59,9 +59,10 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
 }
 
 /// The ways the tool search lists to open the tool of `kind` with a preset.
-fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
+fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
     let entry = |label, preset| {
-        icara::menu_item(label, Some(Message::Suggest(Suggest::Step(kind, preset))))
+        let open = Message::Suggest(Suggest::Step(kind, preset));
+        icara::SearchEntry::new(label, search_names(kind), Some(open))
     };
     match kind {
         StepKind::Datum => vec![

@@ -251,24 +251,32 @@ pub fn find_tools<Message: Clone>(
         .iter()
         .flat_map(|group| {
             group.tools.iter().flat_map(move |tool| {
-                let reason = || tool.tip.clone().filter(|_| tool.on_press.is_none());
-                let tiles = tiles_of(tool).into_iter().map(move |shown| FoundTool {
-                    icon: shown.icon,
-                    label: shown.label.to_owned(),
-                    group: group.caption.clone(),
-                    reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
-                    on_press: shown.on_press,
+                let tiles = tiles_of(tool).into_iter().map(move |shown| {
+                    let found = FoundTool {
+                        icon: shown.icon,
+                        label: shown.label.to_owned(),
+                        group: group.caption.clone(),
+                        reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
+                        on_press: shown.on_press,
+                    };
+                    (found, tool.search_names)
                 });
-                let entries = tool.search_entries.iter().map(move |entry| FoundTool {
-                    icon: entry.icon.unwrap_or(tool.icon),
-                    label: entry.label.clone(),
-                    group: group.caption.clone(),
-                    reason: reason(),
-                    on_press: tool.on_press.as_ref().and_then(|_| entry.on_press.clone()),
+                let entries = tool.search_entries.iter().map(move |entry| {
+                    let (on_press, tip) = if tool.on_press.is_some() {
+                        (entry.on_press.clone(), &entry.tip)
+                    } else {
+                        (None, &tool.tip)
+                    };
+                    let found = FoundTool {
+                        icon: entry.icon.unwrap_or(tool.icon),
+                        label: entry.label.clone(),
+                        group: group.caption.clone(),
+                        reason: tip.clone().filter(|_| on_press.is_none()),
+                        on_press,
+                    };
+                    (found, entry.names)
                 });
-                tiles
-                    .chain(entries)
-                    .map(move |found| (found, tool.search_names))
+                tiles.chain(entries)
             })
         })
         .filter_map(|(tool, others)| {

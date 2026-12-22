@@ -645,7 +645,7 @@ impl WorkspaceState {
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
                     .collect();
             }
         }
