@@ -31,6 +31,7 @@ model-mesh.workspace = true
 scene.workspace = true
 occara.workspace = true
 project.workspace = true
+project-info.workspace = true
 storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true

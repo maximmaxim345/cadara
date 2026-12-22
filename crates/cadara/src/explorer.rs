@@ -1,6 +1,6 @@
 //! The project page: a file explorer tree of folders and documents.
 
-use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::home::{Described, Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -747,6 +747,51 @@ impl App {
         }
     }
 
+    /// The project's panel: its name, `description` and `count` of documents, and what brings
+    /// documents in, a STEP file into `root`, and out.
+    fn project_panel<'a>(
+        &'a self,
+        path: &Path,
+        description: String,
+        count: usize,
+        root: &FolderPath,
+    ) -> iced::widget::Container<'a, Message> {
+        use iced::widget::{column, text};
+
+        let of = Described::Project(path.to_path_buf());
+        let described = !description.is_empty();
+        let shown = (described && !self.describing(&of)).then(|| {
+            icara::tap_area(text(description).size(icara::theme::TEXT_BODY))
+                .on_click(Message::Home(HomeMessage::StartDescription(of.clone())))
+        });
+        icara::panel(
+            "Project",
+            column![icara::heading(workspace_kit::ui::library::project_name(
+                path
+            ))]
+            .push(shown)
+            .push(self.description_editor(of, described))
+            .push(
+                text(match count {
+                    0 => "No documents yet".to_string(),
+                    1 => "1 document".to_string(),
+                    n => format!("{n} documents"),
+                })
+                .size(icara::theme::TEXT_BODY),
+            )
+            .push(icara::pill_button(
+                "Export project\u{2026}",
+                Some(Message::ExportProject(path.to_path_buf())),
+            ))
+            .push(icara::pill_button(
+                "Import STEP\u{2026}",
+                Some(explorer(ExplorerMessage::ImportStep(root.clone()))),
+            ))
+            .spacing(6),
+        )
+        .width(280)
+    }
+
     /// The project page: project panel and the explorer tree.
     pub(crate) fn project_page(
         &self,
@@ -771,28 +816,8 @@ impl App {
         let name = workspace_kit::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
-        let side = icara::panel(
-            "Project",
-            column![
-                icara::heading(name.clone()),
-                text(match count {
-                    0 => "No documents yet".to_string(),
-                    1 => "1 document".to_string(),
-                    n => format!("{n} documents"),
-                })
-                .size(icara::theme::TEXT_BODY),
-                icara::pill_button(
-                    "Export project\u{2026}",
-                    Some(Message::ExportProject(path.to_path_buf()))
-                ),
-                icara::pill_button(
-                    "Import STEP\u{2026}",
-                    Some(explorer(ExplorerMessage::ImportStep(root.clone())))
-                ),
-            ]
-            .spacing(6),
-        )
-        .width(280);
+        let info = project_info::info(view, project_info::info_id(project));
+        let side = self.project_panel(path, info.description, count, &root);
         let filter = crate::home::filter_field("Filter documents", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if small {
             (column![side, filter].spacing(10).into(), None)

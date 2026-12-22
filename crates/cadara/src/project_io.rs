@@ -137,6 +137,7 @@ impl App {
     /// closes. When that fails too, the window stays open with the error showing, and closing
     /// again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        self.submit_typed_text();
         // Every tab saves its camera from before History.
         for index in 0..self.tabs.len() {
             self.close_history(index);
@@ -162,6 +163,7 @@ impl App {
     /// camera from before it.
     #[cfg(any(target_arch = "wasm32", debug_driver))]
     pub(crate) fn save_now(&mut self) {
+        self.store_typed_text();
         self.in_present(|app| {
             app.with_workspace(WorkspaceState::leave);
             let _ = app.flush_autosave();
@@ -685,6 +687,28 @@ impl App {
         scope: Option<project::DataId>,
         record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
     ) -> Result<(), EditProjectError<E>> {
+        self.write_project(path, |project, view, reg| {
+            let mut cb = project::ChangeBuilder::from(view);
+            record(view, &mut cb)?;
+            match scope {
+                Some(scope) => project.apply_changes_in(cb, scope, reg),
+                None => project.apply_changes(cb, reg),
+            }
+            .expect("changes planned against the current view apply");
+            Ok(())
+        })
+    }
+
+    /// Runs `write` on the open project at `path` with its current view, then shows what it wrote.
+    pub(crate) fn write_project<E: std::error::Error>(
+        &mut self,
+        path: &std::path::Path,
+        write: impl FnOnce(
+            &mut project::Project,
+            &project::ProjectView,
+            &project::ModuleRegistry,
+        ) -> Result<(), E>,
+    ) -> Result<(), EditProjectError<E>> {
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
         } else if let Some(open) = self
@@ -696,13 +720,7 @@ impl App {
         } else {
             return Err(EditProjectError::NotOpen);
         };
-        let mut cb = project::ChangeBuilder::from(view.as_ref());
-        record(view, &mut cb).map_err(EditProjectError::Edit)?;
-        match scope {
-            Some(scope) => project.apply_changes_in(cb, scope, &self.reg),
-            None => project.apply_changes(cb, &self.reg),
-        }
-        .expect("changes planned against the current view apply");
+        write(project, view, &self.reg).map_err(EditProjectError::Edit)?;
         *view = Arc::new(
             project
                 .create_view(&self.reg)

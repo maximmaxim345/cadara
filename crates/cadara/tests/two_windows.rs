@@ -124,3 +124,58 @@ fn an_older_window_meeting_an_upgraded_log_keeps_its_edits_as_a_copy() {
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket older"));
 }
+
+/// The window on the page of a new project it has saved.
+fn on_a_saved_project() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("save");
+    shell
+}
+
+/// Another window on the page of the project as `shell` saved it last.
+fn beside(shell: &ShellHarness) -> ShellHarness {
+    let mut other = shell.another_window();
+    other.resize(1440.0, 900.0);
+    other.msg("openproject:0");
+    other
+}
+
+fn describe(shell: &mut ShellHarness, text: &str) {
+    shell.msg("editdescription");
+    shell.msg(&format!("draft:{text}"));
+    shell.msg("submitdraft");
+}
+
+#[test]
+fn a_description_field_left_unchanged_keeps_what_another_window_wrote_meanwhile() {
+    let mut first = on_a_saved_project();
+    describe(&mut first, "Engine");
+    first.msg("save");
+    let mut second = beside(&first);
+    describe(&mut second, "Pump");
+    second.msg("save");
+
+    first.msg("newfolder:Drawings");
+    first.msg("editdescription");
+    first.msg("save");
+    first.msg("submitdraft");
+    assert!(first.shows_text("Pump"), "the old text went over it");
+    describe(&mut first, "Engine");
+    assert!(first.shows_text("Engine"), "a text typed anew counts");
+}
+
+#[test]
+fn a_collection_field_left_unchanged_keeps_what_another_window_wrote_meanwhile() {
+    let mut first = on_a_saved_project();
+    let mut second = beside(&first);
+    first.msg("nav:1");
+    second.msg("nav:1");
+    first.msg("editdescription");
+    describe(&mut second, "Things for the house");
+    // Moving a project lists the projects folder anew and leaves the page and its field.
+    first.msg("movetocollection:0:Personal");
+    first.msg("submitdraft");
+    assert!(first.shows_text("Things for the house"));
+}

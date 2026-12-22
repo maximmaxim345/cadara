@@ -5538,6 +5538,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "project-info",
  "rfd",
  "scene",
  "serde",

@@ -41,6 +41,8 @@ pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
+    /// One paragraph saying what the project is, empty for none.
+    pub description: String,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
@@ -541,6 +543,35 @@ pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     save_state(root, &state)
 }
 
+/// The description of Personal until the user writes another.
+const PERSONAL_DESCRIPTION: &str = "Your private project space.";
+
+/// Makes `text` the description of the collection `name`, as one paragraph. Personal gets its
+/// first one back for an empty text.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), SaveStateError> {
+    let mut text = project_info::paragraph(text);
+    if name == PERSONAL && text == PERSONAL_DESCRIPTION {
+        text.clear();
+    }
+    let mut state = load_state(root);
+    let kept = state
+        .collections
+        .get(name)
+        .map_or("", |c| c.description.as_str());
+    if kept == text {
+        return Ok(());
+    }
+    state
+        .collections
+        .entry(name.to_string())
+        .or_default()
+        .description = text;
+    save_state(root, &state)
+}
+
 /// Creates the folder of a new collection and stores its details.
 ///
 /// # Errors
@@ -694,19 +725,21 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents and folders of the project folder at `path`.
+/// Documents, folders and description of the project folder at `path`.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+) -> Result<(Vec<DocumentEntry>, Vec<project::Path>, String), storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
-    Ok(summarize(&project, &view))
+    let (documents, folders) = summarize(&project, &view);
+    let info = project_info::info(&view, project_info::info_id(&project));
+    Ok((documents, folders, info.description))
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
-/// its documents and folders taken from `open` when the project is loaded.
+/// its contents taken from `open` when the project is loaded.
 fn read_card(
     path: PathBuf,
     collection: &str,
@@ -716,7 +749,11 @@ fn read_card(
 ) -> ProjectCard {
     let contents = open.map_or_else(
         || read_contents(&path, reg),
-        |(project, view)| Ok(summarize(project, view)),
+        |(project, view)| {
+            let (documents, folders) = summarize(project, view);
+            let info = project_info::info(view, project_info::info_id(project));
+            Ok((documents, folders, info.description))
+        },
     );
     let (contents, error) = match contents {
         Ok(contents) => (contents, None),
@@ -733,6 +770,7 @@ fn read_card(
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
+        description: contents.2,
         modified,
         opened: None,
         documents: contents.0,
@@ -759,7 +797,12 @@ pub fn scan(
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
         name: PERSONAL.to_string(),
-        description: "Your private project space.".to_string(),
+        description: state
+            .collections
+            .get(PERSONAL)
+            .map(|meta| meta.description.clone())
+            .filter(|description| !description.is_empty())
+            .unwrap_or_else(|| PERSONAL_DESCRIPTION.to_string()),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
         let loaded = open
