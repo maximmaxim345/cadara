@@ -21,6 +21,9 @@ const BUILD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long `wait` waits without a limit of its own.
 const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long lines wait for a `resize` to arrive, which a system may refuse or change.
+const RESIZE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What a line waits for before it runs.
 #[derive(Clone, Copy)]
 struct LineWait {
@@ -211,6 +214,18 @@ impl App {
         wait: LineWait,
     ) -> Option<Result<std::time::Duration, Vec<String>>> {
         let limit = wait.limit;
+        // The view's frames count from the new size on.
+        if let Some((size, asked)) = driver.resizing {
+            let arrived = (self.window.width - size.width).abs() < 1.0
+                && (self.window.height - size.height).abs() < 1.0;
+            if !arrived && asked.elapsed() >= RESIZE_WAIT {
+                log::error!("debug resize: the window kept {:?}", self.window);
+            }
+            if arrived || asked.elapsed() >= RESIZE_WAIT {
+                driver.resizing = None;
+                driver.wait_frames = None;
+            }
+        }
         let since = *driver
             .build_wait
             .get_or_insert_with(iced::time::Instant::now);
@@ -218,6 +233,9 @@ impl App {
             .wait_frames
             .get_or_insert_with(viewport::frame_timing::frames_drawn);
         let mut running = self.still_running(wait);
+        if driver.resizing.is_some() {
+            running.push("the window resizing".into());
+        }
         // What the lines before start, such as a preview build or the sketch plane, shows only once the view draws.
         let drawing = self.active_tab == crate::home::ActiveTab::Document && self.tab().is_some();
         if drawing && viewport::frame_timing::frames_drawn() < first + 2 {
@@ -472,9 +490,10 @@ impl App {
             Some("resize") => {
                 let mut size = parts.filter_map(|v| v.parse().ok());
                 if let (Some(width), Some(height)) = (size.next(), size.next()) {
-                    return iced::window::latest().and_then(move |id| {
-                        iced::window::resize(id, iced::Size::new(width, height))
-                    });
+                    let size = iced::Size::new(width, height);
+                    driver.resizing = Some((size, iced::time::Instant::now()));
+                    return iced::window::latest()
+                        .and_then(move |id| iced::window::resize(id, size));
                 }
             }
             Some("timing") => Self::debug_timing(parts.next(), parts.next()),
