@@ -14,6 +14,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    scale::{Scale, ScaleCenter},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     split::{Split, SplitTool},
     sweep::CurveChain,
@@ -65,6 +66,8 @@ pub enum PickField {
     Tools,
     /// The plane or face a Split cuts with.
     Splitter,
+    /// The vertex a Scale keeps in place.
+    Vertex,
 }
 
 impl PickField {
@@ -83,6 +86,7 @@ impl PickField {
             | Self::Tools => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Splitter => PickMode::PlanesOrFaces,
+            Self::Vertex => PickMode::Corners,
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
             Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
@@ -95,7 +99,8 @@ impl PickField {
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError, SplitError,
+            MoveError, PatternError, ProfileError, ProfileFeature, ScaleError, ShellError,
+            SplitError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -208,7 +213,8 @@ impl PickField {
                 Self::Features
             }
             WalkError::Pattern(PatternError::MissingBody)
-            | WalkError::Split(SplitError::MissingBody) => Self::Bodies,
+            | WalkError::Split(SplitError::MissingBody)
+            | WalkError::Scale(ScaleError::MissingBody) => Self::Bodies,
             WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             WalkError::Combine(CombineError::MissingTarget) => Self::Target,
@@ -218,6 +224,7 @@ impl PickField {
                 | CombineError::NothingLeft
                 | CombineError::NoCommonPart,
             ) => Self::Tools,
+            WalkError::Scale(ScaleError::MissingVertex) => Self::Vertex,
             WalkError::Split(SplitError::Tool(_) | SplitError::Misses) => Self::Splitter,
             _ => return None,
         })
@@ -254,7 +261,7 @@ impl PickField {
     pub(crate) const fn takes_one(self) -> bool {
         matches!(
             self,
-            Self::EndFace | Self::MoveBody | Self::Target | Self::Splitter
+            Self::EndFace | Self::MoveBody | Self::Target | Self::Splitter | Self::Vertex
         )
     }
 
@@ -303,6 +310,7 @@ impl PickField {
             Self::Target => "Target",
             Self::Tools => "Tools",
             Self::Splitter => "Split with",
+            Self::Vertex => "Vertex",
         }
     }
 
@@ -316,6 +324,7 @@ impl PickField {
                 "Pick a flat face or plane"
             }
             Self::EndFace | Self::Splitter => "Pick a face or plane",
+            Self::Vertex => "Pick a vertex",
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
@@ -361,6 +370,9 @@ impl PickField {
             Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
                 "Pick the bodies to split."
             }
+            Self::Bodies if matches!(operation, ModelingOperation::Scale(_)) => {
+                "Pick the bodies to scale."
+            }
             Self::Bodies => "Pick the bodies to pattern.",
             Self::Axis => match operation {
                 ModelingOperation::Pattern(Pattern::Linear { .. }) => {
@@ -378,6 +390,7 @@ impl PickField {
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
             Self::Splitter => "Pick the plane or face to split with.",
+            Self::Vertex => "Pick the vertex that stays in place.",
         }
     }
 
@@ -397,7 +410,7 @@ impl PickField {
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
-            ModelingOperation::Split(_) => Some(Self::Bodies),
+            ModelingOperation::Split(_) | ModelingOperation::Scale(_) => Some(Self::Bodies),
             _ => None,
         }
     }
@@ -450,6 +463,11 @@ impl PickField {
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
+            ModelingOperation::Scale(Scale {
+                center: ScaleCenter::Vertex(_),
+                ..
+            }) => vec![Self::Bodies, Self::Vertex],
+            ModelingOperation::Scale(_) => vec![Self::Bodies],
             _ => vec![],
         }
     }
@@ -545,6 +563,10 @@ impl PickField {
             (Self::Splitter, ModelingOperation::Split(s)) => {
                 split_plane_of(s).as_ref().map(plane_summary)
             }
+            (Self::Bodies, ModelingOperation::Scale(s)) => count(s.bodies.len(), "body", "bodies"),
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                matches!(s.center, ScaleCenter::Vertex(Some(_))).then(|| "1 vertex".into())
+            }
             _ => None,
         }
     }
@@ -633,6 +655,8 @@ impl PickField {
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
             (Self::Bodies, ModelingOperation::Split(s)) => s.bodies.clear(),
             (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
+            (Self::Bodies, ModelingOperation::Scale(s)) => s.bodies.clear(),
+            (Self::Vertex, ModelingOperation::Scale(s)) => s.center = ScaleCenter::Vertex(None),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -805,14 +829,24 @@ impl PickField {
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
-            (Self::Bodies, ModelingOperation::Split(s)) => {
+            (
+                Self::Bodies,
+                ModelingOperation::Split(Split { bodies, .. })
+                | ModelingOperation::Scale(Scale { bodies, .. }),
+            ) => {
                 let built = built();
                 state.view.selected.extend(
-                    s.bodies
+                    bodies
                         .iter()
                         .flat_map(|id| built.body_faces(id))
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
+            }
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &s.center {
+                    state.view.picked_snaps =
+                        SnapPick::of_vertex(vertex, built()).into_iter().collect();
+                }
             }
             (Self::Splitter, ModelingOperation::Split(s)) => match &s.tool {
                 Some(SplitTool::Face(face)) => {
@@ -941,7 +975,7 @@ impl PickField {
         if mode != PickMode::Points {
             picks.view.picked_points.clear();
         }
-        if mode != PickMode::Snaps {
+        if !matches!(mode, PickMode::Snaps | PickMode::Corners) {
             picks.view.picked_snaps.clear();
         }
     }
@@ -1065,8 +1099,19 @@ impl PickField {
                 };
                 read_bodies(bodies, state, context);
             }
-            (Self::Bodies, ModelingOperation::Split(s)) => {
-                read_bodies(&mut s.bodies, state, context);
+            (
+                Self::Bodies,
+                ModelingOperation::Split(Split { bodies, .. })
+                | ModelingOperation::Scale(Scale { bodies, .. }),
+            ) => read_bodies(bodies, state, context),
+            (Self::Vertex, ModelingOperation::Scale(s)) => {
+                let Some(corner) = state.view.picked_snaps.pop() else {
+                    return;
+                };
+                if let Some(vertex) = (context.vertex_of)(&corner) {
+                    s.center = ScaleCenter::Vertex(Some(Box::new(vertex)));
+                }
+                state.view.picked_snaps = vec![corner];
             }
             (Self::Splitter, ModelingOperation::Split(s)) => {
                 if let Some(plane) = read_datum(state) {
@@ -1214,6 +1259,7 @@ struct ReadContext<'a> {
     circle_center: &'a dyn Fn(&TopoRef) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
     body_faces: &'a dyn Fn(&BodyId) -> Vec<TopoRef>,
+    vertex_of: &'a dyn Fn(&SnapPick) -> Option<TopoRef>,
 }
 
 /// The selection made before a tool opens, which seeds the tool's pick fields.
@@ -1366,6 +1412,10 @@ impl Preselection {
             );
             if no_picks(&picks) {
                 continue;
+            }
+            // A face of the only body a new Scale starts with would take that body out again.
+            if let (PickField::Bodies, ModelingOperation::Scale(scale)) = (field, &mut *operation) {
+                scale.bodies.clear();
             }
             let before = operation.clone();
             field.read(operation, &mut picks, context);
@@ -2358,6 +2408,7 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| model.body_of_face(face).cloned();
         let body_faces = |body: &BodyId| model.body_faces(body);
+        let vertex_of = |corner: &SnapPick| corner.vertex(&model);
         let gives_axis = |reference: &AxisRef| {
             model
                 .axis_line(&Axis {
@@ -2377,6 +2428,7 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                vertex_of: &vertex_of,
             },
             &|faces| model.face_boundary_edges(faces),
             row_face.as_ref(),
@@ -2904,6 +2956,7 @@ impl PartWorkspace {
         };
         let body_of = |face: &TopoName| built.body_of_face(face).cloned();
         let body_faces = |id: &BodyId| built.body_faces(id);
+        let vertex_of = |corner: &SnapPick| corner.vertex(&built);
         let gives_axis = |reference: &AxisRef| {
             built
                 .axis_line(&Axis {
@@ -2931,6 +2984,7 @@ impl PartWorkspace {
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
+                vertex_of: &vertex_of,
             },
         );
         if curved {

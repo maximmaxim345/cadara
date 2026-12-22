@@ -23,6 +23,7 @@ pub enum StepKind {
     Image,
     Import,
     Split,
+    Scale,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -45,6 +46,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
         ModelingOperation::Split(_) => StepKind::Split,
+        ModelingOperation::Scale(_) => StepKind::Scale,
     }
 }
 
@@ -68,5 +70,6 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
         StepKind::Split => Icon::Split,
+        StepKind::Scale => Icon::Scale,
     }
 }

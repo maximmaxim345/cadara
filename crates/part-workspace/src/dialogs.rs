@@ -22,6 +22,7 @@ use modeling_module::operation::{
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
+    scale::ScaleCenter,
     sweep::SweepOrientation,
     ModelingOperation,
 };
@@ -336,6 +337,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
             modeling_module::operation::ModelingOperation::Split(_) => "Split",
+            modeling_module::operation::ModelingOperation::Scale(_) => "Scale",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -418,6 +420,30 @@ impl PartWorkspace {
                     crate::selection::split_plane_of(split).as_ref(),
                     DraftMessage::SetPlane,
                 ));
+            }
+            ModelingOperation::Scale(scale) => {
+                let about = |label, center: ScaleCenter| {
+                    let active =
+                        std::mem::discriminant(&scale.center) == std::mem::discriminant(&center);
+                    icara::segment_button(
+                        label,
+                        active,
+                        Some(Message::Draft(DraftMessage::SetScaleCenter(center))),
+                    )
+                };
+                panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(caption(
+                    "Scale about",
+                    row![
+                        about("Body center", ScaleCenter::Bodies),
+                        about("Origin", ScaleCenter::Origin),
+                        about("Vertex", ScaleCenter::Vertex(None)),
+                    ],
+                ));
+                if matches!(scale.center, ScaleCenter::Vertex(_)) {
+                    panel = panel.push(self.pick_field(cx, PickField::Vertex, &step.operation));
+                }
             }
             ModelingOperation::Import(import) => {
                 let size = cx
@@ -1059,6 +1085,10 @@ impl PartWorkspace {
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
             ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
             ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
+            ModelingOperation::Scale(s) if s.bodies.is_empty() => Some(PickField::Bodies),
+            ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
+                Some(PickField::Vertex)
+            }
             ModelingOperation::Pattern(p) => match p.source() {
                 PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {

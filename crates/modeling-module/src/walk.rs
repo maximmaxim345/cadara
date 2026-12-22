@@ -39,6 +39,7 @@ mod preview;
 mod reference_image;
 mod references;
 mod revolve;
+mod scale;
 mod shell;
 mod sketch;
 mod split;
@@ -902,6 +903,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::Split(s) => self.apply_split(step.id, s),
+            ModelingOperation::Scale(s) => self.apply_scale(step.id, s),
         }
         if let Some(name) = step
             .operation

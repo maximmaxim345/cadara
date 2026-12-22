@@ -21,6 +21,7 @@ use modeling_module::operation::{
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
+    scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
     sweep::{SweepGuide, SweepOrientation},
@@ -138,6 +139,7 @@ pub enum DraftMessage {
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
     ToggleKeepTools,
+    SetScaleCenter(ScaleCenter),
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
@@ -359,6 +361,7 @@ impl PartWorkspace {
                     c.mode = *mode;
                 }
             }),
+            DraftMessage::SetScaleCenter(center) => self.set_scale_center(cx, center),
             DraftMessage::ToggleKeepTools => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Combine(c) = op {
                     c.keep_tools = !c.keep_tools;
@@ -585,6 +588,13 @@ impl PartWorkspace {
                     tool: None,
                 }),
                 "Split",
+            ),
+            StepKind::Scale => (
+                ModelingOperation::Scale(Scale {
+                    bodies: Self::only_body(cx),
+                    ..Scale::default()
+                }),
+                "Scale",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
@@ -939,6 +949,24 @@ impl PartWorkspace {
         match model.as_ref().map(|model| model.bodies.as_slice()) {
             Some([only]) => vec![only.id.clone()],
             _ => Vec::new(),
+        }
+    }
+
+    /// Switches what the drafted scale keeps in place, picking the vertex when it needs one.
+    fn set_scale_center(&mut self, cx: &mut Cx<'_>, center: &ScaleCenter) {
+        let mut vertex = false;
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Scale(s) = op {
+                if std::mem::discriminant(&s.center) != std::mem::discriminant(center) {
+                    s.center = center.clone();
+                }
+                vertex = s.center == ScaleCenter::Vertex(None);
+            }
+        });
+        if vertex {
+            self.activate_field(cx, PickField::Vertex);
+        } else if self.active_field == Some(PickField::Vertex) {
+            self.deactivate_field(cx);
         }
     }
 

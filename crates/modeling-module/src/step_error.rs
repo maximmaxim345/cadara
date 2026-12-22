@@ -74,6 +74,8 @@ pub enum WalkError {
     #[error(transparent)]
     Split(#[from] SplitError),
     #[error(transparent)]
+    Scale(#[from] ScaleError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -679,5 +681,17 @@ pub enum SplitError {
     )]
     Misses,
     #[error("The bodies could not be split here. Try a slightly different position.")]
+    Kernel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ScaleError {
+    #[error("A body to scale is no longer in the model. Pick the bodies again.")]
+    MissingBody,
+    #[error("The vertex to scale about is no longer in the model. Pick it again.")]
+    MissingVertex,
+    #[error("The scale factor has to be from 0.001 to 1000.")]
+    Factor,
+    #[error("The bodies could not be scaled by this factor. Try a slightly different one.")]
     Kernel,
 }

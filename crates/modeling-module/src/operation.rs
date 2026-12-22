@@ -14,6 +14,7 @@ pub mod move_body;
 pub mod pattern;
 pub mod reference_image;
 pub mod revolve;
+pub mod scale;
 pub mod shell;
 pub mod sketch;
 mod sketch_chain;
@@ -58,6 +59,7 @@ pub enum ModelingOperation {
     Combine(combine::Combine),
     Coil(coil::Coil),
     Split(split::Split),
+    Scale(scale::Scale),
 }
 
 /// A change to the operation of one step.
@@ -83,6 +85,7 @@ pub enum ModelingChange {
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
     Split(split::SplitChange),
+    Scale(scale::ScaleChange),
 }
 
 impl ModelingChange {
@@ -107,6 +110,7 @@ impl ModelingChange {
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
             Self::Split(c) => c.undo_name(),
+            Self::Scale(c) => c.undo_name(),
         }
     }
 
@@ -133,6 +137,7 @@ impl ModelingChange {
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
             (Self::Split(a), Self::Split(b)) => kind(a) == kind(b),
+            (Self::Scale(a), Self::Scale(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -159,6 +164,7 @@ impl Operation for ModelingOperation {
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (Self::Split(op), ModelingChange::Split(c)) => op.apply_change(c),
+            (Self::Scale(op), ModelingChange::Scale(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -199,6 +205,7 @@ impl Operation for ModelingOperation {
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
             (Self::Split(a), Self::Split(b)) => wrap(a.changes_to(b), ModelingChange::Split),
+            (Self::Scale(a), Self::Scale(b)) => wrap(a.changes_to(b), ModelingChange::Scale),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

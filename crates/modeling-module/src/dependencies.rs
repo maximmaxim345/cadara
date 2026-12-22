@@ -7,6 +7,7 @@ use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
+use crate::operation::scale::ScaleCenter;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::split::SplitTool;
 use crate::operation::sweep::Sweep;
@@ -14,7 +15,8 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, SplitError, WalkError,
+    PatternError, PlaneError, ProfileError, ScaleError, ShellError, SketchError, SplitError,
+    WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -181,6 +183,12 @@ impl ModelingOperation {
                     Some(SplitTool::World(_)) | None => {}
                 }
             }
+            Self::Scale(scale) => {
+                refs.steps.extend(scale.bodies.iter().map(|body| body.step));
+                if let ScaleCenter::Vertex(Some(vertex)) = &scale.center {
+                    topo_refs(vertex, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -247,6 +255,7 @@ impl ModelingOperation {
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
+            Self::Scale(_) => ScaleError::MissingVertex.into(),
             _ => return None,
         })
     }
@@ -336,6 +345,11 @@ impl ModelingOperation {
             Self::Split(split) => {
                 if let Some(SplitTool::Face(face)) = &mut split.tool {
                     refs.push(face);
+                }
+            }
+            Self::Scale(scale) => {
+                if let ScaleCenter::Vertex(Some(vertex)) = &mut scale.center {
+                    refs.push(vertex);
                 }
             }
         }

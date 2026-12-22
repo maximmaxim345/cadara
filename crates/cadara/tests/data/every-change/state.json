@@ -488,6 +488,18 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "Factor"
+                    },
+                    {
+                      "text": "0cda023cf4c2ec6468793879d4920928ef35c270aa2fbb8266cba7c81c520802",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Inch"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4705,6 +4717,106 @@
                     "tool": {
                       "Datum": "e635e29e-e452-eabb-be03-d287932b81ae"
                     }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "fef3269d-9e08-23e1-33f8-92f7f48cebe6",
+                "name": "37d0fef5dfea7d446de3dac769b7516b15ec6d7db2f1293343d05a01a7cb69a4",
+                "operation": {
+                  "Scale": {
+                    "bodies": [
+                      {
+                        "index": 1,
+                        "seed": {
+                          "kind": "Edge",
+                          "parents": [],
+                          "step": "07bf9a86-768e-a7a3-e0f8-90836966322c",
+                          "tag": {
+                            "Twin": {
+                              "index": 2
+                            }
+                          }
+                        },
+                        "step": "ca235435-c8a3-6053-ec13-693b43465253"
+                      }
+                    ],
+                    "center": "Origin",
+                    "factor": 1.5
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "763dddc5-2e84-b830-29d5-5706e871bd40",
+                "name": "e1a2f227f9f5a10342d9dae43566a73c9726c19bf5f77a3feb3b0741fe00396b",
+                "operation": {
+                  "Scale": {
+                    "bodies": [
+                      {
+                        "index": 2,
+                        "seed": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "a2404549-7e16-efad-db01-d117a6c08932",
+                          "tag": {
+                            "FaceExtrudeCapEdge": {
+                              "index": 2,
+                              "side": "Start"
+                            }
+                          }
+                        },
+                        "step": "8e499093-2add-8d1f-3965-56b229c291c5"
+                      }
+                    ],
+                    "center": {
+                      "Vertex": {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "2b2fc6c1-da15-b8d5-f6a0-c5d2661d06e4",
+                            "tag": {
+                              "HoleWall": {
+                                "center": 1,
+                                "section": 3
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            4.75,
+                            9.0,
+                            3.0
+                          ],
+                          "geometry": "OtherCurve",
+                          "size": 6.0
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "3ad4b780-64f8-aadb-49ae-6ce855dc8d4e",
+                          "tag": {
+                            "CoilSide": {
+                              "side": 2,
+                              "turn": 3
+                            }
+                          }
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 1
+                          }
+                        }
+                      }
+                    },
+                    "factor": 6.75
                   }
                 },
                 "part_number": 3,

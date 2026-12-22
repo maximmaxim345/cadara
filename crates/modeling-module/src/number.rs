@@ -66,6 +66,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How many times larger a scale makes its bodies.
+    Factor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +80,8 @@ pub enum Unit {
     Percent,
     /// Turns about an axis, fractions allowed.
     Turns,
+    /// A plain factor, 1 for the size as it is.
+    Times,
 }
 
 impl Number {
@@ -116,6 +120,7 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::Factor => "Scale factor",
         }
     }
 
@@ -147,6 +152,7 @@ impl Number {
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
+            Self::Factor => Unit::Times,
             Self::Spacing
             | Self::Depth
             | Self::Radius
@@ -234,6 +240,7 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Scale(_) => &[Self::Factor],
             _ => &[],
         }
     }
@@ -296,6 +303,7 @@ impl Number {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
             },
+            (Self::Factor, ModelingOperation::Scale(s)) => Some(s.factor),
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => Some(placement.translation[i]),
@@ -371,6 +379,7 @@ impl Number {
                     *height = value;
                 }
             }
+            (Self::Factor, ModelingOperation::Scale(s)) => s.factor = value,
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -596,6 +605,7 @@ impl Number {
             | Self::Height
             | Self::SectionSize => value > 1e-12,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
+            Self::Factor => (0.001..=1000.0).contains(&value),
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
@@ -651,6 +661,7 @@ impl Number {
             | Self::Height
             | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
+            Self::Factor => "Enter a factor from 0.001 to 1000, like 2 or 25.4.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
             }

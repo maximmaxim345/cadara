@@ -17,6 +17,7 @@ use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
     pattern::WorldAxis,
+    scale::ScaleCenter,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
@@ -837,6 +838,7 @@ impl PartWorkspace {
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
                 "split" => StepKind::Split,
+                "scale" => StepKind::Scale,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -879,6 +881,12 @@ impl PartWorkspace {
                 "join" => modeling_module::operation::combine::CombineMode::Join,
                 "cut" => modeling_module::operation::combine::CombineMode::Cut,
                 "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
+                _ => return None,
+            })),
+            "scaleabout" => Message::Draft(DraftMessage::SetScaleCenter(match arg {
+                "bodies" => ScaleCenter::Bodies,
+                "origin" => ScaleCenter::Origin,
+                "vertex" => ScaleCenter::Vertex(None),
                 _ => return None,
             })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
@@ -1138,6 +1146,7 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "splitter" => PickField::Splitter,
+                    "vertex" => PickField::Vertex,
                     _ => return None,
                 };
                 if head == "field" {
