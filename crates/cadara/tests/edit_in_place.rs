@@ -164,6 +164,56 @@ fn back_returns_to_the_assembly_s_camera() {
     assert_eq!(format!("{:?}", shell.camera()), before);
 }
 
+/// Two corners of the part and its center, which no other camera shows at the same places.
+const PART_POINTS: [[f64; 3]; 3] = [[-40.0, -25.0, 0.0], [40.0, 25.0, 4.0], PART_CENTER];
+
+/// Whether the tab on screen has the named view `name`.
+fn lists_view(shell: &ShellHarness, name: &str) -> bool {
+    has(&shell.dump(), &format!("debug dump view: {name} id="))
+}
+
+#[test]
+fn named_views_in_place_are_the_part_s_and_back_shows_the_assembly_s() {
+    let _serial = serial();
+    let mut shell = assembly();
+    shell.driver_msg("saveview");
+    shell.driver_msg("renameview:View 1=Whole table");
+    shell.lay_out();
+    shell.settle();
+    assert!(lists_view(&shell, "Whole table"));
+    let before = format!("{:?}", shell.camera());
+
+    enter(&mut shell);
+    assert!(!lists_view(&shell, "Whole table"));
+    shell.lay_out();
+    shell.settle();
+    let saved = PART_POINTS.map(|at| on_screen(&shell, at));
+    shell.driver_msg("saveview");
+    shell.driver_msg("renameview:View 1=Leg corner");
+    assert!(lists_view(&shell, "Leg corner"));
+    shell.driver_msg("view:top");
+    shell.settle();
+    assert!(!close(on_screen(&shell, PART_POINTS[0]), saved[0]));
+    shell.driver_msg("recallview:Leg corner");
+    shell.settle();
+    let recalled = PART_POINTS.map(|at| on_screen(&shell, at));
+    for (saved, recalled) in saved.into_iter().zip(recalled) {
+        assert!(close(saved, recalled), "{saved:?} became {recalled:?}");
+    }
+
+    shell.msg("backtohost");
+    shell.settle();
+    assert_eq!(format!("{:?}", shell.camera()), before);
+    assert!(lists_view(&shell, "Whole table"));
+    assert!(!lists_view(&shell, "Leg corner"));
+
+    // The part's own tab shows the view saved in place.
+    shell.msg("opendoc:0");
+    shell.settle();
+    assert!(lists_view(&shell, "Leg corner"));
+    assert!(!lists_view(&shell, "Whole table"));
+}
+
 #[test]
 fn picks_land_in_the_part_s_coordinates_and_the_host_takes_none() {
     let _serial = serial();
