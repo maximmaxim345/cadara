@@ -1267,6 +1267,8 @@ pub enum PickMode {
     PlanesOrFaces,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
+    /// Corners of the own model, where its edges end.
+    Corners,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
     /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
@@ -1395,6 +1397,44 @@ impl SnapPick {
             },
         };
         Some((instance, at, on))
+    }
+
+    /// The vertex a corner of the own model lies on, `None` for any other snap.
+    #[must_use]
+    pub fn vertex(&self, built: &BuiltModel) -> Option<TopoRef> {
+        match self.geometry(built)? {
+            (None, SnapGeometry::Vertex { vertex, .. }, _) => Some(*vertex),
+            _ => None,
+        }
+    }
+
+    /// The pick of the corner `vertex` names in the own model, `None` when `built` lacks it.
+    #[must_use]
+    pub fn of_vertex(vertex: &TopoRef, built: &BuiltModel) -> Option<Self> {
+        let shape = built.names.resolve_single(vertex)?;
+        let (edge, end) = built.shape.edges().find_map(|edge| {
+            let ends: [_; 2] = edge.endpoints()?.into();
+            let end = ends
+                .iter()
+                .position(|v| Shape::from_vertex(v).is_same(shape))?;
+            Some((Shape::from_edge(&edge), u8::from(end == 1)))
+        })?;
+        let (x, y, z) = shape.as_vertex()?.get_coordinates();
+        let edge = built.names.reference(&edge, &built.shape)?;
+        Some(Self {
+            pick: SelectedPick {
+                name: edge.name,
+                kind: SubshapeKind::Edge,
+                fingerprint: edge.fingerprint,
+                planar: true,
+                adjacency: edge.adjacency,
+            },
+            point: SnapPoint {
+                kind: SnapKind::EdgeEnd(end),
+                at: glam::Vec3::new(x as f32, y as f32, z as f32),
+            },
+            on: None,
+        })
     }
 
     /// The joint snap on the picked instance. `None` when `built` lacks the

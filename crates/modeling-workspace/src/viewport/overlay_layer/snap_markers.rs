@@ -89,7 +89,9 @@ pub(super) fn snap_markers(
 ) -> Option<StrokeBuffer> {
     let snaps = matches!(
         state.inbox.pick_mode,
-        crate::viewport::state::PickMode::Snaps | crate::viewport::state::PickMode::Measure
+        crate::viewport::state::PickMode::Snaps
+            | crate::viewport::state::PickMode::Measure
+            | crate::viewport::state::PickMode::Corners
     );
     let markers: Vec<(glam::Vec3, bool)> = state
         .view

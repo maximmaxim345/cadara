@@ -1,11 +1,15 @@
 use modeling_module::topo::name::{NameTag, TopoName};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::shared::Shared;
 use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
-    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
+    picking::{
+        face_hit, near_edges, pick_within, point_segment_distance, point_visible, screen_ray,
+        PickHit,
+    },
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
@@ -122,6 +126,8 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
+        PickMode::Corners => corner_at(state, mesh, position, bounds)
+            .map(|corner| ModelHit::Snap(Box::new(corner), None)),
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
@@ -601,6 +607,80 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
         .collect()
 }
 
+/// The corners `edge` of the own model ends at.
+fn corners(edge: &PickableEdge) -> impl Iterator<Item = SnapPoint> + '_ {
+    let own = edge.name.tag != NameTag::Inserted;
+    edge.snaps
+        .iter()
+        .copied()
+        .filter(move |point| own && matches!(point.kind, SnapKind::EdgeEnd(_)))
+}
+
+/// The corner of the own model nearest the cursor that nothing hides, within [`SNAP_MARKER_PX`].
+fn corner_at(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<SnapPick> {
+    let camera = &state.view.camera;
+    let radius = SNAP_MARKER_PX.max(state.edge_pick_radius());
+    let cursor = glam::Vec2::new(position.x, position.y);
+    let mut near: Vec<(f32, &PickableEdge, SnapPoint)> = mesh
+        .edges
+        .iter()
+        .flat_map(|edge| corners(edge).map(move |corner| (edge, corner)))
+        .filter_map(|(edge, corner)| {
+            let distance = to_screen(camera, bounds, corner.at)?.distance(cursor);
+            (distance <= radius).then_some((distance, edge, corner))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Every edge that ends at a corner offers it, and what hides it takes a look at every triangle.
+    near.dedup_by(|a, b| a.2.at == b.2.at);
+    let clip = state.clip(mesh);
+    let mut visible = near
+        .into_iter()
+        .filter(|(_, _, corner)| point_visible(mesh, camera, bounds, corner.at, clip));
+    let first = visible.next()?;
+    // Looking along an edge puts both its corners under the cursor.
+    let reach = first.0 + 1.0;
+    let depth = |corner: &SnapPoint| camera.front().dot(corner.at);
+    std::iter::once(first)
+        .chain(visible.take_while(|(distance, ..)| *distance <= reach))
+        .min_by(|(_, _, a), (_, _, b)| depth(a).total_cmp(&depth(b)))
+        .map(|(_, edge, point)| SnapPick {
+            pick: edge_pick(edge),
+            point,
+            on: None,
+        })
+}
+
+/// The corners of the own face under the cursor, which show where to click.
+fn corners_of_face(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Vec<glam::Vec3> {
+    let ray = screen_ray(&state.view.camera, position, bounds);
+    let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
+        return Vec::new();
+    };
+    mesh.faces
+        .iter()
+        .filter(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
+        .flat_map(|face| {
+            let around: HashSet<&TopoName> = face.edges.iter().collect();
+            mesh.edges
+                .iter()
+                .filter(move |e| around.contains(&e.name))
+                .flat_map(corners)
+        })
+        .map(|corner| corner.at)
+        .collect()
+}
+
 pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
     SelectedPick {
         name: edge.name.clone(),
@@ -659,15 +739,15 @@ pub(super) fn model_hover(
     state.view.hovered_snap = None;
     state.view.hovered_snap_pick = None;
     state.view.plane_hover = None;
-    state.view.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
-        snap_face(state, mesh, position, bounds).map_or_default(|found| {
+    state.view.snap_candidates = match state.inbox.pick_mode {
+        PickMode::Snaps => snap_face(state, mesh, position, bounds).map_or_default(|found| {
             joint_snaps(mesh, found.face)
                 .iter()
                 .map(|s| s.point.at)
                 .collect()
-        })
-    } else {
-        Vec::new()
+        }),
+        PickMode::Corners => corners_of_face(state, mesh, position, bounds),
+        _ => Vec::new(),
     };
     match model_hit(state, sketches, mesh, position, bounds) {
         Some(ModelHit::Pick(hit)) => {
