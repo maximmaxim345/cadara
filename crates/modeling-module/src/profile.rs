@@ -1862,17 +1862,27 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
 /// the scanline midpoint farthest from the boundary.
 fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Point2D> {
     let polygons = || std::iter::once(outer).chain(holes.iter().map(Vec::as_slice));
-    let clearance = |p: Point2D| {
-        polygons()
-            .flat_map(polygon_edges)
-            .map(|(a, b)| segment_distance(p, a, b))
-            .fold(f64::INFINITY, f64::min)
+    let boxes: Vec<(Point2D, Point2D)> = polygons().map(bounds).collect();
+    // The distance from `p` to the boundary, `None` when it is not above `beaten`.
+    let clearance = |p: Point2D, beaten: f64| {
+        let mut room = f64::INFINITY;
+        for (polygon, (low, high)) in polygons().zip(&boxes) {
+            let beside = (low.x - p.x).max(p.x - high.x);
+            let off = beside.max(low.y - p.y).max(p.y - high.y);
+            // Every edge of this polygon is farther than one already measured, also after rounding.
+            if off > room + POINT_TOLERANCE {
+                continue;
+            }
+            for (a, b) in polygon_edges(polygon) {
+                room = room.min(segment_distance(p, a, b));
+                if room <= beaten {
+                    return None;
+                }
+            }
+        }
+        Some(room)
     };
-    let (min_y, max_y) = outer
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(p.y), hi.max(p.y))
-        });
+    let (Point2D { y: min_y, .. }, Point2D { y: max_y, .. }) = bounds(outer);
     let mut best: Option<(f64, Point2D)> = None;
     for k in 1..64u32 {
         let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
@@ -1890,13 +1900,26 @@ fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Poi
                 continue;
             }
             let p = Point2D::new(f64::midpoint(pair[0], pair[1]), y);
-            let room = clearance(p);
-            if best.is_none_or(|(r, _)| room > r) {
+            let beaten = best.map_or(f64::NEG_INFINITY, |(room, _)| room);
+            if let Some(room) = clearance(p, beaten) {
                 best = Some((room, p));
             }
         }
     }
     best.map(|(_, p)| p)
+}
+
+/// The lowest and highest coordinates of the corners of `polygon`.
+fn bounds(polygon: &[Point2D]) -> (Point2D, Point2D) {
+    let none = Point2D::new(f64::INFINITY, f64::INFINITY);
+    polygon
+        .iter()
+        .fold((none, Point2D::new(-none.x, -none.y)), |(low, high), p| {
+            (
+                Point2D::new(low.x.min(p.x), low.y.min(p.y)),
+                Point2D::new(high.x.max(p.x), high.y.max(p.y)),
+            )
+        })
 }
 
 fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
