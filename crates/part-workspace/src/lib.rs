@@ -92,6 +92,8 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
+    /// The To next extrude whose Accept waits for its build.
+    accept_on_land: Option<modeling_module::operation::ModelingOperation>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
     /// Row selected in the Design panel.
@@ -229,6 +231,7 @@ impl PartWorkspace {
             numbers_edited: false,
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
+            accept_on_land: None,
             calibration: None,
             tree_selected: None,
             body_selected: None,

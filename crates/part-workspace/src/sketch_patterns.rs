@@ -892,7 +892,7 @@ impl PartWorkspace {
     }
 
     /// Whether `message` is the too large offset warning of only the offset the dialog's prompt names.
-    pub(crate) fn hides_warning(cx: &ViewCx<'_>, message: &str) -> bool {
+    pub(crate) fn prompts_offset(cx: &ViewCx<'_>, message: &str) -> bool {
         if message != modeling_module::operation::sketch_pattern::OFFSET_TOO_LARGE {
             return false;
         }

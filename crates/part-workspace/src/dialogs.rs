@@ -39,7 +39,8 @@ impl PartWorkspace {
         let Some(step_id) = self.selected_step else {
             return;
         };
-        let Some(tx) = cx
+        let read = cx.read();
+        let Some(tx) = read
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -47,9 +48,9 @@ impl PartWorkspace {
                 s.outbox
                     .step_warnings
                     .iter()
-                    .filter_map(|w| w.accept.as_ref().filter(|_| w.step == step_id))
+                    .filter(|w| w.step == step_id && !self.hides_warning(&read, w))
+                    .filter_map(|w| w.accept.clone())
                     .nth(n)
-                    .cloned()
             })
         else {
             return;
@@ -157,7 +158,7 @@ impl PartWorkspace {
         for warning in status
             .warnings
             .into_iter()
-            .filter(|w| !Self::hides_warning(cx, &w.message))
+            .filter(|w| !self.hides_warning(cx, w))
         {
             let accept = warning
                 .accept
@@ -210,7 +211,9 @@ impl PartWorkspace {
             .status(step, &self.dialog, &[], &[], &notes)
             .notes
             .into_iter()
-            .map(|n| icara::StatusLine::info(n.message.clone()))
+            .map(|n| n.message.clone())
+            .chain(self.flip_note(cx, step).map(String::from))
+            .map(icara::StatusLine::info)
             .collect()
     }
 
@@ -640,7 +643,8 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
                     )
                 };
-                let flipped = Self::tool(cx).flip_pressed(&Self::outer_parameters(cx));
+                let flipped =
+                    Self::tool(cx).flip_pressed(&Self::outer_parameters(cx), self.landed_side(cx));
                 panel = panel.push(caption(
                     "Extent",
                     row![

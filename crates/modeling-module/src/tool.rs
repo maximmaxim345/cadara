@@ -37,10 +37,11 @@ pub mod extrude;
 pub mod hole;
 pub mod sizes;
 
+use crate::built_model::NextSide;
 use crate::expression::{Expression, ExpressionError, Parameter};
 use crate::number::{Input, Number};
-use crate::operation::extrude::{ExtrudeMode, RegionSelection};
-use crate::operation::{ModelingOperation, Operation};
+use crate::operation::extrude::{Extrude, ExtrudeChange, ExtrudeMode, RegionSelection};
+use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDraft};
 use crate::step_error::{StepError, StepNote, StepWarning};
@@ -82,6 +83,8 @@ pub struct StepDialog {
     /// The extent waits for its End face: To face was chosen and nothing picked yet, while
     /// builds keep the extent from before.
     pub end_face_pending: bool,
+    /// The Extrude the last Flip made, whose status says when Flip changes nothing.
+    pub flipped: Option<Extrude>,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
@@ -440,6 +443,29 @@ impl<'a> StepTool<'a> {
         }
     }
 
+    /// Whether `warning` says that a To next extrude turned to its other side while the draft
+    /// chooses that side anew: a new step, one with other inputs than the part's, or one whose
+    /// Flip was pressed last. Accept then stores the side it lands on.
+    #[must_use]
+    pub fn chooses_side(&self, warning: &StepWarning, dialog: &StepDialog) -> bool {
+        let turned = matches!(
+            &warning.accept,
+            Some(ModelingTransaction::Edit {
+                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
+                ..
+            }) if extent.ends_on_next()
+        );
+        let Some(draft) = self.draft().filter(|d| turned && d.item.id == warning.step) else {
+            return false;
+        };
+        self.flip_pressed_last(dialog)
+            || self
+                .steps()
+                .iter()
+                .find(|s| s.id == draft.item.id)
+                .is_none_or(|s| s.operation != draft.item.operation)
+    }
+
     /// What a build said about `step`: the errors, warnings and info lines of it among `errors`,
     /// `warnings` and `notes`, none while it awaits its End face.
     #[must_use]
@@ -455,19 +481,34 @@ impl<'a> StepTool<'a> {
         let of_step = |id: Uuid| id == step.id && !stale;
         StepStatus {
             errors: errors.iter().filter(|e| of_step(e.step)).collect(),
-            warnings: warnings.iter().filter(|w| of_step(w.step)).collect(),
+            warnings: warnings
+                .iter()
+                .filter(|w| of_step(w.step) && !self.chooses_side(w, dialog))
+                .collect(),
             notes: notes.iter().filter(|n| of_step(n.step)).collect(),
         }
     }
 
     /// Accepts the draft into the part as one undo step and closes its dialog, leaving the
-    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it.
+    /// draft's sketch. A step made in a rolled back tree keeps the bar right after it. A To next
+    /// extrude keeps its extent, [`Self::accept_landed`] stores the side a build says it takes.
     #[must_use]
     pub fn accept(&self) -> Writes {
+        self.accept_landed(None)
+    }
+
+    /// Like [`Self::accept`], storing the side a To next extrude `landed` on in the build of the
+    /// draft ([`crate::built_model::BuiltModel::next_side`]), so a wall that changes later
+    /// doesn't move it to its other side.
+    #[must_use]
+    pub fn accept_landed(&self, landed: Option<NextSide>) -> Writes {
         let mut writes = Writes::new();
-        let Some(draft) = self.draft() else {
+        let Some(mut draft) = self.draft().cloned() else {
             return writes;
         };
+        if let Some(edit) = self.landing_edit(landed) {
+            draft.edit(edit);
+        }
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
         let (transactions, session) = draft.accept(committed, self.session.rollback);
         for tx in self.persistent.settled(transactions) {

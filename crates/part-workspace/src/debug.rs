@@ -409,7 +409,7 @@ impl PartWorkspace {
                     .outbox
                     .step_warnings
                     .iter()
-                    .find(|w| w.step == step.id && !Self::hides_warning(cx, &w.message))
+                    .find(|w| w.step == step.id && !self.hides_warning(cx, w))
                 {
                     lines.push(format!(
                         "debug dump step: {row} {} warning: {}",
@@ -421,6 +421,9 @@ impl PartWorkspace {
                         "debug dump step: {row} {} info: {}",
                         step.name, note.message
                     ));
+                }
+                if let Some(note) = self.flip_note(cx, step) {
+                    lines.push(format!("debug dump step: {row} {} info: {note}", step.name));
                 }
             }
         }
@@ -446,6 +449,12 @@ impl PartWorkspace {
                 self.accept_blocker(operation)
             };
             lines.push(format!("debug dump accept: blocked={blocked:?}"));
+            if matches!(operation, ModelingOperation::Extrude(_)) {
+                let flip = Self::tool(cx)
+                    .flip_pressed(&Self::outer_parameters(cx), self.landed_side(cx))
+                    .map_or("greyed", |on| if on { "pressed" } else { "off" });
+                lines.push(format!("debug dump flip: {flip}"));
+            }
         }
         if let Some(s) = &state {
             let dof = Self::active_sketch(cx).map(|(_, sketch)| {

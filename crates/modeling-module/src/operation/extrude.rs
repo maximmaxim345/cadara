@@ -32,6 +32,16 @@ impl ExtrudeExtent {
         matches!(self, Self::UpToFace(_) | Self::UpToDatum(_))
     }
 
+    /// To next, looking for the body against the sketch normal first for `backward`.
+    #[must_use]
+    pub const fn to_next(backward: bool) -> Self {
+        if backward {
+            Self::UpToNextBackward
+        } else {
+            Self::UpToNext
+        }
+    }
+
     /// Whether the extent ends where the profile first meets the body.
     #[must_use]
     pub const fn ends_on_next(&self) -> bool {
