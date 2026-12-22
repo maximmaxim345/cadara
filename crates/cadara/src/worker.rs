@@ -5,21 +5,26 @@
 //! then sends it build requests of the model cache and lands their replies.
 //! While it builds, the worker names each step it walks, so the page can
 //! stop a build that never ends by ending the worker.
+//!
+//! An export gets a worker of its own, so it holds up no build and Cancel can
+//! end it.
 
 use model_cache::{ModelCache, PartStep, Remote, Replica};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
+use workspace_kit::export::ExportError;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_export } from "GLUE";
 let ready;
 self.onmessage = (event) => {
-  const { module, id, request } = event.data;
+  const { module, id, request, exports } = event.data;
   if (module) {
     ready = init({ module_or_path: module }).then(
       () => self.postMessage({ ready: true }),
@@ -30,7 +35,7 @@ self.onmessage = (event) => {
     );
     return;
   }
-  ready.then(() => serve_build(id, request)).then(
+  ready.then(() => (exports ? serve_export(request) : serve_build(id, request))).then(
     (reply) => self.postMessage({ id, reply }, [reply.buffer]),
     (error) => self.postMessage({ id, failed: String(error) }),
   );
@@ -99,28 +104,36 @@ fn script_url() -> Option<String> {
 }
 
 fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
-    let url = SCRIPT_URL.with(Clone::clone)?;
-    let options = web_sys::WorkerOptions::new();
-    options.set_type(web_sys::WorkerType::Module);
-    let handle = web_sys::Worker::new_with_options(&url, &options)
-        .inspect_err(|e| log::error!("starting the build worker failed: {e:?}"))
-        .ok()?;
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event| {
         reply(worker, &event);
     });
-    handle.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| died(worker));
-    handle.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-    let start = js_sys::Object::new();
-    js_sys::Reflect::set(&start, &"module".into(), &wasm_bindgen::module()).ok()?;
-    handle.post_message(&start).ok()?;
     Some(Slot {
-        worker: handle,
+        worker: launch(&on_message, &on_error)?,
         cache,
         ready: Cell::new(false),
         _on_message: on_message,
         _on_error: on_error,
     })
+}
+
+/// A worker loading this program, which answers through the handlers given.
+fn launch(
+    on_message: &Closure<dyn FnMut(web_sys::MessageEvent)>,
+    on_error: &Closure<dyn FnMut(web_sys::Event)>,
+) -> Option<web_sys::Worker> {
+    let url = SCRIPT_URL.with(Clone::clone)?;
+    let options = web_sys::WorkerOptions::new();
+    options.set_type(web_sys::WorkerType::Module);
+    let worker = web_sys::Worker::new_with_options(&url, &options)
+        .inspect_err(|e| log::error!("starting a worker failed: {e:?}"))
+        .ok()?;
+    worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+    worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+    let start = js_sys::Object::new();
+    js_sys::Reflect::set(&start, &"module".into(), &wasm_bindgen::module()).ok()?;
+    worker.post_message(&start).ok()?;
+    Some(worker)
 }
 
 /// Lands the worker's reply, after replacing a worker that failed on a build.
@@ -292,6 +305,130 @@ impl Drop for WorkerRemote {
             slot.worker.terminate();
         }
     }
+}
+
+/// A worker making the file of one export, ended with this.
+struct Exporter {
+    worker: web_sys::Worker,
+    _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
+    _on_error: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+impl Drop for Exporter {
+    fn drop(&mut self) {
+        self.worker.terminate();
+    }
+}
+
+/// What waits for the file of an export.
+struct Export {
+    landed: Box<dyn FnOnce(Result<js_sys::Uint8Array, ExportError>)>,
+    /// Kept until the worker started, for the page to run when it does not.
+    request: Option<Vec<u8>>,
+}
+
+impl Export {
+    /// Runs the export on the page while its worker has not started, else says that it crashed.
+    fn give_up(self, reason: &str) {
+        let file = self.request.map_or_else(
+            || {
+                log::error!("the worker of an export died: {reason}");
+                Err(ExportError::Crashed)
+            },
+            |request| {
+                log::error!("no worker for the export, the page runs it: {reason}");
+                workspace_kit::export::remote::serve(&request).map(|file| file.as_slice().into())
+            },
+        );
+        (self.landed)(file);
+    }
+}
+
+/// Runs the export `request` in a worker of its own, which ends with what this returns, or on the
+/// page when none starts.
+pub fn export(
+    request: Vec<u8>,
+    landed: Box<dyn FnOnce(Result<js_sys::Uint8Array, ExportError>)>,
+) -> Option<Box<dyn std::any::Any>> {
+    let message = js_sys::Object::new();
+    let bytes = js_sys::Uint8Array::from(request.as_slice());
+    let waiting = Rc::new(RefCell::new(Some(Export {
+        landed,
+        request: Some(request),
+    })));
+    let on_message = {
+        let waiting = Rc::clone(&waiting);
+        Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+            export_reply(&waiting, &event.data());
+        })
+    };
+    let on_error = {
+        let waiting = Rc::clone(&waiting);
+        Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
+            let export = waiting.borrow_mut().take();
+            if let Some(export) = export {
+                export.give_up("it raised an error");
+            }
+        })
+    };
+    let worker = launch(&on_message, &on_error);
+    let sent = worker.as_ref().is_some_and(|worker| {
+        js_sys::Reflect::set(&message, &"exports".into(), &JsValue::TRUE)
+            .and_then(|_| js_sys::Reflect::set(&message, &"request".into(), &bytes))
+            .and_then(|_| {
+                worker.post_message_with_transfer(&message, &js_sys::Array::of1(&bytes.buffer()))
+            })
+            .is_ok()
+    });
+    let exporter = worker.map(|worker| Exporter {
+        worker,
+        _on_message: on_message,
+        _on_error: on_error,
+    });
+    if !sent {
+        let export = waiting.borrow_mut().take();
+        if let Some(export) = export {
+            export.give_up("it took no request");
+        }
+        return None;
+    }
+    Some(Box::new(exporter))
+}
+
+/// Takes the message `data` of the worker of the export `waiting`.
+fn export_reply(waiting: &RefCell<Option<Export>>, data: &JsValue) {
+    let field = |name: &str| js_sys::Reflect::get(data, &name.into()).ok();
+    if field("ready").is_some_and(|ready| ready.is_truthy()) {
+        if let Some(export) = &mut *waiting.borrow_mut() {
+            export.request = None;
+        }
+        return;
+    }
+    let Some(export) = waiting.borrow_mut().take() else {
+        return;
+    };
+    let text = |name| field(name).and_then(|value| value.as_string());
+    if let Some(file) = field("reply").and_then(|r| r.dyn_into::<js_sys::Uint8Array>().ok()) {
+        (export.landed)(Ok(file));
+    } else if let Some(failed) = text("startFailed") {
+        export.give_up(&failed);
+    } else {
+        let failed = text("failed").unwrap_or_default();
+        // An error of `serve_export` reads "Error: …", any other is a crash.
+        match failed.strip_prefix("Error: ") {
+            Some(said) => (export.landed)(Err(ExportError::Remote(said.into()))),
+            None => export.give_up(&failed),
+        }
+    }
+}
+
+/// Makes the file of the export `request`, in the export's worker.
+///
+/// # Errors
+/// Returns what the dialog says when the export fails.
+#[wasm_bindgen]
+pub fn serve_export(request: &[u8]) -> Result<Vec<u8>, JsError> {
+    workspace_kit::export::remote::serve(request).map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.

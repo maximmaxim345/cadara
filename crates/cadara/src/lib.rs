@@ -575,6 +575,8 @@ pub fn run_cadara() {
             return;
         }
         web::install();
+        // Nothing set it before, since the program starts once.
+        let _ = workspace_kit::export::AWAY.set(worker::export);
         wasm_bindgen_futures::spawn_local(async {
             let store = storage::fs::platform();
             store.load().await;
