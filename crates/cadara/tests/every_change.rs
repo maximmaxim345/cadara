@@ -682,8 +682,10 @@ fn sample<T: DeserializeOwned + Serialize>(
 }
 
 /// Transaction arguments using the variants `seen` lacks, adding them to `seen`.
-fn samples(seen: &mut Seen) -> Vec<(Target, Value)> {
-    let random = Cell::new(0x2545_f491_4f6c_dd1d);
+///
+/// `lamport` is the last one of the log, so no later recording draws the ids of an earlier one.
+fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
+    let random = Cell::new(0x2545_f491_4f6c_dd1d ^ lamport);
     let mut found = Vec::new();
     let mut fruitless = 0;
     while fruitless < 20_000 {
@@ -868,6 +870,11 @@ struct Args {
     data: Value,
 }
 
+fn last_lamport(log: &[Value]) -> u64 {
+    let last = log.last().expect("the log has its own lines");
+    last["lamport"].as_u64().expect("entries have a lamport")
+}
+
 /// `found` as log entries after `log`, removals last so the others still find what they change.
 fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
     aim(log, &mut found);
@@ -877,8 +884,8 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
             "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
         )
     });
+    let lamport = last_lamport(log);
     let last = log.last().expect("the log has its own lines");
-    let lamport = last["lamport"].as_u64().expect("entries have a lamport");
     let wall_clock = last["wall_clock"]
         .as_u64()
         .expect("entries have a wall clock");
@@ -926,7 +933,8 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
     if record {
         let entries = parsed(&log);
         let mut seen = traced(&entries);
-        let added = lines(&entries, samples(&mut seen));
+        let lamport = last_lamport(&entries);
+        let added = lines(&entries, samples(&mut seen, lamport));
         let text: String = added.iter().map(|line| format!("{line}\n")).collect();
         let mut file = std::fs::OpenOptions::new()
             .append(true)
