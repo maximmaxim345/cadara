@@ -1,5 +1,6 @@
 //! Which steps build on which: the references between steps of the timeline.
 
+use crate::body::{replace_ids, BodyId};
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
 use crate::operation::datum::DatumKind;
@@ -246,6 +247,29 @@ impl ModelingOperation {
             if reference == from {
                 reference.clone_from(to);
             }
+        }
+    }
+
+    /// Puts the id `now` gives in place of each body this operation picks, `None` keeping it.
+    pub fn replace_bodies(&mut self, now: impl Fn(&BodyId) -> Option<BodyId>) {
+        match self {
+            Self::Move(moved) => {
+                if let Some(body) = &mut moved.body {
+                    *body = now(body).unwrap_or_else(|| body.clone());
+                }
+            }
+            Self::Combine(combine) => {
+                if let Some(target) = &mut combine.target {
+                    *target = now(target).unwrap_or_else(|| target.clone());
+                }
+                replace_ids(&mut combine.tools, now);
+            }
+            Self::Pattern(pattern) => {
+                if let PatternSource::Bodies { bodies, .. } = pattern.source_mut() {
+                    replace_ids(bodies, now);
+                }
+            }
+            _ => {}
         }
     }
 
