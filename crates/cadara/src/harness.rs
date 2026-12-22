@@ -1222,6 +1222,8 @@ impl WorkspaceHarness {
 
 impl Drop for WorkspaceHarness {
     fn drop(&mut self) {
+        // The test may end the process next, which destroys the statics a running build uses.
+        workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -1842,6 +1844,8 @@ impl Default for ShellHarness {
 
 impl Drop for ShellHarness {
     fn drop(&mut self) {
+        // The test may end the process next, which destroys the statics a running build uses.
+        workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

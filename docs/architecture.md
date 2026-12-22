@@ -1605,9 +1605,28 @@ publishing, copy before writing", not a lock:
   with the copies. It triangulates the solid before publishing it (`compare`,
   `crates/assembly-module/src/interference.rs`).
 
-The rule is written down nowhere in the code: the `SAFETY` comments of
-`unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`) say the type
-gives no shared mutable access, which meshing contradicts.
+These operations of `occara` write into the faces and edges of a shape
+they are given, seen by comparing `Shape::write_binary` before and after
+each on five bodies: `triangulate` (and the meshing that calls it),
+`unify_same_domain`, a boolean with a body that touches in a flush face,
+`fillet`, `chamfer`, `shell`, `Face::extrude_op`, `Face::from_wires` and
+`Compound::add` (one flag). The queries, the copies, `transform_op`,
+`moved_op` and a boolean that crosses the body wrote nothing. Every caller
+outside the walk hands the writing ones shapes no other thread holds yet,
+except that `Compound::add` sets the same flag on shared ones. The code states the rule
+at `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`).
+
+**Ending the process.** No thread may run in the kernel while the process
+ends through `exit`, which a return from `main` calls too: it destroys the
+kernel's type descriptors and thread pool, and a build that still uses them
+crashes or never lets the process end. `background.rs` of `workspace-kit`
+counts the threads that do kernel work, so a new one starts there or is
+joined by the thread that starts it. The app ends with `background::exit`,
+which skips that teardown on unix while one runs and does nothing on
+Windows. A test process always
+calls `exit`, so both harnesses wait for the count to reach zero when they
+are dropped (`background::finish`), and a test with threads of its own
+joins them or ends with `_exit`, as `crates/cadara/tests/stop.rs` does.
 
 **Where background work may run.** Walks run only in the model cache's
 background or remote builds. Natively the asking thread may wait up to
@@ -1720,17 +1739,18 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    from scratch without the cache (`try_walk`,
    `crates/model-cache/src/lib.rs`). Every link keeps a full walk state,
    so memory grows with steps times model size (`Link::after`).
-8. **Shape sharing is safe by an unwritten rule.** (maintainer) The rule is
-   "triangulate once before publishing, copy before writing" (section 4),
-   stated nowhere in the code, and the `SAFETY` comments on `Shape` claim
-   more than holds. A new path that meshes or edits a shared shape without
+8. **Shape sharing is safe by a rule nothing checks.** (maintainer) The rule
+   is "triangulate once before publishing, copy before writing"
+   (section 4). A new path that meshes or edits a shared shape without
    a copy breaks it silently.
 9. **Stop on the desktop cannot stop.** (user-visible, rare) A stopped
    build keeps running in the kernel until its call returns, keeping a core
    busy, and a call that never returns does so for the session. Stopping
    again stacks threads. The part's walk cache is dropped and rebuilt from
    scratch (`ModelCache::stop`), and quitting uses `_exit` while such
-   threads live (`background::exit`). Unproven at runtime.
+   threads live (`background::exit`), on unix only. On Linux without it,
+   quitting during a build crashed in 5 of 12 runs, after everything was
+   saved. Windows was not tried.
 10. **Duplicated mechanisms.** (maintainer) The view state keeps a copy of
     touch density for picking, handles and dimension spots
     (`Inbox::touch_density`), set from `icara::density` in `refresh.rs`
