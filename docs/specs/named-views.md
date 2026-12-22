@@ -111,9 +111,9 @@ section 4), the camera convention of the compatibility promise
   view and the section's own name.
 - An exploded view of the view shows as far apart as it was saved, and a
   view saved together puts the parts together. An open dialog keeps the
-  parts as they show, Measure and Interference close when the parts go
-  apart, and the slider and Play go on from there. When the exploded view
-  was deleted the parts show together and a notice says so.
+  parts as they show, Interference closes when the parts go apart, and the
+  slider and Play go on from there. When the exploded view was deleted the
+  parts show together and a notice says so.
 - Hidden parts are found again after a reorder as the eye is
   (`design-panel.md` Parts panel), parts and instances that no longer
   exist are ignored, and a section whose plane is lost shows lost as a
