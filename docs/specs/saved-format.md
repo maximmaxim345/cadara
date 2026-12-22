@@ -552,6 +552,9 @@ message:
   web under `cargo make test-wasm`, and again with each of its solves
   stored as this build writes it (section 13), as does the copy of
   `settled-sketch` that `upgrade.rs` upgraded.
+- `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
+  constraint kind end on their recorded bits, on every platform and on the
+  web under `cargo make test-wasm`.
 - `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
   upgraded on this platform and given new changes that solve writes the
   entries of the copy recorded natively, bit for bit, the old ones

@@ -372,8 +372,22 @@ pub fn solve_drag(
   a point, a center or a midpoint first moves with it, so a line end on a
   rim rides along with the circle. A level that doesn't converge reports
   its attachments in `stuck`, and the drag breaks them.
-- No change in `sketch-solver`: `Drag` and fixed points exist, and
-  `analyze` and `determined` already ignore drags.
+- `Drag` and fixed points come from `sketch-solver`, and `analyze` and
+  `determined` ignore drags.
+- A drag keeps what its moves share (`DragSolver`): the group it solves as
+  a solver system, and the structure and factorization order of that
+  system (`sketch_solver::Plan`). It prepares them again when anything in
+  the sketch it solves differs, an edit by someone else included, or the
+  snaps held, the points frozen or the points pulled do, and keeps the four
+  it used last, so a snap tried and dropped costs no new preparation. Every
+  move still starts from the stored sketch and lands on the same bits as a
+  solve of its own, so what is kept never decides where a point goes.
+- A point its constraints pin keeps the first solve of a state (the snaps
+  held, how many constraints broke and whether the drag is free) for as
+  long as the state lasts. The constraints may allow another place for it,
+  such as the mirror image of a corner two lengths hold, and a far cursor
+  would pull the solve over to it. The second move in a state looks whether
+  they pin the point, so a drag starts without that check.
 
 Driven dimensions are left out of `translate` (section 6), so they never
 hold a drag.

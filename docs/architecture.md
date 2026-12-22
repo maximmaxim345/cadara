@@ -387,7 +387,9 @@ The complete list found, since it is the part most likely to matter:
 - The conflict search of the active sketch (`SketchDefinitionNode`, bounded
   by `WORK_BUDGET` in `crates/sketch-solver/src/conflicts.rs`).
 - A drag solve on every pointer move of a point or curve drag
-  (`solve_drag` from `viewport/point_drag.rs`, inside `UpdateStateNode`).
+  (`DragSolver` from `viewport/point_drag.rs` and `curve_drag.rs`, inside
+  `UpdateStateNode`). Where the constraints keep the point from the cursor,
+  the solve may take all 200 of its steps.
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - Face picking against every triangle (`picking.rs`, `face_hit`).
 - View creation on every commit, which clones the persistent data of every
@@ -696,10 +698,16 @@ with its owner. `sketch_solve.rs` maps a sketch onto
 `sketch_solver::System` (`crates/sketch-solver/src/system.rs`), a
 Levenberg-Marquardt solver with numeric Jacobians (`jacobian.rs`), rank
 analysis for what is defined (`rank.rs`) and a conflict search with a fixed
-work budget (`conflicts.rs`). Profiles and regions come from
-`src/profile.rs`. Specs: `docs/specs/sketch.md`, `drag-constrain.md`,
-`sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
-`sketch-offset.md`.
+work budget (`conflicts.rs`). A drag solves the same system on every
+pointer move with another target, so `DragSolver` (`sketch_solve.rs`), which
+the drag of the view holds, keeps the translated system and a `Plan`
+(`plan.rs`) with its structure and factorization order. A `Plan` gives the
+bits of `System::solve`, which `crates/sketch-solver/tests/plan.rs` checks,
+and saved changes replay through `System::solve` alone, whose bits
+`tests/recorded_bits.rs` holds for every constraint kind. Profiles and
+regions come from `src/profile.rs`. Specs: `docs/specs/sketch.md`,
+`drag-constrain.md`, `sketch-patterns.md`, `sketch-polygons.md`,
+`sketch-fillets.md`, `sketch-offset.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
 plus JSON, so the web worker can hand them to the page with shared
@@ -963,7 +971,7 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Sketch interaction.** `sketch_mode.rs`, `sketch_input.rs`,
   `inference.rs`, `point_drag.rs`, `curve_drag.rs`, `constrain.rs`,
   `dimension_layout.rs`, `ruler.rs`. Drags solve in `modeling-module`
-  (`sketch_solve::solve_drag`).
+  (`sketch_solve::DragSolver`).
 - **Scene.** `SceneGeometryNode` gathers the shown mesh into a
   `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
   one occurrence per shown instance with its path, transform and first body,
