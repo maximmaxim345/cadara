@@ -1,11 +1,12 @@
 //! The value of a dragged handle beside the handle's tip, and the field typing it.
 
+use crate::button::{self, button};
 use crate::text_width;
 use crate::theme::{
     outline, panel_shadow, ACCENT, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_ROW,
     TEXT_SMALL,
 };
-use iced::widget::{button, container, row, text};
+use iced::widget::{container, row, text};
 use iced::{Background, Border, Element};
 
 /// Width the box takes at least.

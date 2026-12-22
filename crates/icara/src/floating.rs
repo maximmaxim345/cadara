@@ -1,10 +1,11 @@
 //! Buttons floating over the view, the drawer they open and the dimmed view behind it.
 
+use crate::button::{self, button, Button};
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
     button_style, ink_style, panel_shadow, INK, OUTLINE, PANEL, RADIUS_MD, RADIUS_XL, TEXT_BODY,
 };
-use iced::widget::{button, container, row};
+use iced::widget::{container, row};
 use iced::{Background, Border, Color, Element, Theme};
 
 /// Height of the round buttons floating over the view.
@@ -15,7 +16,7 @@ pub fn floating_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     active: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(
         container(content)
             .center_y(iced::Length::Fill)
@@ -34,7 +35,7 @@ pub fn floating_button<'a, Message: Clone + 'a>(
 pub fn floating_ink_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     floating_button(content, false, on_press).style(|_theme, status| button::Style {
         shadow: panel_shadow(),
         ..ink_style(status, FLOATING_HEIGHT / 2.0)

@@ -1,11 +1,12 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
+use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::theme::{
     ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
     TEXT_SMALL,
 };
-use iced::widget::{button, column, container, mouse_area, row, space, text};
+use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Color, Element, Length, Point};
 
 /// Height of one menu row, fixed so submenus line up with their parent.

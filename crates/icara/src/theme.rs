@@ -1,7 +1,8 @@
 //! Palette and widget styles of the `CADara` design language.
 
+use crate::button;
 use iced::border::Radius;
-use iced::widget::{button, container};
+use iced::widget::container;
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
 /// Serif family of headings.
