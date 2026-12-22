@@ -30,22 +30,41 @@
 //! In the case that a `Initial` plugin is added after other plugins, the scene graph of the previous plugins
 //! will be ignored, allowing for a fresh start for vastly different workspaces.
 //!
-//! ### Extensions
+//! ## Scene graph
 //!
-//! Nodes (or subgraphs) in the scene graph can be annotated with extensions. Extensions are run by plugins (through a helper library)
-//! TODO: I have no idea yet about how extensions should function (if at all)
+//! A plugin adds the nodes of its scene to a [`computegraph::ComputeGraph`] and names the ports the
+//! viewport runs in a [`SceneGraphBuilder`]:
+//! - `initial_state` gives the plugin state the viewport starts with. The app reads and writes the
+//!   state with [`ViewportState::plugin_state`] and [`ViewportState::with_plugin_state_mut`].
+//! - `update_node` is the update node, see below.
+//! - `render_node` is the render node, see below.
 //!
-//! ### Render Nodes
+//! The nodes these two read from do the slow work, like building and meshing a model. Their outputs
+//! are cached, so they run again only when their inputs change. A node that takes a
+//! [`ProjectState`] runs again when the data it read from the project changes. One that returns a
+//! [`computegraph::Background`] can work on another thread, and the view draws its last output
+//! until the new one is ready.
 //!
-//! Render nodes are responsible for rendering the scene every frame and should be as lightweight as possible.
-//! A node can be marked as a render node by having a input channel of type `render_context`. TODO: complete
-//! The viewport will automatically the `render_context` input port with the rendering context. TODO: update when it's clear how this works.
+//! `ModelingViewportPlugin` in `crates/modeling-workspace/src/viewport.rs` is the full example.
+//!
+//! ### Update node
+//!
+//! The update node runs for every event. It gets the [`ViewportEvent`] and the current state and
+//! returns the next state, like a camera after a drag or the face under the pointer. When the state
+//! differs from the one before, the viewport tells the app with the message given to
+//! [`Viewport::program`].
+//!
+//! ### Render node
+//!
+//! The render node runs for every frame, so it should be as light as possible. It gets the current
+//! state and returns an [`ErasedPrimitive`], which prepares its buffers and records its draw calls
+//! with `wgpu`.
 //!
 //! ## Execution
 //!
 //! The [`ViewportPipeline`] executes plugins in order, with each subsequent plugin receiving
 //! the output and graph from the previous plugin. The final [`computegraph::ComputeGraph`] returned by the last plugin
-//! is than executed by the viewport to render to the screen.
+//! is then executed by the viewport to render to the screen.
 
 use iced::wgpu;
 use iced::widget::shader;

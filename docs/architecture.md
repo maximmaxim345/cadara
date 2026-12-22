@@ -931,9 +931,7 @@ no state of its own, and counts in `pending`. The two chains share the
 front chain's camera, so the host's output must already be in the front
 chain's coordinates. The program
 `unwrap`s the pipeline result on every event and frame
-(`ViewportProgram::update`, `ShaderPrimitive::primitive`). Several crate
-docs are still placeholders ("TODO: I have no idea yet about how extensions
-should function", `src/lib.rs`).
+(`ViewportProgram::update`, `ShaderPrimitive::primitive`).
 
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
