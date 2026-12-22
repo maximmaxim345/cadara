@@ -359,6 +359,39 @@ fn the_size_of_a_gear_counts_the_outline_each_cap_name_holds() {
     assert!(mesh.size() > held + triangles, "{} {held}", mesh.size());
 }
 
+#[test]
+fn meshes_nothing_shows_are_kept_up_to_a_size() {
+    let sources = sources();
+    let models: Vec<SharedModel> = (0..4)
+        .map(|i| SharedModel(assembly(&sources, f64::from(i), HIDDEN), true))
+        .collect();
+    let size = rich_mesh(&models[0].0).size();
+    let cache = MeshCache::keeping(size * 3 / 2);
+    let shown = cache.mesh(&models[0]);
+    let ids: Vec<Uuid> = models[1..]
+        .iter()
+        .map(|model| cache.mesh(model).mesh.id)
+        .collect();
+    let again = |index: usize| cache.mesh(&models[index]).mesh.id;
+
+    assert!(Arc::ptr_eq(&shown, &cache.mesh(&models[0])));
+    assert_eq!(again(3), ids[2]);
+    assert_ne!(again(1), ids[0]);
+}
+
+#[test]
+fn a_mesh_larger_than_the_cache_keeps_stays_while_a_view_shows_it() {
+    let sources = sources();
+    let cache = MeshCache::keeping(0);
+    let [before, after] =
+        [0.0, 3.0].map(|moved| SharedModel(assembly(&sources, moved, HIDDEN), true));
+    let first = cache.mesh(&before);
+    let second = cache.mesh(&after);
+
+    assert!(Arc::ptr_eq(&first, &cache.mesh(&before)));
+    assert!(Arc::ptr_eq(&second, &cache.mesh(&after)));
+}
+
 /// `built` meshed in a worker and read back on the page.
 fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     mesh_with(built);

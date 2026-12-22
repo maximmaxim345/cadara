@@ -497,21 +497,31 @@ pub fn rich_mesh(built: &BuiltModel) -> RichMesh {
     Sources::new().placed(built)
 }
 
-/// The mesh of a model placing others, `place` adding each shown one with the id of its first body.
+/// The mesh of a model placing others, `source` giving the mesh of each shown one.
 pub(crate) fn placed_mesh(
     built: &BuiltModel,
-    mut place: impl FnMut(&Occurrence, &mut RichMesh, u32),
+    mut source: impl FnMut(&Arc<BuiltModel>) -> Arc<SourceMesh>,
 ) -> RichMesh {
+    let mut first = 0;
+    let mut placed = Vec::new();
+    for occurrence in &built.occurrences {
+        if occurrence.shown {
+            placed.push((occurrence, first, source(&occurrence.source)));
+        }
+        first += body_count(&occurrence.source);
+    }
+    let count = |of: fn(&SourceMesh) -> usize| placed.iter().map(|(_, _, m)| of(m)).sum();
+    let nodes = count(|m| m.nodes.len());
     let mut mesh = RichMesh {
         mesh: MeshData {
-            vertices: Vec::new(),
-            indices: Vec::new(),
+            vertices: Vec::with_capacity(nodes),
+            indices: Vec::with_capacity(count(|m| m.indices.len())),
             id: uuid::Uuid::new_v4(),
         },
-        normals: Vec::new(),
-        bodies: Vec::new(),
-        faces: Vec::new(),
-        edges: Vec::new(),
+        normals: Vec::with_capacity(nodes),
+        bodies: Vec::with_capacity(nodes),
+        faces: Vec::with_capacity(count(|m| m.faces.len())),
+        edges: Vec::with_capacity(count(|m| m.edges.len())),
         unnamed_edges: Vec::new(),
         unnamed: 0,
         errors: built.errors.clone(),
@@ -523,12 +533,8 @@ pub(crate) fn placed_mesh(
         preview: None,
         pieces: Vec::new(),
     };
-    let mut first = 0;
-    for occurrence in &built.occurrences {
-        if occurrence.shown {
-            place(occurrence, &mut mesh, first);
-        }
-        first += body_count(&occurrence.source);
+    for (occurrence, first, source) in placed {
+        source.place(occurrence, &mut mesh, first);
     }
     mesh
 }
