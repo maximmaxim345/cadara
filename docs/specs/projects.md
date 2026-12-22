@@ -31,7 +31,8 @@ Header on every Projects page (`collection.png`):
 - Breadcrumb segments are clickable, the last one is the current page and is
   plain text. `CADara` uses the logo wordmark (serif CAD + small ara).
 - `⟲` Recent: dropdown of the 10 most recently opened documents across all
-  projects, with thumbnail, name and `in Project` secondary text.
+  projects, with thumbnail, name and `in Project` secondary text. A deleted
+  document leaves it, and is back in its place when Undo brings it back.
 - Search: see below.
 
 ## Home page
@@ -58,7 +59,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   description (2 lines, ellipsis), `in <Collection>` bottom right. The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
-  and thumbnail on the way back home. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  and thumbnail on the way back home. So does closing its last tab: a
+  document whose dialog was open then has its pencil at once. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Remove from recents`, `Delete`. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
@@ -226,7 +228,9 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
-press outside while the name can't name it.
+press outside while the name can't name it. The line under the field says
+"Enter creates it, Esc cancels.", at touch density "Tap outside to create
+it."
 
 ## Thumbnails
 
