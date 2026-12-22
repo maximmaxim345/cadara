@@ -141,6 +141,7 @@ macro_rules! baselines {
 
 baselines! {
     coil: "coil",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
@@ -153,6 +154,7 @@ baselines! {
     polygons: "polygons",
     settled_angle: "settled-angle",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",

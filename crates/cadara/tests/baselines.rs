@@ -613,3 +613,13 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
     }
     assert!(changed.is_empty(), "{changed:?}");
 }
+
+#[test]
+fn copies_of_copies_saved_left_behind_build_as_recorded() {
+    check("copies-of-copies");
+}
+
+#[test]
+fn copies_of_copies_sharing_an_id_build_as_recorded() {
+    check("shared-copy-ids");
+}
