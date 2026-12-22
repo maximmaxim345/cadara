@@ -178,7 +178,10 @@ mod document;
 pub mod fixed;
 mod folder;
 pub mod format;
+#[allow(dead_code, reason = "the replay reads it from the next commit on")]
+mod graph;
 mod history;
+mod hooks;
 mod merge;
 mod migration;
 mod module_data;
@@ -189,6 +192,8 @@ mod references;
 mod replay;
 mod replica;
 mod resolve;
+#[allow(dead_code, reason = "the replay reads it from the next commit on")]
+mod rules;
 mod saved;
 mod snapshots;
 mod tracked;

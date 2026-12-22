@@ -478,6 +478,8 @@ pub struct ModuleRegistryEntry {
     ) -> Result<(), ModuleRegistryError>,
     /// The data the persistent data reads, `None` for modules registered without references.
     pub(crate) references: Option<crate::references::ReferencesFn>,
+    /// The optional hooks the history rules read.
+    pub(crate) hooks: crate::hooks::Hooks,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentData`].
     pub(crate) history_name: fn(&ErasedDataTransactionArgs) -> Option<String>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentUserData`].
@@ -513,7 +515,7 @@ pub struct ModuleRegistry(pub(crate) HashMap<ModuleId, ModuleRegistryEntry>);
 impl Default for ModuleRegistry {
     fn default() -> Self {
         let mut reg = Self(HashMap::new());
-        reg.register::<crate::BranchesModule>();
+        reg.register_project_wide::<crate::BranchesModule>();
         reg
     }
 }
@@ -607,10 +609,9 @@ impl ModuleRegistry {
     {
         // TODO: these are a lot of functions, replace_session_data and replace_shared_data should
         // probably be replaced with a better system
-        let references = self
-            .0
-            .get(&ModuleId::from_module::<M>())
-            .and_then(|entry| entry.references);
+        let existing = self.0.get(&ModuleId::from_module::<M>());
+        let references = existing.and_then(|entry| entry.references);
+        let hooks = existing.map_or_else(crate::hooks::Hooks::default, |entry| entry.hooks);
         self.0.insert(
             ModuleId::from_module::<M>(),
             ModuleRegistryEntry {
@@ -719,6 +720,7 @@ impl ModuleRegistry {
                     Ok(())
                 },
                 references,
+                hooks,
                 history_name: |args| {
                     args.downcast_ref::<M>()
                         .map(|args| M::PersistentData::undo_history_name(&args.0))

@@ -3,6 +3,7 @@
 
 use crate::branch::BranchId;
 use crate::document::Document;
+use crate::history::LogKey;
 use crate::module_data::{self, ModuleId, ModuleRegistry};
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::snapshots::{Key, Line, Trail};
@@ -64,10 +65,15 @@ pub enum Upto {
 
 impl Upto {
     fn admits(self, entry: &LogEntry) -> bool {
+        self.admits_key(entry.key())
+    }
+
+    /// Whether the entry at `key` is read.
+    pub fn admits_key(self, key: LogKey) -> bool {
         match self {
             Self::Tip => true,
-            Self::Clock(as_of) => entry.lamport <= as_of,
-            Self::Key(key) => (entry.lamport, entry.session) <= key,
+            Self::Clock(as_of) => key.lamport <= as_of,
+            Self::Key(upto) => (key.lamport, key.session) <= upto,
         }
     }
 
