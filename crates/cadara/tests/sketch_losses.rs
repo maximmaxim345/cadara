@@ -293,15 +293,42 @@ fn hexagon_on_a_copy() -> WorkspaceHarness {
 }
 
 #[test]
-fn deleting_a_pattern_names_the_polygon_centered_on_a_copy() {
+fn deleting_a_pattern_deletes_and_names_the_polygon_centered_on_a_copy() {
+    let mut part = hexagon_on_a_copy();
+    let delete_mirror = |part: &mut WorkspaceHarness| {
+        part.msg("selpat:0");
+        part.msg("delcon");
+    };
     says(
-        &mut hexagon_on_a_copy(),
+        &mut part,
         "Deleting Mirror 1 removed Polygon 1",
-        |part| {
-            part.msg("selpat:0");
-            part.msg("delcon");
-        },
+        delete_mirror,
     );
+
+    delete_mirror(&mut part);
+    let left = sketch(&part);
+    assert!(left.polygons.is_empty(), "{:?}", left.polygons);
+    assert_eq!(left.entities.len(), 2, "no side stays behind");
+}
+
+#[test]
+fn a_polygon_deleted_with_the_copy_under_it_loads_as_shown() {
+    let mut part = hexagon_on_a_copy();
+    part.msg("finish");
+    part.msg("edit:0");
+    part.msg("selpat:0");
+    part.msg("delcon");
+    let shown = sketch(&part);
+    assert_eq!(shown.entities.len(), 2);
+    part.msg("finish");
+
+    let folder = std::env::temp_dir().join(format!("cadara-lost-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("a scratch folder");
+    part.save(&folder);
+    let mut loaded = WorkspaceHarness::load(&folder, part.data());
+    std::fs::remove_dir_all(&folder).expect("the scratch folder is there");
+    loaded.msg("edit:0");
+    assert_eq!(sketch(&loaded), shown);
 }
 
 /// A circle mirrored about the top side of a hexagon of 20 mm radius.
@@ -374,4 +401,25 @@ fn deleting_a_projected_edge_names_the_mirror_about_it() {
         "Deleting Line 1 removed Mirror 1",
         |part| delete(part, (40.0, 18.0)),
     );
+}
+
+#[test]
+fn a_smaller_count_deletes_the_polygon_centered_on_a_dropped_copy() {
+    let mut part = empty_sketch();
+    draw(&mut part, "circle", &[(20.0, 0.0), (23.0, 0.0)]);
+    part.msg("spattern:circular");
+    part.click_sketch(23.0, 0.0);
+    part.msg("value:count=4");
+    part.msg("accept");
+    draw(&mut part, "polygon", &[(0.0, -20.0), (8.0, -20.0)]);
+    assert_eq!(sketch(&part).entities.len(), 4 + 7);
+    let fewer = |part: &mut WorkspaceHarness| {
+        part.msg("editpat:0");
+        part.msg("value:count=2");
+        part.msg("accept");
+    };
+    says(&mut part, "Circular pattern 1 removed Polygon 1", fewer);
+
+    fewer(&mut part);
+    assert_eq!(sketch(&part).entities.len(), 2, "no side stays behind");
 }
