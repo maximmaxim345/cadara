@@ -636,6 +636,83 @@ fn a_typed_height_folding_a_chamfered_side_is_refused() {
     assert_eq!(draft(&part), before);
 }
 
+#[test]
+fn a_fillet_switched_to_a_chamfer_after_a_drag_leaves_no_center_behind() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:fillet");
+    part.msg("sfcorner:0");
+    part.move_to(part.sketch_on_screen(40.0, 25.0));
+    part.press();
+    part.move_to(part.sketch_on_screen(44.0, 27.0));
+    part.move_to(part.sketch_on_screen(48.0, 30.0));
+    part.release();
+    let dragged = drafted(&part);
+    assert!(
+        points(&dragged).contains(&(48_000, 30_000)),
+        "{:?}",
+        points(&dragged)
+    );
+    assert_eq!(
+        dragged.points.len(),
+        7,
+        "four corners, two ends and a center"
+    );
+
+    part.msg("sfillet:chamfer");
+    assert_eq!(
+        drafted(&part).points.len(),
+        6,
+        "{:?}",
+        points(&drafted(&part))
+    );
+    part.msg("sfaccept");
+    let chamfered = drafted(&part);
+
+    part.msg("delfillet:0");
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 30_000), (48_000, 0), (48_000, 30_000)]
+    );
+    part.msg("undo");
+    assert_eq!(drafted(&part), chamfered);
+}
+
+#[test]
+fn a_chamfer_switched_to_a_fillet_after_a_drag_is_an_arc_with_its_center() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:chamfer");
+    part.msg("sfcorner:0");
+    part.move_to(part.sketch_on_screen(40.0, 25.0));
+    part.press();
+    part.move_to(part.sketch_on_screen(44.0, 27.0));
+    part.move_to(part.sketch_on_screen(48.0, 30.0));
+    part.release();
+
+    part.msg("sfillet:fillet");
+    part.msg("sfaccept");
+    let rounded = drafted(&part);
+    assert_eq!(
+        rounded.points.len(),
+        7,
+        "four corners, two ends and a center"
+    );
+    let curve = rounded.fillets[0].1.corners[0].curve;
+    let Some(SketchEntity::Arc { center, .. }) = rounded.entity(curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    assert!(rounded.point_position(center).is_some());
+
+    part.msg("delfillet:0");
+    assert_eq!(
+        points(&drafted(&part)),
+        [(0, 0), (0, 30_000), (48_000, 0), (48_000, 30_000)]
+    );
+    part.msg("undo");
+    assert_eq!(drafted(&part), rounded);
+}
+
 /// A part with a 40 x 25 mm rectangle extruded 10 mm, the Extrude in row 1.
 fn extruded_rectangle(part: &mut WorkspaceHarness) {
     draw_rectangle(part);

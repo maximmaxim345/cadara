@@ -998,15 +998,21 @@ impl Build<'_> {
         let sides = [end_on(corner.sides[0].0)?, end_on(corner.sides[1].0)?];
         let ends = sides.map(|s| s.end);
         let curve = kept.curve;
-        let center = match self.work.entity(curve) {
-            Some(SketchEntity::Arc { center, .. }) => center,
-            _ => self.free_part(corner.sharp, CENTER),
+        let old_center = match self.work.entity(curve) {
+            Some(SketchEntity::Arc { center, .. }) => Some(center),
+            _ => None,
         };
+        let center = old_center.unwrap_or_else(|| self.free_part(corner.sharp, CENTER));
         let mut points: Vec<(Uuid, Point2D)> = ends.into_iter().zip(placed.ends).collect();
         points.extend(placed.center.map(|(c, _)| (center, c)));
-        for (point, pos) in points {
-            if self.work.point_position(point) != Some(pos) {
-                self.push(SketchChange::MovePoint { id: point, pos });
+        for (id, pos) in points {
+            match self.work.point_position(id) {
+                Some(at) if at == pos => {}
+                Some(_) => self.push(SketchChange::MovePoint { id, pos }),
+                None => self.push(SketchChange::AddPoint {
+                    id,
+                    point: SketchPoint { pos, fixed: false },
+                }),
             }
         }
         let entity = corner_entity(&placed, ends, center);
@@ -1019,12 +1025,29 @@ impl Build<'_> {
             self.push(SketchChange::SetEntity { id: curve, entity });
         }
         let constraints = self.set_constraints(corner, curve, ends, &placed, Some(kept))?;
+        if let Some(id) = old_center.filter(|c| placed.center.is_none() && self.is_unused(*c)) {
+            self.push(SketchChange::DeletePoint { id });
+        }
         Ok(FilletCorner {
             sharp: corner.sharp,
             sides,
             curve,
             constraints,
         })
+    }
+
+    /// Whether no curve, pattern or polygon stands on `point`.
+    fn is_unused(&self, point: Uuid) -> bool {
+        let work = &self.work;
+        !work
+            .entities
+            .iter()
+            .any(|(_, e)| e.points().contains(&point))
+            && !work
+                .patterns
+                .iter()
+                .any(|(_, p)| p.kind.references().contains(&point))
+            && !work.polygons.iter().any(|(_, p)| p.center == point)
     }
 
     /// Puts the constraints holding a corner's new geometry in place, reusing the ids of the stored corner `kept`.
