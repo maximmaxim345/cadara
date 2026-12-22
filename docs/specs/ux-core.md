@@ -624,6 +624,16 @@ One `tool_fits` answer drives four things, so they never disagree:
   under the button for 3 seconds, the same text the tool gallery writes under
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
+- The tip of Select and every other Create tool of a Part first names the
+  tool with its key, or says why it is greyed. Once the pointer rested on
+  the button for 0.8 s the tip grows: the reason, the tool's name, drawings of what it takes and
+  what it makes, and two sentences on what it does and what to pick first
+  (`Tool::help`). A press closes it until the pointer comes back.
+- In the tool gallery a tile shows no name while hovered, since the tile
+  has it, and grows the same tip. A long press opens the grown tip at once,
+  in the toolbar, on the strip and in the gallery, also right after a tap
+  on a greyed tool. Once the finger lifts a greyed tool shows its reason
+  for 3 seconds as after a tap. Without room below, a tip opens above.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
   the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
   suggestions have a label, a glyph and the message to send. The
@@ -1052,8 +1062,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Once every finger lifts the widgets show no hover (`icara::touch_hover`).
 - Document tabs and value pills act on a tap too, and a finger drag past
   the slop moves them until it lifts.
-- A long press on a toolbar button with a tip shows the tip until the
-  finger lifts, without running the tool.
+- A long press on a toolbar button with a tip shows the tip, grown if it
+  grows (section 3.3), until the finger lifts, without running the tool.
 - Prompts and hints say click after a mouse and tap after a finger, by the
   last pointer event (`icara::pointer::tap_word`), and change word as soon
   as the other device moves.
