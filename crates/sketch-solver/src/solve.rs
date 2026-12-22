@@ -97,7 +97,7 @@ pub enum Kept {
 }
 
 pub const TOLERANCE: f64 = 1e-10;
-const MAX_ITERATIONS: usize = 200;
+pub const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
 /// Singular values up to this count as zero for rank and freedom, and the QR reads ones up to about twice it as zero too.
 const SINGULAR: f64 = 1e-8;
@@ -120,20 +120,28 @@ impl System {
 
     fn solve_in(&mut self, kept: Option<&[Kept]>) -> SolveResult {
         let free = self.free_slots();
-        if free.is_empty() || self.constraints.is_empty() {
-            return SolveResult {
-                status: SolveStatus::Converged,
-                residual: 0.0,
-            };
-        }
         // Steps are damped in this metric, so with `kept` they change those quantities least.
         let metric = kept.map_or_else(
             || identity(free.len()),
             |kept| self.kept_metric(&free, kept),
         );
+        self.solve_by(|sys, target| sys.descend(&free, target, &metric, MAX_ITERATIONS).0)
+    }
+
+    /// Solves with `descend`, which moves the free variables until the residuals reach a target and returns the largest gap left.
+    pub(crate) fn solve_by(
+        &mut self,
+        descend: impl Fn(&mut Self, &DVector<f64>) -> f64,
+    ) -> SolveResult {
+        if self.frozen.iter().all(|frozen| *frozen) || self.constraints.is_empty() {
+            return SolveResult {
+                status: SolveStatus::Converged,
+                residual: 0.0,
+            };
+        }
         let start = self.vars.clone();
         let none = DVector::zeros(self.residual_vector().len());
-        let mut residual = self.descend(&free, &none, &metric, MAX_ITERATIONS).0;
+        let mut residual = descend(self, &none);
         let drags = self
             .constraints
             .iter()
@@ -142,14 +150,7 @@ impl System {
             let stalled = std::mem::replace(&mut self.vars, start);
             let initial = self.residual_vector();
             for stage in (0..STAGES).rev() {
-                residual = self
-                    .descend(
-                        &free,
-                        &(&initial * (f64::from(stage) / f64::from(STAGES))),
-                        &metric,
-                        MAX_ITERATIONS,
-                    )
-                    .0;
+                residual = descend(self, &(&initial * (f64::from(stage) / f64::from(STAGES))));
                 if residual >= TOLERANCE {
                     break;
                 }
