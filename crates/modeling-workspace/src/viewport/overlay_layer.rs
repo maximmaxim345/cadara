@@ -12,7 +12,7 @@ use super::rendering::gpu::{
 use super::rendering::{vertex_bytes, Frame, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
-    navigation::view_cube::cube_camera,
+    navigation::view_cube::{cube_camera, cube_in_view},
     overlays::{EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
     sketch_memo::SketchMemo,
@@ -121,8 +121,6 @@ pub(super) struct OverlayLayer {
     view_cube: Option<(wgpu::Buffer, u32)>,
     /// Placement manipulator, drawn over the model.
     manipulator: Option<(wgpu::Buffer, u32)>,
-    /// Square of the view cube in physical pixels, relative to the view's corner.
-    view_cube_rect: iced::Rectangle,
     /// Drag handle on the draft's number, drawn over the model.
     value_handle: Option<(wgpu::Buffer, u32)>,
     /// Joint handles on the selected assembly part, drawn over the model.
@@ -313,7 +311,6 @@ impl OverlayLayer {
             grid: None,
             view_cube: None,
             manipulator: None,
-            view_cube_rect: iced::Rectangle::default(),
             value_handle: None,
             joint_handles: None,
             colors,
@@ -362,11 +359,7 @@ impl OverlayLayer {
         input: OverlayInput<'_>,
         frame: &Frame,
     ) {
-        let Frame {
-            bounds,
-            scale_factor,
-            ..
-        } = *frame;
+        let Frame { bounds, .. } = *frame;
         let content = input.content;
         let mesh_data = &content.mesh.mesh;
         // `scene::View` lacks the orbit target, right vector and angles that pixel sizes, handles and the cube read.
@@ -418,24 +411,23 @@ impl OverlayLayer {
         self.strokes.update(queue, input.view, bounds);
 
         let cube_camera = cube_camera(&camera);
+        let rect = content.state.view_cube_rect(bounds);
         queue.write_buffer(
             &self.view_cube_camera,
             0,
-            bytemuck::cast_slice(&[CameraUniform::from(&cube_camera)]),
+            bytemuck::cast_slice(&[CameraUniform {
+                view_proj: cube_in_view(&cube_camera, rect, bounds),
+            }]),
         );
-        let rect = content.state.view_cube_rect(bounds);
-        self.view_cube_rect = iced::Rectangle {
-            x: (rect.x - bounds.x) * scale_factor,
-            y: (rect.y - bounds.y) * scale_factor,
-            width: rect.width * scale_factor,
-            height: rect.height * scale_factor,
-        };
-        let cube = view_cube_triangles(
-            &cube_camera,
-            cube_camera.world_per_pixel_at(glam::Vec3::ZERO, rect.height),
-            content.state.view.view_cube_hover,
-        );
-        self.view_cube = color_buffer(device, &cube, "view cube");
+        // A view too small for the cube goes without it.
+        self.view_cube = rect.is_within(&bounds).then_some(()).and_then(|()| {
+            let cube = view_cube_triangles(
+                &cube_camera,
+                cube_camera.world_per_pixel_at(glam::Vec3::ZERO, rect.height),
+                content.state.view.view_cube_hover,
+            );
+            color_buffer(device, &cube, "view cube")
+        });
         self.manipulator = content
             .state
             .inbox

@@ -319,6 +319,6 @@ impl RenderPipeline {
         surface.draw(&mut render_pass);
         self.rasterizer.draw_backdrop(&mut render_pass);
         self.overlays.draw(&mut render_pass);
-        self.overlays.draw_view_cube(&mut render_pass, viewport);
+        self.overlays.draw_view_cube(&mut render_pass);
     }
 }

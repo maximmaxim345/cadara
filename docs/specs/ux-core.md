@@ -609,7 +609,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 - The cube, its labels and its axes have smooth edges at every scale
   factor, like the grid and axis lines, the outlines of planes and previews
   and the handles in the view. Straight ones that run along the pixels, as
-  in the straight views, are sharp.
+  in the straight views, are sharp. The letters of its axes show whole.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
   menu:
   - Home view
