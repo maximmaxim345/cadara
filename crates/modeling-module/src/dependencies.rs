@@ -193,7 +193,10 @@ fn coil_sketch(coil: &Coil) -> Option<Uuid> {
 }
 
 fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {
-    let mut sketches = vec![sweep.profile_sketch];
+    let mut sketches = Vec::new();
+    if sweep.round.is_none() {
+        sketches.push(sweep.profile_sketch);
+    }
     if sweep.along.is_empty() {
         sketches.push(sweep.path_sketch);
     }
@@ -205,7 +208,8 @@ fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {
             PathCurve::Sketch { .. } | PathCurve::Edge { .. } => {}
         }
     }
-    sketches.extend(sweep.guide.as_ref().map(|guide| guide.rail.sketch));
+    let guide = sweep.guide.as_ref().filter(|_| sweep.round.is_none());
+    sketches.extend(guide.map(|guide| guide.rail.sketch));
     sketches
 }
 

@@ -339,6 +339,14 @@ pub enum ProfileError {
     ClosedPath,
     #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
     TurningPath,
+    #[error("The profile needs a diameter above 0. Enter a larger one.")]
+    ZeroDiameter,
+    #[error(
+        "The tube needs a wall above 0. Enter a thicker wall, or uncheck Hollow for a full rod."
+    )]
+    ZeroWall,
+    #[error("The wall leaves no room inside the tube. Enter a wall below half the diameter, or uncheck Hollow for a full rod.")]
+    WallFillsTube,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
