@@ -621,7 +621,8 @@ One `tool_fits` answer drives four things, so they never disagree:
 | `Complete` | Enabled, tip names dropped picks | Shown | when listed in 2.1 | candidate |
 
 - On every size a press on a greyed tool shows its reason in a callout
-  under the button for 3 seconds, the same text the tool gallery writes under
+  under the button for 3 seconds or until the next press anywhere or another
+  tip, so one tip shows at a time, the same text the tool gallery writes under
   it (today the press does nothing and only hover shows the tip). On touch
   a long press shows the same callout for an enabled tool.
 - `ToolFit` stays as it is. The suggestion bar adds a `Suggestion` list to
