@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use sketch_solver::{Constraint, SolveStatus, System};
 
 fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {

@@ -2544,6 +2544,7 @@ dependencies = [
  "model-cache",
  "model-mesh",
  "modeling-module",
+ "module",
  "occara",
  "project",
  "scene",
@@ -3668,6 +3669,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
  "zip",
@@ -3958,6 +3960,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 name = "sketch-solver"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "nalgebra",
 ]
 

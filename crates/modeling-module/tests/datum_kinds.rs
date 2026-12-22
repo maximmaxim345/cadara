@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::number::Number;
 use modeling_module::operation::datum::{midway_frame, DatumKind, DatumPlane};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};

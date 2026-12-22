@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::coil::{Coil, CoilChange, CoilProfile, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};

@@ -80,10 +80,25 @@ Builds on: the CRDT log of the `project` crate, attachments
   on a change needs a migration and a bump (section 11).
 - A module's version is `Module::version() -> u32`, kept in the
   `ModuleRegistry`. It bumps for any change to the serialized form of its
-  `PersistentData::Args`, `PersistentUserData::Args` or `Draft` (additions
-  too, so the sync handshake catches them) and for any change to what stored
-  args mean when applied. Session and shared args are never stored, they
-  only matter to the handshake.
+  `PersistentData::Args`, `PersistentUserData::Args` or `Draft` and for any
+  change to what stored args mean when applied. Additions bump it too: a
+  new field with a default or a new variant raises the version without a
+  migration step, so a build that does not know the addition refuses the
+  file instead of dropping what it does not know and saving the file
+  without it, and the sync handshake catches it. Session and shared args
+  are never stored, they only matter to the handshake.
+- Module versions so far, the same for both modules:
+  - 1: the user test build of 2026-11-30 (8a68e48ac).
+  - 2: everything added after it up to 2026-12-20 (the Combine and Coil
+    steps and their names, twin names, Datum planes at an angle and
+    midway, hole tips, sketch points, edge references and extents up to a
+    datum plane, regular polygons, sketch fillets, offsets and the Equal
+    distance constraint, sweep chains, guides, twist, taper and
+    orientation, loft centerlines, revolve extents, taken over region
+    keys, parameters, expressions and overrides in assemblies, joint
+    limits and cylinder end snaps, the flags of section 11, the saved
+    view's `window` and `face_view`, the assembly draft's
+    `parameters_only`). Version 1 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -378,7 +393,8 @@ Collaboration needs: the walk solves any sketch whose stored positions break
 its constraints, shows a failed solve as a conflict in the step status, and
 the next local edit commits the solved positions as today. Every replica
 must solve the same input to the same result, so the solver has to be
-deterministic across native and wasm. No format change.
+deterministic across native and wasm, which one math library gives
+(section 13). No format change.
 
 ## 9. Library state
 
@@ -444,7 +460,11 @@ promise covers more than the bytes:
   saved input in every later version and on every platform, each floating
   point number within 1e-6 of its size (within 1e-6 below a size of 1) and
   everything else exactly, so a solver change that moves the
-  geometry of a saved project comes with a migration or is refused.
+  geometry of a saved project comes with a migration or is refused. From
+  modeling version 2 `apply` stores what it settled on in the change and
+  replays that (section 13), so only changes written before solve again.
+  They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
+  so a `libm` update changes how old changes replay and is a format change.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -488,7 +508,9 @@ Making a change:
 
 - Additive: a new field with `#[serde(default)]` or as an `Option`, or a
   new enum variant, where the default keeps old changes applying as
-  before. Renaming or removing a field or a variant breaks old files.
+  before. It raises the module's `Module::version()` (`FORMAT_VERSION`
+  for the container, section 2) without a migration step. Renaming or
+  removing a field or a variant breaks old files.
 - Anything else comes with a migration (section 3): a container change
   (prefix, compression, body, `LogEntry`, `LogPayload`, `Change`) bumps
   `FORMAT_VERSION` in `crates/project/src/format.rs` and adds its step to
@@ -520,15 +542,22 @@ message:
   Jar of `tester-a` gives the names it numbers by fingerprint order to the
   subshapes recorded.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the
-  saved data recorded natively, each floating point number within 1e-6 of
-  its size (within 1e-6 below a size of 1) and everything else exactly, on
-  every platform and on the web under `cargo make test-wasm`. Replay gives
-  the same state within that bound, not the same bits: the solver's
-  `mul_add` (fused natively, not on the web), `atan2` and `hypot` and the
-  `sin_cos` placing sketch pattern copies come from the platform. Exact
-  agreement needs the settled positions stored in the change.
-  `CADARA_EXACT_REPLAY=1` checks the bits on the machine that recorded
-  them.
+  saved data recorded natively bit for bit, on every platform and on the
+  web under `cargo make test-wasm`, and again with each of its solves
+  stored as this build writes it (section 13), as does the copy of
+  `settled-sketch` that `upgrade.rs` upgraded.
+- `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
+  upgraded on this platform and given new changes that solve writes the
+  entries of the copy recorded natively, bit for bit, the old ones
+  unchanged but for fields added since at their defaults, and the two
+  copies merge into one part in either order.
+- `crates/modeling-module/tests/settled.rs`: a change that solves stores
+  what the solve settled on, at Accept from the committed step, and replay,
+  undo, redo and a reopened copy apply a stored solve without the solver,
+  also after another session undoes a change below it, while a change
+  without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
+  deletes a parameter through the app and finds the stored solve in the
+  saved log.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
@@ -637,6 +666,73 @@ only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
 (two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
 real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
+
+## 13. Settled sketch positions
+
+Replay gives the same bits on every platform (plan decision 18). Two
+changes run the sketch solver when they apply (section 11, Solver
+results): `SetExpression` when it settles a plain expression of a sketch
+without projections, and `DeleteParameter` with a value for every such
+sketch. From modeling version 2 they store what the solve settled on, and
+replay applies that without running the solver.
+
+    Before  {"SetExpression":{"step_id":"S1","input":{"Dimension":"D1"},
+             "expression":{"text":"30","units":{"length":"Millimeter","angle":"Degree"}}}}
+    After   {"SetExpression":{"step_id":"S1","input":{"Dimension":"D1"},
+             "expression":{"text":"30","units":{"length":"Millimeter","angle":"Degree"}},
+             "settled":{"points":[["P1",-74.76258087236481,47.20669937133685]],"radii":[["C1",6.0]]}}}
+
+    Before  {"DeleteParameter":{"name":"w","value":"(30)"}}
+    After   {"DeleteParameter":{"name":"w","value":"(30)",
+             "settled":[{"step":"S1","points":[["P1",-74.76258087236481,47.20669937133685]]}]}}
+
+- A point is its id and its settled x and y, a radius the circle's id and
+  its value, in the order the solver gives them. Only what the solve moved
+  is listed, by the rule `converged_moves` keeps today (more than 1e-12),
+  so pattern copies and turned corners, which their sources place, never
+  are. `points` and `radii` are left out when empty.
+- Replay applies the list as `MovePoint` and `SetCircleRadius` changes,
+  with their cascades over patterns, polygons, fillets and offsets, and
+  skips a point or circle the sketch no longer holds. A
+  `DeleteParameter` list holds every sketch the delete solved, one that
+  moved nothing as `{"step":"S2"}`, and `"settled":{}` records a solve
+  that moved nothing or did not converge. A sketch the list leaves out was
+  not solved when the change was made and moves nothing on replay.
+- `settled` left out means the solver runs on replay as before. Every
+  entry written before modeling version 2 is like that and is never
+  rewritten (a migration that rewrites old entries could come out
+  differently on two copies, which then could not merge). The new build
+  leaves it out only where replay does not solve either: another kind of
+  step, a sketch with projections, nothing settled.
+- The writer fills it when the change is made, from the state the change
+  applies to: a direct change from the committed data, a change batch in
+  order, a draft's edits at Accept from the committed step. Draft edits,
+  their checkpoints and the recovery file keep their form until Accept.
+- One math library: what replay computes, the solver and the sketch code
+  of `modeling-module` placing pattern copies, polygon corners, fillets
+  and offsets, takes `atan2`, `hypot`, `sin`, `cos` and `acos` from the
+  `libm` crate (Rust, the same code on every platform) instead of the
+  operating system's math library (`sketch_solver::math`), and the solver
+  adds its products unfused on every platform, where it fused them
+  natively and not on the web. `+`, `*`, `/`, `sqrt` and `%` are rounded
+  as IEEE 754 says everywhere. `f64::mul_add` is not on these paths: on
+  x86_64 without the FMA feature it calls the platform's `fma` (glibc,
+  UCRT), which the replay check covers only as far as the baselines reach. Old entries therefore replay
+  to the same bits on every platform too, each number within the 1e-6 of
+  section 11 of what earlier builds gave on that platform.
+- Version: modeling version 2, shared with the additions of section 2,
+  since both reach users in one release. A build of section 2 without
+  this one would drop `settled` and solve instead, which no release does.
+- A peer's concurrent edit of the same sketch meets the stored positions
+  as it meets a `MovePoint` today (section 8).
+
+Open points:
+
+- After a concurrent edit of the same sketch, or an undone change below
+  it, the stored positions are stale: replay applies them as they are,
+  which may break constraints the other change added, and reports nothing.
+  Plan step 27 recomputes the combined sketch deterministically and
+  reports a failure.
 
 ## Branches and history: what the format needs now
 

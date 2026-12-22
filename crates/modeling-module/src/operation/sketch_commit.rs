@@ -12,6 +12,7 @@ use super::sketch_solve::{
 };
 use super::Operation;
 use crate::session_data::ConstraintKind;
+use sketch_solver::math;
 use sketch_solver::SolveStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -146,7 +147,7 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
         walked.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let moves = stored.points.iter().filter_map(|(id, p)| {
         let w = positions.get(id).filter(|_| !copies.contains(id))?;
-        ((p.pos.x - w.x).hypot(p.pos.y - w.y) > 1e-12)
+        (math::hypot(p.pos.x - w.x, p.pos.y - w.y) > 1e-12)
             .then_some(SketchChange::MovePoint { id: *id, pos: *w })
     });
     let radii = stored.entities.iter().filter_map(|(id, e)| {

@@ -31,6 +31,7 @@ fn table(f: &mut Fixture) -> (DataId, DataId) {
             step_id: Uuid::from_u128(2),
             input: Input::Number(Number::Depth),
             expression: Some(Expression::new("gap", Units::default())),
+            settled: None,
         },
     );
     (table, leg)

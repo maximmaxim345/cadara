@@ -279,8 +279,11 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
   a project saved by that build or a later one opens and builds in every
   later version. A change to a serialized type (the project log, a
   transaction's `Args`, `PersistentData`, `PersistentUserData`, the
-  `.cadara` export) is additive with a default, or comes with a migration
-  and a `FORMAT_VERSION` bump (`crates/project/src/format.rs`)
+  `.cadara` export) raises a version, also when it only adds a field with
+  a default or a variant: the module's `Module::version()` for its args and
+  drafts, `FORMAT_VERSION` (`crates/project/src/format.rs`) for the project
+  log and the container. An addition with a default needs no migration
+  step, any other change comes with one
 - A migration is a step from one version to the next: a format step in
   `FORMAT_STEPS` (`crates/project/src/migration.rs`), a module step in its
   `Module::migrate_args`, `migrate_user_args` or `migrate_draft`, which

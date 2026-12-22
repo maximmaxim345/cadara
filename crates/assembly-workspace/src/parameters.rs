@@ -270,9 +270,12 @@ impl AssemblyWorkspace {
                     ModelingTransaction::DeleteParameter {
                         name: from.to_string(),
                         value: Some(to.to_string()),
+                        settled: None,
                     }
                 };
-                part.apply_persistent(rewrite, cb);
+                for tx in part.persistent.settled(vec![rewrite]) {
+                    part.apply_persistent(tx, cb);
+                }
                 if part.session_data.draft.is_some() {
                     part.apply_session(
                         modeling_module::session_data::SessionChange::ReplaceParameter {

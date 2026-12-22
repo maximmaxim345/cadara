@@ -249,6 +249,7 @@ fn a_parameter_crossing_zero_keeps_the_mode() {
         step_id: Uuid::from_u128(2),
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new("h", Units::default())),
+        settled: None,
     });
     pd.apply(ModelingTransaction::SetParameter(Parameter::new("h", "-2")));
     let built = pd.build();

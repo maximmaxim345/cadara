@@ -452,6 +452,7 @@ fn a_from_edge_expression_follows_its_edge() {
             step_id: Uuid::from_u128(HOLE),
             input: Input::Number(number),
             expression: bound(name),
+            settled: None,
         });
     }
     pd.apply(ModelingTransaction::Edit {
@@ -727,6 +728,7 @@ fn drilling_an_old_hole_keeps_its_cut_and_walls() {
                 step_id: Uuid::from_u128(HOLE),
                 input: Input::Number(Number::Depth),
                 expression: Some(Expression::new(depth, Units::default())),
+                settled: None,
             });
         }
         let walls = |built: &BuiltModel| {

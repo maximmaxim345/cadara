@@ -94,7 +94,8 @@ blake3 = "1.8"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"
-libm = "0.2"
+# Pinned: replay of old sketch changes computes with it (`docs/specs/saved-format.md` section 11).
+libm = "=0.2.16"
 trash = "5.2"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSEvent"] }

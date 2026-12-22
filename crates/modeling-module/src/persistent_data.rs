@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod expressions;
+mod settled;
 mod transaction;
 
 pub use crate::built_model::{
@@ -19,6 +20,7 @@ pub use crate::built_model::{
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
+pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -61,8 +63,9 @@ impl Step {
         Some(&edges.get(error.named_edge()?)?.name)
     }
 
-    /// Applies an edit or expression transaction, ignoring every other transaction.
-    pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) {
+    /// Applies an edit or expression transaction, ignoring every other transaction. What the
+    /// sketch solve of an expression settled on, when it solved or took the stored one.
+    pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) -> Option<Settled> {
         match edit {
             ModelingTransaction::Edit { change, .. } => {
                 let renamed = match change {
@@ -119,7 +122,10 @@ impl Step {
                 }
             }
             ModelingTransaction::SetExpression {
-                input, expression, ..
+                input,
+                expression,
+                settled,
+                ..
             } => {
                 self.expressions.retain(|(i, _)| *i != input);
                 // Parameter changes never switch the mode, so a depth reading them keeps today's.
@@ -135,11 +141,12 @@ impl Step {
                 }
                 if let Some(expression) = expression {
                     self.expressions.push((input, expression));
-                    self.settle_plain_expressions();
+                    return self.settle_plain_expressions_to(settled.as_ref());
                 }
             }
             _ => {}
         }
+        None
     }
 }
 
@@ -218,6 +225,94 @@ impl PersistentData {
     pub const fn units(&self) -> Units {
         self.units
     }
+
+    /// `transactions` as they go into the log on top of this data, in order: each that solves a
+    /// sketch stores what the solve settled on, so replay applies that instead of solving
+    /// (`docs/specs/saved-format.md` section 13).
+    #[must_use]
+    pub fn settled(&self, transactions: Vec<ModelingTransaction>) -> Vec<ModelingTransaction> {
+        if !transactions.iter().any(ModelingTransaction::may_solve) {
+            return transactions;
+        }
+        let mut data = self.clone();
+        transactions.into_iter().map(|tx| data.record(tx)).collect()
+    }
+
+    /// Applies `tx`, giving it back with what its sketch solves settled on.
+    fn record(&mut self, tx: ModelingTransaction) -> ModelingTransaction {
+        match tx {
+            ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+                settled: None,
+            } => {
+                let settled = self
+                    .steps
+                    .iter_mut()
+                    .find(|s| s.id == step_id)
+                    .and_then(|step| {
+                        step.apply_edit(ModelingTransaction::SetExpression {
+                            step_id,
+                            input,
+                            expression: expression.clone(),
+                            settled: None,
+                        })
+                    });
+                ModelingTransaction::SetExpression {
+                    step_id,
+                    input,
+                    expression,
+                    settled,
+                }
+            }
+            ModelingTransaction::DeleteParameter {
+                name,
+                value,
+                settled: None,
+            } => {
+                let settled = self.delete_parameter(&name, value.as_deref(), None);
+                ModelingTransaction::DeleteParameter {
+                    name,
+                    value,
+                    settled,
+                }
+            }
+            tx => {
+                self.apply(tx.clone());
+                tx
+            }
+        }
+    }
+
+    /// Removes parameter `name`, putting `value` where it was used, and moves each sketch to
+    /// what `stored` lists for it instead of solving it when given. What the solved sketches
+    /// settled on, when any solved.
+    fn delete_parameter(
+        &mut self,
+        name: &str,
+        value: Option<&str>,
+        stored: Option<&[SettledStep]>,
+    ) -> Option<Vec<SettledStep>> {
+        self.parameters.delete(name);
+        let value = value?;
+        for expression in self.expressions_mut() {
+            expression.text = crate::expression::replace_name(&expression.text, name, value);
+        }
+        let mut settled = Vec::new();
+        for step in &mut self.steps {
+            let stored = stored.map(|stored| {
+                stored
+                    .iter()
+                    .find(|s| s.step == step.id)
+                    .map_or_else(Settled::default, SettledStep::settled)
+            });
+            if let Some(moved) = step.settle_plain_expressions_to(stored.as_ref()) {
+                settled.push(SettledStep::new(step.id, moved));
+            }
+        }
+        (!settled.is_empty()).then_some(settled)
+    }
 }
 
 impl DataSection for PersistentData {
@@ -287,17 +382,12 @@ impl DataSection for PersistentData {
                     }
                 }
             }
-            ModelingTransaction::DeleteParameter { name, value } => {
-                self.parameters.delete(&name);
-                if let Some(value) = value {
-                    for expression in self.expressions_mut() {
-                        expression.text =
-                            crate::expression::replace_name(&expression.text, &name, &value);
-                    }
-                    for step in &mut self.steps {
-                        step.settle_plain_expressions();
-                    }
-                }
+            ModelingTransaction::DeleteParameter {
+                name,
+                value,
+                settled,
+            } => {
+                self.delete_parameter(&name, value.as_deref(), settled.as_deref());
             }
             ModelingTransaction::SetUnits(units) => self.units = units,
             edit => {

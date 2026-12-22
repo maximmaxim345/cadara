@@ -645,6 +645,7 @@ fn angles_reading_one_parameter_are_checked_together_after_it_changes() {
             step_id: Uuid::from_u128(REVOLVE),
             input: Input::Number(number),
             expression: Some(Expression::new(text, Units::default())),
+            settled: None,
         });
     }
     let whole = built_ring(350f64.to_radians(), RevolveExtent::OneSide).volume();

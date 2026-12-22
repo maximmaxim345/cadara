@@ -1,3 +1,6 @@
+// Builds run this, replay never does, so it may use the platform's math library.
+#![allow(clippy::disallowed_methods)]
+
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};

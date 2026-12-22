@@ -1,5 +1,6 @@
 //! Constraint vocabulary and residual evaluation.
 
+use crate::math;
 use crate::system::{PointHandle, ScalarHandle, System};
 
 /// One geometric constraint between variables of a [`System`].
@@ -108,15 +109,15 @@ fn d(u: Vec2, v: Vec2) -> Vec2 {
 }
 
 fn cross(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.1, -(a.1 * b.0))
+    math::mul_add(a.0, b.1, -(a.1 * b.0))
 }
 
 fn dot(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.0, a.1 * b.1)
+    math::mul_add(a.0, b.0, a.1 * b.1)
 }
 
 fn len(a: Vec2) -> f64 {
-    a.0.hypot(a.1)
+    math::hypot(a.0, a.1)
 }
 
 /// Wraps an angle into `(-pi, pi]`.
@@ -215,7 +216,7 @@ impl Constraint {
             Self::Angle { a, b, radians } => {
                 let da = d(sys.point(a.0), sys.point(a.1));
                 let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(wrap(f64::atan2(cross(da, db), dot(da, db)) - radians));
+                out.push(wrap(math::atan2(cross(da, db), dot(da, db)) - radians));
             }
             Self::EqualLength { a, b } => {
                 let da = d(sys.point(a.0), sys.point(a.1));

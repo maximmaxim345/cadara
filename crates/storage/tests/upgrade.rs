@@ -179,7 +179,7 @@ impl Writer {
 
 /// The names of the steps of the part in the log `bytes`, read by today's build or a newer one.
 fn steps(bytes: &[u8], data: DataId) -> Vec<String> {
-    let reg = registry(modeling_version(bytes) > 1);
+    let reg = registry(modeling_version(bytes) > today());
     let project = Project::from_bytes(bytes, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
     let mut names: Vec<String> = view
@@ -192,6 +192,14 @@ fn steps(bytes: &[u8], data: DataId) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// The version of the modeling module of today's build.
+fn today() -> u64 {
+    registry(false)
+        .version(ModuleId::from_module::<ModelingModule>())
+        .unwrap()
+        .into()
 }
 
 /// The version of the modeling module the log `bytes` was saved at.
@@ -280,7 +288,7 @@ fn the_first_write_after_an_upgrade_keeps_the_old_log_once() {
     assert_eq!(std::fs::read(&backup).unwrap(), folder.saved);
     assert_eq!(writer.autosave.take_backup(), Some(backup.clone()));
     assert_eq!(writer.autosave.take_backup(), None);
-    assert_eq!(modeling_version(&folder.stored()), 2);
+    assert_eq!(modeling_version(&folder.stored()), today() + 1);
 
     writer.add_sketch("Second");
     writer.flush().unwrap();
@@ -429,7 +437,7 @@ fn an_upgrading_writer_after_an_old_one_keeps_the_old_writers_log_and_both_edits
     assert_eq!(std::fs::read(&backup).unwrap(), written_by_older);
     assert_eq!(newer.autosave.take_backup(), Some(backup));
     assert_eq!(steps(&folder.stored(), folder.data), ["Newer", "Older"]);
-    assert_eq!(modeling_version(&folder.stored()), 2);
+    assert_eq!(modeling_version(&folder.stored()), today() + 1);
 }
 
 #[test]

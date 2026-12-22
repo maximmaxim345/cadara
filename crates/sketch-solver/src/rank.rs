@@ -1,5 +1,6 @@
 //! Numerical rank and null space of sparse matrices.
 
+use crate::math;
 use crate::sparse::Symbolic;
 
 /// A sparse row as `(column, value)` by ascending column.
@@ -265,7 +266,7 @@ fn orthonormal(vectors: &[Vec<f64>]) -> Vec<Vec<f64>> {
 
 /// The pivot row and `row` after the rotation that zeroes the lead of `row`, the row without its lead.
 fn rotate(pivot: &[(usize, f64)], row: &[(usize, f64)], lead: f64) -> (Row, Row) {
-    let radius = pivot[0].1.hypot(lead);
+    let radius = math::hypot(pivot[0].1, lead);
     let (cos, sin) = (pivot[0].1 / radius, lead / radius);
     let mut top = Vec::with_capacity(pivot.len() + row.len());
     let mut bottom = Vec::with_capacity(pivot.len() + row.len());

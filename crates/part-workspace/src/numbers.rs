@@ -205,6 +205,7 @@ impl PartWorkspace {
                     step_id,
                     input,
                     expression,
+                    settled: None,
                 },
             );
         });
@@ -239,6 +240,7 @@ impl PartWorkspace {
                         step_id: step.id,
                         input: *input,
                         expression: Some(explicit(expression, Some(input.unit(&step.operation)))?),
+                        settled: None,
                     })
                 })
                 .collect()
@@ -257,9 +259,7 @@ impl PartWorkspace {
             })
             .collect();
         Self::commit(cx, |data, cb| {
-            for tx in persistent {
-                data.apply_persistent(tx, cb);
-            }
+            crate::draft::record_persistent(data, cb, persistent);
             for tx in draft {
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             }

@@ -2919,12 +2919,7 @@
                 "name": "e121fb12aba856542088b2ff6557cb7fbb2c524efab734af0d5e28bdb9eb25d1",
                 "operation": {
                   "Sketch": {
-                    "automatic": [
-                      [
-                        "92e278b7-cedf-752c-0c92-981af9b600c6",
-                        "966a2719-5b53-9d47-effb-833ed9d08bbd"
-                      ]
-                    ],
+                    "automatic": [],
                     "constraints": [
                       [
                         "9d4cf56b-8f1b-742d-8ce5-a73a2357e985",
@@ -2932,7 +2927,7 @@
                           "Angle": {
                             "a": "b0f5bf5f-6527-6d98-d9a8-9056f5034543",
                             "b": "dee3eb4b-9682-7309-bb9c-520dc40c95af",
-                            "radians": 3.5,
+                            "radians": 0.06981317007977318,
                             "reversed": false
                           }
                         }
@@ -2941,18 +2936,8 @@
                     "construction": [
                       "e1eab50c-f52c-7c16-cdd9-ed49ea87e16e"
                     ],
-                    "dimension_labels": [
-                      [
-                        "5fcae2d8-0ae2-65ea-8310-5de479919ba1",
-                        {
-                          "across": 3.5,
-                          "along": 4.25
-                        }
-                      ]
-                    ],
-                    "driven": [
-                      "25ca336e-3650-fe80-17fe-79e89f29ff7d"
-                    ],
+                    "dimension_labels": [],
+                    "driven": [],
                     "entities": [
                       [
                         "5ac01588-9ece-b47b-907a-31ff457757d3",
@@ -2999,8 +2984,8 @@
                         {
                           "fixed": true,
                           "pos": {
-                            "x": 7.5,
-                            "y": 5.75
+                            "x": 7.25,
+                            "y": 6.0
                           }
                         }
                       ]
@@ -3470,12 +3455,7 @@
                 "name": "f4208f91725269d194c69530501a1632a41f2d403728290b563c916b5b523e57",
                 "operation": {
                   "Sketch": {
-                    "automatic": [
-                      [
-                        "cc047e2d-1a2b-9072-fee3-2f398f519bd2",
-                        "b7ee2049-0399-8c65-ef74-42d84a0b063d"
-                      ]
-                    ],
+                    "automatic": [],
                     "constraints": [
                       [
                         "45eca194-4422-e9a0-faf9-e70bb1c2c473",
@@ -3483,7 +3463,7 @@
                           "PointLineDistance": {
                             "line": "9627077e-9602-9d6e-fe0e-345dbf8c03d4",
                             "point": "3f9d02e4-15ab-c381-985d-9d51678c5446",
-                            "value": 1.25
+                            "value": 4.0
                           }
                         }
                       ]
@@ -3491,25 +3471,15 @@
                     "construction": [
                       "d5ac84a8-66c6-e4ce-b373-4d376e259a87"
                     ],
-                    "dimension_labels": [
-                      [
-                        "4dfd243c-667b-3f71-53ed-928e8d08354f",
-                        {
-                          "across": 7.75,
-                          "along": 4.5
-                        }
-                      ]
-                    ],
-                    "driven": [
-                      "c2ba09fb-5377-2111-5027-5125ca1dab13"
-                    ],
+                    "dimension_labels": [],
+                    "driven": [],
                     "entities": [
                       [
                         "2f483085-f980-6447-545f-036fb47c954f",
                         {
                           "Circle": {
                             "center": "bacfc668-6496-335a-dc58-601e44c089bc",
-                            "radius": 10.25
+                            "radius": 1.5
                           }
                         }
                       ]
@@ -3600,8 +3570,8 @@
                         {
                           "fixed": false,
                           "pos": {
-                            "x": 2.25,
-                            "y": 7.5
+                            "x": 2.5,
+                            "y": 7.0
                           }
                         }
                       ]

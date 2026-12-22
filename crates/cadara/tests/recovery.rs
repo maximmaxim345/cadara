@@ -443,7 +443,26 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
-    assert_eq!(storage::recovery::encode(&again, &reg).unwrap(), written);
+    // The file was written at module version 1, so only the versions in its header change.
+    let body = |bytes: &[u8]| String::from_utf8(project::format::decode(bytes).unwrap()).unwrap();
+    let (written, again_written) = (
+        body(&written),
+        body(&storage::recovery::encode(&again, &reg).unwrap()),
+    );
+    let drafts = |body: &str| body[body.find(r#","drafts":"#).unwrap()..].to_owned();
+    assert_eq!(drafts(&again_written), drafts(&written));
+    let modules =
+        |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap()["modules"].clone();
+    assert!(modules(&written)
+        .as_object()
+        .unwrap()
+        .values()
+        .all(|v| v == 1));
+    assert!(modules(&again_written)
+        .as_object()
+        .unwrap()
+        .values()
+        .all(|v| v == 2));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

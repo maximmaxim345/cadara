@@ -648,6 +648,7 @@ fn table_whose_placements_all_override() -> (Fixture, DataId, DataId) {
         step_id: extrude,
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new(expression, Units::default())),
+        settled: None,
     };
     f.modeling(leg, reads_depth("depth"));
     let table = f.assembly();
