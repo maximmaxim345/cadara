@@ -3,7 +3,7 @@ use std::{sync::Arc, thread};
 use occara::{
     geom::{Direction, Point},
     pipe_shell::PipeShell,
-    shape::{SameDomainUnion, Shape, ShapeOperation},
+    shape::{SameDomainUnion, Shape, ShapeOperation, Stop},
 };
 
 fn assert_send<T: Send>() {}
@@ -13,6 +13,12 @@ fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
     assert_send::<SameDomainUnion>();
     assert_send::<PipeShell>();
+}
+
+#[test]
+fn a_stop_is_shared_with_the_thread_it_stops() {
+    const fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<Stop>();
 }
 
 #[test]

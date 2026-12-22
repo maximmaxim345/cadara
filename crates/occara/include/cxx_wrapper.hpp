@@ -555,6 +555,18 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
     return out.size() == 7 && s.distance(other, out.data());
 }
 
+inline std::unique_ptr<StopSignal> StopSignal_create() {
+    return std::make_unique<StopSignal>();
+}
+
+inline void StopSignal_stop(const StopSignal& stop) {
+    stop.stop();
+}
+
+inline bool Shape_distance_until(const Shape& s, const Shape& other, const StopSignal& stop, rust::Slice<double> out) {
+    return out.size() == 7 && s.distance(other, out.data(), &stop);
+}
+
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
     return std::make_unique<ShapeList>(s.solids());
 }
