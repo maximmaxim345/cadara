@@ -88,10 +88,18 @@ names the open point.
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
   `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
-- A merge doesn't freeze what it took, and nothing records where both
-  sides changed the same thing (plan, "The project log").
-- A kept draft in the recovery file names its document and data, not a
-  branch (`crates/storage/src/recovery.rs:12`).
+- A merge takes the source as its writer had it, and a change arriving
+  later with an earlier time waits for the next merge
+  (`history-semantics.md` section 4). Where both sides set the same field
+  of a part apart, a review item records it (`history-semantics.md`
+  section 6), and the repairs of the merge table settle deleted targets
+  and documents that would share a path or sit in a deleted folder
+  (`history-semantics.md` section 16). The app shows neither until step
+  26.
+- A kept draft in the recovery file names its document and data, and
+  since format version 2 the branch it was made on, Main for a draft an
+  older build kept (`crates/storage/src/recovery.rs`, `saved-format.md`
+  section 14.13).
 
 ## 1. What a branch is
 

@@ -756,8 +756,9 @@ replay applies that without running the solver.
   entry written before modeling version 2 is like that and is never
   rewritten (a migration that rewrites old entries could come out
   differently on two copies, which then could not merge). The new build
-  leaves it out only where replay does not solve either: another kind of
-  step, a sketch with projections, nothing settled.
+  leaves it out only where replay does not solve either (another kind of
+  step, a sketch with projections, nothing settled) and in a value chosen
+  in a review item, which replay solves.
 - The writer fills it when the change is made, from the state the change
   applies to: a direct change from the committed data, a change batch in
   order, a draft's edits at Accept from the committed step. Draft edits,
@@ -1082,6 +1083,7 @@ entry replays as written:
 - In an entry without `seen`: a `taken`, a `root` or a `name`, and a
   `Resolve`, `EnsureData` or `DuplicateDocument`.
 - A `CreateData` or `EnsureData` naming the forks scope.
+- A `RenameDocument` to an empty name.
 - An `EnsureData` of a known purpose with another module or another kind
   of owner (14.6), and an `EnsureData` whose id differs from the id
   derived from its purpose and owner under the root of the entry's
@@ -1211,7 +1213,14 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). No module of the app has it yet (steps 22 and 25).
+  section 6). The modeling module has it, assemblies do not yet.
+- the objects a transaction edits, sets, adds, removes and releases,
+  whether each exists, the transactions that remove one it set or put back
+  one that was released, what it does to a name, the texts with names it
+  writes, the next name to try for one that is taken, and the transaction
+  once a name or a place in it means something else.
+  The repairs read them (`history-semantics.md` section 16). The modeling
+  module has them, assemblies do not yet.
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it
