@@ -569,16 +569,27 @@ impl Definer {
                 self.dimension(&distance(a, b, DistanceAxis::Aligned), INDEPENDENT);
             }
         }
-        let mut meeting: HashMap<Uuid, Vec<Line>> = HashMap::new();
+        // Each line with the number of the lines it holds an angle to, since an angle to one of them says those to the others.
+        let mut meeting: HashMap<Uuid, Vec<(Line, usize)>> = HashMap::new();
         for line in lines {
             for end in <[Uuid; 2]>::from(line.span) {
                 let others = meeting.entry(end).or_default();
-                for other in others.iter() {
+                let mut held = HashSet::new();
+                for (other, turned) in others.iter() {
+                    if held.contains(turned) {
+                        continue;
+                    }
                     if let Some(corner) = self.corner(*other, line, end) {
-                        self.offer(corner, INDEPENDENT);
+                        if self.offer(corner, INDEPENDENT) {
+                            held.insert(*turned);
+                        }
                     }
                 }
-                others.push(line);
+                let own = others.len();
+                for (_, turned) in others.iter_mut().filter(|(_, t)| held.contains(t)) {
+                    *turned = own;
+                }
+                others.push((line, own));
             }
         }
     }
