@@ -3,20 +3,17 @@
 
 use crate::numbers::{Field, NumberMessage};
 use crate::sketch_patterns::PatternMessage;
-use crate::value_box::{local, placed, Shown};
+use crate::value_box::{placed, shown_handle};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::number::Unit;
 use modeling_module::operation::sketch_pattern::PatternValue;
-use modeling_workspace::viewport::pattern_handles;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use modeling_workspace::viewport::value_handle::{HandleTarget, KNOB_PX};
+use modeling_workspace::viewport::value_handle::HandleTarget;
 use workspace::Read;
-use workspace_kit::view_frame::is_clear;
+use workspace_kit::value_box::{beside_pattern_handles, local};
 
 /// The text field of the pattern box being typed into.
 pub const PATTERN_BOX_FIELD: &str = "pattern-box";
-/// How far a pattern box keeps from the knobs of the pattern's handles.
-const KNOB_CLEAR_PX: f32 = 4.0;
 
 /// A box that shows: its value, the box and its center in the view.
 struct PatternBox<'a> {
@@ -26,7 +23,7 @@ struct PatternBox<'a> {
 }
 
 impl PartWorkspace {
-    /// The boxes beside the handles of the open pattern dialog that show. A box takes the side of its handle clear of the knobs and the boxes before it, and hides while its handle's tip lies outside the view or under a panel or no side is clear.
+    /// The boxes beside the handles of the open pattern dialog that show.
     fn pattern_box_spots<'a>(&'a self, cx: &ViewCx<'_>) -> Vec<PatternBox<'a>> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return Vec::new();
@@ -34,7 +31,7 @@ impl PartWorkspace {
         if Self::pattern_draft(cx).is_none() {
             return Vec::new();
         }
-        let offset = Shown::of(&state)
+        let offset = shown_handle(&state)
             .filter(|shown| matches!(shown.handle.target, HandleTarget::SketchOffset(_)))
             .and_then(|shown| {
                 let value = PatternValue::Distance;
@@ -48,56 +45,14 @@ impl PartWorkspace {
             });
         let view = local(cx.viewport.bounds());
         let panels = Self::box_covers_in_view(cx);
-        let reach = glam::Vec2::splat(KNOB_PX + KNOB_CLEAR_PX);
-        let handles = pattern_handles::drawn(&state);
-        let knobs = handles.iter().filter_map(|handle| {
-            let at = state
-                .view
-                .camera
-                .world_to_screen(handle.at(handle.value).to_array().map(f64::from), view)?;
-            let at = glam::Vec2::new(at.x, at.y);
-            Some((at - reach, at + reach))
-        });
-        let mut covers: Vec<_> = panels.iter().copied().chain(knobs).collect();
         let mut spots: Vec<PatternBox> = offset.into_iter().collect();
-        for handle in &handles {
-            let HandleTarget::Pattern(value) = handle.target else {
-                continue;
-            };
-            let Some((tip, _)) = handle.tip_on_screen(handle.value, &state.view.camera, view)
-            else {
-                continue;
-            };
-            if !view.contains(iced::Point::new(tip.x, tip.y))
-                || !is_clear(tip, glam::Vec2::ZERO, &panels)
-            {
-                continue;
-            }
-            let shown = Shown {
-                handle: *handle,
-                value: handle.value,
-                finger: state
-                    .tools
-                    .value_drag
-                    .as_ref()
-                    .filter(|d| d.handle.target == handle.target && d.touch)
-                    .map(|_| state.view.cursor_position),
-            };
-            let value_box = self.pattern_box(cx, value);
-            let width = value_box.width();
-            let half = workspace_kit::value_box::half(width);
-            let Some(center) = Self::value_box_center_among(cx, &state, &shown, width, &covers)
-                .filter(|center| is_clear(*center, half, &covers))
-            else {
-                continue;
-            };
-            covers.push((center - half, center + half));
-            spots.push(PatternBox {
-                value,
-                value_box,
-                center,
-            });
-        }
+        let width = |value| self.pattern_box(cx, value).width();
+        let beside = beside_pattern_handles(&state, view, &panels, width);
+        spots.extend(beside.into_iter().map(|(value, center)| PatternBox {
+            value,
+            value_box: self.pattern_box(cx, value),
+            center,
+        }));
         spots
     }
 

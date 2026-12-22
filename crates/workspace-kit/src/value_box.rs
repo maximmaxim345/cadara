@@ -1,5 +1,15 @@
 //! Where a value box sits: beside the tip of its handle, inside the view.
 
+use crate::view_frame::{clear_spot, is_clear};
+use modeling_module::operation::sketch_pattern::PatternValue;
+use modeling_workspace::viewport::pattern_handles;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::{HandleTarget, ValueHandle, KNOB_PX};
+
+/// How far above a dragging finger the box sits.
+const ABOVE_FINGER_PX: f32 = 76.0;
+/// How far a pattern box keeps from the knobs of the pattern's handles.
+const KNOB_CLEAR_PX: f32 = 4.0;
 /// Gap between the handle's tip and the box.
 const TIP_GAP_PX: f32 = 16.0;
 /// How far the box sits along the handle past its tip.
@@ -50,4 +60,104 @@ pub fn placed<'a, Message: 'a>(
             bottom: 0.0,
         })
         .into()
+}
+
+/// What the box beside a handle shows: the handle, the value and whether a finger drags.
+pub struct Shown {
+    pub handle: ValueHandle,
+    pub value: f64,
+    pub finger: Option<iced::Point>,
+}
+
+/// The center of a box `width` wide beside the handle of `shown` or above the finger dragging it,
+/// clear of `covers` where it can be. `view` is the view with its corner at the origin.
+#[must_use]
+pub fn beside_handle(
+    state: &ModelingViewportState,
+    view: iced::Rectangle,
+    shown: &Shown,
+    width: f32,
+    covers: &[(glam::Vec2, glam::Vec2)],
+) -> Option<glam::Vec2> {
+    let camera = &state.view.camera;
+    // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
+    let (tip, direction) = shown
+        .handle
+        .tip_on_screen(shown.value, camera, view)
+        .or_else(|| shown.handle.tip_on_screen(0.0, camera, view))?;
+    let (low, high) = center_range(view, state.inbox.top_inset, width);
+    if let Some(finger) = shown.finger {
+        return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
+    }
+    let spots = beside_tip(tip, direction, width, (low, high));
+    Some(clear_spot(spots, half(width), covers, low, high))
+}
+
+/// The values of the open pattern dialog whose boxes show, each with the center of its box.
+///
+/// A box is as wide as `width` says. It takes the side of its handle clear of `panels`, the knobs and
+/// the boxes before it, and hides while its handle's tip lies outside the view or under a panel or
+/// no side is clear.
+#[must_use]
+pub fn beside_pattern_handles(
+    state: &ModelingViewportState,
+    view: iced::Rectangle,
+    panels: &[(glam::Vec2, glam::Vec2)],
+    width: impl Fn(PatternValue) -> f32,
+) -> Vec<(PatternValue, glam::Vec2)> {
+    let reach = glam::Vec2::splat(KNOB_PX + KNOB_CLEAR_PX);
+    let handles = pattern_handles::drawn(state);
+    let knobs = handles.iter().filter_map(|handle| {
+        let at = state
+            .view
+            .camera
+            .world_to_screen(handle.at(handle.value).to_array().map(f64::from), view)?;
+        let at = glam::Vec2::new(at.x, at.y);
+        Some((at - reach, at + reach))
+    });
+    let mut covers: Vec<_> = panels.iter().copied().chain(knobs).collect();
+    let mut spots = Vec::new();
+    for handle in &handles {
+        let HandleTarget::Pattern(value) = handle.target else {
+            continue;
+        };
+        let Some((tip, _)) = handle.tip_on_screen(handle.value, &state.view.camera, view) else {
+            continue;
+        };
+        if !view.contains(iced::Point::new(tip.x, tip.y))
+            || !is_clear(tip, glam::Vec2::ZERO, panels)
+        {
+            continue;
+        }
+        let shown = Shown {
+            handle: *handle,
+            value: handle.value,
+            finger: state
+                .tools
+                .value_drag
+                .as_ref()
+                .filter(|d| d.handle.target == handle.target && d.touch)
+                .map(|_| state.view.cursor_position),
+        };
+        let width = width(value);
+        let half = half(width);
+        let Some(center) = beside_handle(state, view, &shown, width, &covers)
+            .filter(|center| is_clear(*center, half, &covers))
+        else {
+            continue;
+        };
+        covers.push((center - half, center + half));
+        spots.push((value, center));
+    }
+    spots
+}
+
+/// `bounds` moved to the origin, as the view's camera projects onto it.
+#[must_use]
+pub const fn local(bounds: iced::Rectangle) -> iced::Rectangle {
+    iced::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        ..bounds
+    }
 }
