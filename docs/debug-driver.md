@@ -655,6 +655,11 @@ removeradius:<n>` the `Remove` of its n-th set. With several sets their radii
 are labelled `Set 1 radius`, `Set 2 radius` and so on (`msg
 value:set_2_radius=5`), and `dump` lists the Edges of the further sets as
 `Set2`, `Set3` among the fields.
+`msg changeradius:<n>` presses `Change along the edge` of the n-th set (1
+without sets), `msg oneradius:<n>` its `Use one radius` and `msg
+swapends:<n>` its `Swap ends`. The radii of a changing set are labelled
+`Start radius` and `End radius` (`msg value:end_radius=5`), with several sets
+`Set 2 start radius` and so on.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
 name or the armed tool's, the line under it, the tiles in order and the

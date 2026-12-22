@@ -161,7 +161,22 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A chain of tangent edges takes one radius, since the kernel would let it
   run from one to the other depending on the order of the picks. An edge on
   a chain an earlier set rounds takes the radius of that set and warns, with
-  Pick again.
+  Pick again. A radius that changes on purpose (`edge-pick-preview.md`) goes
+  over the whole chain.
+- A fillet whose radius changes has to pass the kernel's checks, not only
+  draw, since the kernel now and then gives one that crosses itself. "Try a
+  radius of 4 mm or less" then holds for both ends. At a corner it can't
+  end at it says "Use Add another radius to round the edges that meet it
+  there too. A radius of 3 mm builds.", once that built.
+- The end with the start radius is found by the way a face beside the edge
+  runs along it, with the corner there as a second witness: by its name when
+  that holds no number given by position, else by its direction from the
+  edge, which tells until the part has turned by about 50 degrees. When the
+  two disagree or only one of them tells, except the name of the corner, the
+  step builds and warns "The start and end radius may hold at the wrong ends
+  after an earlier step changed, check them." with Pick again and Looks
+  right. When nothing tells the ends apart it fails with Pick again on
+  Edges.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and

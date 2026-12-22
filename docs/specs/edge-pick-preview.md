@@ -64,10 +64,37 @@ its Radius adds a second set, like the edge sets of Fusion's Fillet.
   errors call them "Set 2 radius".
 - Chamfer has one distance, so its button is greyed while a Fillet has sets.
 
+## A radius that changes along its edge
+
+`Change along the edge` shows under the Radius of a set once it has edges, a
+variable radius in Fusion and Onshape.
+
+- It turns the Radius into Start radius and adds End radius, first with the
+  same value. Typing goes to the End radius right away.
+- The view shows the knob of the radius that takes typing, at the end of the
+  edge where it holds. Clicking or tabbing into the other radius moves the
+  knob to the other end.
+- Between the ends the radius changes smoothly, slow at both ends and
+  fastest halfway. It covers the whole chain of tangent edges the picked
+  edge lies on, whichever of them is picked.
+- The start stays at its end when an earlier step changes, and warns when
+  that is not sure (`steps.md`).
+- `Swap ends` moves the start to the other end and leaves the two values.
+  `Use one radius` goes back to the Start radius. Each is one undo step.
+- Picking another edge instead starts at one of its ends. Edges that form no
+  single chain, and an edge that runs all the way around, keep one radius,
+  and `Change along the edge` says why. An edge added later that breaks the
+  chain fails the step with the same words.
+- Both radii take parameters and expressions. With several sets they are
+  called "Set 2 start radius" and "Set 2 end radius".
+- Chamfer is greyed while a radius changes.
+- There are no radii at points between the ends.
+
 ## What is stored
 
 A Fillet's further sets are in `Fillet::more_sets`, each with an id, a radius
-and edges (`saved-format.md` section 11). The preview stores nothing new. The draft's `preview` flag (session data, also kept in
+and edges, and the radius at the far end of a changing one in `end`
+(`saved-format.md` section 11). The preview stores nothing new. The draft's `preview` flag (session data, also kept in
 `draft.recovery`) now stays on while the Edges field picks. The edges are
 stored as before, as references to the body before the step.
 

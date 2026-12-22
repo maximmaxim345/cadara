@@ -103,6 +103,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, of modeling: the further sets of a Fillet, each with its own radius.
     Version 2 args and drafts read unchanged.
+  - 4, of modeling: a Fillet radius that changes along its edge. Version 3
+    args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -505,6 +507,16 @@ promise covers more than the bytes:
   `Fillet::more_sets` holds the others, left out while there are none, so a
   fillet with one radius saves the bytes it always did. An edge in two sets
   takes the radius of the first.
+- A changing fillet radius: `end` of the `Fillet` or of a further set, left
+  out while the radius is constant. It holds the radius at the far end of
+  the chain and `start` (`ChainEnd`), the end where the set's own radius
+  holds: an edge of the chain, a face beside it, whether the chain runs
+  from that end along the edge the way the boundary of the face does
+  (inside of the face to the left, seen from outside), and the corner
+  there. `named` says whether the name of that corner differs from the one
+  at the other end in more than a number given by position, which an edit
+  can swap, since only then the name tells the ends apart. Which end the
+  kernel calls first is never stored.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
