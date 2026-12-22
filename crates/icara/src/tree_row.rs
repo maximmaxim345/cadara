@@ -14,6 +14,8 @@ use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, 
 pub const ROW_HEIGHT: f32 = 32.0;
 /// Side of the icon of a row.
 const ICON_SIZE: f32 = 18.0;
+/// Side of the color of a [`RowIcon::Swatch`].
+const SWATCH_SIZE: f32 = 14.0;
 /// Where the icon starts inside the row, which is also where the separator starts.
 const ICON_INSET: f32 = 6.0;
 /// Gap between a row's name and its note.
@@ -85,6 +87,26 @@ pub fn tree_row<'a, Message>(
     }
 }
 
+/// A square of `color` in an outline of `ink`, a crossed out one for none.
+fn swatch<'a, Message: 'a>(color: Option<Color>, ink: Color) -> Element<'a, Message> {
+    let content = color.map_or_else(
+        || crate::icon(crate::Icon::Close, SWATCH_SIZE - 4.0, ink),
+        |_| space().into(),
+    );
+    let square = container(content)
+        .center(SWATCH_SIZE)
+        .style(move |_| container::Style {
+            background: color.map(Background::Color),
+            border: Border {
+                color: ink,
+                width: 1.0,
+                radius: crate::theme::RADIUS_XS.into(),
+            },
+            ..container::Style::default()
+        });
+    container(square).center(ICON_SIZE).into()
+}
+
 fn row_content<'a, Message: Clone + 'a>(
     glyph: RowIcon,
     name: NameCell<'a, Message>,
@@ -98,6 +120,8 @@ fn row_content<'a, Message: Clone + 'a>(
         state.ink()
     };
     let icon: Element<'a, Message> = match glyph {
+        RowIcon::Filled(glyph, fill) => crate::icon::filled_icon(glyph, ICON_SIZE, ink, fill),
+        RowIcon::Swatch(color) => swatch(color, ink),
         RowIcon::Icon(glyph) => crate::icon(glyph, ICON_SIZE, ink),
         RowIcon::Linked(glyph) => {
             let badge = container(crate::icon(crate::Icon::Linked, 10.0, ink)).style(|_| {
@@ -187,6 +211,10 @@ pub enum RowIcon {
     Icon(crate::Icon),
     /// An icon with a link badge, for items that reference another document.
     Linked(crate::Icon),
+    /// An icon whose outline is filled with a color.
+    Filled(crate::Icon, Color),
+    /// A square of a color, a crossed out one for none.
+    Swatch(Option<Color>),
 }
 
 /// The name part of a row.
