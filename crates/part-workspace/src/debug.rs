@@ -747,6 +747,7 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                lines.extend(self.material_dump(cx));
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
@@ -807,6 +808,9 @@ impl PartWorkspace {
             return Some(message);
         }
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = self.debug_material_message(head, arg) {
             return Some(message);
         }
         if let Some(message) =

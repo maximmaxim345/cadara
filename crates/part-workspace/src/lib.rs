@@ -22,6 +22,8 @@ mod history;
 mod in_place;
 mod keys;
 mod manipulator;
+mod material_dialog;
+mod material_view;
 mod numbers;
 mod parameters;
 mod params;
@@ -69,6 +71,10 @@ pub struct PartWorkspace {
     menu: Option<(design_panel::MenuTarget, iced::Point)>,
     /// Entry of the open menu whose submenu shows.
     menu_submenu: Option<usize>,
+    /// The open Material dialog.
+    material: Option<material_dialog::MaterialDialog>,
+    /// The material of each body the Parts panel shows.
+    body_materials: std::cell::RefCell<material_dialog::BodyMaterials>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
     /// Constraint selected via its viewport glyph.
@@ -218,6 +224,8 @@ impl PartWorkspace {
             cache,
             menu: None,
             menu_submenu: None,
+            material: None,
+            body_materials: std::cell::RefCell::default(),
             export: None,
             selected_constraint: None,
             selected_step: None,

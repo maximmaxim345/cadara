@@ -1,5 +1,5 @@
-//! Debug driver messages and the dump of the project's material library, which has no UI yet
-//! (`docs/debug-driver.md`, Materials).
+//! Debug driver messages and the dump of the project's material library, which write it without
+//! the Material dialog (`docs/debug-driver.md`, Materials).
 
 use crate::App;
 use materials::{Material, MaterialChange};
@@ -18,6 +18,14 @@ enum MaterialMessageError {
     Delete(#[from] materials::DeleteError),
     #[error("The tab shows no body {0}.")]
     NoBody(usize),
+}
+
+/// The command after `material:` in the message `name`, `None` for a material's name, which the
+/// Material dialog takes.
+pub fn library_command(name: &str) -> Option<&str> {
+    let command = name.strip_prefix("material:")?;
+    let (verb, _) = command.split_once(':')?;
+    matches!(verb, "add" | "edit" | "delete" | "assign").then_some(command)
 }
 
 impl App {

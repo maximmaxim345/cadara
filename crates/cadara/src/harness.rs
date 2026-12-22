@@ -1162,6 +1162,12 @@ impl WorkspaceHarness {
         &self.project
     }
 
+    /// Lets the project take changes or stops it, as a host raises or lowers a guest.
+    pub fn set_access(&mut self, access: project::Access) {
+        self.project.set_access(access);
+        self.refresh();
+    }
+
     #[must_use]
     pub const fn view(&self) -> &Arc<ProjectView> {
         &self.view
@@ -1970,6 +1976,36 @@ impl ShellHarness {
         count.0
     }
 
+    /// The bounds of everything in the window that holds more than fits its height and scrolls.
+    #[must_use]
+    pub fn scrollers(&self) -> Vec<iced::Rectangle> {
+        struct Find(Vec<iced::Rectangle>);
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                content: iced::Rectangle,
+                _translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                if content.height > bounds.height {
+                    self.0.push(bounds);
+                }
+            }
+        }
+        let mut find = Find(Vec::new());
+        self.operate(&mut find);
+        find.0
+    }
+
     /// Clicks the window point `at`, runs the messages the click sends and what their tasks send
     /// at once, then draws a frame.
     pub fn click_at(&mut self, at: iced::Point) {
@@ -1988,6 +2024,33 @@ impl ShellHarness {
     /// messages it sends and what their tasks send at once, then draws a frame.
     fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button, times: usize) {
         use iced::mouse::Event;
+        let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
+            .chain(
+                std::iter::repeat_n(
+                    [Event::ButtonPressed(button), Event::ButtonReleased(button)],
+                    times,
+                )
+                .flatten(),
+            )
+            .map(iced::Event::Mouse)
+            .collect();
+        self.widget_events(&events, iced::mouse::Cursor::Available(at));
+        self.frame();
+    }
+
+    /// Redraws the widgets of the window until they settle, which gives a bottom sheet the
+    /// height of its dialog.
+    pub fn settle_widgets(&mut self) {
+        for _ in 0..4 {
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            ));
+            self.widget_events(&[frame], iced::mouse::Cursor::Unavailable);
+        }
+    }
+
+    /// Hands the widgets of the window `events` and runs the messages they send.
+    fn widget_events(&mut self, events: &[iced::Event], cursor: iced::mouse::Cursor) {
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
         {
@@ -1997,19 +2060,9 @@ impl ShellHarness {
                 iced_runtime::user_interface::Cache::default(),
                 &mut renderer,
             );
-            let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
-                .chain(
-                    std::iter::repeat_n(
-                        [Event::ButtonPressed(button), Event::ButtonReleased(button)],
-                        times,
-                    )
-                    .flatten(),
-                )
-                .map(iced::Event::Mouse)
-                .collect();
             let _ = ui.update(
-                &events,
-                iced::mouse::Cursor::Available(at),
+                events,
+                cursor,
                 &mut renderer,
                 &mut iced::advanced::clipboard::Null,
                 &mut messages,
@@ -2018,7 +2071,6 @@ impl ShellHarness {
         for message in messages {
             self.run(message);
         }
-        self.frame();
     }
 
     /// Whether the window shows the text `label`.

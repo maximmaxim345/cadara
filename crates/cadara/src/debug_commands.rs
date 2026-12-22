@@ -514,7 +514,7 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
-                } else if let Some(command) = name.strip_prefix("material:") {
+                } else if let Some(command) = crate::debug_materials::library_command(name) {
                     self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);

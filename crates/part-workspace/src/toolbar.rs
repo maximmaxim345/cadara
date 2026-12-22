@@ -6,6 +6,7 @@ use workspace_kit::analysis::AnalysisMessage;
 use crate::design_panel::StepMessage;
 use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
+use crate::material_dialog::MaterialMessage;
 use crate::params::{DatumType, DraftMessage};
 use crate::step_kind::{step_icon, StepKind};
 use crate::suggestions::{Preset, Suggest};
@@ -141,6 +142,19 @@ impl PartWorkspace {
         self.create_toolbar(cx).into()
     }
 
+    /// The Material dialog in the tool search, which nothing in the toolbar opens.
+    fn material_entry(&self, cx: &ViewCx<'_>) -> icara::SearchEntry<Message> {
+        let blocker = self.body_blocker(cx);
+        let open = Message::Material(MaterialMessage::Open(None));
+        icara::SearchEntry::new(
+            "Material",
+            &["color", "appearance", "density", "mass", "weight"],
+            blocker.is_none().then_some(open),
+        )
+        .icon(icara::Icon::Part)
+        .tip(blocker)
+    }
+
     /// The step-creation groups shown in model mode. Tools the document lacks
     /// something for render disabled, with why as their tip.
     fn create_toolbar(&self, cx: &ViewCx<'_>) -> [ToolGroup<Message>; 2] {
@@ -192,14 +206,16 @@ impl PartWorkspace {
                 )
                 .collect(),
         );
-        let inspect = ToolGroup::new(
-            "Inspect",
-            self.analysis
-                .tools(open_tip)
-                .into_iter()
-                .map(|tool| tool.map(Message::Analysis))
-                .collect(),
-        );
+        let mut inspecting: Vec<_> = self
+            .analysis
+            .tools(open_tip)
+            .into_iter()
+            .map(|tool| tool.map(Message::Analysis))
+            .collect();
+        if let Some(measure) = inspecting.last_mut() {
+            measure.search_entries.push(self.material_entry(cx));
+        }
+        let inspect = ToolGroup::new("Inspect", inspecting);
         [create, inspect]
     }
 }

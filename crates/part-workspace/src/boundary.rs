@@ -128,6 +128,7 @@ pub enum Message {
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
     DialogResized(iced::Size),
     Export(export::ExportMessage),
+    Material(crate::material_dialog::MaterialMessage),
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
@@ -218,6 +219,9 @@ impl PartWorkspace {
             Message::Select if Self::session(&cx.read()).active_sketch.is_some() => {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
+            Message::Select if self.material.is_some() => {
+                self.escape_material(&cx.read());
+            }
             Message::Select => {
                 let measured = self.analysis.measuring();
                 if !self.analysis.disarm(cx.viewport) {
@@ -267,6 +271,7 @@ impl PartWorkspace {
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
+            Message::Material(message) => self.update_material(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
@@ -275,12 +280,8 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// The document page's layers of the part on screen.
-    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
-        use iced::widget::{container, stack};
-        use iced::Length::Fill;
-
-        let bar = self.suggestion_bar(cx);
+    /// The open dialog of the part on screen.
+    fn dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<workspace::Dialog<'a, Message>> {
         let section = || {
             self.analysis.section_dialog(
                 |plane| Self::section_plane_label(cx, plane),
@@ -295,10 +296,10 @@ impl PartWorkspace {
                 Message::Analysis,
             )
         };
-        let dialog = self
-            .export_dialog(cx)
+        self.export_dialog(cx)
             .or_else(|| {
-                self.param_dialog(cx).or_else(section).map(|content| {
+                let side = || section().or_else(|| self.material_dialog(cx));
+                self.param_dialog(cx).or_else(side).map(|content| {
                     workspace::Dialog::measured(
                         content,
                         &self.dialog_key(cx),
@@ -315,8 +316,17 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
-            });
-        let overlays: [Option<iced::Element<'a, Message>>; 11] = [
+            })
+    }
+
+    /// The document page's layers of the part on screen.
+    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+        use iced::widget::{container, stack};
+        use iced::Length::Fill;
+
+        let bar = self.suggestion_bar(cx);
+        let dialog = self.dialog(cx);
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -328,6 +338,7 @@ impl PartWorkspace {
                 .or_else(|| self.view_menu(cx)),
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
+            self.delete_material_dialog(cx),
             Self::drag_label(cx),
             self.value_box(cx).or_else(|| self.pattern_boxes(cx)),
             self.draw_size_overlay(cx),
@@ -552,6 +563,13 @@ impl Workspace for PartWorkspace {
         cx.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
+    }
+
+    fn close(&mut self, cx: &mut Cx<'_>) {
+        // The data of a tab can be gone, in another session or with its document.
+        if cx.view.module_of(cx.data).is_some() {
+            self.keep_material(cx);
+        }
     }
 
     fn has_draft(view: &ProjectView, data: DataId) -> bool {

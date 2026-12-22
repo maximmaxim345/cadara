@@ -242,6 +242,8 @@ impl PartWorkspace {
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
         self.sync_value_box(&cx.read());
+        self.sync_material(cx);
+        placement = iced::Task::batch([placement, self.follow_material()]);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.settle_landed(cx);

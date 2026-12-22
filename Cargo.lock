@@ -3301,6 +3301,7 @@ dependencies = [
  "icara",
  "iced",
  "image",
+ "materials",
  "model-cache",
  "modeling-module",
  "modeling-workspace",
