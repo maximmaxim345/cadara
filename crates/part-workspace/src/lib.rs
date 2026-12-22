@@ -34,6 +34,7 @@ mod selection_handle;
 mod sketch;
 mod sketch_dialog;
 mod sketch_fillets;
+mod sketch_losses;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;

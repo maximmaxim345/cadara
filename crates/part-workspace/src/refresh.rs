@@ -3,11 +3,11 @@
 use crate::design_panel::StepMessage;
 use crate::parts_panel::PanelMessage;
 use crate::selection::PickField;
+use crate::sketch_losses::{changed, deleted_curves};
 use crate::sketch_patterns::PatternField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{OwnedShape, Sketch, SketchChange, SketchEntity};
-use modeling_module::operation::sketch_edit;
+use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -93,7 +93,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Names in a notice the user constraints and dimensions `changes` drop while Trim is armed.
+    /// Names in a notice what `changes` remove besides the trimmed curve while Trim is armed.
     fn name_trimmed(&mut self, cx: &Cx<'_>, sketch_id: Uuid, changes: &[SketchChange]) {
         if Self::session(&cx.read()).active_tool != SketchTool::Trim {
             return;
@@ -102,32 +102,9 @@ impl PartWorkspace {
         else {
             return;
         };
-        let dropped = sketch_edit::dropped(&sketch, changes);
-        self.name_removed(cx, sketch_id, &sketch, dropped, "Trim");
-    }
-
-    /// Names in a notice constraints `removed` of `sketch` as gone: "Trim removed Distance 12 mm".
-    pub(crate) fn name_removed(
-        &mut self,
-        cx: &Cx<'_>,
-        sketch_id: Uuid,
-        sketch: &Sketch,
-        removed: Vec<Uuid>,
-        what: &str,
-    ) {
-        let mut names: Vec<String> = removed
-            .into_iter()
-            .map(|id| Self::conflict_name(&cx.read(), sketch_id, sketch, id))
-            .collect();
-        let Some(last) = names.pop() else {
-            return;
-        };
-        let names = if names.is_empty() {
-            last
-        } else {
-            format!("{} and {last}", names.join(", "))
-        };
-        self.notify(format!("{what} removed {names}"));
+        let after = changed(&sketch, changes);
+        let trimmed = deleted_curves(changes);
+        self.name_losses(cx, sketch_id, [&sketch, &after], &trimmed, "Trim");
     }
 
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
