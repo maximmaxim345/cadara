@@ -426,7 +426,10 @@ once placed, like the other geometry first constraints.
 
 Existing dimensions: always visible while in sketch mode. Dragging the
 value moves it and stores where it was dropped, as one undo step, and from
-then on it stays there. A press and release in place opens its value.
+then on it stays there. A press and release in place opens its value. While
+a drawing tool is armed, a value (an offset's too) lets presses and hover
+through (`icara::passive_pill`), so a click on it places the shape's next
+point, and it opens again with Select.
 Delete removes a selected one. Over-defining dimensions follow
 rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails
