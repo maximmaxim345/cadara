@@ -543,6 +543,7 @@ constraints) have their own checks.
 | A body (Parts row) | Move, Pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
+| A 3D path | Pipe or tube, Edit path |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
 | Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
@@ -790,7 +791,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   an input keep its row in place (Extrude's All shows a greyed Depth
   reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
   at Depth). A short sheet of a Midway Datum, which has no number, ends at
-  its Second plane.
+  its Second plane, one of a 3D path at its `+ Add point`.
 - The camera frames the free area beside or above the sheet
   (`feat/camera-free-area` reports the sheet as covering that side), and
   above the floating buttons riding on it, again when a bottom sheet grows
@@ -907,7 +908,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
-    plane, construction plane. Image by canvas, picture, photo, reference
+    plane, construction plane. 3D path by 3d sketch, routing curve, route.
+    Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,

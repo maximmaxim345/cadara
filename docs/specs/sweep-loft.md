@@ -15,7 +15,7 @@ draft preview in green and red.
 ### What the user does and sees
 
 The Sweep dialog starts with Profile, `Sketch` or `Round` (segment buttons,
-`Sketch` for a new sweep). With `Sketch` it then reads, top to bottom, like
+`Sketch` for a new sweep, `Round` in a part without a sketch). With `Sketch` it then reads, top to bottom, like
 Fusion's:
 
 1. Type: `Path` or `Path + guide rail` (segment buttons, `Path` for a new
@@ -75,8 +75,10 @@ Fusion's:
 `Round` sweeps a rod or a tube along the path without a sketch or a plane
 for its section, like Fusion's Pipe. The dialog then reads:
 
-1. Diameter, a tenth of the body's shortest side for a new one, or 10 mm
-   without a body.
+1. Diameter, for a new one a tenth of the shortest side of what the part
+   shows (bodies, sketches and 3D paths), or 10 mm in an empty view. It is
+   no wider than the radius of the tightest bend on the path, so a new pipe
+   builds, and follows the picked path until a size is typed.
 2. `Hollow`, a checkbox. Checked, the rod is a tube and Thickness below it
    sets its wall, inward from the diameter. It starts at 1 mm, or at a
    quarter of the diameter when that is less.
@@ -93,9 +95,10 @@ for its section, like Fusion's Pipe. The dialog then reads:
 - Diameter and Thickness are step numbers with expressions. The view shows a
   drag handle for each at the start of the path.
 - The rod starts at the same end whatever curve was clicked first, so a
-  Fillet on one end stays there when the path is picked again: at the end
-  whose sketch curve has the smaller id, else at the edge of the body whose
-  name sorts first. An edge alone starts at the corner whose faces sort first.
+  Fillet on one end stays there when the path is picked again: at the first
+  point of a 3D path, else at the end whose sketch curve has the smaller id,
+  else at the edge of the body whose name sorts first. An edge alone starts
+  at the corner whose faces sort first.
 - The tool search finds it as `Pipe or tube`, which opens Sweep on `Round`
   (ux-core.md).
 - A bend narrower than the rod says "The sweep intersects itself. Bend the

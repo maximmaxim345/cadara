@@ -112,7 +112,7 @@ No outline, no rounded box, no pill around rows.
 
 - Glyph: outline eye (open) and eye with a diagonal slash (hidden), drawn as in
   `modeling.png`, 20 px, `INK`. No circle, no target.
-- Shown on rows whose output is reference geometry: sketches, datum planes,
+- Shown on rows whose output is reference geometry: sketches, 3D paths, datum planes,
   later axes and points. Body-producing features (extrude, fillet, ...) have no
   eye, because body visibility lives in the Parts panel (as in the mockup).
 - Visible state: eye shown always (mockup), not only on hover.
@@ -122,7 +122,7 @@ No outline, no rounded box, no pill around rows.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections, Coil
   profile), like in
-  Fusion. Its eye shows it again and that choice sticks, also when another
+  Fusion, and a 3D path once a Sweep follows it. Its eye shows it again and that choice sticks, also when another
   step uses it later. Hiding it again returns it to that default.
 - A step dialog shows the sketches it reads while it is open without
   opening their eye, and rolling back above the using step shows the

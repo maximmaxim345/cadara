@@ -33,6 +33,8 @@ the saved view in `saved-format.md` section 6.
 - When the user zoomed since the last automatic framing, it only pans the
   scene into the free area at that zoom, unless the scene reaches behind
   the camera or past its far plane.
+- A 3D path counts as what the view draws. A typed number of its points or
+  bends frames it like a preview that reaches under a panel.
 - A press or wheel scroll drops the framing, a camera turn postpones it
   until the turn ends, and preview rebuilds never frame.
 - Closing the dialog of the first body frames the scene automatically.

@@ -13,7 +13,8 @@ with Pick again (design-panel.md).
 
 1. The Sweep dialog shows `Chain selection` as a checkbox right under the
    Path field, checked for a new sweep.
-2. The field picks curves of shown sketches and edges of the body. Under
+2. The field picks curves of shown sketches, edges of the body and shown 3D
+   paths (`path-3d.md`), each a whole path in one click. Under
    the cursor the nearer of the two on screen wins, and a curve drawn over
    an edge wins over it. A long press lists both. A box takes both.
 3. Checked: a click on a sketch curve picks its whole tangent chain, the
@@ -35,10 +36,10 @@ with Pick again (design-panel.md).
    rim a groove cuts away still hovers and picks (edge-pick-preview.md). The
    picked edges stay drawn as long as the dialog is open.
 8. A sketch curve or an edge selected before pressing Sweep becomes the
-   path, with its chain.
+   path, with its chain. So does a 3D path.
 
-The field says what it holds: "8 edges", "2 curves" or "2 curves and 1
-edge".
+The field says what it holds: "8 edges", "2 curves", "2 curves and 1
+edge" or "1 path".
 
 A profile can sit anywhere along a closed rim, on the wall or across the
 edge: a circle on the rim cuts a groove or adds a bead all around.
@@ -62,7 +63,8 @@ It refuses:
   path turns at a corner. Round the corner with an arc, or pick curves that
   join without one." Where an edge ends at the corner: "The path turns at
   a corner. Round the corner with a Fillet first, or pick edges that join
-  without one."
+  without one." At a point of a 3D path without a bend: "The 3D path turns at
+  a corner. Give each of its bends a radius above 0."
 - edges that meet more loosely than the kernel sweeps across, as in a STEP
   file with coordinates rounded to 0.001 mm: "The path edges meet too
   loosely to sweep along, as in some imported files. Pick a single edge, or

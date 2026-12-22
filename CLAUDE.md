@@ -400,6 +400,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `materials.md`: materials and mass of bodies, a draft not built yet
 - `named-views.md`: named views and the render setup of a document, a draft not built yet
 - `naming.md`: stable names for faces and edges and how picks are repaired
+- `path-3d.md`: the 3D path step, a line through typed points with round bends for a Sweep to follow
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
 - `projects.md`: the Projects page, project and folder management and document tabs
@@ -415,7 +416,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-polygons.md`: regular polygons that stay editable
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
-- `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
+- `sweep-loft.md`: sweep twist, taper, orientation, guide rail and round profile, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
 - `web.md`: what is particular to the app in a browser
