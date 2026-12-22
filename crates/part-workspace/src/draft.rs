@@ -99,13 +99,24 @@ impl PartWorkspace {
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
         let edits = Self::tool(&cx.read()).edits(&operation);
+        self.write_draft_edits(cx, batch, edits);
+    }
+
+    /// Writes `edits` of the draft like [`Self::edit_draft_in`].
+    pub(crate) fn write_draft_edits(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<DraftBatch>,
+        edits: Vec<ModelingTransaction>,
+    ) {
         if edits.is_empty() {
             return;
         }
-        let resume_preview = Self::end_preview_hold(cx)
-            && !self
-                .active_field
-                .is_some_and(|f| f.hides_preview(&operation));
+        let picks_model = Self::draft(&cx.read()).is_some_and(|draft| {
+            self.active_field
+                .is_some_and(|f| f.hides_preview(&draft.item.operation))
+        });
+        let resume_preview = Self::end_preview_hold(cx) && !picks_model;
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
     }
