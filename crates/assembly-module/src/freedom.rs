@@ -3,6 +3,7 @@
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::JointKind;
 use nalgebra::Isometry3;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +61,7 @@ impl BuiltAssembly {
     }
 
     /// The part that places all parts Rigid joints fix to `instance`, `None` when one is grounded.
+    /// A copy is fixed to the part its pattern follows when the part it copies is too.
     fn body(&self, mut instance: Uuid) -> Option<Uuid> {
         while !self.grounded(instance) {
             match self.placed_by(instance) {
@@ -70,7 +72,30 @@ impl BuiltAssembly {
                 _ => return Some(instance),
             }
         }
-        None
+        let copy = self.copies.iter().find(|c| c.id == instance)?;
+        let body = self.body(copy.on?)?;
+        (self.body(copy.from) == Some(body)).then_some(body)
+    }
+
+    /// The roots of the groups that move with that of `instance`, also through copies fixed to it.
+    fn roots(&self, instance: Uuid) -> Vec<Uuid> {
+        let mut roots = vec![self.group_of(instance)];
+        let parents: HashSet<&Uuid> = self.joined.values().collect();
+        let jointed = self.copies.iter();
+        let jointed =
+            jointed.filter(|c| parents.contains(&c.id) || self.joined.contains_key(&c.id));
+        let links = jointed.filter_map(|copy| {
+            let body = self.body(copy.id)?;
+            Some([self.group_of(copy.id), self.group_of(body)])
+        });
+        let links: Vec<[Uuid; 2]> = links.collect();
+        while let Some(more) = links.iter().find_map(|[a, b]| {
+            let more = if roots.contains(a) { b } else { a };
+            (roots.contains(a) != roots.contains(b)).then_some(*more)
+        }) {
+            roots.push(more);
+        }
+        roots
     }
 
     #[must_use]
@@ -78,27 +103,30 @@ impl BuiltAssembly {
         if !self.model.occurrences.iter().any(|o| o.id == instance) {
             return Freedom::Held;
         }
+        if self.copies.iter().any(|c| c.id == instance) {
+            return Freedom::Held;
+        }
         let Some(body) = self.body(instance) else {
             return Freedom::Held;
         };
-        let root = self.group_of(instance);
-        let in_loop = self
-            .joint_moves
-            .iter()
-            .zip(&self.applied)
-            .filter(|((_, moved), _)| moved.is_none())
-            .map(|(_, joint)| joint.parts)
-            .any(|[first, second]| {
-                self.group_of(first) == root && self.body(first) != self.body(second)
-            });
+        let roots = self.roots(body);
+        let root = roots[0];
+        let closing = self.joint_moves.iter().zip(&self.applied);
+        let closing = closing
+            .filter(|((_, moved), joint)| {
+                moved.is_none() && roots.contains(&self.group_of(joint.parts[0]))
+            })
+            .map(|(_, joint)| joint.parts.map(|part| self.body(part)));
+        let loops: Vec<_> = closing.filter(|[a, b]| a != b).collect();
+        let fixed = self.grounded(root) || loops.iter().flatten().any(Option::is_none);
         match self.placed_by(body) {
-            Some((joint, applied)) if !in_loop => Freedom::Joint {
+            Some((joint, applied)) if loops.is_empty() => Freedom::Joint {
                 joint,
                 axis: applied.axis,
                 turns: applied.kind.turns(),
                 slides: applied.kind.slides(),
             },
-            _ if self.grounded(root) => Freedom::Held,
+            _ if fixed => Freedom::Held,
             _ => Freedom::Free { root },
         }
     }

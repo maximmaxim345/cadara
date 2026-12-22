@@ -48,10 +48,11 @@ impl AssemblyWorkspace {
     }
 
     /// Deletes the inline part `part` with its instances and the joints on them, as one undo step.
-    pub(crate) fn delete_part(cx: &mut Cx<'_>, part: project::DataId) {
+    pub(crate) fn delete_part(&self, cx: &mut Cx<'_>, part: project::DataId) {
         let view = Arc::clone(cx.view);
+        let built = self.built(&cx.read());
         let mut cb = ChangeBuilder::from(view.as_ref());
-        match assembly_module::delete_inline_part(&view, &mut cb, cx.data, part) {
+        match assembly_module::delete_inline_part(&view, &mut cb, cx.data, part, built.as_deref()) {
             Ok(()) => {
                 Self::remember_names(cx);
                 cx.shared.preview_guards.forget(cx.path, part);

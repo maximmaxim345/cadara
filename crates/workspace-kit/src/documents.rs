@@ -2,6 +2,7 @@
 //! read a parameter, which the shell and both workspaces show.
 
 use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::build::BuiltAssembly;
 use assembly_module::AssemblyModule;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::Occurrence;
@@ -78,40 +79,55 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints and patterns that go with it.
-pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
+/// "Pattern 1 follows it and will place no copies.", `None` without patterns.
+#[must_use]
+pub fn emptied_sentence(patterns: &[String]) -> Option<String> {
+    (!patterns.is_empty()).then(|| {
+        let verb = if patterns.len() == 1 {
+            "follows"
+        } else {
+            "follow"
+        };
+        format!("{} {verb} it and will place no copies.", and_list(patterns))
+    })
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances, joints and
+/// patterns that go with it. `built` is the assembly as built, if it is.
+pub fn delete_part_question(
+    view: &ProjectView,
+    assembly: DataId,
+    part: DataId,
+    built: Option<&BuiltAssembly>,
+) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
     let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
         return format!("Delete {name}?");
     };
-    let instances = host.persistent.instances();
-    let placed: Vec<Uuid> = instances
-        .iter()
-        .filter(|i| i.source == part)
-        .map(|i| i.id)
-        .collect();
+    let assembly = &host.persistent;
+    let instances = assembly.instances();
+    let placed = assembly.placements_of(part);
+    let removal = assembly.removal(&placed, built);
+    let joints = removal.joints.iter().chain(&removal.on_copies);
+    let patterns = |ids: &[Uuid]| {
+        let patterns = ids.iter().filter_map(|id| assembly.pattern(*id));
+        patterns.map(|p| p.name.clone()).collect::<Vec<_>>()
+    };
     let going: Vec<String> = placed
         .iter()
         .map(|id| instance_name(view, instances, *id))
-        .chain(
-            host.persistent
-                .joints()
-                .iter()
-                .filter(|j| placed.iter().any(|id| j.uses(*id)))
-                .map(|j| j.name.clone()),
-        )
-        .chain(
-            host.persistent
-                .patterns_going_with(&placed)
-                .into_iter()
-                .filter_map(|id| Some(host.persistent.pattern(id)?.name.clone())),
-        )
+        .chain(joints.filter_map(|id| Some(assembly.joint(*id)?.name.clone())))
+        .chain(patterns(&removal.patterns))
         .collect();
     let question = if going.is_empty() {
         format!("Delete {name}?")
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    };
+    let question = match emptied_sentence(&patterns(&removal.emptied)) {
+        Some(emptied) => format!("{question} {emptied}"),
+        None => question,
     };
     with_draft_note(view, &[part], question)
 }

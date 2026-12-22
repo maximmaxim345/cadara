@@ -569,7 +569,7 @@ impl App {
             return;
         };
         let result = self.edit_project(path, None, |view, cb| {
-            assembly_module::delete_inline_part(view, cb, host, part)
+            assembly_module::delete_inline_part(view, cb, host, part, None)
         });
         match result {
             Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
@@ -680,7 +680,7 @@ impl App {
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
-                workspace_kit::documents::delete_part_question(view, host, *part)
+                workspace_kit::documents::delete_part_question(view, host, *part, None)
             }
             Item::Folder(folder) => {
                 let inside: Vec<project::DocumentId> = view

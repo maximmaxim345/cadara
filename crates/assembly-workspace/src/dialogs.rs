@@ -826,7 +826,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.joint_errors {
-                lines.push(icara::StatusLine::error(error.to_string()));
+                lines.push(icara::StatusLine::error(Self::joint_text(cx, error)));
             }
             for error in status.pattern_errors {
                 lines.push(self.pattern_status(cx, *error));

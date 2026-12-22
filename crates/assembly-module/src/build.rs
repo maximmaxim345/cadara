@@ -70,6 +70,12 @@ pub enum JointError {
     BothGrounded,
     #[error("This joint conflicts with {0}. Edit or delete one of them.")]
     Conflict(String),
+    /// The joint is on a copy or was reached after `pattern` read `part`.
+    #[error("This joint would move a part {pattern} follows. Edit one of them.")]
+    Followed { part: Uuid, pattern: String },
+    /// The joint is between the copy `copy` and the grounded part `other`.
+    #[error("A copy holds still and the other part is grounded, so the joint can't move either.")]
+    CopyHeld { copy: Uuid, other: Uuid },
 }
 
 #[derive(Debug, Clone)]
@@ -215,10 +221,21 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
+        // Joints on copies wait for the pattern placing them.
+        let on_instances = |joint: &Joint| {
+            let snaps = [&joint.first, &joint.second].into_iter().flatten();
+            let mut on = snaps.map(|snap| snap.instance);
+            on.all(|id| instances.iter().any(|i| i.id == id))
+        };
+        let mut waiting = Vec::new();
         for joint in &joints {
             let (resolved, error) = joint.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (joint.id, e)));
-            state.join(&resolved);
+            if patterns.is_empty() || on_instances(joint) {
+                state.join(&resolved);
+            } else {
+                waiting.push(resolved);
+            }
         }
         for pattern in &patterns {
             let (resolved, error) = pattern.resolved(self.parameters());
@@ -226,6 +243,16 @@ impl Assembly {
             if let Err(error) = state.fill(&resolved, &instances, &joints) {
                 state.pattern_errors.push((pattern.id, error));
             }
+            waiting.retain(|joint| {
+                let placed = state.places_both(joint);
+                if placed {
+                    state.join(joint);
+                }
+                !placed
+            });
+        }
+        for joint in &waiting {
+            state.join(joint);
         }
         state.find_holes(&joints);
         state.into_built(session.map(|s| s.hidden))
@@ -342,6 +369,8 @@ struct BuildState {
     copies: Vec<PlacedCopy>,
     pattern_errors: Vec<(Uuid, PatternError)>,
     pattern_warnings: Vec<Uuid>,
+    /// Parts a filled pattern read, each with the name of the pattern. Nothing moves them later.
+    followed: Vec<(Uuid, String)>,
     /// What each filled pattern places, the parts it copies and its copies.
     filled: HashMap<Uuid, Vec<Original>>,
     /// The highest number a placement of each copied instance has.
@@ -397,10 +426,46 @@ impl BuildState {
         instance
     }
 
-    fn group_grounded(&self, group: Uuid) -> bool {
-        self.occurrences
-            .iter()
-            .any(|o| o.grounded && self.group_of(o.id) == group)
+    /// Whether `group` holds a part nothing moves.
+    fn group_held(&self, group: Uuid) -> bool {
+        let grounded = self.occurrences.iter().filter(|o| o.grounded);
+        let mut held = grounded
+            .map(|o| o.id)
+            .chain(self.followed.iter().map(|f| f.0));
+        held.any(|part| self.group_of(part) == group)
+    }
+
+    /// Whether both parts of `joint` are placed.
+    fn places_both(&self, joint: &Joint) -> bool {
+        let mut snaps = [&joint.first, &joint.second].into_iter().flatten();
+        snaps.all(|snap| self.occurrence(snap.instance).is_some())
+    }
+
+    /// The error of a joint that could hold only by moving a part of `groups` a pattern follows.
+    fn moves_followed(&self, groups: [Uuid; 2]) -> Option<JointError> {
+        let mut followed = self.followed.iter();
+        let (part, pattern) = followed.find(|(part, _)| {
+            groups.contains(&self.group_of(*part)) && !self.part_grounded(*part)
+        })?;
+        Some(JointError::Followed {
+            part: *part,
+            pattern: pattern.clone(),
+        })
+    }
+
+    /// The error of a joint that doesn't hold between two `parts` nothing moves, of `groups`.
+    fn held_error(&self, parts: [Uuid; 2], groups: [Uuid; 2]) -> JointError {
+        if let Some(error) = self.moves_followed(groups) {
+            return error;
+        }
+        let [first, second] = parts;
+        let copied = parts.map(|part| self.copies.iter().any(|c| c.id == part));
+        let (copy, other) = match copied {
+            [true, false] => (first, second),
+            [false, true] => (second, first),
+            _ => return JointError::BothGrounded,
+        };
+        JointError::CopyHeld { copy, other }
     }
 
     fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
@@ -471,10 +536,7 @@ impl BuildState {
             self.group_of(first.instance),
             self.group_of(second.instance),
         );
-        let grounded = [
-            self.group_grounded(moving_group),
-            self.group_grounded(fixed_group),
-        ];
+        let grounded = [self.group_held(moving_group), self.group_held(fixed_group)];
         let mut moved = None;
         if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
             let mut delta = second_frame * rest * facing * first_frame.inverse();
@@ -491,12 +553,17 @@ impl BuildState {
                 }
             }
         } else if !constraint.holds(&self.poses()) {
-            if parts.iter().all(|p| self.part_grounded(*p)) {
-                self.joint_errors.push((joint.id, JointError::BothGrounded));
+            let groups = [moving_group, fixed_group];
+            if parts.iter().all(|p| self.part_held(*p)) {
+                self.joint_errors
+                    .push((joint.id, self.held_error(parts, groups)));
                 return;
             }
-            let groups = [moving_group, fixed_group];
             if !self.solve_joints(&constraint, groups) {
+                if let Some(error) = self.moves_followed(groups) {
+                    self.joint_errors.push((joint.id, error));
+                    return;
+                }
                 let (holding, _) = self
                     .joints
                     .iter()
@@ -517,10 +584,20 @@ impl BuildState {
             }
         }
         if moving_group != fixed_group {
-            self.joined.insert(moving_group, fixed_group);
+            self.link(moving_group, fixed_group, moved.is_none());
         }
         self.joint_moves.push((joint.id, moved));
         self.joints.push((joint.name.clone(), constraint));
+    }
+
+    /// Makes one group of two, `fixed` its root. Of two groups that both stood still a copy is not
+    /// the root, since a drag moves the root.
+    fn link(&mut self, moved: Uuid, fixed: Uuid, both_still: bool) {
+        if both_still && self.copies.iter().any(|c| c.id == fixed) {
+            self.joined.insert(fixed, moved);
+        } else {
+            self.joined.insert(moved, fixed);
+        }
     }
 
     /// Places the copies of `pattern`, each held where the pattern puts it.
@@ -579,6 +656,12 @@ impl BuildState {
                 _ => PatternError::TooMany,
             });
         }
+        let on = pattern.kind.reads(joints, &ids);
+        for id in ids.iter().copied().chain(on) {
+            if !self.followed.iter().any(|(known, _)| *known == id) {
+                self.followed.push((id, pattern.name.clone()));
+            }
+        }
         let mut filled = originals;
         let mut known: HashSet<Uuid> = instances.iter().map(|i| i.id).collect();
         for (key, motion) in places {
@@ -616,6 +699,8 @@ impl BuildState {
                     pattern: pattern.id,
                     key: key.clone(),
                     of: original.of,
+                    from: original.id,
+                    on,
                 });
             }
         }
@@ -638,6 +723,11 @@ impl BuildState {
                 part.source.find_holes(snap.face_normal());
             }
         }
+    }
+
+    /// Whether nothing moves `part`: it is grounded or a filled pattern read it.
+    fn part_held(&self, part: Uuid) -> bool {
+        self.part_grounded(part) || self.followed.iter().any(|(id, _)| *id == part)
     }
 
     fn part_grounded(&self, instance: Uuid) -> bool {
@@ -671,7 +761,7 @@ impl BuildState {
             .occurrences
             .iter()
             .map(|o| o.id)
-            .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_grounded(*p))
+            .filter(|p| groups.contains(&self.group_of(*p)) && !self.part_held(*p))
             .collect();
         let mut poses = self.poses();
         if !joint_solver::solve(&joints, &mut poses, &free) {

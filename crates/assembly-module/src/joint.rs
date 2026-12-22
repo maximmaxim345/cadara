@@ -1,5 +1,7 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::number::{axis_index, Number, Numbered};
+use modeling_module::expression::Parameter;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
@@ -11,6 +13,9 @@ use uuid::Uuid;
 
 /// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
 pub const FIT_TOLERANCE: f64 = 1e-6;
+
+/// The largest difference, in degrees and millimeters, at which a joint stands at a value.
+const STANDS: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
@@ -281,6 +286,57 @@ impl Joint {
             })));
         }
         changes
+    }
+
+    /// The changes storing the angle and offset at which `occurrences` show the parts of the
+    /// joint, where a loop of joints took them from the stored ones, and whether an expression
+    /// or a limit keeps a number at another value.
+    pub(crate) fn standing(
+        &self,
+        parameters: &[Parameter],
+        occurrences: &[Occurrence],
+    ) -> (Vec<JointChange>, bool) {
+        let frame = |snap: Option<&Snap>| {
+            let snap = snap?;
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let frame = part.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal());
+            frame.ok()
+        };
+        let frames = frame(self.first.as_deref()).zip(frame(self.second.as_deref()));
+        let Some((first, second)) = frames else {
+            return (Vec::new(), false);
+        };
+        let facing = self.facing(self.seats_inside(occurrences));
+        let axis = self.axis.from_z();
+        let motion = axis.inverse() * (second.inverse() * first * facing.inverse()) * axis;
+
+        let index = axis_index(self.axis);
+        let (resolved, _) = self.resolved(parameters);
+        let turn = motion.rotation.scaled_axis().z.to_degrees();
+        let turns = ((resolved.angle_deg - turn) / 360.0).round();
+        let mut kept = false;
+        let mut value = |number, limits: Limits, own: f64, stored: f64, shown: f64| {
+            if (shown - stored).abs() < STANDS {
+                return own;
+            }
+            let limited = limits.clamp(shown);
+            if self.expressions.get(number).is_some() || (limited - shown).abs() > STANDS {
+                kept = true;
+                return own;
+            }
+            limited
+        };
+        let (mut angle, mut offset) = (self.angle_deg, self.offset[index]);
+        if self.kind.turns() {
+            let shown = turns.mul_add(360.0, turn);
+            let limits = self.limits.angle;
+            angle = value(Number::Angle, limits, angle, resolved.angle_deg, shown);
+        }
+        if self.kind.slides() {
+            let (stored, shown) = (resolved.offset[index], motion.translation.z);
+            offset = value(Number::Offset, self.limits.offset, offset, stored, shown);
+        }
+        (self.dragged(angle, offset), kept)
     }
 
     pub fn apply_change(&mut self, change: JointChange) {

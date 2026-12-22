@@ -51,7 +51,7 @@ impl AssemblyWorkspace {
             }
             (None, None, None, None) if parts > 1 => {
                 let selected = &state.view.selected_parts;
-                let joinable = selected.iter().all(|id| assembly.instance(*id).is_some());
+                let joinable = selected.iter().any(|id| assembly.instance(*id).is_some());
                 (format!("{parts} parts"), parts_suggestions(parts, joinable))
             }
             (None, None, None, None) => {
@@ -157,19 +157,20 @@ impl AssemblyWorkspace {
         vec![joint, moves, pattern, open, hide, ground, in_place]
     }
 
-    /// Edit pattern, Move with what holds the copy, Leave out, Take out, Open and Hide or Show.
+    /// Joint, Move with what holds the copy, Edit pattern, Leave out, Take out, Open and Hide or Show.
     fn copy_suggestions(&self, cx: &ViewCx<'_>, copy: &PlacedCopy) -> Vec<Suggestion<Message>> {
         let hidden = Self::session(cx).hidden.contains(&copy.id);
         vec![
+            tile("Joint", Icon::Joint, Message::AddJoint),
+            Suggestion {
+                reason: self.move_blocker(cx, copy.id),
+                ..greyed("Move", Icon::Move)
+            },
             tile(
                 "Edit pattern",
                 Icon::Pattern,
                 Message::Row(RowMessage::EditPattern(copy.pattern)),
             ),
-            Suggestion {
-                reason: self.move_blocker(cx, copy.id),
-                ..greyed("Move", Icon::Move)
-            },
             tile(
                 "Leave out",
                 Icon::Delete,
@@ -209,7 +210,7 @@ impl AssemblyWorkspace {
 }
 
 /// Joint between the origins of two selected parts and Measure between them, and Pattern of any
-/// number of them. Copies are not `joinable`.
+/// number of them. Two copies are not `joinable`.
 fn parts_suggestions(parts: usize, joinable: bool) -> Vec<Suggestion<Message>> {
     let mut tiles = Vec::new();
     if parts == 2 {

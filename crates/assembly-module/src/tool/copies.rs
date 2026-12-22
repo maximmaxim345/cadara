@@ -3,7 +3,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance};
 use crate::build::BuiltAssembly;
-use crate::joint::{Joint, Snap};
+use crate::joint::{Joint, JointChange, Snap};
 use crate::number::{Expressions, Numbered};
 use crate::pattern::{
     copy_id, holes_of, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind,
@@ -16,6 +16,12 @@ use modeling_module::holes::{snaps_in, Hole, HoleKey};
 use modeling_module::occurrence::{placement, Occurrence};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
+
+/// The parts `joint` holds.
+fn ends(joint: &Joint) -> Option<[Uuid; 2]> {
+    let (first, second) = (joint.first.as_deref()?, joint.second.as_deref()?);
+    Some([first.instance, second.instance])
+}
 
 /// A place of a pattern: the copied parts by the ids of their copies there.
 struct Place<'a> {
@@ -325,11 +331,134 @@ impl ItemTool<'_> {
                 let before = joints.iter().filter(|j| j.kind == joint.kind).count();
                 let number = first.unwrap_or(1) as usize + before;
                 joint.name = format!("{} {number}", kind_label(joint.kind));
+                for change in self.standing(&joint, built).0 {
+                    joint.apply_change(change);
+                }
                 joints.push(joint);
             }
         }
         edits.extend(joints.into_iter().map(AssemblyTransaction::AddJoint));
+        // The parts of their own can move, so a joint could take them to where these were put, at
+        // the angle and offset it stores once no loop holds them elsewhere.
+        let copies = places.iter().flat_map(|place| &place.copies);
+        let copies: Vec<Uuid> = copies.map(|(_, copy)| *copy).collect();
+        for part in self.joined_to(&copies, built) {
+            edits.extend(self.assembly.stay_as_shown(part, built));
+        }
+        for joint in self.working_on(&copies, built) {
+            let (changes, _) = self.standing(joint, built);
+            let edit = |change| AssemblyTransaction::EditJoint {
+                id: joint.id,
+                change,
+            };
+            edits.extend(changes.into_iter().map(edit));
+        }
         edits
+    }
+
+    /// The working joints on `parts` and on what they hold to them.
+    fn working_on(&self, parts: &[Uuid], built: &BuiltAssembly) -> Vec<&Joint> {
+        let mut on: HashSet<Uuid> = self.joined_to(parts, built).into_iter().collect();
+        on.extend(parts);
+        let failed: HashSet<Uuid> = built.joint_errors.iter().map(|(id, _)| *id).collect();
+        let joints = self.assembly.joints().iter();
+        joints
+            .filter(|j| {
+                !failed.contains(&j.id) && ends(j).is_some_and(|e| e.iter().any(|p| on.contains(p)))
+            })
+            .collect()
+    }
+
+    fn standing(&self, joint: &Joint, built: &BuiltAssembly) -> (Vec<JointChange>, bool) {
+        joint.standing(self.assembly.parameters(), &built.model.occurrences)
+    }
+
+    /// The joints that take their parts away once `edits` of [`Self::take_out`] or
+    /// [`Self::break_up`] ran: an expression or a limit holds a number at another value than
+    /// `built` shows, and no loop holds the parts any more.
+    #[must_use]
+    pub fn letting_go(&self, edits: &[AssemblyTransaction], built: &BuiltAssembly) -> Vec<Joint> {
+        let own = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddInstance(instance) => Some(instance.id),
+            _ => None,
+        });
+        let own: Vec<Uuid> = own.collect();
+        let new = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddJoint(joint) => Some(joint),
+            _ => None,
+        });
+        let failed: HashSet<Uuid> = built.joint_errors.iter().map(|(id, _)| *id).collect();
+        let working = self.assembly.joints().iter();
+        let working = working.filter(|joint| !failed.contains(&joint.id));
+        // What stands still counts as one part.
+        let still = |part: Uuid| {
+            let instance = self.assembly.instance(part);
+            !own.contains(&part) && instance.is_none_or(|i| i.grounded)
+        };
+        let links: Vec<(Uuid, [Uuid; 2])> = working
+            .chain(new.clone())
+            .filter_map(|j| {
+                Some((
+                    j.id,
+                    ends(j)?.map(|p| if still(p) { Uuid::nil() } else { p }),
+                ))
+            })
+            .collect();
+        let in_loop = |joint: &Joint| {
+            let Some((_, [from, to])) = links.iter().find(|(id, _)| *id == joint.id) else {
+                return false;
+            };
+            let mut reached = HashSet::from([*from]);
+            let mut next = vec![*from];
+            while let Some(part) = next.pop() {
+                for (_, [a, b]) in links.iter().filter(|(id, _)| *id != joint.id) {
+                    let other = match (*a == part, *b == part) {
+                        (true, false) => *b,
+                        (false, true) => *a,
+                        _ => continue,
+                    };
+                    if reached.insert(other) {
+                        next.push(other);
+                    }
+                }
+            }
+            reached.contains(to)
+        };
+        let joints = self.working_on(&own, built).into_iter().chain(new);
+        joints
+            .filter(|joint| self.standing(joint, built).1 && !in_loop(joint))
+            .cloned()
+            .collect()
+    }
+
+    /// The instances working joints connect to `parts`, directly or through each other, without
+    /// the grounded ones.
+    #[must_use]
+    pub fn joined_to(&self, parts: &[Uuid], built: &BuiltAssembly) -> Vec<Uuid> {
+        let failed: HashSet<Uuid> = built.joint_errors.iter().map(|(id, _)| *id).collect();
+        let mut joined: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for joint in self.assembly.joints() {
+            if let (Some(first), Some(second), false) =
+                (&joint.first, &joint.second, failed.contains(&joint.id))
+            {
+                let (first, second) = (first.instance, second.instance);
+                joined.entry(first).or_default().push(second);
+                joined.entry(second).or_default().push(first);
+            }
+        }
+        let mut known: HashSet<Uuid> = parts.iter().copied().collect();
+        let mut found = Vec::new();
+        let mut next = parts.to_vec();
+        while let Some(part) = next.pop() {
+            for other in joined.get(&part).into_iter().flatten() {
+                let instance = self.assembly.instance(*other);
+                if instance.is_some_and(|i| !i.grounded) && known.insert(*other) {
+                    found.push(*other);
+                    next.push(*other);
+                }
+            }
+        }
+        found
     }
 
     /// The instance `copy` stands for and how the build placed the copy.

@@ -169,6 +169,10 @@ pub struct PlacedCopy {
     pub key: CopyKey,
     /// The instance it copies, also when its pattern copies another pattern.
     pub of: Uuid,
+    /// The part its pattern moved here: `of`, or the copy of another pattern.
+    pub from: Uuid,
+    /// The part holding the axis or the holes of its pattern, `None` for an origin axis.
+    pub on: Option<Uuid>,
 }
 
 /// Why a pattern places no copies.
@@ -244,6 +248,23 @@ impl InstancePatternKind {
             Self::Linear { .. } => &[Number::Count, Number::Spacing],
             Self::Circular { .. } => &[Number::Count, Number::Angle],
             Self::Holes { .. } => &[],
+        }
+    }
+
+    /// The part besides the copied `parts` the places depend on: the one holding the axis or the
+    /// holes.
+    pub(crate) fn reads(&self, joints: &[Joint], parts: &[Uuid]) -> Option<Uuid> {
+        match self {
+            Self::Linear {
+                direction: axis, ..
+            }
+            | Self::Circular { axis, .. } => axis.on,
+            Self::Holes { joint } => {
+                let joint = joints.iter().find(|j| Some(j.id) == *joint)?;
+                let mut snaps = [&joint.first, &joint.second].into_iter().flatten();
+                let holder = snaps.find(|snap| !parts.contains(&snap.instance))?;
+                Some(holder.instance)
+            }
         }
     }
 

@@ -316,21 +316,34 @@ impl Assembly {
         let Some(instance) = self.instance(id) else {
             return Vec::new();
         };
-        let shown = built
-            .model
-            .occurrences
-            .iter()
-            .find(|o| o.id == id)
-            .map(|o| o.placement)
-            .filter(|shown| !instance.grounded && *shown != isometry(&instance.placement));
-        shown
-            .map_or_default(|shown| instance.moved_to(placement(&shown)))
-            .into_iter()
+        let mut edits = if instance.grounded {
+            Vec::new()
+        } else {
+            self.stay_as_shown(id, built)
+        };
+        edits.push(AssemblyTransaction::EditInstance {
+            id,
+            change: InstanceChange::SetGrounded(!instance.grounded),
+        });
+        edits
+    }
+
+    /// Stores for the instance `id` the place where `built` shows it, no edits when it has that.
+    pub(crate) fn stay_as_shown(
+        &self,
+        id: Uuid,
+        built: &BuiltAssembly,
+    ) -> Vec<AssemblyTransaction> {
+        let Some(instance) = self.instance(id) else {
+            return Vec::new();
+        };
+        let mut occurrences = built.model.occurrences.iter();
+        let shown = occurrences.find(|o| o.id == id).map(|o| o.placement);
+        let moved = shown.filter(|shown| *shown != isometry(&instance.placement));
+        let changes = moved.map_or_default(|shown| instance.moved_to(placement(&shown)));
+        let changes = changes.into_iter();
+        changes
             .map(|change| AssemblyTransaction::EditInstance { id, change })
-            .chain([AssemblyTransaction::EditInstance {
-                id,
-                change: InstanceChange::SetGrounded(!instance.grounded),
-            }])
             .collect()
     }
 }

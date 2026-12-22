@@ -17,6 +17,7 @@ pub mod number;
 mod own_document;
 pub mod pattern;
 pub mod references;
+pub mod removal;
 mod saved_draft;
 pub mod session;
 pub mod tool;

@@ -15,6 +15,7 @@ use assembly_module::joint::Joint;
 use assembly_module::pattern::{
     CopyKey, InstancePattern, InstancePatternKind, PatternAxis, PatternError, PlacedCopy,
 };
+use assembly_module::removal::Removal;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
     selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal, PatternType,
@@ -125,6 +126,11 @@ impl AssemblyWorkspace {
             let copies = built.copies.iter().filter(|c| c.pattern == id);
             copies.map(|c| c.id).collect()
         })
+    }
+
+    /// What goes with the instance or pattern `id`.
+    pub(crate) fn removal(&self, cx: &ViewCx<'_>, id: Uuid) -> Removal {
+        Self::assembly(cx).removal(&[id], self.built(cx).as_deref())
     }
 
     /// Whether every copy the pattern `id` places is hidden.
@@ -471,7 +477,7 @@ impl AssemblyWorkspace {
     }
 
     /// Records `edits` as one undo step, keeping the names of what they delete.
-    fn commit_copies(cx: &mut Cx<'_>, edits: Vec<AssemblyTransaction>) {
+    pub(crate) fn commit_copies(cx: &mut Cx<'_>, edits: Vec<AssemblyTransaction>) {
         if edits.is_empty() {
             return;
         }
@@ -485,39 +491,68 @@ impl AssemblyWorkspace {
 
     /// Makes copies parts of their own by `edits`, saying of `name`, the copy or the pattern, when
     /// no joint holds them to the parts there were.
-    fn commit_own_parts(cx: &mut Cx<'_>, name: &str, edits: Vec<AssemblyTransaction>) {
-        let mut free: HashSet<Uuid> = HashSet::new();
-        let mut joints = Vec::new();
-        for edit in &edits {
-            match edit {
-                AssemblyTransaction::AddInstance(instance) => {
-                    free.insert(instance.id);
-                }
-                AssemblyTransaction::AddJoint(joint) => {
-                    joints.extend(joint.first.iter().zip(&joint.second));
-                }
-                _ => {}
-            }
-        }
+    fn commit_own_parts(&self, cx: &mut Cx<'_>, name: &str, edits: Vec<AssemblyTransaction>) {
+        let read = cx.read();
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        let own = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddInstance(instance) => Some(instance.id),
+            _ => None,
+        });
+        let own: Vec<Uuid> = own.collect();
+        let hanging = Self::tool(&read).joined_to(&own, &built);
+        let letting_go = Self::tool(&read).letting_go(&edits, &built);
+        let new = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::AddJoint(joint) => Some(joint),
+            _ => None,
+        });
+        let works = |j: &&Joint| built.joint_errors.iter().all(|(id, _)| *id != j.id);
+        let joints = Self::assembly(&read).joints().iter().filter(works);
+        let joints: Vec<[Uuid; 2]> = joints
+            .chain(new)
+            .filter_map(|j| Some([j.first.as_ref()?.instance, j.second.as_ref()?.instance]))
+            .collect();
+        let mut free: HashSet<Uuid> = own.iter().chain(&hanging).copied().collect();
         let mut held = true;
         while held {
             held = false;
-            for (first, second) in &joints {
-                let (first, second) = (first.instance, second.instance);
-                if free.contains(&first) != free.contains(&second) {
-                    held |= free.remove(&first) || free.remove(&second);
+            for [first, second] in &joints {
+                if free.contains(first) != free.contains(second) {
+                    held |= free.remove(first) || free.remove(second);
                 }
             }
         }
-        let notice = match free.len() {
+        let taken = hanging.iter().any(|part| free.contains(part));
+        let mut notice = match own.iter().filter(|part| free.contains(part)).count() {
             0 => None,
+            1 if taken => Some(format!(
+                "{name} is a part of its own now. What is joined to it moves with it."
+            )),
             1 => Some(format!(
                 "{name} is a part of its own now. No joint holds it."
+            )),
+            n if taken => Some(format!(
+                "{name}: {n} parts of their own now. What is joined to them moves with them."
             )),
             n => Some(format!(
                 "{name}: {n} parts of their own now. No joint holds them to other parts."
             )),
         };
+        if !letting_go.is_empty() {
+            let names: Vec<String> = letting_go.into_iter().map(|joint| joint.name).collect();
+            let (verb, its) = if names.len() == 1 {
+                ("holds", "its")
+            } else {
+                ("hold", "their")
+            };
+            let moves = format!(
+                "{} {verb} {its} parts at another angle or offset now, set by an expression or a limit.",
+                and_list(&names)
+            );
+            notice =
+                Some(notice.map_or_else(|| moves.clone(), |notice| format!("{notice} {moves}")));
+        }
         Self::commit_copies(cx, edits);
         if let Some(notice) = notice {
             cx.request(workspace::Request::Notice(notice));
@@ -1108,14 +1143,6 @@ impl AssemblyWorkspace {
         rows
     }
 
-    /// What goes with the instance or pattern `id` that a delete has to ask about: a pattern goes
-    /// with the last part it copies.
-    pub(crate) fn going_patterns(cx: &ViewCx<'_>, id: Uuid) -> Vec<Uuid> {
-        let mut going = Self::assembly(cx).patterns_going_with(&[id]);
-        going.retain(|p| *p != id);
-        going
-    }
-
     /// "Pattern 1 copies it and will be deleted with its 7 copies.", one sentence per pattern of
     /// `going`.
     pub(crate) fn going_sentences(&self, cx: &ViewCx<'_>, going: &[Uuid]) -> Vec<String> {
@@ -1171,17 +1198,17 @@ impl AssemblyWorkspace {
                 let edits = self.built(&read);
                 let edits = edits.map_or_default(|built| Self::tool(&read).take_out(&[id], &built));
                 let name = Self::instance_name(&read, id);
-                Self::commit_own_parts(cx, &name, edits);
+                self.commit_own_parts(cx, &name, edits);
             }
             RowMessage::BreakUp(id) if editable => {
                 let read = cx.read();
                 let edits = self.built(&read);
                 let edits = edits.map_or_default(|built| Self::tool(&read).break_up(id, &built));
                 let name = Self::pattern_name(&read, id);
-                Self::commit_own_parts(cx, &name, edits);
+                self.commit_own_parts(cx, &name, edits);
             }
             RowMessage::DeletePattern(id) if editable => {
-                if Self::going_patterns(&cx.read(), id).is_empty() {
+                if self.removal(&cx.read(), id).is_alone() {
                     Self::commit_delete(cx, AssemblyTransaction::RemovePattern(id));
                 } else {
                     self.confirm_delete = Some(RowTarget::Pattern(id));

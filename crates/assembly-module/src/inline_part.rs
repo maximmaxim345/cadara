@@ -1,6 +1,7 @@
 //! Creating and deleting the inline parts of an assembly.
 
 use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::build::BuiltAssembly;
 use crate::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::parameters::Parameters;
@@ -105,6 +106,7 @@ pub fn delete_inline_part(
     cb: &mut ChangeBuilder,
     assembly: DataId,
     part: DataId,
+    built: Option<&BuiltAssembly>,
 ) -> Result<(), DeletePartError> {
     let host = view
         .open_data_by_id::<AssemblyModule>(assembly)
@@ -113,10 +115,10 @@ pub fn delete_inline_part(
     let data = view
         .open_data_by_id::<ModelingModule>(part)
         .ok_or(DeletePartError::NotInlinePart)?;
-    for instance in host.persistent.instances() {
-        if instance.source == part {
-            host.apply_persistent(AssemblyTransaction::RemoveInstance(instance.id), cb);
-        }
+    let instances = host.persistent.placements_of(part);
+    let removal = host.persistent.removal(&instances, built);
+    for edit in host.persistent.remove(&removal) {
+        host.apply_persistent(edit, cb);
     }
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     data.delete(cb);

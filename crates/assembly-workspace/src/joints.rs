@@ -205,8 +205,8 @@ impl AssemblyWorkspace {
             match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
                 Ok(edits) => edits,
                 Err(refusal) => {
-                    let (SnapRefusal::SamePart { instance } | SnapRefusal::Copy { copy: instance }) =
-                        refusal;
+                    let (SnapRefusal::SamePart { instance }
+                    | SnapRefusal::BothCopies { copy: instance }) = refusal;
                     let name = Self::instance_name(&cx.read(), instance);
                     cx.request(workspace::Request::Notice(refusal.message(&name)));
                     self.activate_field(&cx.read(), field);

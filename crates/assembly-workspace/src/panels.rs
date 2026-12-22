@@ -6,11 +6,11 @@ use crate::boundary::{Message, RowMessage};
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::{and_list, delete_part_question};
+use workspace_kit::documents::{and_list, delete_part_question, emptied_sentence};
 use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
-use assembly_module::build::SourceError;
+use assembly_module::build::{JointError, SourceError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::pattern::InstancePatternChange;
@@ -113,7 +113,11 @@ impl AssemblyWorkspace {
             let joint = joints
                 .iter()
                 .find(|joint| joint.id == *j && joint.uses(id))?;
-            Some(format!("{} failed: {e}", joint.name))
+            Some(format!(
+                "{} failed: {}",
+                joint.name,
+                Self::joint_text(cx, e)
+            ))
         });
         let typed = built
             .input_errors
@@ -135,7 +139,7 @@ impl AssemblyWorkspace {
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
-            .map(|(_, e)| e.to_string())
+            .map(|(_, e)| Self::joint_text(cx, e))
             .or_else(|| {
                 built
                     .input_errors
@@ -143,6 +147,22 @@ impl AssemblyWorkspace {
                     .find(|(j, _)| *j == id)
                     .map(|(_, e)| e.to_string())
             })
+    }
+
+    /// What `error` says, naming the parts as the view does.
+    pub(crate) fn joint_text(cx: &ViewCx<'_>, error: &JointError) -> String {
+        match error {
+            JointError::Followed { part, pattern } => format!(
+                "This joint would move {}, which {pattern} follows.",
+                Self::instance_name(cx, *part)
+            ),
+            JointError::CopyHeld { copy, other } => format!(
+                "{} holds still and {} is grounded, so the joint can't move either.",
+                Self::instance_name(cx, *copy),
+                Self::instance_name(cx, *other)
+            ),
+            error => error.to_string(),
+        }
     }
 
     /// Which snaps of the joint were found by their position, one line each.
@@ -528,43 +548,36 @@ impl AssemblyWorkspace {
         ))
     }
 
+    /// Asks to delete `name`, the instance or pattern `id`, naming what goes with it.
+    fn delete_question(&self, cx: &ViewCx<'_>, id: Uuid, name: &str) -> String {
+        let removal = self.removal(cx, id);
+        let assembly = Self::assembly(cx);
+        let joints = |ids: &[Uuid]| {
+            let joints = ids.iter().filter_map(|id| assembly.joint(*id));
+            joints.map(|j| j.name.clone()).collect::<Vec<_>>()
+        };
+        let emptied = removal.emptied.iter();
+        let emptied: Vec<String> = emptied.map(|id| Self::pattern_name(cx, *id)).collect();
+        let sentences: Vec<String> = joined_sentence(&joints(&removal.joints), "it")
+            .into_iter()
+            .chain(joined_sentence(&joints(&removal.on_copies), "its copies"))
+            .chain(self.going_sentences(cx, &removal.patterns))
+            .chain(emptied_sentence(&emptied))
+            .collect();
+        format!("Delete {name}? {}", sentences.join(" "))
+    }
+
     /// The confirm before an instance goes with the joints and patterns on it, a pattern with those copying it, or an inline part with its instances.
     pub(crate) fn delete_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
         let question = match self.confirm_delete? {
-            RowTarget::Instance(id) => {
-                let joints: Vec<String> = Self::assembly(cx)
-                    .joints()
-                    .iter()
-                    .filter(|j| j.uses(id))
-                    .map(|j| j.name.clone())
-                    .collect();
-                let joined = (!joints.is_empty()).then(|| {
-                    format!(
-                        "{} {} it and will be deleted with it.",
-                        and_list(&joints),
-                        if joints.len() == 1 { "joins" } else { "join" },
-                    )
-                });
-                let sentences: Vec<String> = joined
-                    .into_iter()
-                    .chain(self.going_sentences(cx, &Self::going_patterns(cx, id)))
-                    .collect();
-                format!(
-                    "Delete {}? {}",
-                    Self::instance_name(cx, id),
-                    sentences.join(" ")
-                )
+            RowTarget::Instance(id) => self.delete_question(cx, id, &Self::instance_name(cx, id)),
+            RowTarget::Pattern(id) => self.delete_question(cx, id, &Self::pattern_name(cx, id)),
+            RowTarget::Part(part) => {
+                delete_part_question(cx.view, cx.data, part, self.built(cx).as_deref())
             }
-            RowTarget::Pattern(id) => format!(
-                "Delete {}? {}",
-                Self::pattern_name(cx, id),
-                self.going_sentences(cx, &Self::going_patterns(cx, id))
-                    .join(" ")
-            ),
-            RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
             RowTarget::Joint(_) | RowTarget::Copy(_) => return None,
         };
         let body = iced::widget::text(question).size(icara::theme::TEXT_BODY);
@@ -631,16 +644,11 @@ impl AssemblyWorkspace {
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
-                if Self::assembly(&cx.read())
-                    .joints()
-                    .iter()
-                    .any(|j| j.uses(id))
-                    || !Self::going_patterns(&cx.read(), id).is_empty()
-                {
+                if self.removal(&cx.read(), id).is_alone() {
+                    Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
+                } else {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                     cx.request(workspace::Request::ShowView);
-                } else {
-                    Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
             }
             RowMessage::OwnDocument(id) if editable => {
@@ -649,13 +657,12 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::ConfirmDelete => match self.confirm_delete.take() {
-                Some(RowTarget::Instance(id)) => {
-                    Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
+                Some(RowTarget::Instance(id) | RowTarget::Pattern(id)) => {
+                    let removal = self.removal(&cx.read(), id);
+                    let edits = Self::assembly(&cx.read()).remove(&removal);
+                    Self::commit_copies(cx, edits);
                 }
-                Some(RowTarget::Pattern(id)) => {
-                    Self::commit_delete(cx, AssemblyTransaction::RemovePattern(id));
-                }
-                Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
+                Some(RowTarget::Part(part)) => self.delete_part(cx, part),
                 Some(RowTarget::Joint(_) | RowTarget::Copy(_)) | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
@@ -867,4 +874,15 @@ pub fn with_tip(
         Some(tip) => icara::tooltip(row, tip),
         None => row.into(),
     }
+}
+
+/// "Rigid 1 joins it and will be deleted with it.", `None` without joints.
+fn joined_sentence(joints: &[String], what: &str) -> Option<String> {
+    (!joints.is_empty()).then(|| {
+        format!(
+            "{} {} {what} and will be deleted with it.",
+            and_list(joints),
+            if joints.len() == 1 { "joins" } else { "join" },
+        )
+    })
 }
