@@ -119,6 +119,30 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         .padding(4)
 }
 
+/// An open panel whose title row ends in `controls`, like a list its rows are being picked in.
+pub fn controls_panel<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+    controls: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let header = iced::widget::row![
+        container::Container::new(heading(title)).padding([2, 8]),
+        iced::widget::space().width(iced::Length::Fill),
+        controls.into(),
+    ]
+    .align_y(iced::Alignment::Center);
+    container::Container::new(
+        column![
+            header,
+            rule::horizontal(1).style(heading_rule),
+            container::Container::new(content).padding(8),
+        ]
+        .spacing(2),
+    )
+    .style(panel_style)
+    .padding(4)
+}
+
 /// A panel folded to its title row, which shows `count` unless zero and opens on a press.
 pub fn folded_panel<'a, Message: Clone + 'a>(
     title: impl text::IntoFragment<'a>,
