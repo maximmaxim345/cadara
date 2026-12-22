@@ -47,7 +47,8 @@ impl PartWorkspace {
         let panels = Self::box_covers_in_view(cx);
         let mut spots: Vec<PatternBox> = offset.into_iter().collect();
         let width = |value| self.pattern_box(cx, value).width();
-        let beside = beside_pattern_handles(&state, view, &panels, width);
+        let beside =
+            beside_pattern_handles(&state, view, &panels, self.pattern_box_typing(), width);
         spots.extend(beside.into_iter().map(|(value, center)| PatternBox {
             value,
             value_box: self.pattern_box(cx, value),

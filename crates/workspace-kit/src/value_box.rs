@@ -97,12 +97,13 @@ pub fn beside_handle(
 ///
 /// A box is as wide as `width` says. It takes the side of its handle clear of `panels`, the knobs and
 /// the boxes before it, and hides while its handle's tip lies outside the view or under a panel or
-/// no side is clear.
+/// no side is clear. The box of `typing` stays, at the edge of the view when its handle left it.
 #[must_use]
 pub fn beside_pattern_handles(
     state: &ModelingViewportState,
     view: iced::Rectangle,
     panels: &[(glam::Vec2, glam::Vec2)],
+    typing: Option<PatternValue>,
     width: impl Fn(PatternValue) -> f32,
 ) -> Vec<(PatternValue, glam::Vec2)> {
     let reach = glam::Vec2::splat(KNOB_PX + KNOB_CLEAR_PX);
@@ -121,12 +122,12 @@ pub fn beside_pattern_handles(
         let HandleTarget::Pattern(value) = handle.target else {
             continue;
         };
-        let Some((tip, _)) = handle.tip_on_screen(handle.value, &state.view.camera, view) else {
-            continue;
-        };
-        if !view.contains(iced::Point::new(tip.x, tip.y))
-            || !is_clear(tip, glam::Vec2::ZERO, panels)
-        {
+        let typed = typing == Some(value);
+        let tip = handle.tip_on_screen(handle.value, &state.view.camera, view);
+        let in_view = tip.is_some_and(|(tip, _)| {
+            view.contains(iced::Point::new(tip.x, tip.y)) && is_clear(tip, glam::Vec2::ZERO, panels)
+        });
+        if !in_view && !typed {
             continue;
         }
         let shown = Shown {
@@ -142,7 +143,7 @@ pub fn beside_pattern_handles(
         let width = width(value);
         let half = half(width);
         let Some(center) = beside_handle(state, view, &shown, width, &covers)
-            .filter(|center| is_clear(*center, half, &covers))
+            .filter(|center| typed || is_clear(*center, half, &covers))
         else {
             continue;
         };
