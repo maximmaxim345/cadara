@@ -2,7 +2,7 @@
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
-use iced::advanced::widget::{tree, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Widget};
 use iced::{Element, Length, Pixels, Rectangle, Size};
 
@@ -17,6 +17,7 @@ pub fn ellipsized<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
+        font: None,
         max_width,
         middle: false,
     })
@@ -30,23 +31,53 @@ pub fn ellipsized_middle<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
+        font: None,
         max_width: f32::INFINITY,
         middle: true,
     })
 }
 
+/// `content` on one line at `size` in `font`, cut with an ellipsis past `max_width` and then shown whole in its tip.
+#[must_use]
+pub fn cut_line<'a, Message: 'a>(
+    content: &str,
+    size: f32,
+    font: iced::Font,
+    max_width: f32,
+) -> Element<'a, Message> {
+    let line = Element::new(Ellipsized {
+        content: content.to_owned(),
+        size,
+        font: Some(font),
+        max_width,
+        middle: false,
+    });
+    if width_in(content, size, font) > max_width {
+        crate::tooltip(line, content.to_owned())
+    } else {
+        line
+    }
+}
+
+/// The app's sans font, which it draws text in unless told otherwise.
+pub const TEXT_FONT: iced::Font = iced::Font {
+    family: crate::theme::SANS,
+    ..iced::Font::DEFAULT
+};
+
 /// Width of `content` on one line at `size` in the app's sans font.
 #[must_use]
 pub fn text_width(content: &str, size: f32) -> f32 {
+    width_in(content, size, TEXT_FONT)
+}
+
+fn width_in(content: &str, size: f32, font: iced::Font) -> f32 {
     Paragraph::with_text(text::Text {
         content,
         bounds: Size::INFINITE,
         size: Pixels(size),
         line_height: text::LineHeight::default(),
-        font: iced::Font {
-            family: crate::theme::SANS,
-            ..iced::Font::DEFAULT
-        },
+        font,
         align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),
@@ -58,6 +89,8 @@ pub fn text_width(content: &str, size: f32) -> f32 {
 struct Ellipsized {
     content: String,
     size: f32,
+    /// The renderer's own font when `None`.
+    font: Option<iced::Font>,
     max_width: f32,
     middle: bool,
 }
@@ -67,6 +100,8 @@ struct Ellipsized {
 struct State {
     shaped_for: Option<(String, f32, f32)>,
     paragraph: Paragraph,
+    /// The content as cut.
+    shown: String,
 }
 
 impl Ellipsized {
@@ -76,7 +111,7 @@ impl Ellipsized {
             bounds: Size::INFINITE,
             size: Pixels(self.size),
             line_height: text::LineHeight::default(),
-            font: renderer.default_font(),
+            font: self.font.unwrap_or_else(|| renderer.default_font()),
             align_x: text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::default(),
@@ -85,10 +120,10 @@ impl Ellipsized {
     }
 
     /// The most of the content that fits `max_width` with an ellipsis after its start, or in its middle.
-    fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> Paragraph {
+    fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> (Paragraph, String) {
         let whole = self.paragraph(renderer, &self.content);
         if whole.min_width() <= max_width {
-            return whole;
+            return (whole, self.content.clone());
         }
         let ends: Vec<usize> = self.content.char_indices().map(|(at, _)| at).collect();
         let at = |char: usize| ends.get(char).copied().unwrap_or(self.content.len());
@@ -100,12 +135,13 @@ impl Ellipsized {
             };
             let start = self.content[..at(head)].trim_end();
             let end = self.content[at(ends.len() - tail)..].trim_start();
-            self.paragraph(renderer, &format!("{start}\u{2026}{end}"))
+            let shown = format!("{start}\u{2026}{end}");
+            (self.paragraph(renderer, &shown), shown)
         };
         let (mut fits, mut wide) = (0, ends.len());
         while wide - fits > 1 {
             let middle = usize::midpoint(fits, wide);
-            if cut(middle).min_width() <= max_width {
+            if cut(middle).0.min_width() <= max_width {
                 fits = middle;
             } else {
                 wide = middle;
@@ -138,7 +174,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         let state = tree.state.downcast_mut::<State>();
         let shaped_for = Some((self.content.clone(), self.size, max_width));
         if state.shaped_for != shaped_for {
-            state.paragraph = self.fitted(renderer, max_width);
+            (state.paragraph, state.shown) = self.fitted(renderer, max_width);
             state.shaped_for = shaped_for;
         }
         layout::Node::new(limits.resolve(
@@ -146,6 +182,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
             Length::Shrink,
             state.paragraph.min_bounds(),
         ))
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.text(
+            None,
+            layout.bounds(),
+            &tree.state.downcast_ref::<State>().shown,
+        );
     }
 
     fn draw(
