@@ -479,6 +479,10 @@ impl PartWorkspace {
         self.renaming = Some(Renaming { target, text });
         icara::system_keyboard::focus(RENAME_FIELD)
             .chain(iced::widget::operation::select_all(RENAME_FIELD))
+            .chain(iced::advanced::widget::operate(icara::show_field(
+                DESIGN_SCROLL,
+                RENAME_FIELD,
+            )))
     }
 
     /// Commits the inline rename. Empty and unchanged names revert.
