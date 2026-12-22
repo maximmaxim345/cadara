@@ -377,7 +377,7 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
-            owners.retain(|&i| !matches!(sys.constraints[i], Constraint::Held { .. }));
+            owners.retain(|&i| !sys.constraints[i].may_repeat());
             let m = owners.len();
             let rows = sys.jacobian_rows(&free);
             let mut columns = vec![Vec::new(); free.len()];

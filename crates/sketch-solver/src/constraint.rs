@@ -49,6 +49,12 @@ pub enum Constraint {
         a: (PointHandle, PointHandle),
         b: (PointHandle, PointHandle),
     },
+    /// Line b runs along the infinite line a (two equations). Either may repeat what other
+    /// constraints already hold without over defining the system.
+    Collinear {
+        a: (PointHandle, PointHandle),
+        b: (PointHandle, PointHandle),
+    },
     /// dot(dir(a), dir(b)) == 0
     Perpendicular {
         a: (PointHandle, PointHandle),
@@ -157,6 +163,7 @@ impl Constraint {
             | Self::PointLineDistance { point, a, b, .. }
             | Self::Midpoint { p: point, a, b } => (vec![point, a, b], vec![]),
             Self::Parallel { a, b }
+            | Self::Collinear { a, b }
             | Self::Perpendicular { a, b }
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b } => (vec![a.0, a.1, b.0, b.1], vec![]),
@@ -177,6 +184,11 @@ impl Constraint {
             ),
             Self::Drag { p, .. } => (vec![p], vec![]),
         }
+    }
+
+    /// Whether its equations may repeat what others hold without over defining the system.
+    pub(crate) const fn may_repeat(&self) -> bool {
+        matches!(self, Self::Held { .. } | Self::Collinear { .. })
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per constraint")]
@@ -221,6 +233,15 @@ impl Constraint {
                 let da = d(sys.point(a.0), sys.point(a.1));
                 let db = d(sys.point(b.0), sys.point(b.1));
                 out.push(cross(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
+            }
+            Self::Collinear { a, b } => {
+                Self::PointOnLine {
+                    point: b.0,
+                    a: a.0,
+                    b: a.1,
+                }
+                .residuals(sys, out);
+                Self::Parallel { a, b }.residuals(sys, out);
             }
             Self::Perpendicular { a, b } => {
                 let da = d(sys.point(a.0), sys.point(a.1));
