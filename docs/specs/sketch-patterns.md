@@ -376,8 +376,9 @@ handle colors of step drafts.
   numbers, Shift too. A drag past 2 or past the 500 instance cap (the other
   direction's count included) holds the count at that end. One move adds at
   most 10 instances, and once the sketch's shaded regions took longer than
-  0.1 s to build (many overlapping copies), the drag adds none while it
-  still removes them. A typed count has neither limit.
+  0.1 s to find (many overlapping copies), the drag adds none while it
+  still removes them. The time is that of the last regions found, so moves
+  before a slow search ends still add. A typed count has neither limit.
 - Every drag change previews like typing into the dialog: the copies move,
   appear and go at once, and the value's field shows the dragged number. A
   dragged value replaces an expression the field held. Esc during a drag,

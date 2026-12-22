@@ -180,7 +180,8 @@ In sketch mode the header replaces the Document and Create groups with:
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
-- The sketch shades its closed regions while it is edited. A sketch whose
+- The sketch shades its closed regions while it is edited
+  (`pending-nodes.md` says what shows while they are found). A sketch whose
   curves cross at more than 1500 points (`REGION_CROSSING_LIMIT`, counted
   before any region is found, an end two curves share left out) shades
   none, in or out of sketch mode. Its dialog's status block then says
