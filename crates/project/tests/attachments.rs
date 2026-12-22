@@ -100,3 +100,21 @@ fn memo_computes_once_per_type() {
     assert_eq!(*attachment.memo(|bytes| bytes.first().copied()), Some(b'a'));
     assert_eq!(runs.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn a_shared_attachment_keeps_what_was_computed_from_it() {
+    let reg = registry();
+    let read = Arc::new(Attachment::new(b"file".to_vec()));
+    let length = read.memo(<[u8]>::len);
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let id = cb.add_shared_attachment(Arc::clone(&read));
+    assert_eq!(id, AttachmentId::of(b"file"));
+    project.apply_changes(cb, &reg).unwrap();
+
+    let view = project.create_view(&reg).unwrap();
+    let held = view.attachment(id).unwrap();
+    assert!(Arc::ptr_eq(held, &read));
+    let kept = held.memo::<usize>(|_| panic!("the length is known"));
+    assert!(Arc::ptr_eq(&kept, &length));
+}
