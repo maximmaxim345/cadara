@@ -172,6 +172,38 @@ fn a_selected_face_is_written_with_its_hole_at_full_size() {
 }
 
 #[test]
+fn a_face_of_a_rolled_back_part_is_written_as_it_is_shown() {
+    let mut part = plate();
+    // A cut through the plate, from 40 to 50 mm along X and 10 to 20 mm along Y.
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(40.0, 10.0);
+    part.click_sketch(50.0, 20.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("emode:subtract");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("escape");
+    part.click_world([55.0, 5.0, 10.0]);
+    assert_eq!(read(&export(&mut part).unwrap()).lines, 8);
+
+    part.msg("escape");
+    part.msg("menu:1");
+    click(&mut part, "Roll back to here");
+    part.msg("escape");
+    // Away from the first click, since a second one there opens the step.
+    part.click_world([5.0, 25.0, 10.0]);
+    part.msg("export");
+    click(&mut part, "DXF");
+    assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
+    let line = "The model is rolled back. Steps below the marker are not in the file.";
+    assert!(part.ui_text(line).is_some());
+    assert_eq!(read(&export(&mut part).unwrap()), plate_outline());
+}
+
+#[test]
 fn without_one_flat_face_or_sketch_dxf_says_what_to_select() {
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");

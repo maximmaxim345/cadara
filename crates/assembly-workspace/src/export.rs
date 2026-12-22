@@ -238,6 +238,7 @@ impl AssemblyWorkspace {
         let exportable = Exportable {
             document: &Self::exported_document(cx),
             parts: &self.listed(cx),
+            rolled_back: false,
             // Drawing never waits for a build, it draws again once that lands.
             outline: dxf.then(|| {
                 let built = self.cache.shown_now(cx.view, self.data);

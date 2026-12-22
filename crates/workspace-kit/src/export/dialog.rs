@@ -62,8 +62,12 @@ pub struct Exportable<'a, Id> {
     pub parts: &'a [Listed<Id>],
     /// What [`ExportDialog::picked`] looks like, read while DXF is chosen.
     pub outline: Option<Result<Outline, ExportError>>,
+    /// The rollback marker leaves steps out.
+    pub rolled_back: bool,
 }
 
+/// What the dialog says while [`Exportable::rolled_back`].
+const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
 /// Most rows of the part list a floating dialog shows before it scrolls.
 const MOST_ROWS: f32 = 10.0;
 /// Fewest rows a part list scrolls in, below which all inputs of a floating dialog scroll.
@@ -255,9 +259,11 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             document,
             parts,
             ref outline,
+            rolled_back,
         } = *exportable;
         let choose = |choices| send(DialogMessage::Choose(choices));
-        let mut body = format_rows(self.choices, choose);
+        let mut body = format_rows(self.choices, choose)
+            .push(rolled_back.then(|| icara::status_block([icara::StatusLine::info(ROLLED_BACK)])));
         let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
         let hint = |line: String| {
             let line = iced::widget::text(line)
@@ -307,7 +313,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             )
             .modal();
         }
-        let list_height = floating.and_then(|room| self.list_height(room, parts.len()));
+        let list_height = floating.and_then(|room| self.list_height(room, exportable));
         let files = |label, files| {
             icara::segment_button(
                 label,
@@ -396,9 +402,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         column![head, rows].spacing(2).into()
     }
 
-    /// Most height of the list of `parts` parts in a floating dialog with `room` from its top to
-    /// the bottom of the window, in whole rows. `None` when too few rows fit.
-    fn list_height(&self, room: f32, parts: usize) -> Option<f32> {
+    /// Most height of the list of what is `exportable` in a floating dialog with `room` from its
+    /// top to the bottom of the window, in whole rows. `None` when too few rows fit.
+    fn list_height(&self, room: f32, exportable: &Exportable<'_, Id>) -> Option<f32> {
         let row = icara::density::height(icara::CHECK_ROW_HEIGHT);
         let controls: f32 = if self.choices.format == Format::Step {
             2.0
@@ -417,10 +423,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         } else {
             25.0
         };
+        let rolled_back = if exportable.rolled_back { 52.0 } else { 0.0 };
         // The title, the footer and the margins.
         let frame = icara::density::height(32.0) + 71.0;
-        let rows = ((room - controls - note - caption - hint - frame) / row).floor();
-        let needed = f32::from(u16::try_from(parts).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
+        let rows = ((room - controls - note - rolled_back - caption - hint - frame) / row).floor();
+        let needed =
+            f32::from(u16::try_from(exportable.parts.len()).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
         (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
     }
 

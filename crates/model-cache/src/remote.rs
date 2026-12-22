@@ -259,6 +259,20 @@ impl ModelCache {
         model_of(self.soon(view, (data, Build::Built), Duration::ZERO))
     }
 
+    /// Like [`Self::built_soon`], but up to the rollback bar of the session of the part `data`.
+    /// An open draft is left out.
+    pub fn rolled_back_soon(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        let key = (data, crate::rolled_back_build(view, data));
+        model_of(self.soon(view, key, SOON_WAIT))
+    }
+
+    /// Like [`Self::rolled_back_soon`], without waiting for a background build, for a page that
+    /// draws again once it lands.
+    pub fn rolled_back_now(self: &Arc<Self>, view: &Arc<ProjectView>, data: DataId) -> Soon {
+        let key = (data, crate::rolled_back_build(view, data));
+        model_of(self.soon(view, key, Duration::ZERO))
+    }
+
     /// Like [`Self::built_soon`], as the session of `view` shows `data`.
     /// `None` when `data` is of no kind of the cache.
     pub fn shown_soon(

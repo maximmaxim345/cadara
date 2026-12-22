@@ -10,8 +10,10 @@ use modeling_module::body::PartId;
 use modeling_module::operation::sketch::SketchEntity;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// The open Export dialog over the document's parts.
@@ -208,13 +210,55 @@ impl PartWorkspace {
         }
     }
 
+    /// Whether the rollback marker leaves steps out of the model.
+    fn rolled_back(cx: &ViewCx<'_>) -> bool {
+        let steps = Self::persistent(cx).steps();
+        match Self::session(cx).rollback {
+            Rollback::End => false,
+            Rollback::Start => !steps.is_empty(),
+            Rollback::After(id) => {
+                steps.iter().any(|step| step.id == id)
+                    && steps.last().is_some_and(|step| step.id != id)
+            }
+        }
+    }
+
+    /// The model an export writes, up to the rollback marker and without an open step.
+    fn exported_soon(&self, cx: &ViewCx<'_>) -> model_cache::Soon {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_soon(cx.view, cx.data)
+        } else {
+            self.cache.built_soon(cx.view, cx.data)
+        }
+    }
+
+    /// Like [`Self::exported_soon`], but never waiting, for the dialog, which draws again once a
+    /// build lands.
+    fn exported_now(&self, cx: &ViewCx<'_>) -> model_cache::Soon {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_now(cx.view, cx.data)
+        } else {
+            self.cache.built_now(cx.view, cx.data)
+        }
+    }
+
+    /// Like [`Self::exported_soon`], while a build runs the model built last.
+    fn exported_ready(&self, cx: &ViewCx<'_>) -> Option<Arc<BuiltModel>> {
+        if Self::rolled_back(cx) {
+            self.cache.rolled_back_ready(cx.view, cx.data)
+        } else {
+            self.cache.built_ready(cx.view, cx.data)
+        }
+    }
+
     /// The checked parts, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
         if dialog.choices.format == Format::Dxf {
-            let built = self.cache.built_soon(cx.view, cx.data);
-            return self.outline(cx, dialog, built).map(Output::Outline);
+            return self
+                .outline(cx, dialog, self.exported_soon(cx))
+                .map(Output::Outline);
         }
-        let built = workspace_kit::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
+        let built = workspace_kit::export::landed(Some(self.exported_soon(cx)))?;
         let listed = Self::listed_in(cx, &built);
         let bodies = built
             .bodies
@@ -240,8 +284,7 @@ impl PartWorkspace {
 
     /// The parts an export can write, none while the model has not been built yet.
     pub(crate) fn listed(&self, cx: &ViewCx<'_>) -> Vec<Listed<PartId>> {
-        self.cache
-            .built_ready(cx.view, cx.data)
+        self.exported_ready(cx)
             .map_or_default(|built| Self::listed_in(cx, &built))
     }
 
@@ -269,14 +312,13 @@ impl PartWorkspace {
 
     /// Whether the part has no body, hidden ones counted.
     fn no_bodies(&self, cx: &ViewCx<'_>) -> bool {
-        self.cache
-            .built_ready(cx.view, cx.data)
+        self.exported_ready(cx)
             .is_some_and(|built| built.bodies.is_empty())
     }
 
     /// Why the part has nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
-        let built = self.cache.built_ready(cx.view, cx.data);
+        let built = self.exported_ready(cx);
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
         }
@@ -296,11 +338,8 @@ impl PartWorkspace {
         let exportable = Exportable {
             document: &Self::document_name(cx),
             parts: &self.listed(cx),
-            // Drawing never waits for a build, it draws again once that lands.
-            outline: dxf.then(|| {
-                let built = self.cache.built_now(cx.view, cx.data);
-                self.outline(cx, dialog, built)
-            }),
+            rolled_back: Self::rolled_back(cx),
+            outline: dxf.then(|| self.outline(cx, dialog, self.exported_now(cx))),
         };
         Some(dialog.view(
             &exportable,

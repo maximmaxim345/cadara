@@ -325,6 +325,62 @@ fn a_failed_export_keeps_the_dialog_with_every_choice() {
     assert!(lone.has_dialog() && lone.ui_text(&failed).is_some());
 }
 
+const ROLLED_BACK: &str = "The model is rolled back. Steps below the marker are not in the file.";
+
+/// Three boxes rolled back to the step at `row`, counting a sketch and an extrude for each.
+fn boxes_rolled_back_to(row: usize) -> WorkspaceHarness {
+    let mut part = boxes(3);
+    part.msg(&format!("menu:{row}"));
+    click(&mut part, "Roll back to here");
+    part.msg("escape");
+    part
+}
+
+#[test]
+fn a_rolled_back_part_exports_what_it_shows() {
+    let folder = Folder::new();
+    let mut part = boxes_rolled_back_to(3);
+    part.msg("export");
+    assert!(part.ui_text("Parts, 2 of 2").is_some());
+    assert!(part.ui_text("Part 3").is_none());
+    assert!(part.ui_text(ROLLED_BACK).is_some());
+    save(&mut part, &folder.file("shown.stl"));
+    assert_eq!(shells(&folder.file("shown.stl")), [FIRST, SECOND]);
+
+    let step = folder.file("shown.step");
+    part.msg(&format!("export:step:{}", step.display()));
+    let step = std::fs::read_to_string(step).unwrap();
+    assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 2);
+
+    let mut one = boxes_rolled_back_to(1);
+    one.msg("export");
+    assert!(one.ui_text("Save as").is_none(), "one part lists none");
+    assert!(one.ui_text(ROLLED_BACK).is_some());
+
+    let mut none = boxes_rolled_back_to(0);
+    assert_eq!(none.export_tip(), Some("Make a body first"));
+    none.msg("menu:5");
+    click(&mut none, "Roll to end");
+    none.msg("export");
+    assert!(none.ui_text("Parts, 3 of 3").is_some());
+    assert!(none.ui_text(ROLLED_BACK).is_none(), "the marker is last");
+}
+
+#[test]
+fn an_export_while_rolled_back_leaves_out_the_open_step() {
+    let folder = Folder::new();
+    let mut part = boxes_rolled_back_to(4);
+    part.msg("add:extrude");
+    part.msg("value:10");
+    save(&mut part, &folder.file("new.stl"));
+    assert_eq!(shells(&folder.file("new.stl")), [FIRST, SECOND]);
+    part.msg("cancel");
+
+    part.msg("edit:1");
+    save(&mut part, &folder.file("edited.stl"));
+    assert_eq!(shells(&folder.file("edited.stl")), [FIRST, SECOND]);
+}
+
 #[test]
 fn an_undone_part_leaves_the_list_and_one_part_lists_none() {
     let folder = Folder::new();
