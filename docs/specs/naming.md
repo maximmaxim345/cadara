@@ -410,6 +410,58 @@ selects both.
   in `modeling-workspace` `tests/twin_selection.rs` (each such reference
   highlights only its subshape).
 
+### What a step does with a split face
+
+An earlier step can split a face that a step picked while it was whole. A
+piece is one of the faces the split left: they share the name inside one
+body, and `SplitPiece` names the ones on other bodies (`NameRegistry::pieces`,
+which compares names without their `SplitPiece`). A step never drops a piece
+without saying so. Shell follows these rules (`walk/split_face.rs`):
+
+- **The pick fits no single piece** (several pieces in one body, none much
+  nearer to the pick than the others): the step takes all of them and warns
+  "An earlier step split a picked face, so its 2 pieces are open. Check
+  them.". It failed before.
+- **The pick stands for one piece** (always when the split left several
+  bodies): the step takes that piece, as before, and warns "An earlier step
+  split a picked face, and its piece on Part 2 stays closed. Pick that piece
+  to open it too.". The parts have the names the Parts panel shows. With one
+  body it says "its other piece".
+- Looks right stores the pieces the step took as they are now, Pick again
+  goes to the field, and picking the pieces left out ends the warning too.
+- The warnings come once the step has built. A step that fails shows only
+  its error.
+- **A pick made on one piece doesn't warn.** A pick stores the names of the
+  faces around it, and one made after the split holds the wall that parted
+  the pieces. For each other piece the first of these that applies decides
+  (`covers`):
+  - The pick stores a face that now touches only the other piece: it was made
+    on the whole face.
+  - The pick stores a face of a step, other than the one that made the split
+    face, that also made a face around the other piece: it was made after the
+    split. A hole beside the split says nothing, as it touches one piece only.
+    Where every such face touches both pieces, as a chamfer around the whole
+    face or the wall of a round pocket does, the pick was made on the whole
+    face when a step it stores no face of made faces around both.
+  - The piece has a neighbor the pick doesn't store: whole face.
+  - Nothing around changed (a round plate whose outline is edited): the
+    stored size, nearer to all pieces than to one.
+- In rare cases these are wrong. Two halves that touch one wall of a pocket
+  warn once a later step cuts into both. A pattern with more copies than when
+  the face was picked can hide a piece. Either way the shape is the one built
+  before, and Looks right or picking the piece ends a warning.
+- A face that joined the picked one later, as of a block set flush beside
+  it, counts as a piece of it once a cut parts them again.
+- Saved format: none.
+- Tests: `tests/shell_split_face.rs`.
+
+Not covered yet: Extrude of faces and Extrude To face. Of a face split into
+several bodies the first extrudes one piece and the second ends on one
+piece, without a word. On a flat end face that is the same plane, on a
+curved one it can be the piece behind the nearer one. Of a face in several
+pieces in one body both fail as if it were gone when none is much nearer to
+the pick.
+
 ## 14. Extrude ends on a curved face
 
 To next, and To face on a curved End face, extrude a long prism and cut it

@@ -165,6 +165,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- A shell whose open face an earlier step split opens the piece that fits
+  the pick best, as before, and says which piece it left closed. When none
+  fits best, which failed before, it opens all of them. Both warn with Pick
+  again and Looks right (`naming.md` section 13).
 - It also fails when a corner of the inner wall of a curved face lies
   nearer to that face than 99 % of the thickness, as on the wall of a
   round face offset past its axis: walls of 22 mm in a cylinder of radius
