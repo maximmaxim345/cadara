@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 /// The window keeps the cursor where the last finger lifted, which would
 /// keep a tip open and a row highlighted after a tap. Once every finger is
 /// up the content sees the cursor levitate, until the mouse moves again.
+/// A press anywhere in the content closes the tip an earlier press opened.
 pub fn touch_hover<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -129,6 +130,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
         if let Some(kind) = kind.filter(|kind| *kind != crate::pointer::last_kind()) {
             crate::pointer::note_kind(kind);
             shell.invalidate_widgets();
+        }
+        // Ahead of the content, which may open a tip of its own on the same press.
+        let pressed = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+        );
+        if pressed && crate::press_tip::close_open() {
+            shell.request_redraw();
         }
         let state = tree.state.downcast_mut::<State>();
         let cursor = match event {
