@@ -667,10 +667,10 @@ write checks that it replaces what its window read.
   keeps it as the copy of section 3 first.
 - When the window can't read the other log (a newer CADara saved it, it is
   damaged or it is another project), it keeps its own version as a new
-  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
-  that copy and says: "Another window saved this project in a way this
-  CADara can't join, so your changes are kept as “<copy>”. <reason>" The
-  original stays as the other window wrote it.
+  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (local time, UTC on
+  Windows), moves its tabs to that copy and says: "Another window saved this
+  project in a way this CADara can't join, so your changes are kept as
+  “<copy>”. <reason>" The original stays as the other window wrote it.
 - A window that closes, or lets go of a project, writes the joined log
   before it goes. A browser tab learns that its write was refused only
   after the write ends, so a tab that goes away right then (a reload, a
