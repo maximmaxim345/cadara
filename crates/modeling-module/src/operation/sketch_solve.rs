@@ -60,16 +60,16 @@ fn round_handles(
 }
 
 /// A sketch as solver variables and constraints.
-struct Translated {
-    sys: System,
-    points: HashMap<Uuid, PointHandle>,
+pub(super) struct Translated {
+    pub sys: System,
+    pub points: HashMap<Uuid, PointHandle>,
     /// Radius scalar of every circle and arc.
-    scalars: HashMap<Uuid, ScalarHandle>,
+    pub scalars: HashMap<Uuid, ScalarHandle>,
     /// The solver constraint index of each translated sketch constraint, in sketch order.
     constraints: Vec<(Uuid, usize)>,
 }
 
-fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
+pub(super) fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
@@ -173,7 +173,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
 }
 
 /// The constraints of `sketch` that over define it, see [`System::conflicts`], among those `blamed` takes, automatic ones leaving a smallest set first.
-fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
+pub(super) fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
     let translated = translate(sketch, &HashSet::new());
     let index = |translated: &Translated, id: Uuid| {
         translated
@@ -603,7 +603,7 @@ fn turned_lines(sketch: &Sketch, solved: &SolvedSketch) -> usize {
 }
 
 #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
-fn translate_constraint(
+pub(super) fn translate_constraint(
     sketch: &Sketch,
     points: &HashMap<Uuid, PointHandle>,
     scalars: &HashMap<Uuid, ScalarHandle>,
