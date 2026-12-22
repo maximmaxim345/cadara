@@ -374,6 +374,15 @@ pub fn run(
     let session = part
         .as_ref()
         .map_or(&empty_session, |part| *part.session_data());
+    if let Some(position) = passed(event).filter(|_| hovers_model(&state, session)) {
+        state
+            .view
+            .recognizer
+            .feed(&event.event, event.cursor, event.now);
+        state.view.cursor_position = position;
+        state.view.hover_behind = true;
+        return state;
+    }
     state.view.scene_bounds = scene.bounds;
     state.tools.regions_slow = sketch
         .sketch
@@ -612,6 +621,7 @@ pub fn run(
         }
         if gesture.kind == GestureKind::Hover {
             state.view.hover_camera = Some(state.view.camera.clone());
+            state.view.hover_behind = false;
         }
         if view_cube_gesture(&mut state, &gesture, event.bounds) {
             continue;
@@ -850,8 +860,11 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, or what covered it went, so the hover names what lies under it now.
+    // The camera moved under a resting pointer, what covered it went or its last move was skipped,
+    // so the hover names what lies under it now.
+    let behind = std::mem::take(&mut state.view.hover_behind);
     if (uncovered
+        || behind
         || state
             .view
             .hover_camera
@@ -860,7 +873,7 @@ pub fn run(
         && state.view.pointer_free
         && state.tools.pick_list.is_none()
         && state.tools.dimension_drag.is_none()
-        && !state.view.recognizer.holding()
+        && (behind || !state.view.recognizer.holding())
     {
         state.view.hover_camera = Some(state.view.camera.clone());
         let hover = Gesture {
@@ -886,6 +899,30 @@ pub fn run(
         .as_ref()
         .map_or_default(|(_, sketch, frame)| dimension_spots(&state, sketch, frame, event.bounds));
     state
+}
+
+/// Where `event` moved the pointer to, when it has moved on since: iced hands every event of a
+/// batch the pointer's last position, so a later move of the batch hovers instead.
+fn passed(event: &ViewportEvent) -> Option<iced::Point> {
+    let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = &event.event else {
+        return None;
+    };
+    let now = event.cursor.position()?;
+    (now.distance(*position) > PASSED_PX).then_some(*position)
+}
+
+/// How far apart a move and the pointer's last position count as two places.
+const PASSED_PX: f32 = 0.1;
+
+/// Whether a move only picks what lies under it. Drags and the sketch tools follow each move.
+fn hovers_model(state: &ModelingViewportState, session: &SessionData) -> bool {
+    !state.view.recognizer.holding()
+        && session.active_sketch.is_none()
+        && state.view.last_active_sketch.is_none()
+        && state.tools.pick_list.is_none()
+        && state.tools.dimension_drag.is_none()
+        && state.tools.manipulator_drag.is_none()
+        && state.tools.value_drag.is_none()
 }
 
 /// The automatic spots of the sketch's dimension values as the view shows them now.
