@@ -769,6 +769,7 @@ impl App {
         };
         icara::swipe(
             icara::floating_menu_button(
+                "Open documents",
                 glyph,
                 name,
                 max_label,

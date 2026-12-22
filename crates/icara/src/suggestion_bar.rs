@@ -142,6 +142,7 @@ fn tile<'a, Message: Clone + 'a>(
     } else {
         inline_icon(glyph, TOOL_ICON)
     };
+    let name = label.clone();
     let content = column![
         glyph,
         text(label)
@@ -156,6 +157,8 @@ fn tile<'a, Message: Clone + 'a>(
         .padding([4, 2])
         .width(width)
         .height(TILE_HEIGHT)
+        .name(name)
+        .explains()
         .on_press_maybe(message.filter(|_| !busy));
     match reason.filter(|_| greyed && !busy) {
         Some(reason) => crate::tooltip(tile, reason),

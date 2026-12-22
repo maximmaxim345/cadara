@@ -35,6 +35,8 @@ fn tile<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let name = label.clone();
     let lines: Element<'a, Message> = match note {
         Some(note) => column![
             clipped(text(label).size(TEXT_CAPTION)),
@@ -66,6 +68,8 @@ fn tile<'a, Message: Clone + 'a>(
     .padding([6, 6])
     .width(TILE_WIDTH)
     .height(TILE_HEIGHT)
+    .name(name)
+    .explains()
     .on_press_maybe(on_press)
 }
 
@@ -149,12 +153,15 @@ pub fn all_tools_button<'a, Message: Clone + 'a>(
     open: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    crate::toolbar::toolbar_group(crate::hit_area(crate::button::tool_button(
-        inline_icon(Icon::Tools, TOOL_ICON),
-        crate::button::tool_label("All tools").into(),
-        crate::button::Look::from_flags(false, open),
-        Some(on_press),
-    )))
+    crate::toolbar::toolbar_group(crate::hit_area(
+        crate::button::tool_button(
+            inline_icon(Icon::Tools, TOOL_ICON),
+            crate::button::tool_label("All tools").into(),
+            crate::button::Look::from_flags(false, open),
+            Some(on_press),
+        )
+        .name("All tools"),
+    ))
     .into()
 }
 
@@ -169,7 +176,8 @@ pub fn search_tools_button<'a, Message: Clone + 'a>(
             crate::button::tool_label("Search").into(),
             crate::button::Look::from_flags(false, false),
             Some(on_press),
-        ),
+        )
+        .name("Search"),
         tip,
     )))
     .into()
