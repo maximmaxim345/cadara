@@ -103,8 +103,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
-- Opening a file whose format or module version is newer than the app's fails
-  with "This project was saved by a newer CADara. Update CADara to open it."
+- Opening a file whose format or module version is newer than the app's, or
+  that holds data of a module the app doesn't know, fails with "This project
+  was saved by a newer CADara. Update CADara to open it.", on the web with
+  "Reload the page to open it." instead. The project's files stay as they
+  are. Tests: `crates/cadara/tests/newer_project.rs`.
 - Format cleanups in this branch: `user` and `session` leave the file (the app
   sets the user on open, the session is reset on open already), `wall_clock`
   becomes a required `u64` of milliseconds since the epoch, the

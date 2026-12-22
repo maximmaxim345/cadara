@@ -81,8 +81,9 @@ the served app.
   not know lists it as "Can't be opened. The file is not a valid CADara
   project: unknown variant `Coil`, expected one of ..." and leaves it
   unchanged, so the newer bundle still opens it. A newer format or module
-  version reads as "saved by a newer CADara" instead
-  (`saved-format.md` section 2).
+  version or an unknown module reads as "This project was saved by a newer
+  CADara. Reload the page to open it." instead (`saved-format.md` section
+  2). Reloading updates the served app, a bundle is replaced by hand.
 - A tester who switches between builds serves each one from its own
   address or port, or exports the project as `.cadara` first and imports
   it in the other build.
