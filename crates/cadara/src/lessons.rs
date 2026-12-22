@@ -29,6 +29,7 @@ pub struct Lesson {
 pub struct Step {
     pub id: &'static str,
     goal: Goal,
+    guide: Guide,
 }
 
 /// What makes a step done.
@@ -42,6 +43,21 @@ enum Goal {
     Resize,
 }
 
+/// What a step guides to, which decides its text and the lines above it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Guide {
+    Sketch,
+    /// A shape in the open sketch.
+    Outline,
+    /// A hole, drawn in the sketch or drilled once the part is solid.
+    Hole,
+    Extrude,
+    /// Something done to the solid, outside any sketch.
+    Solid,
+    /// Another number in the sketch of the solid.
+    Resize,
+}
+
 /// The first lesson: a plate with a hole and two round corners.
 const KEY_TAG: Lesson = Lesson {
     id: "key-tag",
@@ -49,35 +65,45 @@ const KEY_TAG: Lesson = Lesson {
         Step {
             id: "start-sketch",
             goal: Goal::Part(|facts| facts.sketches > 0),
+            guide: Guide::Sketch,
         },
         Step {
             id: "outline",
             goal: Goal::Part(|facts| facts.closed_shapes > 0),
+            guide: Guide::Outline,
         },
         Step {
             id: "hole",
             goal: Goal::Part(|facts| facts.openings > 0),
+            guide: Guide::Hole,
         },
         Step {
             id: "solid",
             goal: Goal::Part(|facts| facts.solids > 0),
+            guide: Guide::Extrude,
         },
         Step {
             id: "look-around",
             goal: Goal::LookAround,
+            guide: Guide::Solid,
         },
         Step {
             id: "round",
             goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
+            guide: Guide::Solid,
         },
         Step {
             id: "resize",
             goal: Goal::Resize,
+            guide: Guide::Resize,
         },
     ],
 };
 
 const LESSONS: &[Lesson] = &[KEY_TAG];
+
+/// The lesson a first launch offers.
+const FIRST: Lesson = KEY_TAG;
 
 fn lesson(id: &str) -> Option<&'static Lesson> {
     LESSONS.iter().find(|lesson| lesson.id == id)
@@ -85,8 +111,8 @@ fn lesson(id: &str) -> Option<&'static Lesson> {
 
 #[derive(Debug, Clone)]
 pub enum LessonMessage {
-    /// Starts the first lesson in the part on screen.
-    Start,
+    /// Starts this lesson in the part on screen.
+    Start(&'static str),
     /// Closes the offer for good.
     Decline,
     /// Leaves the step on screen open and goes on.
@@ -110,7 +136,7 @@ pub enum LessonMessage {
 pub fn debug_message(name: &str) -> Option<LessonMessage> {
     Some(match name {
         "offer" => LessonMessage::Offer,
-        "start" => LessonMessage::Start,
+        "start" => LessonMessage::Start(FIRST.id),
         "decline" => LessonMessage::Decline,
         "skip" => LessonMessage::Skip,
         "hide" => LessonMessage::Hide,
@@ -396,6 +422,26 @@ impl App {
         }
     }
 
+    /// Starts `lesson` in the tab on screen.
+    fn start_lesson(&mut self, lesson: &Lesson) {
+        let Some((path, document, data)) = self.lesson_place() else {
+            return;
+        };
+        let start = OpenLesson {
+            lesson: lesson.id.to_owned(),
+            path,
+            document,
+            data,
+            seen: std::collections::BTreeSet::new(),
+            skipped: std::collections::BTreeSet::new(),
+            passed: std::collections::BTreeSet::new(),
+            size_um: None,
+            hidden: false,
+        };
+        self.change_lessons(|state| state.start(start.clone()));
+        self.lessons.unfolded = true;
+    }
+
     /// Folds the card on a phone, where a sheet leaves the part no room beside it.
     pub(crate) const fn fold_lesson(&mut self) {
         self.lessons.unfolded = false;
@@ -403,23 +449,10 @@ impl App {
 
     pub(crate) fn update_lesson(&mut self, message: &LessonMessage) {
         match *message {
-            LessonMessage::Start => {
-                let Some((path, document, data)) = self.lesson_place() else {
-                    return;
-                };
-                let start = OpenLesson {
-                    lesson: KEY_TAG.id.to_owned(),
-                    path,
-                    document,
-                    data,
-                    seen: std::collections::BTreeSet::new(),
-                    skipped: std::collections::BTreeSet::new(),
-                    passed: std::collections::BTreeSet::new(),
-                    size_um: None,
-                    hidden: false,
-                };
-                self.change_lessons(|state| state.start(start.clone()));
-                self.lessons.unfolded = true;
+            LessonMessage::Start(id) => {
+                if let Some(lesson) = lesson(id) {
+                    self.start_lesson(lesson);
+                }
             }
             #[cfg(debug_driver)]
             LessonMessage::Offer => self.offer_lessons(),

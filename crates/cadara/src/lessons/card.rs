@@ -1,7 +1,7 @@
 //! The lesson card: the offer, the step on screen and the end, in the form the window has room for.
 
 use super::text::{texts, LessonText, StepText, Words};
-use super::{lesson, LessonMessage, Shown, CARD_ID};
+use super::{lesson, Guide, LessonMessage, Shown, CARD_ID, FIRST};
 use crate::layout::{Page, SizeClass, SHEET_FRAME};
 use crate::{App, Message};
 use icara::theme;
@@ -76,16 +76,16 @@ impl Place {
     }
 }
 
-/// The text of the step `id` for the part's `facts`, and the lines above it.
+/// The text of a step for the part's `facts`, and the lines above it.
 fn words<'a>(
-    id: &str,
+    guide: Guide,
     step: &'a StepText,
     facts: &Facts,
     again: bool,
     page: Page,
 ) -> (Vec<&'a Words>, &'a Words) {
-    let solid = id == "hole" && facts.solids > 0;
-    let finished = id == "solid" && facts.sketches > 0 && !facts.sketching;
+    let solid = guide == Guide::Hole && facts.solids > 0;
+    let finished = guide == Guide::Extrude && facts.sketches > 0 && !facts.sketching;
     let case = if solid && page.class == SizeClass::Phone {
         "solid-phone"
     } else if solid {
@@ -94,21 +94,21 @@ fn words<'a>(
         "dialog"
     } else if finished {
         "finished"
-    } else if id == "resize" && facts.size_number.is_none() {
+    } else if guide == Guide::Resize && facts.size_number.is_none() {
         "free"
     } else {
         ""
     };
-    let drawn = matches!(id, "outline" | "hole") && !solid;
-    let sketched = matches!(id, "look-around" | "round") || solid;
+    let drawn = matches!(guide, Guide::Outline | Guide::Hole) && !solid;
+    let sketched = guide == Guide::Solid || solid;
     let reopens = drawn && facts.sketches > 0 && !facts.sketching;
     let hints = [
         (again, "again"),
         (reopens, "reopen-sketch"),
-        (id == "outline" && facts.loose_curves, "gap"),
+        (guide == Guide::Outline && facts.loose_curves, "gap"),
         (sketched && facts.sketching, "leave-sketch"),
         (
-            (reopens || id == "resize" && !facts.sketching) && !page.panels,
+            (reopens || guide == Guide::Resize && !facts.sketching) && !page.panels,
             if page.small() {
                 "panel-bottom"
             } else {
@@ -172,7 +172,7 @@ impl Said<'_> {
                 let step = lesson(id)?.steps.get(*at)?;
                 let lesson = written(id)?;
                 let said = lesson.steps.get(step.id)?;
-                let (hints, text) = words(step.id, said, facts, *again, page);
+                let (hints, text) = words(step.guide, said, facts, *again, page);
                 let count = format!("{}/{}", at + 1, done.len());
                 Some(Said {
                     lesson: &lesson.title,
@@ -352,7 +352,7 @@ fn offer<'a>() -> Element<'a, Message> {
                     row![
                         button(&said.decline, LessonMessage::Decline),
                         space().width(Length::Fill),
-                        button(&said.accept, LessonMessage::Start),
+                        button(&said.accept, LessonMessage::Start(FIRST.id)),
                     ],
                 ]
                 .spacing(10),
