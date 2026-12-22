@@ -926,7 +926,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   way, found by their own name and the tool's search names, each right
   after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
   Datum with that Type, which the selection doesn't change (`steps.md`,
-  Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
+  Datum planes), `Circular pattern` opens Pattern as a circular one, and
+  `Pipe or tube` opens Sweep with a round profile (`sweep-loft.md`). Such a row
   is greyed with the tool's reason while the tool can't run.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,

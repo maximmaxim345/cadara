@@ -178,6 +178,8 @@ A sweep names the cap on the profile's plane the start, since the direction
 of the path wire follows the order its curves were drawn in. A sweep saved
 without `Sweep::start_on_profile` keeps naming the cap where the path wire
 starts the start.
+A round profile has no plane, so its start is picked by what the path's
+ends are (`EndRank` in `walk/sweep_path.rs`, sweep-loft.md).
 
 - Saved format: same type, different meaning (no compatibility needed).
 - User sees: a notch or any outline edit in the base sketch no longer renames
