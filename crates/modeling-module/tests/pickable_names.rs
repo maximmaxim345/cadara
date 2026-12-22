@@ -80,10 +80,7 @@ fn filleted_cube() -> PersistentData {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![target]))),
     );
     pd
 }
@@ -605,10 +602,7 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.4,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.4, FilletTarget::Edges(vec![target]))),
     );
     let first = pd.build();
     assert!(first.errors.is_empty(), "{:?}", first.errors);

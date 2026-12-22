@@ -936,15 +936,15 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
         id: Uuid::from_u128(500),
         before: None,
         name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        operation: ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: built.names.name_of(&back_top).expect("named").clone(),
                 selector: RefSelector::Single,
                 fingerprint: NameRegistry::fingerprint(&back_top),
                 adjacency: vec![],
             }]),
-        }),
+        )),
         part_number: None,
     }));
     let built = pd.build();

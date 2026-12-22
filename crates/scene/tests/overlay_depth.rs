@@ -45,10 +45,10 @@ fn filleting(edge: TopoRef) -> SessionData {
             item: Step {
                 id: Uuid::from_u128(9),
                 name: String::new(),
-                operation: ModelingOperation::Fillet(Fillet {
-                    radius: 1.0,
-                    target: FilletTarget::Edges(vec![edge]),
-                }),
+                operation: ModelingOperation::Fillet(Fillet::new(
+                    1.0,
+                    FilletTarget::Edges(vec![edge]),
+                )),
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,

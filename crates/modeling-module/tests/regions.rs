@@ -743,10 +743,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     add_step(
         &mut pd,
         600,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![edge]))),
     );
     draw_line(&mut pd, 700, (5.5, 2.0), (5.5, 8.0));
 

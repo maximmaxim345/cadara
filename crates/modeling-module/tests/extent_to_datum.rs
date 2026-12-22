@@ -601,10 +601,7 @@ fn a_fillet_on_the_end_edges_survives_turning_the_datum_and_switching_to_paralle
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(top_edges),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(top_edges))),
     );
     let unfilleted = |pd: &PersistentData| {
         let mut bare = pd.clone();

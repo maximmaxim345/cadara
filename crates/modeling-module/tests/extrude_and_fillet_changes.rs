@@ -75,10 +75,7 @@ fn fillet_default_has_no_target_yet() {
 
 #[test]
 fn fillet_set_radius_changes_only_radius() {
-    let mut f = Fillet {
-        radius: 0.5,
-        target: FilletTarget::WholeBody,
-    };
+    let mut f = Fillet::new(0.5, FilletTarget::WholeBody);
     f.apply_change(FilletChange::SetRadius(1.25));
     assert_eq!(f.radius, 1.25);
     assert_eq!(f.target, FilletTarget::WholeBody);
@@ -86,10 +83,7 @@ fn fillet_set_radius_changes_only_radius() {
 
 #[test]
 fn fillet_set_target_replaces_target_leaves_radius() {
-    let mut f = Fillet {
-        radius: 0.5,
-        target: FilletTarget::WholeBody,
-    };
+    let mut f = Fillet::new(0.5, FilletTarget::WholeBody);
     f.apply_change(FilletChange::SetTarget(FilletTarget::Face(Box::new(
         test_ref(SubshapeKind::Face, 3),
     ))));

@@ -251,15 +251,15 @@ fn shell_errors_of_filleted_top(mut pd: PersistentData) -> Vec<WalkError> {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.2,
+            FilletTarget::Edges(vec![TopoRef {
                 name,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let filleted = pd.build();
     let cap = top_cap_ref(&filleted);

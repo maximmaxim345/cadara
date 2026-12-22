@@ -322,10 +322,7 @@ fn hole_plate() -> Loaded {
         let create = create(
             id,
             name,
-            ModelingOperation::Fillet(Fillet {
-                radius,
-                target: FilletTarget::Edges(edges),
-            }),
+            ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges))),
         );
         pd.apply(create.clone());
         data.apply_persistent(create);

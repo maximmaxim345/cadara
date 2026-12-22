@@ -88,10 +88,7 @@ fn project_round_trips_through_saving() {
         id: Uuid::from_u128(300),
         before: None,
         name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::WholeBody,
-        }),
+        operation: ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::WholeBody)),
         part_number: None,
     }));
     project.apply_changes(cb, &reg).unwrap();

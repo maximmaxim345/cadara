@@ -18,6 +18,11 @@ impl Hash for Fillet {
 }
 
 impl Fillet {
+    #[must_use]
+    pub const fn new(radius: f64, target: FilletTarget) -> Self {
+        Self { radius, target }
+    }
+
     /// A chamfer of the same edges with the radius as its distance, `None` for a target a chamfer can't hold.
     #[must_use]
     pub fn to_chamfer(&self) -> Option<crate::operation::chamfer::Chamfer> {
@@ -35,10 +40,7 @@ impl Default for Fillet {
     fn default() -> Self {
         // No target yet: a freshly added fillet stays inert until the user
         // picks edges, so the pickable edges remain the upstream ones.
-        Self {
-            radius: 0.1,
-            target: FilletTarget::Edges(Vec::new()),
-        }
+        Self::new(0.1, FilletTarget::Edges(Vec::new()))
     }
 }
 

@@ -124,10 +124,7 @@ fn filleted(
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius,
-            target: FilletTarget::Edges(vec![pick.clone()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(vec![pick.clone()]))),
     );
     (pd, pick, all_names(&built))
 }

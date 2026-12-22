@@ -175,10 +175,7 @@ fn a_fillet_on_a_square_coil_edge_survives_a_pitch_edit() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.3,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.3, FilletTarget::Edges(vec![reference]))),
     );
     let filleted = pd.build();
     assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);

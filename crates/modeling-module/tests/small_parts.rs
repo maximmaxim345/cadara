@@ -331,10 +331,7 @@ fn l_bracket() -> PersistentData {
     add(
         &mut pd,
         700,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(vec![fillet_edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(vec![fillet_edge]))),
     );
     add(
         &mut pd,
@@ -551,10 +548,7 @@ fn shelled_box() -> PersistentData {
     add(
         &mut pd,
         400,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(verticals),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(verticals))),
     );
     pd
 }

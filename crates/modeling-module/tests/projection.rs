@@ -169,10 +169,7 @@ fn a_projected_fillet_arc_solves() {
     add_step(
         &mut pd,
         EXTRUDE,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::WholeBody,
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::WholeBody)),
     );
     let built = pd.build();
     let arc = built
@@ -1103,10 +1100,10 @@ fn fillet_rim_arcs(scale: f64) -> Vec<f64> {
     add_step(
         &mut pd,
         EXTRUDE,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2 * scale,
-            target: FilletTarget::Edges(vec![edge_ref(&built, &spine)]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(
+            0.2 * scale,
+            FilletTarget::Edges(vec![edge_ref(&built, &spine)]),
+        )),
     );
     add_step(&mut pd, SKETCH, empty_sketch_on(Plane::XY));
     let built = pd.build();

@@ -118,10 +118,7 @@ fn probe_errors(mut pd: PersistentData, operation: ModelingOperation) -> Vec<Wal
 }
 
 fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
-    ModelingOperation::Fillet(Fillet {
-        radius,
-        target: FilletTarget::Edges(edges),
-    })
+    ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges)))
 }
 
 fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {

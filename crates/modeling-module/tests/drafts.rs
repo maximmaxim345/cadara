@@ -893,10 +893,8 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         );
     });
     let mut draft = new_fillet_draft(id);
-    draft.item.operation = ModelingOperation::Fillet(Fillet {
-        radius: 2.0,
-        target: FilletTarget::Edges(vec![edge.clone()]),
-    });
+    draft.item.operation =
+        ModelingOperation::Fillet(Fillet::new(2.0, FilletTarget::Edges(vec![edge.clone()])));
     f.session(SessionChange::OpenDraft(draft));
     f.session(SessionChange::EditDraft(
         ModelingTransaction::SetExpression {
