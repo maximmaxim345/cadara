@@ -14,6 +14,7 @@ use crate::operation::{
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// One numeric input of a step dialog.
@@ -172,7 +173,12 @@ impl Number {
 
     /// The inputs a step dialog shows, in order.
     #[must_use]
-    pub const fn of(operation: &ModelingOperation) -> &'static [Self] {
+    pub const fn of(operation: &ModelingOperation) -> Cow<'static, [Self]> {
+        Cow::Borrowed(Self::fixed(operation))
+    }
+
+    /// The inputs of an operation whose kind and choices alone say which it has.
+    const fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
                 ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],

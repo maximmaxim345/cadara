@@ -221,7 +221,7 @@ impl PartWorkspace {
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = self.status_lines(cx, step, |_| false);
-        for number in Number::of(&step.operation) {
+        for number in Number::of(&step.operation).iter() {
             if let Some(Err(hint)) = self
                 .numbers
                 .get(number)
@@ -784,7 +784,7 @@ impl PartWorkspace {
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
-        for number in Number::of(operation) {
+        for number in Number::of(operation).iter() {
             fields = fields.push(self.step_number_field(cx, operation, *number));
         }
         fields.into()
@@ -997,7 +997,7 @@ impl PartWorkspace {
             ..hole.clone()
         });
         let mut fields = iced::widget::column![].spacing(4);
-        for number in Number::of(&blind) {
+        for number in Number::of(&blind).iter() {
             fields = fields.push(if shown.contains(number) {
                 self.step_number_field(cx, operation, *number)
             } else if *number == Number::TipAngle {
