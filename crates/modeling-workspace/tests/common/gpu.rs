@@ -96,7 +96,12 @@ impl Gpu {
 
     /// A device with the limits iced requests in a browser, enough for the modeling view.
     pub fn rasterizer() -> Option<Self> {
-        let adapter = adapter(wgpu::Backends::PRIMARY)?;
+        Self::rasterizer_for(wgpu::Backends::PRIMARY)
+    }
+
+    /// [`Self::rasterizer`] on `backends`, `GL` being the one browsers draw with.
+    pub fn rasterizer_for(backends: wgpu::Backends) -> Option<Self> {
+        let adapter = adapter(backends)?;
         let limits = wgpu::Limits {
             max_bind_groups: 2,
             max_non_sampler_bindings: 2048,
