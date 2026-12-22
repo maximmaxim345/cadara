@@ -639,7 +639,7 @@ as the solver does. Failures are data: `WalkState::fail` pushes a
 `Link`s per part: for each step of the part's last walk, the resolved step,
 its input error, whether it was the previewed draft, which attachments it
 read, and the full walk state after it (`Link::after`, so memory per open
-part grows with steps times model size). `WalkCache::resume` restores the
+part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by
 equality of the resolved `Step` and those flags, the reserved part numbers
 and the suppressed steps. `WalkedStep` (`src/inputs.rs`, a hash of the
@@ -650,13 +650,25 @@ shape (`WalkState::copy_shapes`), so it changes no shape a saved link or a
 built model holds. The chain also keeps the pairs of solids its walk found
 not to overlap each other (`Overlaps`, `src/walk/overlaps.rs`), which a
 resumed walk carries to its copies, so a boolean tests again only the
-pairs found overlapping and those holding a solid that changed. One lock
-per part
-(`WalkCache::walking`) is held over a walk and the triangulation of its
-result. A build that finds it taken, for example the `Built`, `Shown` and
-`BeforeDraft` builds of one part with a draft open, walks from scratch
-without the cache (`try_walk`, `crates/model-cache/src/lib.rs`), so slow
-parts get slower while editing.
+pairs found overlapping and those holding a solid that changed. One walk
+at a time keeps its steps in the chain: it holds a lock
+(`WalkCache::walking`) from its start until its result is triangulated, and
+only then replaces the chain. A build that finds the lock taken, for example
+the `Built`, `Shown` and `BeforeDraft` builds of one part with a draft open,
+walks beside it (`WalkCache::join`, `Walking::resume_beside`) and keeps
+nothing. It takes the steps it shares with the chain as a deep copy. When
+the running walk shares more steps with it, compared by their `WalkedStep`,
+it waits until that walk has them and gets a deep copy of the state after
+the last shared one (`Ahead`, `Walking::walked`), checked against its own
+steps like a link. Once the running walk has the shared steps, it waits no
+longer than they took to walk and then walks them itself, so a walk stuck in
+a later step makes another at most that much later. While it waits it names
+the step the running walk is on as the one walked
+(`ProjectInputs::walking`), so Stop finds that step also once the running
+walk belongs to a closed draft. When the running walk ends or panics, the
+walks waiting for it go on from the chain. The running walk waits for a walk
+beside it only while that one copies shapes of the chain it replaces, so
+they can't deadlock.
 
 **Inputs from outside.** `ProjectInputs` (`src/inputs.rs`) is a trait: the
 project's attachments, the clock, a hook naming the step being walked, and
@@ -1388,8 +1400,8 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   data (section 2), so old views live as long as the entries built on them.
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
-  the part's last walk, so it grows with steps times model size. Dropped
-  with the part's data (`retain`) and on Stop (`ModelCache::stop`).
+  the last walk that kept its steps, so it grows with steps times model
+  size. Dropped with the part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
@@ -1567,12 +1579,17 @@ publishing, copy before writing", not a lock:
 
 - A walk that goes past its reused prefix, or ends inside the walk cache's
   chain before its last link, deep copies every shape first
-  (`WalkState::copy_shapes`, `WalkCache::resume`, `walk/cache.rs`), and
+  (`WalkState::copy_shapes`, `Walking::resume`, `walk/cache.rs`), and
   imports deep copy the cached STEP solids (`walk/import.rs`).
+- The running walk may write into the shapes of its own links until its
+  result is triangulated, so no other walk reads them before: a walk beside
+  it copies shapes of the published chain, or gets a copy the running walk
+  made between two steps. A walk that takes the whole chain without a copy
+  holds the chain's write lock while its result is meshed.
 - A built model is triangulated at 0.01 before anyone can take it
   (`model_mesh::rich_mesh::triangulate`, called by the model cache in
-  `build_data`, `crates/model-cache/src/lib.rs`, under the part's walk lock
-  when the build got it, on every thread that builds), once: a face the mesher leaves without triangles gets a
+  `build_data`, `crates/model-cache/src/lib.rs`, before the walk's steps
+  replace the chain, on every thread that builds), once: a face the mesher leaves without triangles gets a
   triangulation without triangles (`Shape::triangulate`), like the slivers
   where two half turns of a coil meet, since meshing it again beside its
   meshed neighbours can loop in the kernel. No mesher run at that
@@ -1733,12 +1750,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    gives the same bits natively and on the web (section 4), while builds
    (the walk, regions) still use the platform's math library, so code that
    moves from a build into `apply` has to switch to `sketch_solver::math`.
-7. **The walk cache under contention.** (user-visible, performance) One
-   chain and one lock per part. With a draft open the `Built`, `Shown` and
-   `BeforeDraft` builds of a part compete, and the one that loses walks
-   from scratch without the cache (`try_walk`,
-   `crates/model-cache/src/lib.rs`). Every link keeps a full walk state,
-   so memory grows with steps times model size (`Link::after`).
+7. **The memory of the walk cache.** (user-visible, performance) Every link
+   keeps a full walk state, so memory grows with steps times model size
+   (`Link::after`).
 8. **Shape sharing is safe by a rule nothing checks.** (maintainer) The rule
    is "triangulate once before publishing, copy before writing"
    (section 4). A new path that meshes or edits a shared shape without
@@ -1827,7 +1841,7 @@ Decided on 2026-12-06.
   multi-user editing build on (debts 1 and 3).
 - **Shape thread safety.** The rule of section 4 gets written down on
   `Shape` and `BuiltModel` after 0.1. A walk ending inside the walk cache's
-  chain already copies its shapes (`WalkCache::resume`), so no build writes
+  chain already copies its shapes (`Walking::resume`), so no build writes
   into published shapes (debt 8).
 - **Kernel bridge.** The declarations without `Result` stay. The work goes
   into null and range guards in the C++ wrappers, removing the `expect` on
