@@ -120,6 +120,8 @@ pub enum DraftMessage {
     ValueInput(String),
     /// Makes the field the pick target, or stops picking when it already is.
     ActivateField(PickField),
+    /// Makes the field the pick target to pick what its warning or error names again.
+    PickAgain(PickField),
     ClearField(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
@@ -193,6 +195,10 @@ impl PartWorkspace {
                 {
                     self.deactivate_field(cx);
                 }
+            }
+            DraftMessage::PickAgain(field) => {
+                self.activate_field(cx, *field);
+                self.picks_again = true;
             }
             DraftMessage::ClearField(field) => {
                 if *field == PickField::EndFace {

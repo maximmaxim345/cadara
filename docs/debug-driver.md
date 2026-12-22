@@ -214,7 +214,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 of a Revolve, Pattern, Coil or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
-`tools`.
+`tools`. `msg pickagain:NAME` presses Pick again beside the warning or error
+of that field.
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while

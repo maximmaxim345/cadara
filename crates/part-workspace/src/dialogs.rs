@@ -295,7 +295,7 @@ impl PartWorkspace {
         let pick = drafting && self.active_field != Some(field);
         Some((
             field.label(&step.operation),
-            pick.then_some(Message::Draft(DraftMessage::ActivateField(field))),
+            pick.then_some(Message::Draft(DraftMessage::PickAgain(field))),
         ))
     }
 

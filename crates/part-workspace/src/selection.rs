@@ -4,7 +4,7 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
-use modeling_module::body::{replace_ids, Body, BodyId};
+use modeling_module::body::{replace_ids, Body, BodyId, PieceMark};
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -251,6 +251,20 @@ impl PickField {
             self,
             Self::Bodies | Self::MoveBody | Self::Target | Self::Tools
         )
+    }
+
+    /// The bodies the field holds in `operation`.
+    fn bodies(self, operation: &ModelingOperation) -> &[BodyId] {
+        match (self, operation) {
+            (Self::MoveBody, ModelingOperation::Move(m)) => m.body.as_slice(),
+            (Self::Target, ModelingOperation::Combine(c)) => c.target.as_slice(),
+            (Self::Tools, ModelingOperation::Combine(c)) => &c.tools,
+            (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
+                PatternSource::Bodies { bodies, .. } => bodies,
+                PatternSource::Features(_) => &[],
+            },
+            _ => &[],
+        }
     }
 
     pub const fn label(self, operation: &ModelingOperation) -> &'static str {
@@ -622,6 +636,7 @@ impl PickField {
     fn seed<'a>(
         self,
         operation: &ModelingOperation,
+        marks: &[PieceMark],
         state: &mut ModelingViewportState,
         steps: &[Step],
         built: &dyn Fn() -> &'a BuiltModel,
@@ -756,7 +771,7 @@ impl PickField {
                     state.view.selected.extend(
                         bodies
                             .iter()
-                            .flat_map(|id| built.body_faces(id))
+                            .flat_map(|id| built.picked_body_faces(id, marks))
                             .map(|face| to_pick(&face, SubshapeKind::Face)),
                     );
                 }
@@ -766,7 +781,7 @@ impl PickField {
                 state.view.selected.extend(
                     c.target
                         .iter()
-                        .flat_map(|id| built.body_faces(id))
+                        .flat_map(|id| built.picked_body_faces(id, marks))
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
@@ -775,7 +790,7 @@ impl PickField {
                 state.view.selected.extend(
                     c.tools
                         .iter()
-                        .flat_map(|id| built.body_faces(id))
+                        .flat_map(|id| built.picked_body_faces(id, marks))
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
@@ -2219,6 +2234,7 @@ impl PartWorkspace {
             return;
         };
         self.active_field = Some(field);
+        self.picks_again = false;
         self.dialog.batch.end();
         let steps = Self::steps(&cx.read());
         let preview =
@@ -2237,7 +2253,13 @@ impl PartWorkspace {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
                 if seed_now {
-                    field.seed(&draft.item.operation, s, &steps, &built);
+                    field.seed(
+                        &draft.item.operation,
+                        &draft.item.piece_marks,
+                        s,
+                        &steps,
+                        &built,
+                    );
                 }
             });
         // Only picks made after activation change the field.
@@ -2424,7 +2446,13 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if read.as_ref() == Some(&pick_snapshot(s)) {
-                    field.seed(&draft.item.operation, s, &steps, &built);
+                    field.seed(
+                        &draft.item.operation,
+                        &draft.item.piece_marks,
+                        s,
+                        &steps,
+                        &built,
+                    );
                 }
             });
         self.read_picks = cx
@@ -2437,6 +2465,7 @@ impl PartWorkspace {
     /// Stops picking into the draft, keeping what is picked.
     pub(crate) fn deactivate_field(&mut self, cx: &mut Cx<'_>) {
         self.active_field = None;
+        self.picks_again = false;
         self.seed_on_land = false;
         self.dialog.batch.end();
         self.read_picks = None;
@@ -2834,6 +2863,22 @@ impl PartWorkspace {
                 .selected
                 .iter()
                 .any(|p| p.kind == SubshapeKind::Face && !p.planar);
+        // A body its mark finds under another id is held by that id, so a click on either is told apart.
+        let marks = &draft.item.piece_marks;
+        let mut found = Vec::new();
+        if field.picks_bodies() {
+            for id in draft.item.operation.bodies() {
+                let body = built.marked_body(id, marks);
+                found.extend(body.filter(|b| b.id != *id).map(|b| b.id.clone()));
+            }
+            operation.replace_bodies(|id| built.marked_body(id, marks).map(|b| b.id.clone()));
+        }
+        let held: Vec<BodyId> = operation
+            .bodies()
+            .into_iter()
+            .map(|id| built.body(id).map_or_else(|| id.clone(), |b| b.id.clone()))
+            .collect();
+        let before = operation.clone();
         field.read(
             &mut operation,
             &mut read,
@@ -2849,6 +2894,26 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
+        if self.picks_again && field.picks_bodies() {
+            // The first click on a held piece whose mark is old marks it anew instead of taking it out.
+            let (was, now) = (field.bodies(&before), field.bodies(&operation));
+            let confirmed: Vec<BodyId> = was
+                .iter()
+                .filter(|id| !now.contains(id))
+                .filter_map(|id| built.piece_mark(&built.body(id)?.id))
+                .filter(|mark| !marks.contains(mark))
+                .map(|mark| mark.body)
+                .collect();
+            if !confirmed.is_empty() && was.len() == now.len() + confirmed.len() {
+                operation = before;
+                for id in confirmed {
+                    let faces = built.body_faces(&id);
+                    let picks = faces.iter().map(|face| to_pick(face, SubshapeKind::Face));
+                    read.view.selected.extend(picks);
+                    found.push(id);
+                }
+            }
+        }
         if curved {
             cx.request(workspace::Request::Notice(
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
@@ -2869,7 +2934,18 @@ impl PartWorkspace {
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
                 .then_some(PickField::Tools);
-        if operation == draft.item.operation {
+        let bodies = field.bodies(&operation);
+        // A click in a field taking one body confirms the body it holds.
+        found.extend(
+            bodies
+                .iter()
+                .filter(|id| field.takes_one() || !held.contains(id))
+                .cloned(),
+        );
+        if Self::tool(&cx.read())
+            .marked_edits(&operation, &built, &found)
+            .is_empty()
+        {
             if ends {
                 self.deactivate_field(cx);
             }
@@ -2887,7 +2963,7 @@ impl PartWorkspace {
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        self.edit_draft(cx, |op| *op = operation);
+        self.edit_draft_picking(cx, None, &found, |op| *op = operation);
         if first_pick {
             self.load_numbers();
         }
