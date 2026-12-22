@@ -47,7 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and bent sheet laid flat, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -1304,6 +1304,15 @@ through the parts (`overlay_layer/ghosts.rs`).
   compares the finished paths with the solid and says where they differ, and
   `crates/model-io/src/dxf.rs` writes layers of plane curves (`path2.rs`)
   and knows no faces, so a drawing can use it too.
+- **Flat pattern.** `crates/model-io/src/flat/unfold.rs` reads a finished body
+  as a sheet and lays it flat, from the shape alone: `unfold/walk.rs` goes from
+  the base face over bends of one axis to every face of that side, does the
+  same on the other side, and the outlines of both sides decide what is
+  written (`unfold/rim.rs` for the outline). `unfold/share.rs` compares the
+  volume with the solid's, less what the notes and doubts tell of. What it doesn't understand is an `UnfoldError`, what may be wrong a
+  `Doubt`, both with the faces they are about. Nothing of it is part of a build
+  or of `BuiltModel`. The base face and the K factor of a body are saved with
+  the Part (`modeling_module::flat_pattern`), its flat outline never is.
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
@@ -1952,8 +1961,8 @@ that moves what a recipe names updates the recipe in the same PR.
 
 **Extension point.** None: the fix goes where the rule lives. Rules about
 a part, a sketch or a build belong in `modeling-module`, `assembly-module`
-or `model-cache`, those of Measure, of STL, 3MF, OBJ and DXF files and of STEP
-import in `model-io`,
+or `model-cache`, those of Measure, of STL, 3MF, OBJ and DXF files, of flat patterns and of
+STEP import in `model-io`,
 and the app only shows their result, as it does for the
 sketch commit rules (`sketch_commit.rs`, section 3.3).
 
@@ -1974,7 +1983,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.
-- STL, 3MF, OBJ and DXF files, Measure's quantities and STEP import:
+- STL, 3MF, OBJ and DXF files, flat patterns, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
 - Kernel calls: `crates/occara/tests/`.
@@ -2371,7 +2380,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `ShadedTriangles`,
   `stl`, `three_mf`, `obj`), `model_io::flat` and `model_io::dxf` for a flat
-  face or a sketch, `occara::step::write` and `model_io::measure`.
+  face or a sketch, `model_io::flat::unfold` for a bent sheet,
+  `occara::step::write` and `model_io::measure`.
 - Import: `model_io::step_import::add_document` records a STEP file as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
