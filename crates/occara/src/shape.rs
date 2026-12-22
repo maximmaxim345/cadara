@@ -13,8 +13,7 @@
 use crate::error::logged;
 use crate::{ffi, geom, KernelError};
 use std::fmt;
-use std::io::Write;
-use std::{fs::File, path::Path, pin::Pin};
+use std::pin::Pin;
 
 pub struct Vertex(pub(crate) cxx::UniquePtr<ffi::Vertex>);
 
@@ -685,40 +684,6 @@ impl Mesh {
             vertices.push(geom::Point(ffi::Mesh_vertices_at(mesh, i)));
         }
         vertices
-    }
-
-    /// Export the mesh to an OBJ file
-    ///
-    /// This function will write the mesh to a file in the Wavefront OBJ format.
-    ///
-    /// # Arguments
-    /// * `path` - The path to the file to write to
-    ///
-    /// # Errors
-    /// This function will return an error if the file cannot be created or written to.
-    pub fn export_obj(&self, path: impl AsRef<Path>) -> Result<(), std::io::Error> {
-        let indices = self.indices();
-        let vertices = self.vertices();
-
-        let path = path.as_ref();
-        let mut file = File::create(path)?;
-
-        // Write vertices
-        for vertex in vertices {
-            writeln!(file, "v {} {} {}", vertex.x(), vertex.y(), vertex.z())?;
-        }
-
-        // Write faces (indices)
-        for i in (0..indices.len()).step_by(3) {
-            writeln!(
-                file,
-                "f {} {} {}",
-                indices[i] + 1,
-                indices[i + 1] + 1,
-                indices[i + 2] + 1
-            )?;
-        }
-        Ok(())
     }
 }
 
