@@ -127,7 +127,7 @@ impl ModelingChange {
             (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
-            (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
+            (Self::Coil(a), Self::Coil(b)) => a.sets_same_field(b),
             _ => false,
         }
     }
