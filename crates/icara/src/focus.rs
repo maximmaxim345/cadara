@@ -8,6 +8,9 @@
 //! Space presses the control with the ring. Enter does too, except in an [`accepting()`] dialog,
 //! where the page accepts the dialog with it.
 //!
+//! A menu opened while the ring shows takes it to its first entry, and gives it back to the
+//! control it came from when it closes, as a dialog over the page does.
+//!
 //! The ring only comes from the keyboard. [`root()`] wraps a whole page, takes a shown ring away
 //! on any press of a mouse or finger, and moves it with the arrow keys. The ring belongs to the
 //! name of its control, so it never slides onto another one a rebuilt view puts in its place.
@@ -17,6 +20,7 @@ mod root;
 mod stop;
 mod walk;
 
+pub(crate) use area::menu;
 pub use area::{accepting, area, unreachable};
 pub use root::root;
 pub use stop::{stop, Stop};
@@ -53,7 +57,7 @@ pub enum Area {
     Dialog,
     /// A dialog that covers the page.
     Modal,
-    /// An open menu, whose entries have no stops, so no key reaches the dialog under it.
+    /// A menu, or its open submenu beside it, where the ring moves with Up and Down.
     Menu,
 }
 
@@ -74,6 +78,8 @@ pub struct Shown {
     pub area: Area,
     /// Enter accepts the dialog it is in, see [`accepting()`].
     pub enter_accepts: bool,
+    /// The key its area was marked with.
+    pub(crate) key: u64,
 }
 
 /// What [`step`] arrived at.
@@ -218,9 +224,22 @@ impl Operation<bool> for DropRing {
     }
 }
 
-/// Where the ring last was, to go on from there once its control is gone.
+/// What the page remembers of the ring.
 #[derive(Debug, Clone, Default)]
-struct Memory(Option<Last>);
+struct Memory {
+    /// Where the ring last was, to go on from there once its control is gone.
+    last: Option<Last>,
+    /// The controls the ring left for a menu or dialog over them, the last one left last.
+    back: Vec<Back>,
+}
+
+/// A control the ring goes back to once the area over it is gone.
+#[derive(Debug, Clone)]
+struct Back {
+    over: (Area, u64),
+    area: Area,
+    to: Last,
+}
 
 #[derive(Debug, Clone)]
 struct Last {

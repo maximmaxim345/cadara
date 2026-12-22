@@ -30,6 +30,7 @@ pub struct Button<'a, Message> {
     greyed_too: bool,
     takes_enter: bool,
     on_press: Option<Message>,
+    on_ring: Option<Message>,
     /// Its style, which the ring takes the corners from.
     look: Option<SharedStyle<'a>>,
 }
@@ -44,6 +45,7 @@ pub fn button<'a, Message>(content: impl Into<Element<'a, Message>>) -> Button<'
         greyed_too: false,
         takes_enter: false,
         on_press: None,
+        on_ring: None,
         look: None,
     }
 }
@@ -106,6 +108,18 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// Marks the button as the one whose submenu is `open`.
+    pub(crate) const fn opened(mut self, open: bool) -> Self {
+        self.active = open;
+        self
+    }
+
+    /// Sends `message` when the button gets the ring.
+    pub(crate) fn on_ring_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_ring = message;
+        self
+    }
+
     /// Makes the button one choice of a row, `active` while it is the chosen one.
     const fn choice(mut self, active: bool) -> Self {
         self.role = Role::Choice;
@@ -127,6 +141,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             .greyed_too(button.greyed_too)
             .takes_enter(button.takes_enter)
             .on_press_maybe(button.on_press.map(|message| move || message.clone()))
+            .on_ring_maybe(button.on_ring.map(|message| move || message.clone()))
             .radius(move |theme| corners(theme, Status::Active).border.radius)
             .into()
     }

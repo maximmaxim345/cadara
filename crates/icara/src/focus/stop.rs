@@ -34,6 +34,7 @@ pub fn stop<'a, Message>(
         greyed_too: false,
         takes_enter: false,
         press: None,
+        on_ring: None,
         radius: Box::new(|_| RADIUS_SM.into()),
         outset: 0.0,
     }
@@ -53,6 +54,7 @@ pub struct Stop<'a, Message> {
     greyed_too: bool,
     takes_enter: bool,
     press: Option<Box<dyn Fn() -> Message + 'a>>,
+    on_ring: Option<Box<dyn Fn() -> Message + 'a>>,
     radius: Box<dyn Fn(&Theme) -> Radius + 'a>,
     outset: f32,
 }
@@ -63,6 +65,13 @@ impl<'a, Message> Stop<'a, Message> {
     pub fn on_press_maybe(mut self, press: Option<impl Fn() -> Message + 'a>) -> Self {
         self.enabled = press.is_some();
         self.press = press.map(|press| Box::new(press) as Box<_>);
+        self
+    }
+
+    /// Sends what `on_ring` makes when it gets the ring.
+    #[must_use]
+    pub fn on_ring_maybe(mut self, on_ring: Option<impl Fn() -> Message + 'a>) -> Self {
+        self.on_ring = on_ring.map(|on_ring| Box::new(on_ring) as Box<_>);
         self
     }
 
@@ -117,12 +126,18 @@ impl<'a, Message: 'a> From<Stop<'a, Message>> for Element<'a, Message> {
 
 /// The control a stop is, and whether it has the ring.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one control"
+)]
 pub struct Mark {
     pub name: String,
     pub role: Role,
     pub active: bool,
     pub enabled: bool,
     pub ring: bool,
+    /// Its message for having the ring was sent.
+    told: bool,
 }
 
 /// What an operation gets after the content of a stop.
@@ -199,6 +214,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             active: self.active,
             enabled: self.reached(),
             ring: false,
+            told: false,
         })
     }
 
@@ -366,6 +382,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             shell,
             viewport,
         );
+        let mark = tree.state.downcast_mut::<Mark>();
+        if mark.ring && !mark.told {
+            if let Some(on_ring) = &self.on_ring {
+                shell.publish(on_ring());
+            }
+        }
+        mark.told = mark.ring;
     }
 
     fn mouse_interaction(

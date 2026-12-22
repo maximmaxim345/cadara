@@ -37,6 +37,7 @@ pub mod overflow;
 pub mod panel;
 pub mod pointer;
 mod press_tip;
+mod resting;
 pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
