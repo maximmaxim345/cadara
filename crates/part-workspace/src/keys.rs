@@ -13,6 +13,9 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::step_kind::StepKind;
+use crate::tool_fit::ToolFit;
+use crate::toolbar::{step_key, CREATE_TOOLS};
 use crate::{design_panel, parameters};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
@@ -77,6 +80,7 @@ impl PartWorkspace {
                 | SketchMessage::ToggleShowConstraints,
             )
             | Message::DimensionKey
+            | Message::StepKey(_)
             | Message::Step(StepMessage::TreeKey(_))
             | Message::Analysis(
                 workspace_kit::analysis::AnalysisMessage::Section(_)
@@ -200,6 +204,30 @@ impl PartWorkspace {
             self.press_constraint(cx, modeling_module::session_data::ConstraintKind::Dimension);
         }
         iced::Task::none()
+    }
+
+    /// Opens the step of `kind` like its button, or says what the document lacks for it.
+    pub(crate) fn step_key(&mut self, cx: &mut Cx<'_>, kind: StepKind) -> iced::Task<Message> {
+        let view = cx.read();
+        if Self::draft(&view).is_some()
+            || self.overlay_open(&view)
+            || self.params.confirm_delete.is_some()
+        {
+            return iced::Task::none();
+        }
+        let lacks = self
+            .tool_fits(&view)
+            .into_iter()
+            .find_map(|(tool, fit)| match fit {
+                ToolFit::Invalid(why) if tool == kind => Some(why),
+                _ => None,
+            });
+        if let Some(why) = lacks {
+            self.notify(why.into());
+            return iced::Task::none();
+        }
+        self.analysis.close_section_menu();
+        self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
     }
 
     /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
@@ -373,14 +401,24 @@ impl PartWorkspace {
     }
 }
 
-/// The part's message bound to a key press no widget captured.
+/// The part's message bound to a key press no widget captured, `sketching` while a sketch is open.
 pub fn shortcut(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
+    sketching: bool,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
     let primary = workspace_kit::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
+    if let Key::Character(c) = key.as_ref() {
+        let step = CREATE_TOOLS
+            .into_iter()
+            .map(|(_, kind)| kind)
+            .find(|kind| step_key(*kind).is_some_and(|key| key.eq_ignore_ascii_case(c)));
+        if let Some(kind) = step.filter(|_| plain && !sketching) {
+            return Some(Message::StepKey(kind));
+        }
+    }
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
         Key::Named(Named::Tab) if !modifiers.shift() && !modifiers.control() => {
