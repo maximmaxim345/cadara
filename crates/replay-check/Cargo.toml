@@ -17,6 +17,7 @@ module.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 modules.workspace = true
+model-mesh.workspace = true
 render-setup.workspace = true
 serde.workspace = true
 serde_json.workspace = true

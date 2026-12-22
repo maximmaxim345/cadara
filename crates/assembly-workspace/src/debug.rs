@@ -194,6 +194,7 @@ impl AssemblyWorkspace {
             "playexploded" => Message::Slide(SlideMessage::TogglePlay),
             "playframe" => Message::Slide(self.play_frame_at(arg.parse().ok()?)?),
             "evenly" => explode(ExplodeMessage::Evenly(!Self::tool(cx).open_step()?.evenly)),
+            "suggeststeps" => explode(ExplodeMessage::Suggest),
             "traillines" => explode(ExplodeMessage::Trails(!Self::draft_explosion(cx)?.trails)),
             "step" => explode(ExplodeMessage::Open(nth_step(arg)?)),
             "nextstep" => explode(ExplodeMessage::NextStep),

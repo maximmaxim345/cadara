@@ -130,7 +130,7 @@ pub type Middles<'m> = &'m dyn Fn(Uuid) -> Option<Point3<f64>>;
 const SAME_HEIGHT: f64 = 0.05;
 
 /// Which of `heights` each part is at, counted from 1 for the lowest, parts at one height alike.
-fn ranks(heights: impl IntoIterator<Item = (Uuid, f64)>) -> BTreeMap<Uuid, f64> {
+pub(crate) fn ranks(heights: impl IntoIterator<Item = (Uuid, f64)>) -> BTreeMap<Uuid, f64> {
     let mut sorted: Vec<(Uuid, f64)> = heights.into_iter().collect();
     sorted.sort_by(|(_, a), (_, b)| a.total_cmp(b));
     let (mut rank, mut last) = (0.0, f64::NEG_INFINITY);

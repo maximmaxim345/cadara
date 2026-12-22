@@ -333,7 +333,7 @@ impl<'a> ItemTool<'a> {
         arrows
     }
 
-    fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
+    pub(super) fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
         self.explosion()
             .filter(|e| e.steps != steps)
             .map(|e| AssemblyTransaction::EditExplosion {

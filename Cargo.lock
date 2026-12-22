@@ -3682,6 +3682,7 @@ name = "replay-check"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "model-mesh",
  "modeling-module",
  "module",
  "modules",
