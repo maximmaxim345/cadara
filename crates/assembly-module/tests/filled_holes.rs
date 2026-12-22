@@ -225,6 +225,32 @@ impl Bolted {
     }
 }
 
+impl Bolted {
+    /// Joins a washer to `copy`, origin on origin.
+    fn put_washer_on(&mut self, copy: Uuid) {
+        let washers = common::data_id();
+        self.sources.0.insert(washers, Ok(source_tube()));
+        let washer = instance(WASHER, washers, 60.0, false);
+        let origin = |part| {
+            let origin = SnapGeometry::Origin { axis: WorldAxis::Z };
+            Some(Box::new(Snap::new(part, origin, None)))
+        };
+        self.assembly
+            .apply(AssemblyTransaction::AddInstance(washer));
+        self.assembly.apply(AssemblyTransaction::AddJoint(Joint {
+            id: OTHER,
+            first: origin(id(WASHER)),
+            second: origin(copy),
+            ..Joint::default()
+        }));
+    }
+}
+
+fn assert_washer_on(built: &BuiltAssembly, copy: Uuid) {
+    let [washer, copy] = [id(WASHER), copy].map(|part| placement(built, part).translation);
+    assert!((washer.vector - copy.vector).norm() < 1e-9, "{washer}");
+}
+
 fn placement(built: &BuiltAssembly, id: Uuid) -> Isometry3<f64> {
     let placed = built.model.occurrences.iter().find(|o| o.id == id);
     placed.expect("the part is placed").placement
@@ -499,6 +525,8 @@ fn assert_copies_stay(model: impl Fn(&[u32], &[u32]) -> Arc<BuiltModel>) {
     let left_out = copy_at(&bolted.build(), spot(4));
     bolted.edit(InstancePatternChange::SetSkipped(left_out.key, true));
     let before = by_place(&bolted.build(), &[1, 3, 5, 6, 7]);
+    let on_copy = copy_at(&bolted.build(), spot(5)).id;
+    bolted.put_washer_on(on_copy);
     for (part, rest) in [
         // The third point deleted from the sketch, then from the step.
         (model(&all, &[2]), vec![1, 3, 5, 6, 7]),
@@ -513,6 +541,8 @@ fn assert_copies_stay(model: impl Fn(&[u32], &[u32]) -> Arc<BuiltModel>) {
         let built = bolted.build();
         assert_eq!(built.copies.len(), rest.len());
         assert_eq!(by_place(&built, &[1, 3, 5, 6, 7]), before);
+        assert_eq!(built.joint_errors, []);
+        assert_washer_on(&built, on_copy);
     }
 }
 
@@ -591,8 +621,18 @@ fn a_joint_moved_within_its_hole_keeps_the_copies() {
         bolted.edit(InstancePatternChange::SetSkipped(left_out, true));
         let (before, _) = copies(&bolted);
         assert_eq!(before.len(), 6);
+        bolted.put_washer_on(before[4]);
         bolted.edit_joint(JointChange::SetSecond(shoulder));
         assert_eq!(copies(&bolted).0, before);
+        let session = AssemblySession {
+            hidden: [before[2]].into(),
+            ..AssemblySession::default()
+        };
+        let built = bolted.assembly.build(Some(&session), &bolted.sources);
+        assert_eq!(built.joint_errors, []);
+        assert_washer_on(&built, before[4]);
+        let hidden = built.model.occurrences.iter().filter(|o| !o.shown);
+        assert_eq!(hidden.map(|o| o.id).collect::<Vec<_>>(), [before[2]]);
         // Named like a simple hole, whose ids are pinned below.
         let name = match &full[0].key {
             CopyKey::Hole(HoleKey { wall, .. }) => wall,

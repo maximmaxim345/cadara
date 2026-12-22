@@ -231,6 +231,16 @@ fn a_deleted_joint_fails_the_pattern_until_another_one_is_picked() {
     assert_eq!(dumped(&harness, "copy").len(), 3);
 }
 
+#[test]
+fn deleting_the_plate_names_the_pattern_that_follows_it() {
+    let mut harness = joined();
+    harness.msg("fillholes");
+    harness.msg("partdelete:0");
+    let question = "Delete Plate? Rigid 1 joins it and will be deleted with it. \
+                    Pattern 1 follows it and will place no copies.";
+    assert!(harness.ui_text(question).is_some());
+}
+
 /// The joint between two parts taken out together holds them to nothing else.
 #[test]
 fn parts_taken_out_with_the_joint_between_them_are_free() {

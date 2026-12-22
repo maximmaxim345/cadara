@@ -7,6 +7,7 @@ use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
 use modeling_module::operation::pattern::AxisRef;
+use nalgebra::Point3;
 use uuid::Uuid;
 
 /// A post of 10 x 10 x 5 mm around its origin, and a plate with a hole of 10 mm at its origin.
@@ -234,14 +235,60 @@ fn a_copy_moves_only_with_its_pattern() {
     harness.msg("ground");
     assert_eq!(harness.take_notices(), ["Placed by Pattern 1"]);
     assert_eq!(assembly(&harness), before);
-    // The joint tool refuses a copy as well.
+}
+
+/// Joins the plate, by its hole, to the edge of the leg copy around `x`, `y`.
+fn plate_on_a_copy(harness: &mut WorkspaceHarness, x: f64, y: f64) {
     harness.click_world([200.0, 200.0, 0.0]);
     harness.msg("add:joint");
+    harness.click_world([5.0, 0.0, 5.0]);
+    harness.click_world([x, y - 5.0, 5.0]);
+    harness.msg("accept");
+    assert_eq!(assembly(harness).joints().len(), 1);
+}
+
+/// Asserts that the open confirm asks `question`, then deletes.
+fn confirm(harness: &mut WorkspaceHarness, question: &str) {
+    assert!(harness.ui_text(question).is_some(), "asks {question:?}");
+    harness.msg("confirmdelete");
+}
+
+#[test]
+fn a_part_joined_to_a_copy_moves_onto_it() {
+    let mut harness = six_legs();
+    let plate = assembly(&harness).instances()[1].id;
+    harness.msg("part:1");
+    plate_on_a_copy(&mut harness, -50.0, 0.0);
+    let joints = dumped(&harness, "joint");
+    assert!(joints[0].contains("Leg #4"), "{joints:#?}");
+    let view = harness.view_state();
+    let model = view.view.model.as_ref().expect("the assembly is shown");
+    let placed = model.0.occurrences.iter().find(|o| o.id == plate);
+    let x = placed.expect("the plate is placed").placement.translation.x;
+    assert!((x + 50.0).abs() < 1e-6, "{x}");
+
+    harness.msg("delpattern:0");
+    assert_eq!(assembly(&harness).patterns().len(), 1, "asks first");
+    harness.msg("confirmdelete");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert!(
+        assembly(&harness).joints().is_empty(),
+        "goes with the copies"
+    );
+    harness.msg("undo");
+    assert_eq!(assembly(&harness).joints().len(), 1);
+}
+
+#[test]
+fn two_copies_are_not_joined() {
+    let mut harness = six_legs();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("add:joint");
+    harness.click_world([-50.0, -5.0, 5.0]);
     harness.take_notices();
     harness.click_world([25.0, 25.0 * 3f64.sqrt(), 5.0]);
-    let joints = dumped(&harness, "joint");
-    assert!(joints.iter().all(|j| !j.contains('#')), "{joints:#?}");
-    assert!(!harness.take_notices().is_empty(), "says why");
+    let notices = harness.take_notices();
+    assert!(notices[0].contains("copies hold still"), "{notices:?}");
 }
 
 #[test]
@@ -567,4 +614,155 @@ fn a_pattern_breaks_up_in_one_undo_step() {
     assert_eq!(undo.as_deref(), Some("breaking up Pattern 1"));
     harness.msg("undo");
     assert_eq!(assembly(&harness), before);
+}
+
+#[test]
+fn deleting_a_pattern_names_a_joint_whose_copy_the_count_dropped() {
+    let mut harness = six_legs();
+    plate_on_a_copy(&mut harness, 25.0, -25.0 * 3f64.sqrt());
+    harness.msg("editpattern:0");
+    harness.msg("value:count=4");
+    harness.msg("accept");
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+    harness.msg("delpattern:0");
+    let question = "Delete Pattern 1? Rigid 1 joins its copies and will be deleted with it.";
+    confirm(&mut harness, question);
+    assert!(assembly(&harness).patterns().is_empty());
+    assert!(assembly(&harness).joints().is_empty());
+}
+
+#[test]
+fn deleting_one_of_two_copied_parts_names_the_joints_on_its_copies() {
+    let mut harness = stool();
+    harness.msg("insertsrc:0");
+    harness.msg("value:x=80");
+    harness.msg("value:y=0");
+    harness.msg("accept");
+    harness.msg("fit");
+    let legs = assembly(&harness).instances().to_vec();
+    harness.select_parts(&[legs[0].id, legs[2].id]);
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.msg("paxis:z");
+    harness.msg("value:count=2");
+    harness.msg("accept");
+    plate_on_a_copy(&mut harness, -80.0, 0.0);
+    harness.msg("partdelete:2");
+    let question = "Delete Leg 2? Rigid 1 joins its copies and will be deleted with it.";
+    confirm(&mut harness, question);
+    assert_eq!(assembly(&harness).patterns()[0].parts, [legs[0].id]);
+    assert!(assembly(&harness).joints().is_empty());
+}
+
+#[test]
+fn deleting_an_inline_part_names_the_joints_on_its_copies() {
+    let mut harness = stool();
+    let stool = harness.data();
+    harness.msg("newpart");
+    let post = assembly(&harness).instances()[2].source;
+    harness.open_tab(post);
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-5.0, -5.0);
+    harness.click_sketch(5.0, 5.0);
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+    harness.show_tab_of(stool);
+    harness.msg("move:2");
+    harness.msg("value:x=80");
+    harness.msg("value:y=0");
+    harness.msg("accept");
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness.msg("part:2");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.msg("paxis:z");
+    harness.msg("value:count=2");
+    harness.msg("accept");
+    plate_on_a_copy(&mut harness, -80.0, 0.0);
+    harness.msg("deletepart:0");
+    let question = "Delete Part 1? Part 1, Rigid 1 and Pattern 1 go with it.";
+    confirm(&mut harness, question);
+    assert!(assembly(&harness).joints().is_empty());
+    assert_eq!(assembly(&harness).instances().len(), 2);
+}
+
+/// The copy, once a part of its own, and the plate joined to it move together.
+#[test]
+fn a_copy_with_a_part_joined_to_it_is_taken_out_with_it() {
+    let mut harness = six_legs();
+    plate_on_a_copy(&mut harness, -50.0, 0.0);
+    harness.take_notices();
+    harness.msg("copytake:2");
+    let notices = harness.take_notices();
+    let line = "Leg #4 is a part of its own now. What is joined to it moves with it.";
+    assert!(notices.iter().any(|n| n == line), "{notices:?}");
+}
+
+/// A rail hinged to two neighboring legs, one of them taken out: the hinge on the other holds the
+/// rail at the angle of its expression again.
+#[test]
+fn a_hinge_an_expression_turns_is_named_when_its_copy_is_taken_out() {
+    let mut harness = six_legs();
+    let stool = harness.data();
+    harness.create_tab(PART, "/Rail");
+    harness.msg("add:sketch");
+    harness.msg("plane:xy");
+    harness.msg("tool:rect");
+    harness.click_sketch(-5.0, -5.0);
+    harness.click_sketch(55.0, 5.0);
+    for x in [0.0, 50.0] {
+        harness.msg("tool:circle");
+        harness.click_sketch(x, 0.0);
+        harness.click_sketch(x + 2.0, 0.0);
+    }
+    harness.msg("finish");
+    harness.msg("add:extrude");
+    harness.msg("value:5");
+    harness.msg("accept");
+    harness.show_tab_of(stool);
+    for message in ["insertsrc:2", "value:x=0", "value:y=-100", "accept"] {
+        harness.msg(message);
+    }
+    harness.msg("addparam:turn=0 deg");
+    harness.msg("view:top");
+    harness.msg("fit");
+    let rail = assembly(&harness).instances()[2].id;
+    let rim = |harness: &WorkspaceHarness, x: f64| {
+        let view = harness.view_state();
+        let model = view.view.model.as_ref().expect("the assembly is shown");
+        let placed = model.0.occurrences.iter().find(|o| o.id == rail);
+        let placed = placed.expect("the rail is placed").placement;
+        let ends = [0.0, 5.0].map(|z| placed * Point3::new(x + 2.0, 0.0, z));
+        let top = ends.into_iter().max_by(|a, b| a.z.total_cmp(&b.z));
+        top.expect("a hole has two ends").into()
+    };
+    let (sin, cos) = 120_f64.to_radians().sin_cos();
+    for (x, leg) in [
+        (0.0, [50.0 * cos, 50.0 * sin, 5.0]),
+        (50.0, [-50.0, 0.0, 5.0]),
+    ] {
+        harness.click_world([200.0, 200.0, 0.0]);
+        harness.msg("add:joint");
+        let at = rim(&harness, x);
+        harness.click_world(at);
+        harness.click_world(leg);
+        harness.msg("jtype:revolute");
+        if x == 0.0 {
+            harness.msg("value:angle=turn");
+        }
+        harness.msg("accept");
+    }
+    let joints = dumped(&harness, "joint");
+    assert_eq!(joints.len(), 2, "{joints:#?}");
+    assert!(joints[0].contains("Leg #3") && joints[1].contains("Leg #4"));
+    harness.take_notices();
+    harness.msg("copytake:2");
+    let line = "Revolute 1 holds its parts at another angle or offset now, set by an expression or a limit.";
+    let notices = harness.take_notices();
+    assert!(notices.iter().any(|n| n.ends_with(line)), "{notices:?}");
 }
