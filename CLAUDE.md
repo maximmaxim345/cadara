@@ -405,6 +405,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `projects.md`: the Projects page, project and folder management and document tabs
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
+- `rib.md`: the Rib step, walls from open sketch curves
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
