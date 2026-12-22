@@ -1214,8 +1214,7 @@ fn failed_build_handle(
     wanted: Option<modeling_module::number::Number>,
 ) -> Option<ValueHandle> {
     let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
-    // The radii of a fillet each have their own handle.
-    if wanted.is_some_and(|w| w != previous.number && w.fillet_set().is_some()) {
+    if wanted.is_some_and(|w| w != previous.number && w.has_own_handle()) {
         return None;
     }
     if !mesh.errors.iter().any(|e| e.step == step) {

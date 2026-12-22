@@ -1,6 +1,6 @@
 use glam::Vec3;
 use modeling_module::number::Number;
-use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget, SecondSize, Uneven};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::shell::Shell;
@@ -183,6 +183,39 @@ fn a_fillet_arrow_moves_with_the_rounded_face() {
         );
         assert!((at.z - 0.5).abs() < 1e-3, "{at}");
     }
+}
+
+#[test]
+fn a_second_distance_without_a_place_gets_no_handle_instead_of_that_of_the_first() {
+    let pd = model(true);
+    let corner = rich_mesh(&pd.build())
+        .edges
+        .into_iter()
+        .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
+        .expect("the cube has a vertical edge at (1, 1)");
+    let edge = TopoRef {
+        name: corner.name,
+        selector: RefSelector::Single,
+        fingerprint: corner.fingerprint,
+        adjacency: vec![],
+    };
+    let operation = ModelingOperation::Chamfer(Chamfer {
+        uneven: Some(Box::new(Uneven {
+            size: SecondSize::Distance(0.5),
+            sides: vec![],
+            flip: false,
+        })),
+        ..Chamfer::new(0.25, ChamferTarget::Edges(vec![edge]))
+    });
+    let mut mesh = previewed(&pd, operation.clone());
+    let number_of = |mesh: &RichMesh| {
+        let step = Uuid::from_u128(DRAFT);
+        value_handle(step, &operation, mesh, Some(Number::SecondDistance)).map(|h| h.number)
+    };
+    assert_eq!(number_of(&mesh), Some(Number::SecondDistance));
+    let preview = mesh.preview.as_mut().expect("the draft previews");
+    preview.number_handles.clear();
+    assert_eq!(number_of(&mesh), None);
 }
 
 /// A cylinder of radius 15 and height 20 standing on the origin.

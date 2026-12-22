@@ -7,7 +7,7 @@ use workspace::Read;
 use modeling_module::body::{Body, BodyId};
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
-    chamfer::ChamferTarget,
+    chamfer::{ChamferSide, ChamferTarget},
     coil::{CoilProfile, CoilSection},
     datum::{DatumKind, DatumPlane},
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
@@ -123,6 +123,7 @@ impl PickField {
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
+                | ChamferError::MissingSide { .. }
                 | ChamferError::Corner(_),
             ) => Self::Edges,
             WalkError::Shell(
@@ -1213,6 +1214,27 @@ pub struct Preselection {
 }
 
 impl Preselection {
+    /// The selected faces that stand for edges of `operation`, one for each of those edges.
+    fn faces_of_edges(
+        &self,
+        operation: &ModelingOperation,
+        model: &BuiltModel,
+    ) -> Vec<ChamferSide> {
+        let faces: Vec<(SelectedPick, Vec<SelectedPick>)> = self
+            .picks
+            .view
+            .selected
+            .iter()
+            .filter(|p| p.kind == SubshapeKind::Face)
+            .map(|face| {
+                let edges = model.face_boundary_edges(&[face.fingerprint]);
+                let edges = edges.iter().map(|e| to_pick(e, SubshapeKind::Edge));
+                (face.clone(), edges.collect())
+            })
+            .collect();
+        crate::chamfer_sizes::faces_of_edges(operation, &faces)
+    }
+
     /// The picks of plain selection in `state` and the selected body row.
     pub fn of(state: &ModelingViewportState, body: Option<BodyId>) -> Self {
         Self {
@@ -1398,6 +1420,7 @@ impl Preselection {
         Filled {
             took,
             dropped: describe(&left, body.is_some()),
+            faces: Vec::new(),
         }
     }
 
@@ -1422,6 +1445,8 @@ pub struct Filled {
     pub took: bool,
     /// The picks no field took, as "2 edges and 1 region".
     pub dropped: Option<String>,
+    /// The picked faces that stand for edges of a Fillet or Chamfer, one for each of those edges.
+    pub faces: Vec<ChamferSide>,
 }
 
 /// The picks of `state`, and a selected body row when `body`, counted by kind.
@@ -2322,7 +2347,7 @@ impl PartWorkspace {
                 })
                 .is_some()
         };
-        preselection.fill(
+        let mut filled = preselection.fill(
             operation,
             &ReadContext {
                 steps: &steps,
@@ -2336,7 +2361,14 @@ impl PartWorkspace {
             },
             &|faces| model.face_boundary_edges(faces),
             row_face.as_ref(),
-        )
+        );
+        if matches!(
+            operation,
+            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
+        ) {
+            filled.faces = preselection.faces_of_edges(operation, &model);
+        }
+        filled
     }
 
     /// Whether a timeline click on `step` picks it into the Features field.
@@ -2848,6 +2880,10 @@ impl PartWorkspace {
             return;
         }
         let mut read = (*state).clone();
+        let faces = read.outbox.take(|request| match request {
+            ViewRequest::FaceEdgesPicked(face, edges) => Some((face.clone(), edges.clone())),
+            _ => None,
+        });
         let steps = Self::steps(&cx.read());
         // The preview and the steps after the draft show faces and edges that cannot be its inputs.
         let later = draft.steps_from(&steps);
@@ -2915,6 +2951,7 @@ impl PartWorkspace {
             &draft.item.operation,
             picked_on.as_deref(),
         );
+        self.follow_clicked_faces(&draft, &mut operation, &faces, picked_on.as_deref());
         if curved {
             cx.request(workspace::Request::Notice(
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),

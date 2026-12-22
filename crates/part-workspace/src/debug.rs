@@ -6,7 +6,8 @@ use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
-    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
+    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType,
+    RevolveExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
@@ -924,6 +925,18 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Chamfer(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipChamfer)
+            }
+            "chamfertype" => Message::Draft(DraftMessage::SetChamferType(match arg {
+                "equal" => ChamferType::Equal,
+                "two" => ChamferType::Two,
+                "angle" => ChamferType::Angle,
+                _ => return None,
+            })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,

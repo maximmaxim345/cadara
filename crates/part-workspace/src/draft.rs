@@ -136,6 +136,7 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
+        self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
         self.number_target = None;
         self.number_edit = None;
@@ -161,7 +162,9 @@ impl PartWorkspace {
         preset: Option<&Preset>,
     ) {
         let plane = crate::selection::plane_of(&operation).cloned();
-        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
+        let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, filled.faces);
+        let filled = filled.took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -184,6 +187,7 @@ impl PartWorkspace {
             cx,
             StepTool::new_draft(id, name, operation, before, part_number),
         );
+        self.face_clicks = vec![clicked];
         if is_sketch {
             if preselected_plane {
                 Self::commit_session(cx, SessionChange::EnterSketch(id));
@@ -343,6 +347,10 @@ impl PartWorkspace {
         {
             return;
         }
+        self.settle_chamfer_sides(cx);
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            return;
+        };
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
