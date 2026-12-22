@@ -71,13 +71,11 @@ pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
 /// build thread, such as a stopped one, still runs in the kernel.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn exit() {
-    #[cfg(unix)]
     if native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
         use std::io::Write;
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().flush();
-        // SAFETY: the app wrote everything it keeps before its event loop returned.
-        unsafe { libc::_exit(0) }
+        native::end_process();
     }
 }
 
@@ -117,6 +115,24 @@ mod native {
             user_initiated();
             work();
         }));
+    }
+
+    /// Ends the process with exit code 0 without running anything more of it.
+    #[cfg(unix)]
+    pub fn end_process() {
+        // SAFETY: the app wrote everything it keeps before its event loop returned.
+        unsafe { libc::_exit(0) }
+    }
+
+    /// Ends the process with exit code 0 without running anything more of it.
+    #[cfg(windows)]
+    pub fn end_process() {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        // `_exit` would still run the detach code of DLLs, which waits forever for a lock that a thread it ended held.
+        // SAFETY: the app wrote everything it keeps before its event loop returned.
+        unsafe {
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
     }
 
     pub fn spawn_counted(work: Box<dyn FnOnce() + Send>) {
