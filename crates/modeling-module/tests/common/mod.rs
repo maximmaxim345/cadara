@@ -1,6 +1,7 @@
 //! Steps and sketched unit cubes shared by the tests.
 #![allow(dead_code)]
 
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -14,8 +15,18 @@ use module::DataSection;
 use occara::shape::Shape;
 use std::collections::HashMap;
 use uuid::Uuid;
+use web_time::Instant;
 
 pub mod twin_cases;
+
+/// A clock that stands still, so the trial builds explaining a failure never run out of time.
+pub struct Stopped(pub Instant);
+
+impl ProjectInputs for Stopped {
+    fn now(&self) -> Instant {
+        self.0
+    }
+}
 
 /// The part data of a saved project log.
 pub fn saved_part(log: &[u8]) -> PersistentData {
