@@ -6,6 +6,7 @@ use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::{ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Serialize)]
 struct BodyRef<'a> {
@@ -100,8 +101,9 @@ impl Project {
             migration::upgrade_args(&mut body, &header.modules, reg);
             with_registry(reg, || serde_json::from_value(body))?
         };
+        let log = without_repeats(body.log, body.uuid);
         let mut project = Self {
-            log: body.log,
+            log,
             uuid: body.uuid,
             ..Self::default()
         };
@@ -112,6 +114,24 @@ impl Project {
             upgraded: !current,
         })
     }
+}
+
+/// The `log` of `project` with only the last entry of each key.
+fn without_repeats(mut log: Vec<LogEntry>, project: uuid::Uuid) -> Vec<LogEntry> {
+    let mut keys = HashSet::new();
+    log.reverse();
+    log.retain(|entry| {
+        let first = keys.insert(entry.key());
+        if !first {
+            log::warn!(
+                "The project {project} holds more than one entry at {:?}, of which the last loads.",
+                entry.key()
+            );
+        }
+        first
+    });
+    log.reverse();
+    log
 }
 
 /// A project read by [`Project::load`].

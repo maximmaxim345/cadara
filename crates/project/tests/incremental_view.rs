@@ -354,3 +354,32 @@ fn undoing_a_branch_import_goes_over_the_whole_log_again() {
     project.undo();
     assert_matches_full_replay(&project, &reg);
 }
+
+/// Only a damaged file or one made by hand holds a key twice.
+#[test]
+fn a_file_holding_an_entry_twice_loads_it_once() {
+    let Setup {
+        reg,
+        mut project,
+        data,
+        ..
+    } = setup();
+    edit(&mut project, &reg, data, 30);
+    edit(&mut project, &reg, data, 31);
+    let json = project::format::decode(&project.to_bytes(&reg).unwrap()).unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    let log = body["log"].as_array_mut().unwrap();
+    let entry = log[log.len() - 2].clone();
+    log.push(entry);
+    let file = project::format::encode(&serde_json::to_vec(&body).unwrap());
+
+    let mut loaded = Project::from_bytes(&file, &reg).unwrap();
+    assert_eq!(loaded.log_len(), project.log_len());
+    edit(&mut loaded, &reg, data, 32);
+    assert_matches_full_replay(&loaded, &reg);
+    let whole = loaded.whole_replays();
+    loaded.undo();
+    loaded.create_view(&reg).unwrap();
+    assert_eq!(loaded.whole_replays(), whole);
+    assert_matches_full_replay(&loaded, &reg);
+}
