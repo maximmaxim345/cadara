@@ -222,7 +222,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Chamfer keeps the size its open dialog shows when edges are picked into
   it, like Fusion.
 - One selected face brings the faces of its hole, pocket, boss or run of
-  fillets into Delete face (`delete-face.md`).
+  fillets into Delete face (`delete-face.md`). Every selected face brings
+  those it runs smoothly into to Offset face (`offset-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
