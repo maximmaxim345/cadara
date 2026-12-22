@@ -221,6 +221,9 @@ enum Message {
     /// The browser hid the page or is about to end it.
     #[cfg(target_arch = "wasm32")]
     PageHidden,
+    /// The page asks whether the app still runs.
+    #[cfg(target_arch = "wasm32")]
+    PageAsked,
     Undo,
     Redo,
     #[cfg(debug_driver)]
@@ -385,6 +388,8 @@ impl App {
             Message::KeyboardEdited => {}
             #[cfg(target_arch = "wasm32")]
             Message::PageHidden => self.save_now(),
+            #[cfg(target_arch = "wasm32")]
+            Message::PageAsked => web::answer(),
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -512,7 +517,7 @@ impl App {
             thumbnails::subscription(),
         ];
         #[cfg(target_arch = "wasm32")]
-        subscriptions.extend([web::keyboard_edits(), web::hides()]);
+        subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));

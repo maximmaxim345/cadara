@@ -1367,8 +1367,8 @@ on as `KernelError` (`src/error.rs`). The rest are called through shims cxx
 generates without exception handling, so a throw there ends in
 `std::terminate`: natively the process aborts, on wasm the instance traps
 (the worker is restarted and the build counted toward `Halt::Crashed`, the
-page stops). They are meant to be calls that cannot throw on input the
-Rust side can pass: clones, accessors, iterators guarded by `more()`, null
+page stops and says so, `docs/specs/web.md`). They are meant to be calls
+that cannot throw on input the Rust side can pass: clones, accessors, iterators guarded by `more()`, null
 checked queries (`Shape::shape_type`, `Shape::is_closed`, `cpp/shape.cpp`)
 and `std::vector` pushes, and `Face_edge_ends` returns early on a null
 vertex before `BRep_Tool::Pnt` could throw (`Face::edge_ends`). Those
