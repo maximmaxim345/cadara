@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, 1 and 2 the same for both modules:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,16 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+- The Part module alone:
+  - 3: the marks of picked pieces of cut bodies (`Step::piece_marks` and the
+    change `ModelingTransaction::MarkPieces`, which replaces all marks of a
+    step, `naming.md` section 15). A mark holds the id of the piece, faces
+    and its center, and the piece is found by the faces first, then by the
+    center, then by the stored id with a warning. When two users pick into
+    the Target and the Tools of a Combine at once, the marks of the later
+    change stay, and the other body counts as unmarked. Version 2 args and
+    drafts read unchanged. A step without marks builds the same shape as
+    before.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

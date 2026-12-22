@@ -467,7 +467,80 @@ new id copies it once. A project saved with both had two copies in the same
 place and now has one, so a later step that picked the second copy fails and
 asks for its body again.
 
-- Saved format: none, so picks saved before this are found too.
+An id that is still there may be on another piece too. So a step stores with
+each piece of a cut body it picks a mark of that piece (`Step::piece_marks`,
+one `PieceMark` per body): faces that not every other piece holds, named as
+before any cut, enough of them to tell it from each other piece, up to four
+per piece where it has them, and the center of the piece. The marks are taken
+from the model in view when the body is picked. A body that no cut split has
+none. Among the pieces of the same body the walk looks in this order
+(`Pieces::marked`):
+
+1. The only piece holding all marked faces that are still there. The faces win
+   over the center: when a hole is all that tells two pieces apart and it is
+   moved to the other piece, the step follows the hole, with a warning.
+2. When several pieces hold them all, the one of those at the marked center.
+   When none does, the one at the marked center among those holding marked
+   faces of the most steps. That is how a half is found whose only own face
+   was drawn again.
+3. The piece with the stored id.
+
+What the user sees:
+
+- It is the piece with the stored id: the step builds without a warning.
+- It is another piece: the step takes that one and warns "A picked body was
+  repaired from its faces, check it."
+- No piece or several fit, for example because the only face telling two
+  halves apart was drawn again and the part was resized too: the step takes
+  the piece with the stored id and warns "A picked body may be another piece
+  of a cut, check it."
+- The step takes the piece with the stored id, and its mark does not speak
+  against it: the step has no mark, since it was saved before modeling version
+  3 or its body was whole when it was picked. Or all marked faces are there
+  and several pieces hold them, none at the marked center, like the two equal
+  pieces of a ring between two slots after a resize. Or no piece holds all of
+  them, and the one with the stored id holds faces of more steps than any
+  other, like a half whose boss was moved to the other half. It warns "A
+  region of Revolve 1 changed, so a picked body may be the other half of a
+  cut, check it." when a curve picked around a region of an Extrude, Revolve
+  or Sweep is gone since, that region made the body or a cut through it, and
+  the pieces may have traded their ids for that.
+
+Two pieces of a body can't have traded ids when the first face name only one
+of them holds is older than every side face of the changed region, like the
+start cap of an extrude cut across its height, or when as many curves are new
+as are gone and none of the new ones made a face only the piece named later
+holds. Two pieces with the same face names always may have. Pieces cut from
+two bodies by one step share the names of the faces the cut made, so they may
+have traded ids too, unless a face older than the step with the changed region
+tells them apart. A step whose piece can't have traded its id does not warn.
+
+Each warning shows once per field, with Pick again and Looks right, and none
+when the field holds every piece. Looks right stores the ids and the marks of
+the pieces the step takes now, as one undo step. When two pieces traded their
+ids and another field of the step holds the other one, like the Target and the
+Tools of a Combine, that field is stored along with it, so each keeps its
+piece. Picking the body again stores its mark as it is now, also when its id
+stays the same. In a field taking several bodies, a click on a held piece
+takes it out, but after Pick again the first click on one whose mark is old
+keeps it and marks it as it is now. The region picked again does not end the
+warning of a step with a mark, and ends that of one without. Two pieces with
+the same faces are the exception: once the part is resized their centers match
+no more and they count as unmarked, so picking the region again ends their
+warning, and a piece picked after the redraw may warn.
+
+Still without a warning: the name and the eye of a part, an instance of one
+body and picked faces and edges, which hold no mark, and a step without a
+mark when the region was picked again since, when the step that made the
+body or the cut swept all regions of its sketch, or when it is a Loft or a
+Coil with a profile, whose changed curves are not looked at. With a mark too
+when the region was picked again and the other half got faces of more steps
+than the picked one kept. A piece whose stored id is gone fails its step with
+Pick again, with a mark too.
+
+- Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
+  modeling version 3 (`saved-format.md` section 2). A body whose id is gone
+  is found without it, so for picks saved before too.
 - User sees: a step that copies, moves or combines a body, and the body's
   name and eye, survive drawing a line of its profile again.
 - Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
