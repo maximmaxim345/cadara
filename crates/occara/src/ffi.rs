@@ -719,6 +719,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_cylinder_span(face: &Face, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Face_whole_surface(face: &Face, around: &Shape) -> Result<UniquePtr<Face>>;
+        #[namespace = "occara::shape"]
         fn Face_edge_tangent(
             face: &Face,
             edge: &Edge,

@@ -1690,6 +1690,15 @@ impl Face {
         })
     }
 
+    /// The surface of this face as far as it can pass through `around`, facing the same way: a
+    /// plane or cylinder past it, a cone up to its apex and a full sphere or torus. A face on
+    /// another surface keeps its own bounds. `None` for an empty `around` or when the kernel fails.
+    #[must_use]
+    pub fn whole_surface(&self, around: &Shape) -> Option<Self> {
+        let face = logged(ffi::Face_whole_surface(&self.0, &around.0))?;
+        (!face.is_null()).then(|| Self(face))
+    }
+
     /// The loop bounding the face from outside, `None` for a face without wires.
     #[must_use]
     pub fn outer_wire(&self) -> Option<Wire> {

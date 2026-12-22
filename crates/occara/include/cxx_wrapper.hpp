@@ -1148,6 +1148,14 @@ inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
     return out.size() == 7 && f.cylinder_span(out.data());
 }
 
+inline std::unique_ptr<Face> Face_whole_surface(const Face& f, const Shape& around) {
+    Face whole;
+    if (!f.whole_surface(around, whole)) {
+        return nullptr;
+    }
+    return std::make_unique<Face>(whole);
+}
+
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
 }
