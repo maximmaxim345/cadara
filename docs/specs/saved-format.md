@@ -600,7 +600,7 @@ message:
   with an empty log and one on another branch, opens with every entry as
   written, the clock of the next entry comes from the log whatever the old
   body stored, the first entry of version 2 names the old heads and records
-  the root, two copies upgraded
+  the root, a session with a gap is reported once, two copies upgraded
   apart (natively and on the web) hold equal old entries and merge, a
   build of version 1 refuses version 2, fixed ids match the test vectors
   of 14.6, and the fixture `tests/data/format-2/project.cadara` (a fork
@@ -610,6 +610,11 @@ message:
 - `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
   export of version 1, opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
+- `crates/project/tests/clocks.rs`: entries with hostile clocks never use
+  up the clocks of a project and end the same in every order, a file with
+  no next clock opens and refuses changes, and its copy shows the same and
+  takes them. `crates/project/tests/viewer.rs`: what a viewer turns and
+  hides is in no entry, and a host takes the first edit after a promotion.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
@@ -669,7 +674,8 @@ write checks that it replaces what its window read.
   there. When the joined log was saved at an older version, the write
   keeps it as the copy of section 3 first.
 - When the window can't read the other log (a newer CADara saved it, it is
-  damaged or it is another project), it keeps its own version as a new
+  damaged or it is another project), or can't take in every entry of it
+  (14.11), it keeps its own version as a new
   project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
   that copy and says: "Another window saved this project in a way this
   CADara can't join, so your changes are kept as “<copy>”. <reason>" The
@@ -687,8 +693,8 @@ retries keep one copy, two writers from one file and across an upgrade,
 two writers in the same moment, a write that waits briefly for the lock,
 kept drafts across an upgrade),
 `crates/cadara/tests/two_windows.rs` (two app windows saving one project,
-also when one lets the project go, and an older window keeping its edits
-as a copy), `crates/cadara/tests/closing.rs` (closing the window after
+also when one lets the project go, and an older window, or one meeting an
+entry it can't take in, keeping its edits as a copy), `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
 (two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
@@ -861,7 +867,8 @@ Every entry a version 2 build writes has `seen`, after `scope` and before
   inside `seen`.
 - The forks scope is the constant data id
   `3551003a-5643-48de-9d95-0dde7bc94002`, so `scope` keeps its type. No
-  tab undoes it, and no data may take that id.
+  tab undoes it, and no data may take that id: a `CreateData` or
+  `EnsureData` naming it is invalid (14.11).
 
       {"lamport":22,"session":"A2","wall_clock":...,"scope":"3551003a-5643-48de-9d95-0dde7bc94002","seen":[[21,"A2"]],"payload":{"MergeBranch":{"from":"<nil>","into":"T","taken":[[20,"A"]]}}}
 
@@ -1030,15 +1037,89 @@ later module version (step 26). The persistent data serializes as
   own, each in key order. So a user who upgrades keeps the cameras,
   sections and hidden parts every older build saved as `local`, and two
   installs that merge each keep their own changes on top of that.
-- User state travels with the log like any entry.
+- An editor's user state travels with the log like any entry. What a
+  viewer of a live session turns, cuts and hides is never an entry of any
+  log, so no `seen` can name it: it is kept beside the log, on the
+  viewer's device only (`sessions.md` section 3).
 
 ### 14.11 What makes an entry invalid
 
-Nothing receives an entry of another peer yet, so nothing refuses one.
-Which entries a receiver refuses because of the history they name is in
-`history-semantics.md` section 3. What makes the stored form of one invalid
-follows from 14.1 to 14.10 and adds nothing to what is stored. It is written
-down with receiving, in the change that builds it.
+These rules follow from 14.1 to 14.10 and add nothing to what is stored.
+An entry breaking one is refused on receive (`history-semantics.md`
+section 3) and reported once on load, where the file still opens and the
+entry replays as written:
+
+- In an entry with `seen`: a clock other than one above the highest clock
+  `seen` names, or other than 0 when `seen` is empty (14.2).
+- In an entry without `seen`, whose clock follows from nothing else it
+  holds: a clock above 2^32. No log has that many entries.
+- Any clock above 2^53 (9007199254740992), the last whole number every
+  JSON reader keeps exact.
+- A key list not in key order or holding a key twice (`seen`, `taken`,
+  `settles`).
+- In an entry with `seen`: a `MergeBranch` without `taken`.
+- In an entry without `seen`: a `taken`, a `root` or a `name`, and a
+  `Resolve`, `EnsureData` or `DuplicateDocument`.
+- A `CreateData` or `EnsureData` naming the forks scope.
+- An `EnsureData` of a known purpose with another module or another kind
+  of owner (14.6), and an `EnsureData` whose id differs from the id
+  derived from its purpose and owner under the root of the entry's
+  history: the root its `seen` reaches, else the root a host gave, else
+  the body's id. A receiver judges it once that history is in its log, so
+  no later arrival of another root changes the outcome. A copy derives its
+  fixed ids from the root of the history its `taken` reaches the same
+  way.
+- A `Resolve` of kind `field` without `id`, `target` or `args`.
+- A `DuplicateDocument` whose `data` names a data twice on either side.
+- Other content at a key the receiver holds, in its log, aside or
+  refused. Content compares as the entry's JSON bytes.
+
+An entry waiting aside is kept whole. A receiver that knew only its key
+and a hash could neither replay it once its history arrives nor take it
+when a peer sends it again, since it would count as held. A refused key is
+kept as the key and a hash of the content refused, which is all that
+telling a peer "not again" takes. What a peer says it holds counts a
+waiting entry only while the entry itself is there. A load never refuses:
+what its own file holds is exposed whole.
+
+#### Clocks can't be used up by a peer
+
+An entry is exposed only once every entry its `seen` names is, and its
+clock is one above theirs. So no single entry moves the clock of a project
+by more than one, except an entry without `seen`, which moves it to 2^32
+at most. From there 2^53 is as many entries away as no log will hold. An
+entry carrying a higher clock names an entry just below it, and waits
+aside for one that does not exist, without moving the clock. The rule
+judges the entry alone, so every peer refuses the same entries in every
+order of arrival.
+
+Considered and left:
+
+- A ceiling for received clocks with room for local writes above it: an
+  entry at the ceiling is accepted, and what the user writes next is above
+  it, which no other peer takes.
+- A limit on how far a clock may jump past what `seen` holds: a jump has
+  no use, any limit is a number to defend, and an entry that jumps wins
+  over concurrent ones by key order.
+- The host judging admission: two copies of a file joined without a host
+  (section 12) have none, and two hosts could judge differently.
+
+#### A project with no next clock
+
+Only a damaged file, or one made by hand, holds a clock near 2^53. When
+the next entry would be above 2^53 - 16 (one action writes a few entries),
+the project takes no more of them (`Project::write_refusal`):
+
+- It opens, shows, measures, sections and exports as ever. Turning,
+  cutting and hiding works and is kept until the project closes.
+- On open, and again on an edit, Undo or Redo, which change nothing, the
+  file banner says "The history of this project is full, so it can't take
+  another change. Save a copy of the project to go on working."
+- `Save a copy` (`projects.md`) makes a new project under a new id with
+  the same history and the clocks numbered from 0 in the order of the
+  entries (`Project::editable_copy`). An entry that jumped also names the
+  entry its new clock is one above, so the copy holds no invalid clock
+  and can be shared. The view of every branch stays the same.
 
 ### 14.12 The upgrade from version 1
 
@@ -1057,6 +1138,10 @@ entries hold equal content, not always equal bytes.
 - Every version 1 session starts with its `NewSession` at its lowest clock
   and goes on at consecutive clocks, which receiving relies on
   (`history-semantics.md` section 10). The baselines pass.
+- After the step, loading checks every version 1 session for that. A file
+  failing it still opens and keeps working on the device, the sessions are
+  reported once, and only its sharing is held back, since other peers hold
+  the entries after the gap aside.
 - An empty log stays empty, and the first entry of the next session is a
   `NewSession` with `"seen":[]` and the body's id as `root`.
 - The first version 2 entry names every old session's last entry (14.2)
@@ -1094,7 +1179,9 @@ module that does not have it:
   section 6). No module of the app has it yet (steps 22 and 25).
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
-  section 3). No module has it yet (step 36).
+  section 3). No module has it yet (step 36). The module that adds it
+  also has to rename those keys where a copy numbers the clocks anew
+  (14.11).
 - the remap of the references inside its persistent data for a copy, the
   map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
   it to Assembly for inline parts and joints).

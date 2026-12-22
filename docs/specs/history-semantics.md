@@ -9,11 +9,11 @@ that day settle. The points that were open are settled by the lead's
 decisions on the format review of 2026-12-20, which the owner delegated
 (section 15). A prototype in the tests states the rules on three in
 memory peers (`crates/project/tests/history_semantics/prototype/`), and
-each of its peers holds a real `Project` that takes every entry the peer
-writes or exposes in its stored form: what a branch shows, the review items
-and user state are compared with the prototype's after every step, natively
-and on the web (`cargo make test-wasm`). Receiving (section 3) runs in the
-prototype alone until the app has it. The comparison skips a log in which a writer's `seen` leaves
+each of its peers holds a real `Project` that takes every entry in its
+stored form: what a branch shows, the review items, what a delivery
+holds aside and refuses, and user state are compared with the
+prototype's after every step, natively and on the web (`cargo make
+test-wasm`). The comparison skips a log in which a writer's `seen` leaves
 out its own previous entry, where the real replay reads history as what
 the names reach (section 15, point 5) and the prototype does not.
 
@@ -146,7 +146,7 @@ Read at ff8cdea23.
 - The clock of a new entry is one above the highest clock its `seen`
   names, 0 when it names none (`saved-format.md` section 14.2). The entry
   with the highest clock of a history is always a head, so that is one
-  above every clock its writer holds.
+  above every clock its writer holds. Receiving checks it (section 3).
 - An import also records `taken`: the heads of the source history the
   review showed, captured when the review opened. `taken` lies inside the
   history its `seen` names.
@@ -168,9 +168,14 @@ Read at ff8cdea23.
   the host's root before it writes anything, so a guest of a copy made
   under a new id derives the fixed ids its host does (section 14).
 - Refused on arrival: an entry with other content at a key the peer
-  holds (in its log, waiting aside or refused), and an entry whose clock
-  is not above every head in its `seen`, which also catches an entry
-  naming itself or two entries naming each other.
+  holds (in its log, waiting aside or refused), an entry whose clock
+  is not one above the highest head in its `seen`, which also catches an
+  entry naming itself or two entries naming each other, and an entry the
+  stored form makes invalid: fields or changes its kind of entry cannot
+  carry, an `EnsureData` at another id than the one derived for it and
+  the rest of `saved-format.md` section 14.11. So no entry can use up the
+  clocks other writers need (`saved-format.md`, "Clocks can't be used up
+  by a peer").
 - Refused when its history is exposed: an import, a pin or a duplicate
   whose `taken` names an entry its `seen` does not reach, or that reads a
   branch other than Main at a history holding no fork of that branch.
@@ -184,7 +189,8 @@ Read at ff8cdea23.
   peer, the other declares nothing and is reported once. A resumed
   session writes no second start. No other entry is refused for it.
 - A refused entry is refused alone (section 15, point 7): the content held first
-  stays and the delivery carries on. The peer keeps its key and content,
+  stays and the delivery carries on. The peer keeps its key and a hash of
+  its content beside the project file, outside the format,
   reports it once, and lists it in the summary of what it holds, so no
   peer sends it again (step 28). The same entry arriving again is a
   duplicate. An entry naming a refused entry in its `seen` waits aside
@@ -195,7 +201,12 @@ Read at ff8cdea23.
 - An entry with the same content at a key the peer holds is a duplicate
   and is dropped.
 - An entry waits aside until every head in its `seen` is exposed, then it
-  is exposed, and so on until nothing more can be.
+  is exposed, and so on until nothing more can be. The whole entry is
+  kept while it waits, and only as long as it is there does the peer count
+  it as held.
+- An entry holding data of a module this build does not know waits too,
+  since no view could show it. A live session never sends one, as both
+  sides check their versions first.
 - An old entry waits aside until the entry one clock below it in its
   session is exposed, unless it is its session's `NewSession`. Old
   sessions have consecutive clocks (Today), so this exposes an old session
@@ -434,7 +445,11 @@ per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
 - A user state entry has `seen` like any entry and is exposed the same
-  way, so it travels with the log to every peer (section 15, point 2).
+  way, so an editor's travels with the log to every peer (section 15,
+  point 2). A viewer of a live session writes none: what they turn, cut
+  and hide is kept beside the log, applied to their own view after
+  everything below, and in no history any `seen` reaches (`sessions.md`
+  section 3).
 - It is never undone, takes no undo slot and clears no redo
   (`user_state_takes_no_undo_slot_clears_no_redo_and_never_competes`).
 - A viewer's user state is the module's `apply` of every user state
@@ -1048,7 +1063,10 @@ left.
    2 entry, which would make such files shareable.
 2. User state in the history: user state records `seen` like any entry,
    and what a user sees is every `local` change, then its own, applied in
-   key order. Left: no `seen` on user state.
+   key order. An editor's travels with the log, a viewer's is no entry at
+   all (section 8). Left: no `seen` on user state, and a viewer's user
+   state as entries never sent, which the viewer's first edit as an editor
+   would name and the host never receive.
 3. The form of `seen`: the heads of the writer's history, a short list
    per entry. Left: one position per session ever seen.
 4. What a pin and a duplicate record as `taken`: the writer's whole
@@ -1065,8 +1083,8 @@ left.
    changes what an earlier import, pin or copy showed.
 6. User state across imports: it applies wherever a route covers it, as
    today's visibility does. Left: only on the branch it was written on.
-7. A refused entry: it is refused alone and reported once, and entries
-   naming it wait. Left: refusing the whole delivery.
+7. A refused entry: it is refused alone, kept beside the log as a key and
+   a hash and reported once, and entries naming it wait. Left: refusing the whole delivery.
 8. Old writes and new writes: old writes never compete, with old or new
    ones (example 26). Left: an old write competes with a new write whose
    history does not hold it.
@@ -1096,17 +1114,16 @@ left.
 
 ## Open work
 
-- Receiving entries of another peer (section 3) and the report of an old
-  session with a gap (section 10) are not built.
-  `merge_remote` joins two files of one project by key in key order, where
-  every entry finds the entries it names.
+- The entries held aside and the refused keys stay in memory and are
+  dropped on quit. Nothing delivers remote entries yet, and they must be
+  stored beside the file before the first build that does (step 28).
 - `Project::history`, which the timeline reads, still follows the rules of
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- No module has the hooks yet (field writes, the remap of a copy), so no
-  data has review items, a copy keeps its references where section 9
-  remaps them, and only the branch list is project wide.
+- No module has the hooks yet (field writes, taken histories, the remap
+  of a copy), so no data has review items, a copy keeps its references
+  where section 9 remaps them, and only the branch list is project wide.
   Each hook lands with the module that needs it.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
