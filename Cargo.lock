@@ -184,6 +184,7 @@ dependencies = [
  "glam 0.33.1",
  "icara",
  "iced",
+ "materials",
  "model-cache",
  "model-mesh",
  "modeling-module",

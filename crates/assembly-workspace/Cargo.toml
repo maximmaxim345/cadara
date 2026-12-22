@@ -26,6 +26,7 @@ modeling-workspace.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 model-cache.workspace = true
+materials.workspace = true
 model-mesh.workspace = true
 occara.workspace = true
 project.workspace = true

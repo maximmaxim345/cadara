@@ -6,6 +6,7 @@
 //! The Assembly workspace: places parts and joins them together.
 
 mod animation;
+mod body_materials;
 mod boundary;
 #[cfg(debug_driver)]
 mod debug;
@@ -41,6 +42,7 @@ pub struct AssemblyWorkspace {
     data: project::DataId,
     cache: Arc<model_cache::ModelCache>,
     analysis: workspace_kit::analysis::Analysis,
+    placed_materials: std::cell::RefCell<body_materials::PlacedMaterials>,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
@@ -112,6 +114,7 @@ impl AssemblyWorkspace {
             data,
             cache,
             analysis: workspace_kit::analysis::Analysis::default(),
+            placed_materials: std::cell::RefCell::default(),
             picker: None,
             export: None,
             menu: None,

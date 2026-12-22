@@ -272,7 +272,8 @@ impl AssemblyWorkspace {
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
-            rows = rows.push(with_tip(row, error));
+            let tip = error.or_else(|| self.instance_material_tip(cx, id, instance.source));
+            rows = rows.push(with_tip(row, tip));
         }
         for row in self.unplaced_part_rows(cx) {
             rows = rows.push(row);
