@@ -663,10 +663,12 @@ Extrude flow B, tool first:
   reads a parameter keeps the mode it has then.
 - Flip (beside Depth, for Distance and To next, greyed for Symmetric and
   All) runs the extrude the other way. For Distance it is pressed while the
-  depth is negative and negates the depth, or the expression it reads.
-  Until a mode is picked, the mode follows the new sign like in Fusion, so
-  a Flip into the body cuts and a Flip out of it adds. Picking Add or
-  Subtract keeps the depth's direction.
+  depth is negative, by the value it has now when it reads a parameter, and
+  negates the depth, or the expression it reads. Another extent keeps that
+  expression, so a flipped Distance chosen again after To next still runs
+  the other way. Until a mode is picked, the mode follows the new sign like
+  in Fusion, so a Flip into the body cuts and a Flip out of it adds.
+  Picking Add or Subtract keeps the depth's direction.
 - Flip on To next looks for the body against the profile normal first, so a
   sketch between two walls reaches either, and leaves Operation as it is.
   Pressing To next again keeps it, and choosing another extent drops it.
