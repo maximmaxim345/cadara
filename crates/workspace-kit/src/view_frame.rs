@@ -669,12 +669,28 @@ pub fn drag_label<'a, M: 'a>(
         (Unit::Degree, AngleUnit::Radian) => format!("{sign}{value} rad"),
         _ => format!("{sign}{value} {}", units.length.suffix()),
     };
+    drop(state);
+    drag_tip(viewport, label)
+}
+
+/// How far above a dragging finger a tip sits.
+const ABOVE_FINGER_PX: f32 = 76.0;
+
+/// `label` next to the cursor of a manipulator drag, above a finger.
+#[must_use]
+pub fn drag_tip<'a, M: 'a>(
+    viewport: &viewport::Viewport,
+    label: String,
+) -> Option<iced::Element<'a, M>> {
+    let state = viewport.state.plugin_state::<ModelingViewportState>()?;
+    let touch = state.tools.manipulator_drag.as_ref()?.touch;
     let bounds = viewport.bounds();
     let at = state.view.cursor_position;
+    let below = if touch { -ABOVE_FINGER_PX } else { 18.0 };
     Some(
         iced::widget::container(icara::tip(label))
             .padding(iced::Padding {
-                top: bounds.y + at.y + 18.0,
+                top: (bounds.y + at.y + below).max(0.0),
                 left: bounds.x + at.x + 14.0,
                 right: 0.0,
                 bottom: 0.0,
