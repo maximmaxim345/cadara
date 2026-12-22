@@ -5,7 +5,7 @@ pub mod files;
 mod outline;
 
 pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
-pub use outline::{Outline, OutlineCache, OutlineError, Picked};
+pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Picked};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
@@ -286,6 +286,35 @@ fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<String, ExportErro
     Ok(path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned()))
+}
+
+/// Writes the DXF file `text` to `to`, else asks where to save it as `name` or downloads it in
+/// the browser. Returns what to say of it, `None` when the user closed the file picker.
+///
+/// # Errors
+/// Returns [`ExportError`] when the file can't be written.
+pub fn save_dxf(
+    name: &str,
+    text: String,
+    to: Option<&std::path::Path>,
+) -> Result<Option<String>, ExportError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = to {
+        return write_file(path, text.as_bytes()).map(|file| Some(made(&file)));
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = to;
+    Ok(save(name, Format::Dxf, || Ok(text.into_bytes()))?.map(|file| made(&file)))
+}
+
+/// What a notice says of `files` an export made.
+fn made(files: &str) -> String {
+    let verb = if cfg!(target_arch = "wasm32") {
+        "Downloading"
+    } else {
+        "Exported"
+    };
+    format!("{verb} {files}")
 }
 
 /// The file of `product` in the format `choices` names.

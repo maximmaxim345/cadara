@@ -220,17 +220,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.replace = Some(replace);
                 (Some(self), None)
             }
-            Ok(Saved::Made(made)) => {
-                let verb = if cfg!(target_arch = "wasm32") {
-                    "Downloading"
-                } else {
-                    "Exported"
-                };
-                (
-                    None,
-                    Some(workspace::Request::Notice(format!("{verb} {made}"))),
-                )
-            }
+            Ok(Saved::Made(made)) => (None, Some(workspace::Request::Notice(super::made(&made)))),
             Err(e) => {
                 self.failed = Some(format!("Export failed. {e}"));
                 (Some(self), None)
