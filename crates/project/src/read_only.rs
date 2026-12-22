@@ -6,7 +6,7 @@ use crate::oplog::{LogEntry, LogPayload};
 use crate::private::Private;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
-use crate::{ModuleRegistry, Project, ProjectViewError};
+use crate::{ModuleRegistry, Project, ProjectView, ProjectViewError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -53,29 +53,7 @@ impl Project {
             .cloned()
             .collect();
         log.sort_by_key(key_of);
-        let replay = match cut {
-            Some(cut) => {
-                let mut line = self
-                    .snapshots
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take_browsing(self.branch, self.user, reg);
-                let replay = Replay::full(
-                    &self.log,
-                    reg,
-                    self.user,
-                    self.branch,
-                    Upto::Key(cut),
-                    &mut line,
-                );
-                self.snapshots
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .put_browsing(self.branch, self.user, line);
-                Some(replay?)
-            }
-            None => None,
-        };
+        let replay = cut.map(|cut| self.replay_browsing(reg, cut)).transpose()?;
         if user_state == UserStateAt::Present {
             let mut later: Vec<LogEntry> = self
                 .log
@@ -124,6 +102,43 @@ impl Project {
         };
         copy.rebuild_heads();
         Ok(copy)
+    }
+
+    /// A view of this project right after the entry at `point`, with no session and no shared data,
+    /// to compare a point with the one before it. It shares the replay snapshots kept for
+    /// [`Project::read_only_at`] and costs no copy of the log.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn view_right_after(
+        &self,
+        reg: &ModuleRegistry,
+        point: LogKey,
+    ) -> Result<ProjectView, ProjectViewError> {
+        let replay = self.replay_browsing(reg, (point.lamport, point.session))?;
+        Ok(self.view_of(reg, replay.state.into_view(reg), self.user))
+    }
+
+    /// Replays the log up to `cut` through the snapshots kept for browsing the history.
+    fn replay_browsing(&self, reg: &ModuleRegistry, cut: Key) -> Result<Replay, ProjectViewError> {
+        let mut line = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_browsing(self.branch, self.user, reg);
+        let replay = Replay::full(
+            &self.log,
+            reg,
+            self.user,
+            self.branch,
+            Upto::Key(cut),
+            &mut line,
+        );
+        self.snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .put_browsing(self.branch, self.user, line);
+        replay
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first

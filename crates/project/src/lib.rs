@@ -670,7 +670,17 @@ impl Project {
             }
         }
 
-        Ok(ProjectView {
+        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+    }
+
+    /// The view of this project holding `parts` for `viewer`.
+    fn view_of(
+        &self,
+        reg: &ModuleRegistry,
+        (data, documents, folders, reports, fixed): replay::ViewParts,
+        viewer: UserId,
+    ) -> ProjectView {
+        ProjectView {
             user: viewer,
             data,
             documents,
@@ -681,7 +691,7 @@ impl Project {
             copy_of: self.copy_of,
             reports,
             fixed,
-        })
+        }
     }
 
     /// Creates a new empty project
