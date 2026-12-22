@@ -158,7 +158,10 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
 }
 
 /// Writes the attachments of `project` not in `stored` to the projects root's store.
-fn store_attachments(
+///
+/// # Errors
+/// Returns [`SaveError`] when writing one fails.
+pub fn store_attachments(
     project: &project::Project,
     stored: &mut BTreeSet<project::AttachmentId>,
 ) -> Result<(), SaveError> {

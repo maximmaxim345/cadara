@@ -1052,6 +1052,7 @@ impl App {
                 let (index, target) = arg.split_once(':')?;
                 Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
+            "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
             "renameproject" => {
                 Message::Home(HomeMessage::StartRenameProject(self.debug_project(arg)?))
             }
