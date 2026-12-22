@@ -19,6 +19,26 @@ pub fn ellipsized<'a, Message: 'a>(
         size,
         max_width,
         middle: false,
+        font: None,
+    })
+}
+
+/// [`ellipsized`] in the serif font of headings.
+pub fn ellipsized_heading<'a, Message: 'a>(
+    content: impl Into<String>,
+    size: f32,
+    max_width: f32,
+) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: content.into(),
+        size,
+        max_width,
+        middle: false,
+        font: Some(iced::Font {
+            family: crate::theme::SERIF,
+            weight: iced::font::Weight::Semibold,
+            ..iced::Font::DEFAULT
+        }),
     })
 }
 
@@ -32,6 +52,7 @@ pub fn ellipsized_middle<'a, Message: 'a>(
         size,
         max_width: f32::INFINITY,
         middle: true,
+        font: None,
     })
 }
 
@@ -55,11 +76,38 @@ pub fn text_width(content: &str, size: f32) -> f32 {
     .min_width()
 }
 
+/// `content` cut to about `max_width` at `size` with an ellipsis after its start, for text drawn
+/// on a canvas.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "labels are short"
+)]
+pub fn cut_to_width(content: &str, size: f32, max_width: f32) -> String {
+    let width = text_width(content, size);
+    if width <= max_width {
+        return content.to_owned();
+    }
+    let ellipsis = text_width("\u{2026}", size);
+    let chars = content.chars().count() as f32;
+    let share = (max_width - ellipsis).max(0.0) / width;
+    // Letters differ in width, so a tenth less than their share keeps wide ones inside.
+    let start: String = content
+        .chars()
+        .take((chars * share * 0.9) as usize)
+        .collect();
+    format!("{}\u{2026}", start.trim_end())
+}
+
 struct Ellipsized {
     content: String,
     size: f32,
     max_width: f32,
     middle: bool,
+    /// The app's default font while `None`.
+    font: Option<iced::Font>,
 }
 
 /// The shown paragraph and what it was shaped for, so a layout shapes again only after a change.
@@ -76,7 +124,7 @@ impl Ellipsized {
             bounds: Size::INFINITE,
             size: Pixels(self.size),
             line_height: text::LineHeight::default(),
-            font: renderer.default_font(),
+            font: self.font.unwrap_or_else(|| renderer.default_font()),
             align_x: text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::default(),
@@ -164,5 +212,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
             style.text_color,
             *viewport,
         );
+    }
+
+    /// Names the whole text, also what the ellipsis stands for.
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
     }
 }
