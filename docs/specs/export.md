@@ -39,6 +39,48 @@ export in `attachments-and-step-import.md`.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 
+## While an export runs
+
+- The files are made on a thread of their own, on the web in a worker of
+  their own, so the window keeps drawing. An export that takes longer than
+  0.3 seconds greys the choices and Export and says over the footer what it
+  makes and for how long ("Exporting Lamp.stl, body 2 of 3, 12 s"). A STEP
+  file counts no bodies, since the kernel writes it in one go, and neither
+  does the web. Several STEP files count the files.
+- Cancel and Esc stop it and give the dialog back with every choice. On the
+  desktop the body being meshed or the STEP file being written ends in the
+  background, since the kernel can't be interrupted, and what it made is
+  dropped. Once the files take their places Cancel comes too late, and the
+  export ends. On the web the worker ends at once.
+- It exports the model as it was when Export was pressed. The dialog stays
+  over the page as before, so only its Cancel, Undo and Redo and the window
+  itself take presses. An Undo that leaves nothing to export closes the
+  dialog once the export ended.
+- A tab runs one export at a time. One whose tab goes to the background
+  goes on, and its notice or error shows with the tab. The web starts the
+  download right away also then.
+- Closing the tab or its project and quitting the app stop the export
+  without asking.
+- On the desktop a file is written under a temporary name in the folder of
+  its place and takes the place once it is whole. So an export that fails
+  or is stopped leaves no part of a file, and a file it would have replaced
+  stays as it was, also when the disk or network drive only says at the end
+  that it is full. A replaced file keeps its permissions where the disk has
+  them, a read only one is refused, and a link keeps pointing to the file,
+  which is the one replaced or, when it is gone, made.
+- A file in a folder that takes no new files is written into directly, and so
+  is a pipe or a device. Such a file can end up incomplete when writing it
+  fails.
+- An app that is killed or crashes while it writes can leave its temporary
+  file, `.cadara-export-` and numbers, beside the place. Nothing removes it
+  later.
+- When someone else's change or a merge ends editing in place while the
+  part's export runs, the export stops and the notice says so
+  (`edit-in-place.md` section 5.1).
+- Where a browser starts no worker the page makes the files itself and
+  stands still until the download starts. A DXF file the page always makes
+  itself, since that takes no time once the dialog shows its outline.
+
 ## Choosing parts
 
 - With more than one part the dialog lists them by the names the Parts
@@ -107,11 +149,12 @@ On the desktop:
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
-  takes its place. A part that can't be meshed, which the error names, or a
-  full disk leaves the folder as it was. When a file can't take its place
-  after others did, such as one another program holds open, the error says
-  how many were written and which one stopped it ("Only 2 of 3 files were
-  written, Lid.stl could not be: …").
+  takes its place, and what is there is replaced as a single file is. A part
+  that can't be meshed or a file that may not be written, which the error
+  names, a full disk or Cancel leaves the folder as it was. When a file can't take
+  its place after others did, such as one another program holds open, the
+  error says how many were written and which one stopped it ("Only 2 of 3
+  files were written, Lid.stl could not be: …").
 
 On the web:
 

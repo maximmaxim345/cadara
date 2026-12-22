@@ -418,18 +418,15 @@ The complete list found, since it is the part most likely to matter:
   the overlaps found into the red ghost, again each time a pair lands
   (`crates/workspace-kit/src/analysis/interference.rs`). The web offers no
   Interference.
-- Export, whole: waiting for the model (`ModelCache::built_soon`,
-  `SOON_WAIT`), meshing
-  a deep copy of each solid for STL, 3MF and OBJ
-  (`crates/model-io/src/mesh_export.rs`, `Triangles::of`) and
-  writing STEP (`occara::step::write`), with one file per part all of them
-  held in memory before the first is written or zipped, all inside the
-  workspace's `update` (`crates/workspace-kit/src/export.rs` and `export/`,
-  `crates/part-workspace/src/export.rs`,
-  `crates/assembly-workspace/src/export.rs`). With DXF chosen the dialog
+- Export's wait for the model (`ModelCache::built_soon`, `SOON_WAIT`).
+  The files are made elsewhere, see "Where background work may run" in
+  section 4. With DXF chosen the dialog
   also reads the outline of the picked face (`Flat::of_face`), once per model,
   while it is drawn (`OutlineCache`), but never waits there for the model
   (`ModelCache::built_now`, `ModelCache::shown_now`).
+- On the web: writing the solids of an export into the request of its worker
+  (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
+  the text of a DXF file, whose curves the dialog already read.
 - On the web: for each build request, `ProjectView::changes_since` compares
   every data and serializes every changed one whole as JSON
   (`crates/model-cache/src/remote.rs`, `crates/project/src/replica.rs`),
@@ -1087,8 +1084,8 @@ group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
 ladder, enter and leave, a word when the side panels went off screen
-(`side_panels_hidden`), the draft for the recovery file
-(`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
+(`side_panels_hidden`), what ended with it when its tab stays (`end`), the
+draft for the recovery file (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
@@ -1705,7 +1702,17 @@ background or remote builds. Natively the asking thread may wait up to
 16 ms for a new build, or 100 ms for a first one. Model meshing runs as a background output natively.
 Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
-`build_with`). Everything else in section 2's list runs on the UI thread.
+`build_with`). Natively an export meshes and writes on a thread of
+`background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`).
+The click takes the model, whose shapes nothing changes once they are
+published, and the thread only reads them: meshing and STEP both work on
+copies. The dialog polls how it ended in the workspace's `catch_up`, dropping
+the dialog stops it, and `background::exit` waits until a stopped one
+removed its unfinished files. On the web each export has a worker of its
+own (`crates/cadara/src/worker.rs`), which takes the solids as bytes, gives
+the file back, which goes to the browser without passing through the page's
+wasm memory, and ends with the dialog's hold on it. Everything else in
+section 2's list runs on the UI thread.
 
 **Requests from the view.** What the view asks of the app is a
 `ViewRequest` in the view state's outbox
