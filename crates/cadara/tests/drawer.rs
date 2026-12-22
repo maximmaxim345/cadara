@@ -46,3 +46,41 @@ fn a_tap_on_the_dimmed_view_keeps_a_rename_typed_in_the_drawer() {
     assert!(shell.shows_text("Base"), "the rename is kept");
     assert!(!shell.shows_text("Sketch 1"));
 }
+
+/// The Assembly of `tests/data/edit-in-place` with the row of its joint selected in the open
+/// drawer.
+fn joint_selected_in_the_drawer() -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(390.0, 844.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    shell.msg("drawer");
+    shell.click_text("Revolute 1");
+    shell
+}
+
+#[test]
+fn a_tap_on_the_dimmed_view_keeps_the_joint_selected_in_the_drawer() {
+    let mut shell = joint_selected_in_the_drawer();
+
+    shell.click_at(iced::Point::new(360.0, 500.0));
+
+    assert!(!shell.shows_text("Joints"), "the drawer closed");
+    assert!(
+        shell.shows_text("Revolute 1") && !shell.shows_text("Nothing selected"),
+        "the joint stays selected"
+    );
+}
+
+#[test]
+fn a_press_elsewhere_in_the_drawer_ends_the_selection_of_a_joint() {
+    let mut shell = joint_selected_in_the_drawer();
+
+    shell.click_at(iced::Point::new(150.0, 800.0));
+    shell.msg("drawer");
+
+    assert!(shell.shows_text("Nothing selected"));
+}

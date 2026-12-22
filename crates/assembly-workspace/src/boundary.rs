@@ -153,7 +153,7 @@ pub enum RowMessage {
     CancelDelete,
     EditJoint(Uuid),
     SelectJoint(Uuid),
-    EndJointSelection,
+    PressOutsideJoints(iced::Point),
     DeleteJoint(Uuid),
     HoverJoint(Option<Uuid>),
     StartRename(RowTarget),
