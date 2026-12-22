@@ -1,7 +1,10 @@
-//! How materials and their densities read in both workspaces (`docs/specs/materials.md`).
+//! How materials, their densities and masses read in both workspaces (`docs/specs/materials.md`).
 
+use crate::analysis::Densities;
 use crate::ui::numbers::format_significant;
-use materials::{DensityUnit, Library, Look, Material, Resolved};
+use materials::{DensityUnit, Library, Look, Material, Resolved, Unweighed};
+use project::DataId;
+use std::sync::Arc;
 
 /// A density in kg/m³ with its unit: "1.24 g/cm³".
 #[must_use]
@@ -68,4 +71,37 @@ pub fn glyph_fill(look: &Look) -> iced::Color {
     let white = ((LEAST - light) / (1.0 - light)).max(0.0);
     let lift = |c: f32| white.mul_add(1.0 - c, c);
     iced::Color::from_rgb(lift(color.r), lift(color.g), lift(color.b))
+}
+
+/// A mass in grams with six significant digits, in kg from 1,000 g on.
+#[must_use]
+pub fn mass_text(grams: f64) -> String {
+    let text = format_significant(grams, 6);
+    // Judged after rounding, so no mass reads "1000 g".
+    if text.parse::<f64>().is_ok_and(|shown| shown >= 1000.0) {
+        format!("{} kg", format_significant(grams / 1000.0, 6))
+    } else {
+        format!("{text} g")
+    }
+}
+
+/// What Measure weighs `bodies` with, `set_in` saying where a body of a part gets its material.
+///
+/// # Errors
+/// Returns the sentence why the mass is not known.
+pub fn measured_densities(
+    library: Option<&Library>,
+    bodies: &[Option<Arc<Resolved>>],
+    set_in: impl Fn(DataId) -> String,
+) -> Densities {
+    materials::densities(bodies).map_err(|why| match why {
+        Unweighed::NoMaterial(part) => format!("Mass: no material. {}", set_in(part)),
+        Unweighed::NoDensity(material) => {
+            format!(
+                "Mass: {} has no density.",
+                material_name(library, &material)
+            )
+        }
+        Unweighed::Unowned => String::new(),
+    })
 }

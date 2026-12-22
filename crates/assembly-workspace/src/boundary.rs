@@ -1139,6 +1139,7 @@ impl AssemblyWorkspace {
                 cache.built_ready(view, data)
             });
         self.analysis.sync_measure(cx.viewport);
+        self.sync_densities(&cx.read());
         if self
             .renaming
             .as_ref()

@@ -1,4 +1,5 @@
-//! The Material dialog of a Part (`docs/specs/materials.md`, acceptance items 1, 2, 9, 15 and 16).
+//! The Material dialog and the mass Measure lists with what it gives a body
+//! (`docs/specs/materials.md`, acceptance items 1 to 4, 9 and 14 to 16).
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
@@ -114,6 +115,12 @@ fn open(part: &WorkspaceHarness) -> bool {
     part.dump().iter().any(|line| line.starts_with(start))
 }
 
+fn field(part: &WorkspaceHarness, name: &str) -> String {
+    let fields = line(part, "debug dump material fields:");
+    let at = fields.find(&format!("{name}=")).expect("the field shows");
+    fields[at..].to_owned()
+}
+
 /// Gives the bodies `picked`, by their rows, the material `name`.
 fn assign(part: &mut WorkspaceHarness, picked: &[usize], name: &str) {
     part.msg("material");
@@ -124,9 +131,54 @@ fn assign(part: &mut WorkspaceHarness, picked: &[usize], name: &str) {
     part.msg("accept");
 }
 
+/// What Measure lists once it computed it.
+fn measured(part: &WorkspaceHarness) -> String {
+    for _ in 0..500 {
+        let measured = line(part, "debug dump measure:");
+        if measured.ends_with("computing=false") {
+            return measured;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("Measure still computes");
+}
+
+/// What Measure says of the mass of the body on row `row`.
+fn mass(part: &mut WorkspaceHarness, row: usize) -> String {
+    part.msg("measure");
+    part.msg(&format!("part:{row}"));
+    let measured = measured(part);
+    part.msg("measure");
+    let from = measured.find("mass=").expect("the line holds the mass");
+    let to = measured.find(" computing=").expect("the line ends so");
+    measured[from + 5..to].to_owned()
+}
+
+/// The center of mass Measure lists.
+fn center_of_mass(part: &WorkspaceHarness) -> [f64; 3] {
+    let measured = measured(part);
+    let (_, center) = measured
+        .split_once("CenterOfMass([")
+        .expect("a body has one");
+    let (center, _) = center.split_once(']').expect("the list ends");
+    let center: Vec<f64> = center
+        .split(", ")
+        .map(|n| n.parse().expect("a number"))
+        .collect();
+    center.try_into().expect("three numbers")
+}
+
 /// Undoes the last change, returning what Undo said it took back.
 fn undo(part: &mut WorkspaceHarness) -> String {
     part.undo_notice(false).expect("Undo says what it did")
+}
+
+fn grams(shown: &str) -> String {
+    format!("Some(Ok(\"{shown}\"))")
+}
+
+fn unknown(sentence: &str) -> String {
+    format!("Some(Err(\"{sentence}\"))")
 }
 
 #[test]
@@ -201,6 +253,69 @@ fn rows_and_clicks_in_the_view_add_and_remove_bodies_of_one_change() {
     let notice = undo(&mut part);
     assert!(notice.contains("Part 2 and Part 3"), "{notice}");
     assert_eq!(bodies(&part), ["none"; 3], "one Undo takes both back");
+}
+
+#[test]
+fn a_ten_millimeter_cube_of_a_thousand_kilograms_per_cubic_meter_weighs_one_gram() {
+    let mut part = cube();
+    part.msg("part:0");
+    part.msg("material");
+    part.msg("materialnew");
+    part.msg("value:density=1");
+    part.msg("accept");
+    assert_eq!(held(&part, "Material 1").density, Some(1000.0));
+    for unit in ["mm", "cm", "m", "in"] {
+        part.msg(&format!("units:{unit}"));
+        assert_eq!(mass(&mut part, 0), grams("1 g"), "in {unit}");
+    }
+}
+
+#[test]
+fn a_density_typed_in_another_unit_is_the_same_density() {
+    let mut part = cube();
+    part.msg("part:0");
+    part.msg("material");
+    part.msg("materialduplicate:Steel");
+    part.msg("densityunit:kg/m3");
+    assert!(field(&part, "Density").starts_with("Density=\"7850\""));
+    part.msg("densityunit:lb/in3");
+    assert!(field(&part, "Density").starts_with("Density=\"0.283599\""));
+    part.msg("accept");
+    assert_eq!(
+        held(&part, "Steel copy").density,
+        Some(7850.0),
+        "switching the unit stores nothing"
+    );
+    assert_eq!(mass(&mut part, 0), grams("7.85 g"));
+}
+
+#[test]
+fn measure_says_what_a_body_without_a_mass_needs() {
+    let mut part = cubes(2);
+    let none = "Mass: no material. Set one with Material… in the Parts panel.";
+    assert_eq!(mass(&mut part, 0), unknown(none));
+    part.msg("part:0");
+    part.msg("material");
+    part.msg("materialnew");
+    part.msg("materialname:Shop resin");
+    part.msg("accept");
+    assert_eq!(
+        mass(&mut part, 0),
+        unknown("Mass: Shop resin has no density.")
+    );
+    assert_eq!(mass(&mut part, 1), unknown(none));
+}
+
+#[test]
+fn a_mirrored_copy_weighs_the_same_and_centers_on_the_other_side() {
+    let mut part = mirrored_box("Steel");
+    assert_eq!(bodies(&part), ["Steel", "Steel inherited"]);
+    assert_eq!(mass(&mut part, 0), grams("15.7 g"));
+    assert_eq!(mass(&mut part, 1), grams("15.7 g"));
+    part.msg("measure");
+    part.msg("part:1");
+    let [x, y, z] = center_of_mass(&part);
+    assert!((x + 20.0).abs() < 1e-9 && (y - 5.0).abs() < 1e-9 && (z - 5.0).abs() < 1e-9);
 }
 
 #[test]
@@ -369,6 +484,32 @@ fn another_tool_keeps_what_the_dialog_changed() {
 }
 
 #[test]
+fn a_density_edited_in_one_part_weighs_every_part_until_its_undo() {
+    let mut part = cube();
+    assign(&mut part, &[0], "PLA");
+    let first = part.data();
+    let second = part.create_tab(cadara_lib::workspaces::PART, "/Second");
+    add_box(&mut part, (0.0, 0.0), (10.0, 10.0));
+    assign(&mut part, &[0], "PLA");
+    assert_eq!(mass(&mut part, 0), grams("1.24 g"));
+
+    part.show_tab_of(first);
+    part.msg("part:0");
+    part.msg("material");
+    part.msg("materialedit");
+    part.msg("value:density=2");
+    part.msg("accept");
+    part.show_tab_of(second);
+    assert_eq!(mass(&mut part, 0), grams("2 g"));
+
+    part.show_tab_of(first);
+    let notice = undo(&mut part);
+    assert!(notice.contains("editing PLA"), "{notice}");
+    part.show_tab_of(second);
+    assert_eq!(mass(&mut part, 0), grams("1.24 g"));
+}
+
+#[test]
 fn a_used_material_is_deleted_after_a_question_and_comes_back_as_it_was() {
     let mut part = cubes(2);
     assign(&mut part, &[0, 1], "PLA");
@@ -424,4 +565,69 @@ fn the_search_narrows_the_list_and_enter_takes_its_first() {
     assert_eq!(listed(&part), 2);
     part.ui_key("Enter");
     assert!(dialog(&part).contains("chosen=\"Stainless steel 304\""));
+}
+
+#[test]
+fn a_placed_part_weighs_with_the_materials_its_own_document_sets() {
+    let mut tabs = WorkspaceHarness::assembly();
+    let assembly = tabs.data();
+    let leg = tabs.create_tab(cadara_lib::workspaces::PART, "/Leg");
+    add_box(&mut tabs, (0.0, 0.0), (10.0, 10.0));
+    add_box(&mut tabs, (20.0, 0.0), (30.0, 10.0));
+    assign(&mut tabs, &[0], "PLA");
+    tabs.show_tab_of(assembly);
+    // `insertsrc` counts the documents by name, so `Leg` follows `Assembly`.
+    tabs.msg("insertsrc:1");
+    tabs.msg("value:x=100");
+    tabs.msg("value:rotate_z=90");
+    tabs.msg("accept");
+    assert_eq!(
+        mass(&mut tabs, 0),
+        unknown("Mass: no material. Set one in Leg.")
+    );
+
+    tabs.show_tab_of(leg);
+    assign(&mut tabs, &[1], "Steel");
+    tabs.show_tab_of(assembly);
+    assert_eq!(mass(&mut tabs, 0), grams("9.09 g"));
+    tabs.msg("measure");
+    tabs.msg("part:0");
+    let [x, y, z] = center_of_mass(&tabs);
+    let toward_steel = (1.24 * 5.0 + 7.85 * 25.0) / 9.09 - 15.0;
+    // The draft turned the part about its middle, which lies at 15, 5 in the part.
+    assert!((x - 115.0).abs() < 1e-9, "{x}");
+    assert!((y - 5.0 - toward_steel).abs() < 1e-9, "{y}");
+    assert!((z - 5.0).abs() < 1e-9, "{z}");
+}
+
+#[test]
+fn every_piece_of_a_bar_cut_twice_at_once_weighs_and_follows_the_bar() {
+    let mut part = WorkspaceHarness::part();
+    add_box(&mut part, (0.0, 0.0), (50.0, 10.0));
+    assign(&mut part, &[0], "PLA");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    for x in [10.0, 30.0] {
+        part.msg("tool:rect");
+        part.click_sketch(x, -5.0);
+        part.click_sketch(x + 2.0, 15.0);
+    }
+    part.msg("finish");
+    part.msg("add:extrude");
+    for x in [11.0, 31.0] {
+        part.click_world([x, -2.5, 0.0]);
+    }
+    part.msg("emode:subtract");
+    part.msg("extent:through");
+    part.msg("accept");
+    let mut shown = bodies(&part);
+    shown.sort();
+    assert_eq!(shown, ["PLA", "PLA inherited", "PLA inherited"]);
+    let mut masses = [0, 1, 2].map(|row| mass(&mut part, row));
+    masses.sort();
+    // 10, 18 and 18 mm of the bar at 1.24 mg/mm³.
+    assert_eq!(
+        masses,
+        [grams("1.24 g"), grams("2.232 g"), grams("2.232 g")]
+    );
 }

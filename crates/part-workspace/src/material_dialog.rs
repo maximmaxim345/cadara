@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::Read;
+use workspace_kit::analysis::MeasuredPart;
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::format_significant;
 
@@ -881,6 +882,24 @@ impl PartWorkspace {
             };
         }
         held.bodies.get(id).cloned()
+    }
+
+    /// Gives Measure the density of the body it measures.
+    pub(crate) fn sync_densities(&mut self, cx: &ViewCx<'_>) {
+        if !self.analysis.measuring() {
+            return;
+        }
+        let mut analysis = std::mem::take(&mut self.analysis);
+        analysis.sync_densities(|part| {
+            let body = match part {
+                MeasuredPart::Body(id) => self.body_material(cx, id),
+                MeasuredPart::Instance(_) => None,
+            };
+            workspace_kit::materials::measured_densities(stored(cx), &[body], |_| {
+                "Set one with Material\u{2026} in the Parts panel.".into()
+            })
+        });
+        self.analysis = analysis;
     }
 
     /// The library of the project, as the open dialog leaves it.

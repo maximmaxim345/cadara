@@ -91,6 +91,38 @@ impl<S: Source> Source for Previewed<'_, S> {
     }
 }
 
+/// Why the mass of bodies is not known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unweighed {
+    /// A body has no material. The part to set one in.
+    NoMaterial(DataId),
+    /// The material of a body has no density.
+    NoDensity(Arc<Material>),
+    /// No part of the project owns a solid, or there is none.
+    Unowned,
+}
+
+/// The density in kg/m³ of each of `bodies`.
+///
+/// # Errors
+/// Returns why the first body without one has none.
+pub fn densities(bodies: &[Option<Arc<Resolved>>]) -> Result<Vec<f64>, Unweighed> {
+    if bodies.is_empty() {
+        return Err(Unweighed::Unowned);
+    }
+    let density = |body: &Option<Arc<Resolved>>| {
+        let body = body.as_ref().ok_or(Unweighed::Unowned)?;
+        let material = body
+            .material
+            .as_ref()
+            .ok_or(Unweighed::NoMaterial(body.part))?;
+        material
+            .valid_density()
+            .ok_or_else(|| Unweighed::NoDensity(Arc::clone(material)))
+    };
+    bodies.iter().map(density).collect()
+}
+
 /// The id of the library `view` holds, `None` before the project used a material.
 #[must_use]
 pub fn library_in(view: &ProjectView) -> Option<DataId> {

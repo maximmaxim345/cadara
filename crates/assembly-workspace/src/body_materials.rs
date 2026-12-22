@@ -9,8 +9,9 @@ use project::{DataId, ProjectView};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
+use workspace_kit::analysis::MeasuredPart;
 use workspace_kit::documents::source_name;
-use workspace_kit::materials::material_tip;
+use workspace_kit::materials::{material_tip, measured_densities};
 
 /// Materials a tip lists before it counts the rest.
 const LISTED: usize = 4;
@@ -82,5 +83,24 @@ impl AssemblyWorkspace {
             [tip] => Some(format!("{tip}\nSet it in {place}")),
             tips => Some(format!("{}\nSet them in {place}", tips.join("\n"))),
         }
+    }
+
+    /// Gives Measure the densities of the part it measures.
+    pub(crate) fn sync_densities(&mut self, cx: &ViewCx<'_>) {
+        if !self.analysis.measuring() {
+            return;
+        }
+        let mut analysis = std::mem::take(&mut self.analysis);
+        analysis.sync_densities(|part| {
+            let bodies = match part {
+                MeasuredPart::Instance(id) => self.placed_materials(cx, id),
+                MeasuredPart::Body(_) => None,
+            };
+            let library = materials::library(cx.view, materials::library_id(cx.project));
+            measured_densities(library, bodies.as_deref().unwrap_or_default(), |part| {
+                format!("Set one in {}.", source_name(cx.view, part))
+            })
+        });
+        self.analysis = analysis;
     }
 }
