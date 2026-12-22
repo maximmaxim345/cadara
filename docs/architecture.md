@@ -36,7 +36,7 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |

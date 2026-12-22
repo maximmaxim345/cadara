@@ -9,7 +9,6 @@ use crate::params::{
     CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
 };
 use crate::parts_panel::PanelMessage;
-use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
@@ -33,6 +32,7 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::pick_list::PickListMessage;
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -779,13 +779,7 @@ impl PartWorkspace {
         match name {
             "addparam" | "image" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
-            "picklist" => {
-                cx.viewport
-                    .state
-                    .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                        s.inbox.pick_list_at = Some(s.view.cursor_position);
-                    });
-            }
+            "picklist" => workspace_kit::pick_list::open_at_cursor(cx.viewport),
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;

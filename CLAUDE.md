@@ -129,7 +129,7 @@ Before a change, read its recipe in `docs/architecture.md` section 7 (extension 
 The project is organized as a Cargo workspace with the following key crates:
 
 - **`cadara`**: Main iced application, integrates all components, runs update loop. The shell (window, Projects page, tabs, header and history group, title box, the autosave loop, thumbnails, import, debug driver) lives in `crates/cadara/src/*.rs`, and `crates/cadara/src/workspaces.rs` lists the kinds of document the app opens and dispatches to the workspace of a tab
-- **`workspace-kit`**: What the shell and both workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the free part of the view, value boxes, the Parameters panel and undo notices
+- **`workspace-kit`**: What the shell and both workspaces share: the kinds of document and what the shell lends a workspace (`src/kinds.rs`), the settings of the projects folder and reopening the drafts of its recovery file (`src/ui/`), background work, Section, Measure and Interference (`src/analysis.rs`), export, the pick list, the free part of the view, value boxes, the Parameters panel and undo notices
 - **`part-workspace`**: The Part workspace, modeling one design with sketches, steps, the Design tree and the Parts and Parameters panels
 - **`assembly-workspace`**: The Assembly workspace, inserting, moving and joining parts, with the Parts, Joints and Parameters panels
 - **`opencascade-sys`**: Low-level FFI bindings to OpenCASCADE C++ library
