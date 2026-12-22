@@ -2,7 +2,7 @@
 
 use crate::jacobian::{Metric, Normal, Structure};
 use crate::math;
-use crate::rank::Triangular;
+use crate::rank::{Row, Triangular};
 use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use nalgebra::DVector;
 
@@ -121,9 +121,17 @@ impl System {
     fn solve_in(&mut self, kept: Option<&[Kept]>) -> SolveResult {
         let free = self.free_slots();
         if free.is_empty() || self.constraints.is_empty() {
+            let residual = self
+                .residual_vector()
+                .iter()
+                .fold(0.0_f64, |most, r| most.max(r.abs()));
             return SolveResult {
-                status: SolveStatus::Converged,
-                residual: 0.0,
+                status: if residual < TOLERANCE {
+                    SolveStatus::Converged
+                } else {
+                    SolveStatus::Inconsistent
+                },
+                residual,
             };
         }
         // Steps are damped in this metric, so with `kept` they change those quantities least.
@@ -238,16 +246,42 @@ impl System {
             return ConstraintState::UnderConstrained { dof: free.len() };
         }
         let rows = sys.jacobian_rows(&free);
-        let residual_count = rows.len();
         let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
         let dof = free.len() - rank;
+        let repeats = || {
+            let count = rows.len();
+            let binding = sys.binding_rows(rows);
+            if binding.len() == count {
+                count > rank
+            } else {
+                binding.len() > Triangular::new(free.len(), &binding, SINGULAR).rank()
+            }
+        };
         if dof > 0 {
             ConstraintState::UnderConstrained { dof }
-        } else if residual_count > rank {
+        } else if repeats() {
             ConstraintState::Redundant
         } else {
             ConstraintState::FullyConstrained
         }
+    }
+
+    /// The Jacobian `rows` of the constraints that must not repeat each other, all but [`crate::Constraint::Held`].
+    pub(crate) fn binding_rows(&self, rows: Vec<Row>) -> Vec<Row> {
+        let mut residuals = Vec::new();
+        let mut binding = Vec::with_capacity(rows.len());
+        for c in &self.constraints {
+            c.residuals(self, &mut residuals);
+            binding.resize(
+                residuals.len(),
+                !matches!(c, crate::Constraint::Held { .. }),
+            );
+        }
+        rows.into_iter()
+            .zip(binding)
+            .filter(|(_, binding)| *binding)
+            .map(|(row, _)| row)
+            .collect()
     }
 
     /// Which variables the constraints pin down at the current values, ignoring drags.

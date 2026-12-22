@@ -4,7 +4,7 @@ use crate::math;
 use crate::sparse::Symbolic;
 
 /// A sparse row as `(column, value)` by ascending column.
-type Row = Vec<(usize, f64)>;
+pub type Row = Vec<(usize, f64)>;
 
 /// Inverse iteration steps that estimate the smallest singular value at most.
 const ITERATIONS: usize = 30;

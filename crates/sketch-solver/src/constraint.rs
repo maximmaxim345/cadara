@@ -93,6 +93,12 @@ pub enum Constraint {
         a: PointHandle,
         b: PointHandle,
     },
+    /// Points and scalars held at given values. Its equations repeat what other constraints
+    /// already hold without over defining the system.
+    Held {
+        points: Vec<(PointHandle, (f64, f64))>,
+        scalars: Vec<(ScalarHandle, f64)>,
+    },
     /// Soft pull of p toward a target with small weight, used for dragging.
     Drag {
         p: PointHandle,
@@ -162,10 +168,18 @@ impl Constraint {
             } => (vec![a, b, center], vec![radius]),
             Self::TangentCircles { c1, r1, c2, r2, .. } => (vec![c1, c2], vec![r1, r2]),
             Self::Symmetric { p, q, a, b } => (vec![p, q, a, b], vec![]),
+            Self::Held {
+                ref points,
+                ref scalars,
+            } => (
+                points.iter().map(|(p, _)| *p).collect(),
+                scalars.iter().map(|(s, _)| *s).collect(),
+            ),
             Self::Drag { p, .. } => (vec![p], vec![]),
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per constraint")]
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
         match *self {
             Self::Coincident(p, q) => {
@@ -257,6 +271,17 @@ impl Constraint {
                 let (p, a, b) = (sys.point(p), sys.point(a), sys.point(b));
                 out.push(p.0 - f64::midpoint(a.0, b.0));
                 out.push(p.1 - f64::midpoint(a.1, b.1));
+            }
+            Self::Held {
+                ref points,
+                ref scalars,
+            } => {
+                for &(p, at) in points {
+                    let p = sys.point(p);
+                    out.push(p.0 - at.0);
+                    out.push(p.1 - at.1);
+                }
+                out.extend(scalars.iter().map(|&(s, value)| sys.scalar(s) - value));
             }
             Self::Drag { p, target, weight } => {
                 let p = sys.point(p);
