@@ -62,8 +62,9 @@ Read at ff8cdea23.
   import and a second device keep the project id of the file body. Only
   the example gets a new project id, with the entries of the bundled log
   (`as_new_project`, `crates/cadara/src/example.rs:48`).
-- `switch_branch` starts a new session (`crates/project/src/lib.rs:744`),
-  so each switch ends the session of the branch left.
+- `switch_branch` started a new session at those commits, so each switch
+  ended the session of the branch left. Now it parks the session and
+  resumes it on switching back (section 2, `branches.md` section 8).
 - `merge_remote` joins two logs as a set union by key and assumes equal
   content at equal keys (`crates/project/src/merge.rs:35`). It refuses a
   log of another project id (`MergeError::DifferentProject`,
@@ -202,8 +203,8 @@ Read at ff8cdea23.
   and is dropped.
 - An entry waits aside until every head in its `seen` is exposed, then it
   is exposed, and so on until nothing more can be. The whole entry is
-  kept while it waits, and only as long as it is there does the peer count
-  it as held.
+  kept while it waits, over a restart too (`saved-format.md` section
+  14.16), and only as long as it is there does the peer count it as held.
 - An entry holding data of a module this build does not know waits too,
   since no view could show it. A live session never sends one, as both
   sides check their versions first.
@@ -1114,9 +1115,6 @@ left.
 
 ## Open work
 
-- The entries held aside and the refused keys stay in memory and are
-  dropped on quit. Nothing delivers remote entries yet, and they must be
-  stored beside the file before the first build that does (step 28).
 - `Project::history`, which the timeline reads, still follows the rules of
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
