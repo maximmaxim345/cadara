@@ -18,7 +18,6 @@ use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
-    fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
@@ -229,7 +228,7 @@ impl PartWorkspace {
             {
                 lines.push(icara::StatusLine::error(format!(
                     "{}: {hint}",
-                    number.label()
+                    number.label_in(&step.operation)
                 )));
             }
         }
@@ -347,8 +346,9 @@ impl PartWorkspace {
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
         let hint = drafting
             .then(|| {
-                self.pick_hint(&step.operation)
-                    .or_else(|| matches!(step.operation, ModelingOperation::Hole(_)).then_some(" "))
+                self.pick_hint(&step.operation).or_else(|| {
+                    matches!(step.operation, ModelingOperation::Hole(_)).then_some(" ".into())
+                })
             })
             .flatten();
         let below = (!lines.is_empty() || hint.is_some()).then(|| {
@@ -431,8 +431,7 @@ impl PartWorkspace {
                         );
                     }
                 }
-                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(self.edge_sets(cx, &step.operation));
             }
             ModelingOperation::Hole(hole) => {
                 panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
@@ -694,7 +693,7 @@ impl PartWorkspace {
     }
 
     /// The selection field of one pick input of the drafted operation.
-    fn pick_field<'a>(
+    pub(crate) fn pick_field<'a>(
         &self,
         cx: &ViewCx<'_>,
         field: PickField,
@@ -714,8 +713,9 @@ impl PartWorkspace {
             && crate::selection::axis_of(operation)
                 .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
         let active = self.active_field == Some(field);
-        // Shown also while empty, so the first pick moves no row.
-        let more = (field == PickField::Edges).then(|| {
+        // Shown also while empty, so the first pick moves no row. Several sets have no room for it.
+        let one_set = !matches!(operation, ModelingOperation::Fillet(f) if !f.more_sets.is_empty());
+        let more = (field == PickField::Edges && one_set).then(|| {
             icara::pointer::tap_word(if active {
                 "Click edges or faces to add them"
             } else {
@@ -809,7 +809,7 @@ impl PartWorkspace {
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.
-    fn number_fields<'a>(
+    pub(crate) fn number_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
@@ -956,7 +956,7 @@ impl PartWorkspace {
     }
 
     /// The field of one number of the drafted operation.
-    fn step_number_field<'a>(
+    pub(crate) fn step_number_field<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
@@ -1011,9 +1011,7 @@ impl PartWorkspace {
                     ExtrudeInput::EndFace => PickField::EndFace,
                 })
             }
-            ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
-                Some(PickField::Edges)
-            }
+            ModelingOperation::Fillet(f) => crate::fillet_sets::first_empty(f),
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)
@@ -1076,7 +1074,7 @@ impl PartWorkspace {
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
-    fn pick_hint(&self, operation: &ModelingOperation) -> Option<&'static str> {
+    fn pick_hint(&self, operation: &ModelingOperation) -> Option<std::borrow::Cow<'static, str>> {
         let missing = self.missing_field(operation)?;
         Some(self.active_field.unwrap_or(missing).hint(operation))
     }

@@ -10,6 +10,7 @@ use crate::params::{
 };
 use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
+use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
@@ -357,9 +358,19 @@ impl PartWorkspace {
             ))
         ));
         if let Some(draft) = Self::draft(cx) {
-            let fields: Vec<String> = crate::selection::PickField::fields(&draft.item.operation)
+            let fields: Vec<String> = PickField::fields(&draft.item.operation)
                 .into_iter()
-                .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
+                .map(|field| {
+                    let name = match (&draft.item.operation, field) {
+                        (ModelingOperation::Fillet(f), PickField::SetEdges(_)) => {
+                            crate::fillet_sets::place_of(f, field)
+                                .map(|place| format!("Set{}", place + 1))
+                        }
+                        _ => None,
+                    }
+                    .unwrap_or_else(|| format!("{field:?}"));
+                    format!("{name}={:?}", field.summary(&draft.item.operation))
+                })
                 .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
             let numbers: Vec<String> = crate::numbers::Number::of(&draft.item.operation)
@@ -368,7 +379,7 @@ impl PartWorkspace {
                     let text = self
                         .field_text(cx, crate::numbers::Field::Step(number))
                         .unwrap_or_default();
-                    format!("{}={text:?}", number.label())
+                    format!("{}={text:?}", number.label_in(&draft.item.operation))
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
@@ -1101,7 +1112,9 @@ impl PartWorkspace {
                             .into_iter()
                             .find(|n| {
                                 name.is_empty()
-                                    || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                                    || [n.label(), n.label_in(&d.item.operation)]
+                                        .iter()
+                                        .any(|l| l.eq_ignore_ascii_case(&name.replace('_', " ")))
                             })
                     })
                     .map_or_else(
@@ -1115,7 +1128,6 @@ impl PartWorkspace {
                     )
             }
             "field" | "clear" => {
-                use crate::selection::PickField;
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
@@ -1135,13 +1147,24 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
-                    _ => return None,
+                    _ => match &Self::draft(cx)?.item.operation {
+                        ModelingOperation::Fillet(f) => {
+                            let place: usize = arg.strip_prefix("set")?.parse().ok()?;
+                            crate::fillet_sets::field_at(f, place.checked_sub(1)?)?
+                        }
+                        _ => return None,
+                    },
                 };
                 if head == "field" {
                     Message::Draft(DraftMessage::ActivateField(field))
                 } else {
                     Message::Draft(DraftMessage::ClearField(field))
                 }
+            }
+            "addradius" => Message::Draft(DraftMessage::AddRadius),
+            "removeradius" => {
+                let place: usize = arg.parse().ok()?;
+                Message::Draft(DraftMessage::RemoveRadius(place.checked_sub(1)?))
             }
             "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,

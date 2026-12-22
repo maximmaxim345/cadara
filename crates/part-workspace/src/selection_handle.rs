@@ -247,9 +247,7 @@ impl PartWorkspace {
 
     /// The Fillet or Chamfer switch: the kind stays from then on.
     pub(crate) fn pick_edge_kind(&mut self, cx: &mut Cx<'_>, kind: StepKind) {
-        cx.viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.knob_draft = None);
+        Self::keep_edge_kind(&cx.read());
         self.convert_edge_step(cx, kind == StepKind::Chamfer, None);
         self.load_numbers();
     }

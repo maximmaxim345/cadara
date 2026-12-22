@@ -17,6 +17,7 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod fillet_sets;
 mod glyphs;
 mod history;
 mod in_place;
