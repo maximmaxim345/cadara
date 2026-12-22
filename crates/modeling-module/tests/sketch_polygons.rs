@@ -366,6 +366,40 @@ fn an_extrude_follows_the_side_count() {
     }
 }
 
+#[test]
+fn a_pick_following_a_polygon_that_lost_most_sides_shows_the_region_it_builds() {
+    let mut pd = model(sketch_with(
+        20,
+        PolygonFit::Inscribed,
+        None,
+        Point2D::new(20.0, 0.0),
+    ));
+    pd.apply(ModelingTransaction::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(SketchChange::SetPolygon {
+            id: POLYGON,
+            polygon: polygon(ORIGIN, 4, PolygonFit::Inscribed),
+        }),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - area(4)).abs() < 1e-6);
+    let [ModelingOperation::Sketch(sketch), ModelingOperation::Extrude(extrude)] =
+        [0, 1].map(|step| &pd.steps()[step].operation)
+    else {
+        panic!("a sketch and its Extrude");
+    };
+    let RegionSelection::Regions(picks) = &extrude.regions else {
+        panic!("the Extrude picks regions");
+    };
+    let profile = build_profile(SKETCH, sketch);
+    assert!(profile.covered_by(&picks[0]).is_empty());
+    assert_eq!(
+        profile.picked_by(sketch, &picks[0]).map(|r| r.len()),
+        Some(1)
+    );
+}
+
 fn spine(k: u32, sides: u32) -> TopoName {
     let side = |k| CurveFragmentKey {
         entity: part(PolygonPart::Side(k)),

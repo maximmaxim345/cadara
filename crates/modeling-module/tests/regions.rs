@@ -1,8 +1,11 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
     compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
@@ -405,6 +408,34 @@ fn found_again(built: &BuiltModel) -> bool {
         .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("region changed"))
 }
 
+fn lost(built: &BuiltModel) -> bool {
+    built.errors.iter().any(|e| {
+        e.step == Uuid::from_u128(EXTRUDE_STEP)
+            && e.error == WalkError::Profile(ProfileError::MissingRegion(ProfileFeature::Extrude))
+    })
+}
+
+/// `pd` with its Extrude's pick as a project saved before `RegionRef::must_keep_half` holds it.
+fn saved_before(pd: &PersistentData) -> PersistentData {
+    let mut pd = pd.clone();
+    let step = Uuid::from_u128(EXTRUDE_STEP);
+    let picks = pd.steps().iter().find_map(|s| match &s.operation {
+        ModelingOperation::Extrude(e) if s.id == step => Some(e.regions.clone()),
+        _ => None,
+    });
+    let Some(RegionSelection::Regions(mut list)) = picks else {
+        panic!("the Extrude picks regions");
+    };
+    for pick in &mut list {
+        pick.must_keep_half = false;
+    }
+    pd.apply(ModelingTransaction::Edit {
+        step_id: step,
+        change: ModelingChange::Extrude(ExtrudeChange::SetRegions(RegionSelection::Regions(list))),
+    });
+    pd
+}
+
 #[test]
 fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
     let lines = [
@@ -415,13 +446,15 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
     for (from, to) in lines {
         let mut pd = inner_block();
         draw_line(&mut pd, 500, from, to);
-        let built = pd.build();
-        let mass = built.shape.volume();
-        assert!(
-            (mass - 16.0 * DEPTH).abs() < 1e-6,
-            "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
-        );
-        assert!(found_again(&built), "{:?}", built.warnings);
+        for pd in [saved_before(&pd), pd] {
+            let built = pd.build();
+            let mass = built.shape.volume();
+            assert!(
+                (mass - 16.0 * DEPTH).abs() < 1e-6,
+                "the inner block, not the frame, after a line from {from:?} to {to:?}: {mass}"
+            );
+            assert!(found_again(&built), "{:?}", built.warnings);
+        }
     }
 }
 
@@ -629,10 +662,68 @@ fn a_picked_circle_that_no_longer_bounds_it_whole_warns() {
         through_hole,
     ];
     for (i, pd) in cases.iter().enumerate() {
+        let built = saved_before(pd).build();
+        assert!(
+            built.errors.is_empty(),
+            "saved case {i}: {:?}",
+            built.errors
+        );
+        assert!(found_again(&built), "saved case {i}: {:?}", built.warnings);
+        // Of the two pieces of the crescent the ring keeps none.
         let built = pd.build();
-        assert!(built.errors.is_empty(), "case {i}: {:?}", built.errors);
-        assert!(found_again(&built), "case {i}: {:?}", built.warnings);
+        assert_eq!(lost(&built), i == 0, "case {i}: {:?}", built.errors);
+        assert_eq!(
+            found_again(&built),
+            i != 0,
+            "case {i}: {:?}",
+            built.warnings
+        );
     }
+}
+
+#[test]
+fn a_pattern_of_a_step_whose_pick_is_lost_fails_too() {
+    let mut pd = model_with_selected_region(overlapping_circles(), Point2D::new(-0.7, 0.0));
+    let pattern = Uuid::from_u128(900);
+    add_step(
+        &mut pd,
+        900,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(EXTRUDE_STEP)]),
+            direction: Axis::world(WorldAxis::Y),
+            count: 3,
+            spacing: 5.0,
+        }),
+    );
+    let whole = pd.build();
+    assert!(whole.errors.is_empty(), "{:?}", whole.errors);
+    assert_eq!(whole.shape.solids().len(), 3);
+    edit_sketch(
+        &mut pd,
+        SketchChange::SetCircleRadius {
+            id: Uuid::from_u128(12),
+            radius: 0.3,
+        },
+    );
+    let saved = saved_before(&pd).build();
+    assert!(saved.errors.is_empty(), "{:?}", saved.errors);
+    assert_eq!(saved.shape.solids().len(), 3);
+    let built = pd.build();
+    let failed: Vec<Uuid> = built.errors.iter().map(|e| e.step).collect();
+    assert_eq!(failed, [Uuid::from_u128(EXTRUDE_STEP), pattern]);
+    assert_eq!(built.shape.solids().len(), 0);
+}
+
+#[test]
+fn the_flag_of_a_new_pick_is_stored_and_a_saved_pick_reads_without_it() {
+    let new = region_ref_at(&lone_circle(), Point2D::new(0.0, 0.0));
+    let stored = serde_json::to_value(&new).unwrap();
+    assert_eq!(stored["must_keep_half"], true);
+    let mut older = stored.clone();
+    older.as_object_mut().unwrap().remove("must_keep_half");
+    let saved: RegionRef = serde_json::from_value(older.clone()).unwrap();
+    assert!(!saved.must_keep_half);
+    assert_eq!(serde_json::to_value(&saved).unwrap(), older);
 }
 
 #[test]

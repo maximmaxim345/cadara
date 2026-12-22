@@ -8,12 +8,16 @@
 //! circle by 10. With `r` = 4 the circle crosses the floor's edges, and the
 //! point stored in the pick lies outside it, in the rest of the floor.
 //! `built-on-main.json` records what main built then, like `baselines.rs`.
+//! A pick made from now on fails with Pick again there instead.
 #![cfg(debug_driver)]
 
 mod common;
 
 use cadara_lib::harness::WorkspaceHarness;
+use modeling_module::operation::{extrude::RegionSelection, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::profile::RegionRef;
+use modeling_module::step_error::{ProfileError, ProfileFeature, WalkError};
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -92,4 +96,190 @@ fn a_pick_saved_before_builds_what_main_built() {
     set_radius(&mut part, 4);
     let built = build(&part);
     assert_built_as_on_main(&built);
+}
+
+/// The volume of the 2 mm floor with its two corners rounded by 4, without a boss.
+const FLOOR: f64 = 2.0 * (6000.0 - 2.0 * (16.0 - 4.0 * std::f64::consts::PI));
+/// Inside the circle picked in the saved project.
+const PICKED: [f64; 3] = [43.5, -20.5, 2.0];
+/// Inside a second circle on the center of the other rounded corner.
+const OTHER: [f64; 3] = [-43.5, 20.5, 2.0];
+
+fn saved() -> WorkspaceHarness {
+    let mut part = open(&fixture("project.json"));
+    part.msg("view:top");
+    part.msg("fit");
+    part
+}
+
+/// The saved project with a second circle on the other rounded corner, picked beside the saved one.
+fn with_an_added_pick() -> WorkspaceHarness {
+    let mut part = saved();
+    part.msg("select:3");
+    part.msg("tool:circle");
+    part.click_sketch(-42.0, 22.0);
+    part.click_sketch(-47.0, 22.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    part.msg("select:4");
+    part.click_world(OTHER);
+    part.msg("accept");
+    assert_eq!(flags(&part), [false, true]);
+    let built = build(&part);
+    assert!(built.errors.is_empty() && built.warnings.is_empty());
+    part
+}
+
+/// The saved project with its circle picked again.
+fn picked_anew() -> WorkspaceHarness {
+    let mut part = saved();
+    part.msg("select:4");
+    part.msg("clear:profiles");
+    part.click_world(PICKED);
+    part.msg("accept");
+    assert_eq!(flags(&part), [true]);
+    assert!(build(&part).errors.is_empty());
+    part
+}
+
+fn picks(part: &WorkspaceHarness) -> Vec<RegionRef> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    match &data.persistent.steps()[4].operation {
+        ModelingOperation::Extrude(e) => match &e.regions {
+            RegionSelection::Regions(list) => list.clone(),
+            RegionSelection::All => panic!("the boss picks regions"),
+        },
+        other => panic!("step 4 is the boss, not {other:?}"),
+    }
+}
+
+fn flags(part: &WorkspaceHarness) -> Vec<bool> {
+    picks(part).iter().map(|r| r.must_keep_half).collect()
+}
+
+/// Whether the boss, and nothing else, says that a picked region is gone.
+fn lost(built: &BuiltModel) -> bool {
+    let errors: Vec<&WalkError> = built.errors.iter().map(|e| &e.error).collect();
+    errors
+        == [&WalkError::Profile(ProfileError::MissingRegion(
+            ProfileFeature::Extrude,
+        ))]
+}
+
+fn assert_volume(built: &BuiltModel, expected: f64) {
+    let volume = built.shape.volume();
+    assert!((volume - expected).abs() < 1e-3, "{volume} vs {expected}");
+}
+
+#[test]
+fn a_new_pick_no_region_keeps_half_of_is_lost_until_the_parameter_goes_back() {
+    let mut part = picked_anew();
+    let before = build(&part).shape.volume();
+    set_radius(&mut part, 4);
+    let built = build(&part);
+    assert!(lost(&built), "{:?}", built.errors);
+    assert_volume(&built, FLOOR);
+    part.msg("undo");
+    let built = build(&part);
+    assert!(built.errors.is_empty() && built.warnings.is_empty());
+    assert_volume(&built, before);
+}
+
+#[test]
+fn one_click_after_pick_again_replaces_the_lost_pick() {
+    let mut part = picked_anew();
+    set_radius(&mut part, 4);
+    part.msg("select:4");
+    // The circle moved with the corner's center.
+    part.click_world([45.0, -25.0, 2.0]);
+    part.msg("accept");
+    let built = build(&part);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(flags(&part), [true]);
+    let boss = built.shape.volume() - FLOOR;
+    let circle = 250.0 * std::f64::consts::PI;
+    assert!(boss > 0.8 * circle && boss < circle, "{boss} of {circle}");
+}
+
+#[test]
+fn a_saved_pick_keeps_its_rule_while_its_step_is_edited() {
+    let mut part = saved();
+    part.msg("select:4");
+    part.msg("value:depth=12");
+    part.msg("accept");
+    part.msg("select:4");
+    part.msg("value:depth=10");
+    part.msg("accept");
+    assert_eq!(flags(&part), [false]);
+    set_radius(&mut part, 4);
+    assert_built_as_on_main(&build(&part));
+    // Opened after it moved, the step still holds the saved pick.
+    part.msg("select:4");
+    part.msg("value:depth=12");
+    part.msg("accept");
+    assert_eq!(flags(&part), [false]);
+}
+
+#[test]
+fn a_pick_added_to_a_saved_step_is_lost_alone() {
+    let mut part = with_an_added_pick();
+    set_radius(&mut part, 4);
+    let built = build(&part);
+    assert!(lost(&built), "{:?}", built.errors);
+    assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+}
+
+#[test]
+fn a_pick_lost_while_its_dialog_is_open_stays_in_the_step() {
+    let mut part = with_an_added_pick();
+    let before = picks(&part);
+    part.msg("select:4");
+    set_radius(&mut part, 4);
+    part.msg("value:depth=12");
+    part.msg("accept");
+    assert_eq!(picks(&part), before);
+    assert!(lost(&build(&part)));
+}
+
+#[test]
+fn a_new_pick_is_still_lost_after_saving_and_opening() {
+    let mut part = picked_anew();
+    set_radius(&mut part, 4);
+    let dir = std::env::temp_dir().join(format!("cadara-region-pick-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    part.save(&dir);
+    let log = std::fs::read(storage::layout::log_path(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let body = String::from_utf8(project::format::decode(&log).unwrap()).unwrap();
+    assert!(!fixture("project.json").contains("must_keep_half"));
+    assert!(body.contains("\"must_keep_half\":true"));
+    assert!(lost(&build(&open(&body))));
+}
+
+#[test]
+fn unpicking_a_region_leaves_the_lost_one_in_the_step() {
+    let mut part = saved();
+    part.msg("select:3");
+    part.msg("tool:circle");
+    part.click_sketch(0.0, 10.0);
+    part.click_sketch(6.0, 10.0);
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    part.msg("select:4");
+    part.msg("clear:profiles");
+    for at in [[-20.0, -10.0, 2.0], PICKED, [1.0, 11.0, 2.0]] {
+        part.click_world(at);
+    }
+    part.msg("accept");
+    assert_eq!(flags(&part), [true; 3]);
+    part.msg("select:4");
+    // The rest of the floor is found again under another key, the circle on the corner is lost.
+    set_radius(&mut part, 4);
+    part.click_world([1.0, 11.0, 2.0]);
+    part.msg("accept");
+    assert_eq!(flags(&part), [true; 2]);
+    assert!(lost(&build(&part)));
 }

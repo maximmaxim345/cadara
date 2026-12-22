@@ -110,6 +110,14 @@ fn pick(sketch: &Sketch) -> RegionRef {
     RegionRef::new(region.key.clone(), probe)
 }
 
+/// `region` as picked now and as a project saved before `RegionRef::must_keep_half` holds it.
+fn new_and_saved_before(region: &RegionRef) -> [RegionRef; 2] {
+    [true, false].map(|must_keep_half| RegionRef {
+        must_keep_half,
+        ..region.clone()
+    })
+}
+
 fn extrude(sketch: Sketch, region: RegionRef) -> BuiltModel {
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -129,8 +137,11 @@ fn extrude(sketch: Sketch, region: RegionRef) -> BuiltModel {
     pd.build()
 }
 
-/// Runs `check` with the build of a region drawn over the walls under one rounding and picked under another, or before the walls were there, and the volume it should have.
-fn for_every_rounding(check: impl Fn(&BuiltModel, f64, &str)) {
+/// Runs `check` with the build of a region drawn over the walls under one rounding and picked under another, or before the walls were there, and the volume it should have. `edit` changes the sketch after the pick.
+fn for_every_rounding(
+    edit: impl Fn(&mut Sketch),
+    check: impl Fn(&RegionRef, &BuiltModel, f64, &str),
+) {
     for (layout, drawn) in layouts().flat_map(|l| DRAWN.map(|drawn| (l, drawn))) {
         let sketches = NOISE.map(|noise| {
             let mut sketch = walls(layout, noise);
@@ -141,11 +152,17 @@ fn for_every_rounding(check: impl Fn(&BuiltModel, f64, &str)) {
         draw(&mut alone, layout, drawn);
         let picks: Vec<RegionRef> = std::iter::once(&alone).chain(&sketches).map(pick).collect();
         for (now, sketch) in sketches.iter().enumerate() {
+            let mut sketch = sketch.clone();
+            edit(&mut sketch);
             for (then, region) in picks.iter().enumerate() {
-                let built = extrude(sketch.clone(), region.clone());
-                let volume = (drawn.1 - drawn.0) * 56.0 * DEPTH;
-                let case = format!("{layout:?}, {drawn:?}, pick {then} in noise {now}");
-                check(&built, volume, &case);
+                for region in new_and_saved_before(region) {
+                    let new = region.must_keep_half;
+                    let built = extrude(sketch.clone(), region.clone());
+                    let volume = (drawn.1 - drawn.0) * 56.0 * DEPTH;
+                    let case =
+                        format!("{layout:?}, {drawn:?}, pick {then} in noise {now}, new: {new}");
+                    check(&region, &built, volume, &case);
+                }
             }
         }
     }
@@ -153,11 +170,26 @@ fn for_every_rounding(check: impl Fn(&BuiltModel, f64, &str)) {
 
 #[test]
 fn a_region_drawn_over_lines_builds_alike_without_a_warning_under_every_rounding() {
-    for_every_rounding(|built, volume, case| {
+    let as_picked = |_: &mut Sketch| {};
+    for_every_rounding(as_picked, |_, built, volume, case| {
         assert_eq!(built.errors, [], "{case}");
         assert_eq!(built.warnings.len(), 0, "{case}: {:?}", built.warnings);
         let found = built.shape.volume();
         assert!((found - volume).abs() < 1e-6, "{case}: {found}");
+    });
+}
+
+#[test]
+fn a_region_picked_under_one_rounding_and_cut_in_two_under_another_never_changes_in_silence() {
+    let cut = |sketch: &mut Sketch| line(sketch, 900, (-1.0, 5.0), (90.0, 5.0));
+    for_every_rounding(cut, |region, built, volume, case| {
+        // Of the five pieces a pick has where rounding cut a wall, no half may keep three.
+        if !region.must_keep_half || region.boundary.len() == 4 {
+            assert_eq!(built.errors, [], "{case}");
+        }
+        let whole = (built.shape.volume() - volume).abs() < 1e-6;
+        let said = built.errors.len() + built.warnings.len() > 0;
+        assert!(whole || said, "{case}: {}", built.shape.volume());
     });
 }
 
@@ -168,7 +200,51 @@ fn a_region_drawn_over_lines_and_then_cut_in_two_warns() {
         draw(&mut sketch, layout, DRAWN[0]);
         let picked = pick(&sketch);
         line(&mut sketch, 900, (-1.0, 5.0), (2.0, 5.0));
-        let built = extrude(sketch, picked);
+        for region in new_and_saved_before(&picked) {
+            let built = extrude(sketch.clone(), region);
+            assert_eq!(built.errors, [], "{layout:?}, {noise:?}");
+            assert_eq!(built.warnings.len(), 1, "{layout:?}, {noise:?}");
+        }
+    }
+}
+
+/// A rib with a step in its right side, drawn between the long walls. While `open` its sides end short of them.
+fn draw_stepped(sketch: &mut Sketch, layout: Layout, open: bool) {
+    let y = if open { 20.0 } else { 28.0 };
+    let base = if layout.drawn_first { 100 } else { 500 };
+    let lines = [
+        ((0.0, -28.0), (0.8, -28.0)),
+        ((0.8, -y), (0.8, 0.0)),
+        ((0.8, 0.0), (1.2, 0.0)),
+        ((1.2, 0.0), (1.2, y)),
+        ((1.2, 28.0), (0.0, 28.0)),
+        ((0.0, y), (0.0, -y)),
+    ];
+    for (i, (a, b)) in lines.into_iter().enumerate() {
+        let (a, b) = if layout.drawn_reversed {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        line(sketch, base + 10 * i as u128, a, b);
+    }
+}
+
+#[test]
+fn a_rib_whose_sides_moved_off_the_walls_never_raises_the_floor_around_it() {
+    for (layout, noise) in layouts().flat_map(|l| NOISE.map(|noise| (l, noise))) {
+        let [closed, open] = [false, true].map(|open| {
+            let mut sketch = walls(layout, noise);
+            draw_stepped(&mut sketch, layout, open);
+            sketch
+        });
+        let [new, saved] = new_and_saved_before(&pick(&closed));
+        assert!(new.boundary.len() >= 6, "{layout:?}, {noise:?}");
+        let built = extrude(open.clone(), new);
+        assert_eq!(built.errors.len(), 1, "{layout:?}, {noise:?}");
+        assert_eq!(built.shape.solids().len(), 0, "{layout:?}, {noise:?}");
+        let built = extrude(open, saved);
+        assert_eq!(built.errors, [], "{layout:?}, {noise:?}");
         assert_eq!(built.warnings.len(), 1, "{layout:?}, {noise:?}");
     }
 }

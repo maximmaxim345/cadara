@@ -7,6 +7,7 @@ use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::{CopyPick, PatternKind};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -204,6 +205,9 @@ pub struct RegionRef {
     /// The regions the pick covered when the user accepted it as found again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accepted: Vec<RegionKey>,
+    /// Whether the pick is lost once no region keeps half of its boundary, instead of taking the one at its point. False for picks saved before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub must_keep_half: bool,
 }
 
 impl RegionRef {
@@ -216,6 +220,7 @@ impl RegionRef {
             probe,
             pattern: None,
             accepted: Vec::new(),
+            must_keep_half: true,
         }
     }
 }
@@ -229,6 +234,7 @@ impl std::hash::Hash for RegionRef {
         self.boundary.hash(state);
         self.pattern.hash(state);
         self.accepted.hash(state);
+        self.must_keep_half.hash(state);
     }
 }
 
@@ -1051,21 +1057,31 @@ impl Profile {
         if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
             return vec![exact];
         }
-        let kept = |reg: &ProfileRegion| {
-            reg.key
-                .boundary
-                .iter()
-                .filter(|k| r.boundary.contains(k))
-                .count()
+        let walls: Vec<Vec<CurveFragmentKey>> = if r.must_keep_half {
+            self.standing_walls(&r.boundary).into_values().collect()
+        } else {
+            r.boundary.iter().map(|k| vec![*k]).collect()
         };
+        let kept = |reg: &ProfileRegion| {
+            let bounds = |k| reg.key.boundary.contains(k);
+            walls.iter().filter(|wall| wall.iter().any(bounds)).count()
+        };
+        let keeps_half = |reg: &ProfileRegion| 2 * kept(reg) >= walls.len();
         // A probe moved out of its region by changed geometry lands where few of the stored walls are.
         let start = match self.region_containing(r.probe) {
-            Some(region) if 2 * kept(region) >= r.boundary.len() => Some(region),
-            probed => best_boundary_overlap(
-                self.regions.iter().map(|reg| (&reg.key.boundary, reg)),
-                &r.boundary,
-            )
-            .or(probed),
+            Some(region) if keeps_half(region) => Some(region),
+            probed => {
+                let most = self.regions.iter().rev().max_by_key(|reg| kept(reg));
+                most.filter(|reg| kept(reg) > 0 && keeps_half(reg))
+                    .or_else(|| {
+                        if r.must_keep_half {
+                            let same = |reg: &&ProfileRegion| self.same_outline(&r.key, &reg.key);
+                            self.regions.iter().find(same)
+                        } else {
+                            probed
+                        }
+                    })
+            }
         };
         let Some(start) = start else {
             return Vec::new();
@@ -1142,14 +1158,61 @@ impl Profile {
         })
     }
 
-    /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
-    pub(crate) fn same_outline(&self, stored: &RegionKey, now: &RegionKey) -> bool {
+    /// The walls a stored `boundary` names, each with the fragments standing for it now. Its pieces along lines lying on each other are one wall, since rounding decides how often those cut each other.
+    fn standing_walls(
+        &self,
+        boundary: &[CurveFragmentKey],
+    ) -> BTreeMap<CurveFragmentKey, Vec<CurveFragmentKey>> {
+        let mut walls: BTreeMap<CurveFragmentKey, Vec<CurveFragmentKey>> = BTreeMap::new();
+        for key in boundary {
+            let line = self.lying_on(key.entity);
+            let first = boundary.iter().find(|k| line.contains(&k.entity));
+            let wall = first.filter(|_| line.len() > 1).unwrap_or(key);
+            let stand = self.fragments.iter().filter(|f| self.stands_for(f, key));
+            let stand = stand.map(|f| f.key);
+            walls.entry(*wall).or_default().extend(stand);
+        }
+        walls
+    }
+
+    /// `entity` and the lines on it, directly or by another one.
+    fn lying_on(&self, entity: Uuid) -> Vec<Uuid> {
+        let mut line = vec![entity];
+        let mut next = 0;
+        while let Some(entity) = line.get(next).copied() {
+            next += 1;
+            let shared = self.fragments.iter().filter(|f| {
+                !f.collapsed.is_empty()
+                    && matches!(f.curve, FragmentCurve::Line { .. })
+                    && f.runs_along(entity)
+            });
+            for key in shared.flat_map(|f| f.collapsed.iter().chain([&f.key])) {
+                if !line.contains(&key.entity) {
+                    line.push(key.entity);
+                }
+            }
+        }
+        line
+    }
+
+    /// Whether `fragment` is the piece a stored key names, or lies on its line when rounding placed the cut the key names.
+    fn stands_for(&self, fragment: &CurveFragment, key: &CurveFragmentKey) -> bool {
         let line = |entity: Uuid| {
             self.fragments
                 .iter()
                 .filter(|f| f.runs_along(entity))
                 .all(|f| matches!(f.curve, FragmentCurve::Line { .. }))
         };
+        // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
+        let slipped = || {
+            matches!(key.start, FragmentStart::Cut { by, .. }
+                if line(key.entity) && line(by) && self.fragments.iter().any(|f| f.runs_along(key.entity) && f.runs_along(by)))
+        };
+        fragment.is_named(key) || fragment.runs_along(key.entity) && slipped()
+    }
+
+    /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
+    pub(crate) fn same_outline(&self, stored: &RegionKey, now: &RegionKey) -> bool {
         let outline = || {
             self.fragments
                 .iter()
@@ -1170,10 +1233,7 @@ impl Profile {
                             .iter()
                             .all(|w| w.entity == k.entity || w.entity < by),
                     });
-            // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
-            let slipped = matches!(k.start, FragmentStart::Cut { by, .. }
-                if line(k.entity) && line(by) && self.fragments.iter().any(|f| f.runs_along(k.entity) && f.runs_along(by)));
-            outline().any(|f| f.is_named(k) || slipped && f.runs_along(k.entity))
+            outline().any(|f| self.stands_for(f, k))
                 || whole && pieces().all(|f| now.boundary.contains(&f.key))
         }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
     }
@@ -1393,23 +1453,6 @@ impl Profile {
         }
         best.map(|(r, _)| r)
     }
-}
-
-/// The candidate keeping the most of `target`'s fragments, at least half of
-/// them, the first one on ties. `None` when none keeps half.
-pub(crate) fn best_boundary_overlap<'a, T>(
-    candidates: impl Iterator<Item = (&'a Vec<CurveFragmentKey>, T)>,
-    target: &[CurveFragmentKey],
-) -> Option<T> {
-    let mut best: Option<(usize, T)> = None;
-    for (boundary, value) in candidates {
-        let kept = boundary.iter().filter(|k| target.contains(k)).count();
-        if best.as_ref().is_none_or(|(b, _)| kept > *b) {
-            best = Some((kept, value));
-        }
-    }
-    best.filter(|(kept, _)| *kept > 0 && 2 * kept >= target.len())
-        .map(|(_, value)| value)
 }
 
 /// Union of the selected regions: fragments bounding two selected regions
