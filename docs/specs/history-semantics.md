@@ -55,7 +55,7 @@ Read at ff8cdea23.
   `Redo` and `UserState` entries, and each session's entries have
   consecutive clocks. The session is not saved: loading starts a new one
   (`reset_session`, `crates/cadara/src/project_io.rs:264`), so no session
-  goes on after a load or in two copies. The 16 baseline projects and the
+  goes on after a load or in two copies. The baseline projects and the
   two user test files of 2026-11-30 hold exactly that.
 - The app saves a new project with an empty log
   (`crates/cadara/src/home.rs:670`). A copy of the file, an export and
@@ -512,7 +512,7 @@ document, path, data }`, written in the project scope of the session
 - An old `MergeBranch`, which only test logs hold, replays as today: it
   routes its source below its clock, with the source's walk over the
   whole history. Nothing else here refers to it.
-- The 16 baseline projects pass the upgrade check, and replayed by these
+- The baseline projects pass the upgrade check, and replayed by these
   rules give, at five clocks each, the same documents, names, data, every
   transaction applied to each data and the user's state as the replay of
   format version 1. Random logs of version 1 entries with branches,
@@ -718,7 +718,7 @@ Main. The tests named are in `crates/project/tests/history_semantics/`.
     old build, then two of them upgrade and sync: no item. A then writes
     7 mm without the third copy's old 20 mm, which arrives later: no item
     (`old_copies_edited_apart_and_upgraded_raise_no_item`).
-27. Today's logs. The 16 baselines and random logs of today's crate replay
+27. Today's logs. The baselines and random logs of today's crate replay
     as today, and the list read holds every baseline in the folder
     (section 10; `real_projects_replay_as_today`,
     `logs_written_before_the_new_fields_replay_as_today`,

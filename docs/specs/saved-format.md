@@ -1042,7 +1042,7 @@ entries hold equal content, not always equal bytes.
   switch.
 - Every version 1 session starts with its `NewSession` at its lowest clock
   and goes on at consecutive clocks, which receiving relies on
-  (`history-semantics.md` section 10). The 16 baselines pass.
+  (`history-semantics.md` section 10). The baselines pass.
 - An empty log stays empty, and the first entry of the next session is a
   `NewSession` with `"seen":[]` and the body's id as `root`.
 - The first version 2 entry names every old session's last entry (14.2)
