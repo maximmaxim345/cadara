@@ -1,6 +1,6 @@
 //! The source meshes a renderer reads of an assembly built in the Web Worker are the ones the
-//! worker made, bit for bit, read from the meshes it sends with each part. A source the worker
-//! sent no mesh of is its occurrence's run of the world mesh.
+//! worker made, bit for bit, read from the meshes it sends with each part, also for the parts
+//! inside placed assemblies.
 
 use model_cache::{ModelCache, Remote, Replica};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
@@ -78,7 +78,7 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
     let page = Arc::new(ModelCache::remote(modules::kinds(), wire.clone()));
     let here = ModelCache::new(modules::kinds());
     let mut replica = Replica::new(modules::kinds());
-    let (mut compared, mut run) = (0, 0);
+    let mut compared = 0;
     for document in view.documents() {
         for data in document.data() {
             let Some(shown) = here.shown(&view, *data) else {
@@ -107,30 +107,24 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
             let mesh = page
                 .attached::<MeshCache>()
                 .mesh(&SharedModel(Arc::clone(sent.model()), true));
-            assert!(mesh.pieces.iter().all(|piece| piece.mesh.is_none()));
+            let mut parts = mesh.pieces.iter().flat_map(|piece| &piece.parts);
+            assert!(parts.all(|part| part.mesh.is_none()));
             let geometry = Geometry::of(&mesh);
             let read = read(&geometry);
-            let parts = sent.model().occurrences.iter().filter(|o| o.shown);
+            let leaves = sent.model().leaves();
+            let parts = leaves.iter().filter(|leaf| leaf.shown);
 
-            assert_eq!(read.len(), made.len(), "{}", document.name());
-            for (((read, made), occurrence), part) in read
-                .iter()
-                .zip(&made)
-                .zip(geometry.occurrences())
-                .zip(parts)
-            {
-                if part.source.occurrences.is_empty() && part.source.derived.bytes().is_some() {
-                    assert_eq!(read, made, "{}", document.name());
-                    compared += 1;
-                } else {
-                    let world = &geometry.world_positions()[occurrence.world.vertices.clone()];
-                    assert_eq!(read.0, bits(world), "{}", document.name());
-                    let normals = &geometry.world_normals()[occurrence.world.vertices.clone()];
-                    assert_eq!(read.1, bits(normals), "{}", document.name());
-                    run += 1;
-                }
+            assert!(read == made, "{}", document.name());
+            assert_eq!(read.len(), parts.clone().count(), "{}", document.name());
+            for part in parts {
+                assert!(
+                    part.occurrence().source.derived.bytes().is_some(),
+                    "{}: a part came without its mesh",
+                    document.name()
+                );
+                compared += 1;
             }
         }
     }
-    assert!(compared >= 50 && run >= 4, "{compared} {run}");
+    assert!(compared >= 100, "{compared}");
 }

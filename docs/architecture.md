@@ -1097,22 +1097,25 @@ nodes (`sketch_overlay.rs`) and reference images.
   `dimension_layout.rs`, `ruler.rs`. Drags solve in `modeling-module`
   (`sketch_solve::solve_drag`).
 - **Scene.** `SceneGeometryNode` gathers the shown mesh into a
-  `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
-  one occurrence per shown instance with its path, transform and first body,
-  instances of one source sharing a source mesh, and the `RichMesh` itself as
-  the world mesh. A source mesh is the kernel's mesh of the placed model
-  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPiece` names by id
-  and carries where it is at hand. On the page it is the mesh the Web Worker
-  sent with the placed part. A Part's source mesh is its world mesh. An
-  assembly placed in another, or one body of a part, from the worker has
-  the occurrence's run of the world mesh as its source mesh, at the
-  identity. `SceneMaterialsNode` resolves the material of each body of the
-  shown mesh in the project as it is now, so an edited color shows while a
-  build still runs. `RenderNode` adds the clip planes (`state.clip`, through
-  `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into the
-  `scene::Scene` of the frame. The crate docs (`crates/scene/src/lib.rs`) are
-  the contract: units, what identifies an occurrence, what the revision
-  promises and the depth convention of the overlays (`scene::depth`).
+  `scene::Geometry` once per mesh (`Geometry::of`,
+  `crates/scene/src/geometry.rs`): one occurrence per shown part, also
+  one inside a placed assembly (`BuiltModel::leaves`), with its path,
+  transform and first body, the occurrences of one part sharing a source
+  mesh however deep they sit, and the `RichMesh` itself as the world
+  mesh. A source mesh is the kernel's mesh of the placed part
+  (`model_mesh::rich_mesh::SourceMesh`), which each `MeshPart` names by
+  id and carries where it is at hand. On the page it is the mesh the Web
+  Worker sent with the part. A Part's source mesh is its world mesh. One
+  body of a part, from the worker, has the occurrence's run of the world
+  mesh as its source mesh, at the identity. `SceneMaterialsNode`
+  resolves the material of each body of the shown mesh in the project as
+  it is now, so an edited color shows while a build still runs.
+  `RenderNode` adds the clip planes (`state.clip`, through
+  `scene::clip`) and the camera as a `scene::View` (`Camera::view`) into
+  the `scene::Scene` of the frame. The crate docs
+  (`crates/scene/src/lib.rs`) are the contract: units, what identifies
+  an occurrence, what the revision promises and the depth convention of
+  the overlays (`scene::depth`).
 - **Host backdrop.** With `DrawMode::Dimmed` the plugin is a host chain:
   its scene graph names its `scene::Geometry` as the backdrop. With an
   `Embedding.hosting` set, `ModelNode` asks the cache for the `Hosting`
@@ -1131,8 +1134,10 @@ nodes (`sketch_overlay.rs`) and reference images.
   (`Surface`, `rendering/surface.rs`) draws the frame's `Scene` and writes
   the depth of the visible surface by the convention of `scene::depth`.
   Modeling uses the rasterizer (`rendering/rasterizer.rs`). `MeshBuffers`
-  (`rendering/rasterizer/mesh_buffers.rs`) uploads each occurrence's run
-  of the world mesh once, with the body and the shading normal of each
+  (`rendering/rasterizer/mesh_buffers.rs`) uploads the run of the
+  world mesh of each instance of the shown document once
+  (`Geometry::instances`), so the parts inside a placed assembly add no
+  draw calls, with the body and the shading normal of each
   vertex, the normal packed into 32 bits (`rendering/normals.rs`). A
   `Scene::backdrop` gets buffers of its own with its positions and normals
   moved on the CPU (`MeshBuffers::moved`), drawn after the surface in the
@@ -1598,10 +1603,10 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
   whose model nothing else holds dropped, plus the meshes of placed sources
   while a model placing them lives. A model that only starts or stops
-  standing in for a build keeps its mesh and its ids. The pieces of a placed mesh share those
-  source meshes (`MeshPiece::mesh`), so the scene reads them without a copy.
-  An instance that lies where one of the kept meshes shows it, found by
-  `MeshPiece::key`, is copied from there (`RichMesh::copy`) and shares its
+  standing in for a build keeps its mesh and its ids. The parts of a placed mesh share those
+  source meshes (`MeshPart::mesh`), so the scene reads them without a copy.
+  A part that lies where one of the kept meshes shows it, found by
+  `MeshPart::key`, is copied from there (`RichMesh::copy`) and shares its
   edges and the names of its faces (`FaceNames`), so a drag places only the
   parts it moves.
   A mesh from the Web Worker arrives with their ids only, and the page reads
@@ -1657,7 +1662,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   tracer. The pipeline also releases it in `trim` after a frame without a
   viewport, for example on the Projects page.
 - **Source meshes** (`scene::SourceMesh`, `crates/scene/src/geometry.rs`):
-  the `f32` positions, normals and face spans of a placed source mesh, made from the
+  the `f32` positions, normals and face spans of a placed part's mesh, made from the
   kernel's mesh on first read, and on the page the mesh the Web Worker sent
   with the part, parsed whole on first use by the thread that asks. Kept
   while a `Geometry` holds them, which is while the scene graph holds a
@@ -2428,7 +2433,8 @@ with wgpu (`ShaderPrimitive`).
 
 **Tests.** `crates/scene/tests/` reads scenes without iced: a sectioned
 assembly with a repeated part and a hidden instance, a source mesh that
-stays the same while its first instance moves or hides, an edge preview,
+stays the same while its first instance moves or hides, a part placed at
+three depths, an edge preview,
 and overlays placed on stub and ray cast depth images (`clipping.rs`,
 `occurrences.rs`, `overlay_depth.rs`, `revision.rs`).
 `crates/cadara/tests/worker_source_meshes.rs` builds the Desk lamp in a
@@ -2459,9 +2465,10 @@ Pictures are checked with the debug driver's `shot`.
   within a few `f32` steps of them, which can pass the two depth steps
   face tints allow today (the `Surface` docs).
 - A placed part's source mesh id and positions depend only on its built
-  model, so a renderer keys its per mesh work on `SourceMesh::id`. A Part's
-  id, and the world mesh's, stay while a build slower than a frame runs,
-  and change when a model is meshed again.
+  model, however deep in the assembly it sits, so a renderer keys its
+  per mesh work on `SourceMesh::id`. A Part's id, and the world mesh's,
+  stay while a build slower than a frame runs, and change when a model
+  is meshed again.
 - `scene` reads no UI crate, and nothing it is made from reads it
   (`ci/check-layers.sh`).
 - The overlay layer and the surface stage do not name each other (Rust
