@@ -92,6 +92,7 @@ pub enum Invalid {
     NotTheFixedId,
     ChoiceWithoutField,
     CopyNamesDataTwice,
+    DocumentWithoutName,
 }
 
 fn sorted_once(keys: &[LogKey]) -> bool {
@@ -191,6 +192,9 @@ fn invalid_change(change: &Change, versioned: bool) -> Option<Invalid> {
         return Some(Invalid::NewFieldWithoutSeen);
     }
     match change {
+        Change::RenameDocument { new_name, .. } if new_name.is_empty() => {
+            Some(Invalid::DocumentWithoutName)
+        }
         Change::CreateData { id, .. } if *id == FORKS_SCOPE => Some(Invalid::ForksScopeAsData),
         Change::EnsureData {
             id,

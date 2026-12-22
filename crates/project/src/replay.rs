@@ -13,6 +13,7 @@ use crate::module_data::{
     self, ErasedDataTransactionArgs, ErasedUserDataTransactionArgs, ModuleId, ModuleRegistry,
 };
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::places::{self, FolderEvent, Way};
 use crate::rules::{self, History, Rules};
 use crate::snapshots::{Key, Line, Trail};
 use crate::user::{SessionId, UserId};
@@ -35,6 +36,30 @@ pub enum ViewReport {
     IncompleteCopy { entry: LogKey, document: DocumentId },
     /// A choice of a kind this version does not know, which applies nothing.
     UnknownKind { entry: LogKey, kind: String },
+    /// A document put in the parent of `folder`, which another writer deleted without having
+    /// seen the document there: at the delete's entry, or at the entry that put it down.
+    FolderDeleted {
+        entry: LogKey,
+        document: DocumentId,
+        folder: Path,
+    },
+    /// A document given a number after its name, since another document had the path `asked`
+    /// its entry put it at.
+    NameTaken {
+        entry: LogKey,
+        document: DocumentId,
+        asked: Path,
+    },
+    /// A folder that is gone, since another writer deleted it under its old name or deleted the
+    /// folder `deleted` it was put in, without having seen it there.
+    FolderGone {
+        entry: LogKey,
+        folder: Path,
+        deleted: Path,
+    },
+    /// A move of `folder` into itself, since another writer moved its new parent inside it. The
+    /// move applies nothing.
+    FolderIntoItself { entry: LogKey, folder: Path },
 }
 
 /// Documents, folders and data with their persistent and user data, as the log leaves them.
@@ -51,6 +76,13 @@ pub struct State {
     /// The owner and purpose of each data an `EnsureData` created.
     pub fixed: HashMap<DataId, (Option<DocumentId>, String)>,
     pub reports: Vec<ViewReport>,
+    /// What entries of version 2 did to folders, in key order.
+    pub folder_events: Vec<FolderEvent>,
+    /// How entries of version 2 brought each document where it is.
+    pub ways: HashMap<DocumentId, Way>,
+    /// How entries of version 2 brought each folder where it is, several for folders that
+    /// became one.
+    pub folder_ways: Vec<(Path, Way)>,
 }
 
 /// The data, documents and folders of a [`ProjectView`](crate::ProjectView), with what it could
@@ -271,7 +303,8 @@ impl Replay {
         if upto != Upto::Tip {
             line.viewed(ordered.len());
         }
-        let ctx = Apply::new(reg, viewer, None);
+        let sources = Sources::default();
+        let ctx = Apply::new(reg, viewer, None, &sources);
         let (start, mut state, mut trail) = line.base(&keys, &marks);
         for (index, entry) in ordered.iter().enumerate().skip(start) {
             if let (Some(mark), LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
@@ -326,7 +359,8 @@ impl Replay {
         if upto != Upto::Tip {
             line.viewed(plan.keys.len());
         }
-        let ctx = Apply::new(reg, viewer, Some(&rules));
+        let sources = Sources::default();
+        let ctx = Apply::new(reg, viewer, Some(&rules), &sources);
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
@@ -410,11 +444,7 @@ impl Replay {
                         .get(&entry.session)
                         .or_else(|| self.session_branch.get(&entry.session))
                         == Some(&self.branch);
-                    if !own
-                        || changes
-                            .iter()
-                            .any(|c| matches!(c, Change::DuplicateDocument { .. }))
-                    {
+                    if !own || changes.iter().any(places_documents) {
                         return false;
                     }
                 }
@@ -434,8 +464,13 @@ impl Replay {
         viewer: UserId,
         line: &mut Line,
     ) -> Result<(), ProjectViewError> {
-        let ctx = Apply::new(reg, viewer, None);
+        let sources = Sources::default();
+        let ctx = Apply::new(reg, viewer, None, &sources);
         for (index, entry) in log.iter().enumerate().skip(self.len) {
+            let ctx = Apply {
+                seen: entry.seen.is_some(),
+                ..ctx
+            };
             let key = (entry.lamport, entry.session);
             self.last = Some(key);
             self.seen.insert(entry.session);
@@ -481,6 +516,21 @@ impl Replay {
         line.thin(log.len());
         Ok(())
     }
+}
+
+/// Whether `change` puts down, moves or deletes a document or folder by its path, which the
+/// placement of version 2 reads the rules for, or copies a document.
+const fn places_documents(change: &Change) -> bool {
+    matches!(
+        change,
+        Change::CreateDocument { .. }
+            | Change::RenameDocument { .. }
+            | Change::MoveDocument { .. }
+            | Change::MoveFolder { .. }
+            | Change::CreateFolder(_)
+            | Change::DeleteFolder(_)
+            | Change::DuplicateDocument { .. }
+    )
 }
 
 /// What a branch applies at a history by the rules of version 2: the keys of the history in
@@ -542,6 +592,10 @@ fn apply_entry(
         return Ok(());
     };
     let user = rules.user_of(key.session);
+    let ctx = &Apply {
+        seen: rules.entry(key).seen.is_some(),
+        ..*ctx
+    };
     for change in changes {
         let wide = rules::target(change).is_some_and(|id| plan.wide.contains(&id));
         let applies = if wide {
@@ -564,12 +618,9 @@ pub fn state_at(
     branch: BranchId,
     history: &Rc<History>,
 ) -> Result<State, ProjectViewError> {
-    replay_history(
-        rules,
-        &Apply::new(reg, viewer, Some(rules)),
-        branch,
-        history,
-    )
+    let sources = Sources::default();
+    let ctx = Apply::new(reg, viewer, Some(rules), &sources);
+    replay_history(rules, &ctx, branch, history)
 }
 
 /// [`state_at`] with the sources of copies `ctx` holds.
@@ -621,25 +672,36 @@ fn compute_active_keys(ordered: &[&LogEntry]) -> HashSet<(u64, SessionId)> {
     active_key
 }
 
+/// What each branch showed at each history a copy took, which every copy shares: a history taken
+/// after earlier copies replays those too.
+type Sources = RefCell<HashMap<(BranchId, blake3::Hash), Rc<State>>>;
+
 /// What applying a change reads besides the state.
+#[derive(Clone, Copy)]
 struct Apply<'a> {
     reg: &'a ModuleRegistry,
     /// The user the view is built for, whose user state applies after that of `local`.
     viewer: UserId,
     /// The rules of a log of version 2, which a copy reads its source with.
     rules: Option<&'a Rules<'a>>,
-    /// What each branch showed at each history a copy took, which every copy shares: a history
-    /// taken after earlier copies replays those too.
-    sources: RefCell<HashMap<(BranchId, blake3::Hash), Rc<State>>>,
+    sources: &'a Sources,
+    /// Whether the entry records what its writer had seen, so the placement acts on it.
+    seen: bool,
 }
 
 impl<'a> Apply<'a> {
-    fn new(reg: &'a ModuleRegistry, viewer: UserId, rules: Option<&'a Rules<'a>>) -> Self {
+    const fn new(
+        reg: &'a ModuleRegistry,
+        viewer: UserId,
+        rules: Option<&'a Rules<'a>>,
+        sources: &'a Sources,
+    ) -> Self {
         Self {
             reg,
             viewer,
             rules,
-            sources: RefCell::default(),
+            sources,
+            seen: false,
         }
     }
 
@@ -702,6 +764,11 @@ fn apply_change(
     user: Option<UserId>,
 ) -> Result<(), ProjectViewError> {
     let reg = ctx.reg;
+    // The placement reads what the writer had seen, so only entries that record it take part.
+    let placing = ctx.rules.filter(|_| ctx.seen);
+    if placing.is_some_and(|rules| places::apply(state, rules, key, change)) {
+        return Ok(());
+    }
     match change {
         Change::CreateDocument { id, path, primary } => {
             state.documents.insert(
@@ -712,6 +779,9 @@ fn apply_change(
                     path: Some(path.clone()),
                 },
             );
+            if let Some(rules) = placing {
+                places::place(state, rules, key, *id, path);
+            }
         }
         Change::DeleteDocument(document_id) => {
             if let Some((_, document)) = state.documents.remove_entry(document_id) {
@@ -728,6 +798,10 @@ fn apply_change(
                     .as_ref()
                     .map(|path| path.with_name(new_name))
                     .or_else(|| Path::new(format!("/{}", Path::escape(new_name))).ok());
+            }
+            let path = state.documents.get(id).and_then(|d| d.path.clone());
+            if let Some(path) = path.filter(|_| placing.is_some()) {
+                places::settle_name(state, key, *id, path);
             }
         }
         Change::MoveDocument { .. }
@@ -954,5 +1028,8 @@ fn duplicate(
             path: Some(copy.path.clone()),
         },
     );
+    if ctx.seen {
+        places::place(state, rules, key, copy.document, copy.path);
+    }
     Ok(())
 }

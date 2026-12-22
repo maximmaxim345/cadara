@@ -187,6 +187,7 @@ mod merge;
 mod migration;
 mod module_data;
 mod oplog;
+mod places;
 mod private;
 mod project;
 mod reach;
