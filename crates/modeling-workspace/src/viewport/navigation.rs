@@ -140,6 +140,13 @@ fn frame_if_covered(
         }
         return;
     };
+    let free = state.free_screen_rect(bounds);
+    let small = screen.width < free.width / 2.0 && screen.height < free.height / 2.0;
+    let chosen = state.view.framed_zoom.is_some() && !state.zoom_is_framed();
+    if request.zoom_in && small && !chosen {
+        state.fit_animated();
+        return;
+    }
     let covered = request.covers.iter().any(|cover| {
         screen.intersects(&iced::Rectangle {
             x: cover.x.mul_add(bounds.width, bounds.x),
@@ -152,7 +159,6 @@ fn frame_if_covered(
     if !hidden {
         return;
     }
-    let free = state.free_screen_rect(bounds);
     let too_large = screen.width > free.width || screen.height > free.height;
     let scene = state
         .view

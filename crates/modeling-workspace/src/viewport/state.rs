@@ -458,6 +458,8 @@ pub struct FitIfCovered {
     pub zoom_out: bool,
     /// Pans at the current zoom whenever the whole scene fits the free area there, so a framed zoom never grows.
     pub pan_first: bool,
+    /// Also frames a scene that shows small, unless the user chose the zoom.
+    pub zoom_in: bool,
     /// Checks only what the drafted step adds or removes, and nothing while it changes nothing.
     pub changed: bool,
     /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.

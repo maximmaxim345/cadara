@@ -3095,6 +3095,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                 )],
                 zoom_out: false,
                 pan_first: false,
+                zoom_in: false,
                 changed: false,
                 focus: Vec::new(),
                 restore: false,
