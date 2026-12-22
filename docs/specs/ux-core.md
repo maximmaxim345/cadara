@@ -1066,11 +1066,16 @@ switcher next to the panel button, on the Projects page too (5.6).
   session lifts, so that tap lands where it pressed, and stays on. It also
   turns on for Compact and Phone windows, and the `Touch-sized controls`
   setting of the `View` menu, saved in the library state, forces it.
-- It raises rows, buttons, menu rows and pick chips to 44 px, the edge
-  pick radius to 20 px and the handle grab radius to 22 px. Eye toggles,
-  glyph buttons, tabs and text fields take fingers within 44 px
-  (`icara::hit_area`) while they draw smaller. The `View` menu then opens
-  below its taller button and scrolls when the window is short.
+- It raises rows, buttons, menu rows and pick chips to 44 px both ways, the
+  edge pick radius to 20 px and the handle grab radius to 22 px. Eye toggles
+  and tabs take fingers within 44 px (`icara::hit_area`) while they draw
+  smaller. The `View` menu then opens below its taller button and scrolls when
+  the window is short.
+- A small control right beside others, like the `▾` of a tool, a checkbox, the
+  ✕ of a pick chip or a tab, or a value in the Parameters panel, takes its
+  44 px in the layout (`icara::touch_target`, `density::padding`), so a near
+  miss never reaches its neighbor. The Extent choices of an Extrude take a
+  second line where the dialog is too narrow for them.
 - Toolbar buttons draw at 48 x 52 px with 11 px labels, and the tool
   strip's at 54 x 54 px.
 
