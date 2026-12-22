@@ -5,6 +5,7 @@
 use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use icara::focus::Direction;
 #[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -286,7 +287,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.tools.value_drag.is_some());
-        if dragging || self.overlay_open(&cx.read()) {
+        if dragging {
             return iced::Task::none();
         }
         let (number, in_box, typed) = if let Some(edit) = &self.number_edit {
@@ -438,37 +439,113 @@ impl PartWorkspace {
         }
     }
 
-    /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
-    pub(crate) fn next_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        if let Some(task) = self.tab_fillet(&cx.read()) {
-            return task;
+    /// Tab: keeps what was typed and moves the ring to the dialog's next control.
+    ///
+    /// Typing moves to the next number at once, for a digit that comes before the ring moved.
+    pub(crate) fn step_ring(
+        &mut self,
+        cx: &mut Cx<'_>,
+        direction: Direction,
+    ) -> iced::Task<Message> {
+        let current = self.current_number(&cx.read());
+        if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
+            self.next_number(&cx.read(), current);
         }
-        if let Some(task) = self.next_pattern_number(&cx.read()) {
-            self.params.typing = None;
-            return task;
+        let from = current.and_then(number_field_id);
+        let leave = current.is_some() && self.leave_number(cx);
+        icara::focus::step(direction, from, leave)
+            .map(|reached| Message::Number(NumberMessage::RingAt(reached.number)))
+    }
+
+    /// The number of the open dialog that is typed into, else the one typing goes to.
+    fn current_number(&self, cx: &ViewCx<'_>) -> Option<Field> {
+        if let Some(value) = self.current_fillet_value(cx) {
+            return Some(Field::SketchFillet(value));
         }
-        let Some(numbers) = Self::draft(&cx.read()).map(|d| Number::of(&d.item.operation)) else {
-            return iced::Task::none();
-        };
-        let Some(current) = self
-            .number_edit
+        if let Some(value) = self.current_pattern_value(cx) {
+            return Some(Field::SketchPattern(value));
+        }
+        if Self::polygon_draft(cx).is_some() {
+            return Some(Field::PolygonSides);
+        }
+        self.number_edit
             .as_ref()
             .map(|e| e.number)
             .or(self.focused_number)
-            .or_else(|| self.typing_target(&cx.read()))
-        else {
-            return iced::Task::none();
-        };
-        let Some(index) = numbers.iter().position(|n| *n == current) else {
-            return iced::Task::none();
-        };
-        self.number_target = Some(numbers[(index + 1) % numbers.len()]);
-        self.params.typing = None;
-        let typing = self.end_number_edit(cx) || self.focused_number.take().is_some();
-        if typing {
-            return unfocus();
+            .or_else(|| self.typing_target(cx))
+            .map(Field::Step)
+    }
+
+    /// Moves typing from `current` to the dialog's next number, after its last to its first.
+    fn next_number(&mut self, cx: &ViewCx<'_>, current: Option<Field>) {
+        let next = |at: usize, count: usize| (at + 1) % count;
+        match current {
+            Some(Field::SketchFillet(value)) => {
+                let values = Self::fillet_values(cx);
+                let at = values.iter().position(|v| *v == value);
+                self.fillet_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::SketchPattern(value)) => {
+                let values = Self::pattern_values(cx);
+                let at = values.iter().position(|v| *v == value);
+                self.pattern_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::Step(number)) => {
+                let numbers =
+                    Self::draft(cx).map_or_default(|d| Number::of(&d.item.operation).to_vec());
+                if let Some(at) = numbers.iter().position(|n| *n == number) {
+                    self.number_target = Some(numbers[next(at, numbers.len())]);
+                }
+            }
+            _ => {}
         }
-        iced::Task::none()
+    }
+
+    /// Ends typing into a number of the open dialog, keeping what was typed. Returns whether one had the focus.
+    fn leave_number(&mut self, cx: &mut Cx<'_>) -> bool {
+        self.params.typing = None;
+        let fillet = self.fillet_typing.take().is_some();
+        self.pattern_edit = None;
+        let pattern = self.focused_pattern.take().is_some();
+        self.polygon_typing = None;
+        let polygon = std::mem::take(&mut self.polygon_focused);
+        let step = self.end_number_edit(cx) || self.focused_number.take().is_some();
+        fillet || pattern || polygon || step
+    }
+
+    /// Digits go to the number `field` once the ring is on it or on a control before it.
+    pub(crate) fn ring_at(&mut self, cx: &ViewCx<'_>, field: Option<&iced::widget::Id>) {
+        let Some(field) = field.filter(|_| !self.types_number()) else {
+            return;
+        };
+        let is = |number: Field| number_field_id(number).as_ref() == Some(field);
+        if let Some(value) = Self::fillet_values(cx)
+            .into_iter()
+            .find(|value| is(Field::SketchFillet(*value)))
+        {
+            self.fillet_target = Some(value);
+        } else if let Some(value) = Self::pattern_values(cx)
+            .into_iter()
+            .find(|value| is(Field::SketchPattern(*value)))
+        {
+            self.pattern_target = Some(value);
+        } else if let Some(number) = Self::draft(cx).and_then(|draft| {
+            Number::of(&draft.item.operation)
+                .iter()
+                .copied()
+                .find(|number| is(Field::Step(*number)))
+        }) {
+            self.number_target = Some(number);
+        }
+    }
+
+    /// A number of the open dialog is typed into.
+    const fn types_number(&self) -> bool {
+        self.number_edit.is_some()
+            || self.focused_number.is_some()
+            || self.pattern_edit.is_some()
+            || self.focused_pattern.is_some()
+            || self.fillet_typing.is_some()
     }
 
     /// The box beside the tip of the draft's handle, while the handle shows.
@@ -561,6 +638,17 @@ pub fn placed<'a>(
 /// Takes the focus from the focused text field.
 pub fn unfocus() -> iced::Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+}
+
+/// The dialog field of `number`, for a number digits go to without a click.
+fn number_field_id(number: Field) -> Option<iced::widget::Id> {
+    match number {
+        Field::Step(number) => Some(step_field_id(number)),
+        Field::SketchFillet(value) => Some(crate::sketch_fillets::fillet_field_id(value)),
+        Field::SketchPattern(value) => Some(crate::sketch_patterns::pattern_field_id(value)),
+        Field::PolygonSides => Some(iced::widget::Id::new(crate::sketch_polygons::SIDES_FIELD)),
+        _ => None,
+    }
 }
 
 /// `bounds` moved to the origin, as the view's camera projects onto it.

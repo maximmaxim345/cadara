@@ -1365,7 +1365,9 @@ pub fn delete_confirm<'a>(
         .spacing(8),
     ]
     .spacing(12);
-    iced::widget::container(icara::shield(icara::panel("Delete", body).width(420)))
-        .center(iced::Length::Fill)
-        .into()
+    iced::widget::container(icara::shield(icara::dialog::modal(
+        icara::panel("Delete", body).width(420),
+    )))
+    .center(iced::Length::Fill)
+    .into()
 }

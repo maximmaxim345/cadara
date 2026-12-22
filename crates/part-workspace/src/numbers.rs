@@ -44,8 +44,10 @@ pub enum NumberMessage {
     NumberFocused(Field),
     /// Takes a completion offered under a number field.
     Suggest(Field, Suggestion),
-    /// Tab outside widgets that take it.
-    TabKey,
+    /// Tab outside widgets that take it, moving the ring that way.
+    TabKey(icara::focus::Direction),
+    /// Tab moved the ring to this number field, or to a control before it.
+    RingAt(Option<iced::widget::Id>),
     /// A digit, `.` or `-` typed outside text fields.
     TypeKey(String),
     /// Enter in a step's number field.
@@ -581,21 +583,23 @@ impl PartWorkspace {
                     iced::advanced::widget::operation::focusable::unfocus(),
                 );
             }
-            NumberMessage::TabKey => {
-                if let Some(task) = self.tab_draw_size(&cx.read()) {
+            NumberMessage::TabKey(direction) => {
+                if let Some(task) = self.tab_draw_size(&cx.read(), direction) {
                     return task;
                 }
-                if let Some(task) = self.tab_in_parameter() {
+                let forward = direction == icara::focus::Direction::Forward;
+                if let Some(task) = self.tab_in_parameter().filter(|_| forward) {
                     return task;
                 }
-                if self.complete_typing(cx) {
+                if forward && self.complete_typing(cx) {
                     return iced::Task::none();
                 }
-                if self.params.typing == Some(Field::SketchOffset) {
-                    return self.commit_sketch_offset(cx);
+                if self.params.typing == Some(Field::SketchOffset) && !self.keep_sketch_offset(cx) {
+                    return iced::Task::none();
                 }
-                return self.next_number(cx);
+                return self.step_ring(cx, direction);
             }
+            NumberMessage::RingAt(field) => self.ring_at(&cx.read(), field.as_ref()),
             NumberMessage::TypeKey(text) => return self.type_key(cx, &text),
             NumberMessage::Submit => return self.submit_number(cx),
             NumberMessage::CancelTyping => self.cancel_typing(cx),

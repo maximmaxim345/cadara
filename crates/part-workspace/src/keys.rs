@@ -30,6 +30,11 @@ impl PartWorkspace {
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         match message {
+            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
+            Message::Confirm if confirming_delete => {
+                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
+            }
+            Message::Confirm if self.params.confirm_delete.is_some() => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -59,17 +64,7 @@ impl PartWorkspace {
                 Some(iced::Task::none())
             }
             Message::Draft(DraftMessage::AddStep(_)) if pattern_open => Some(iced::Task::none()),
-            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
-            Message::Confirm if confirming_delete => {
-                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
-            }
-            Message::Confirm | Message::Number(NumberMessage::TypeKey(_))
-                if self.params.confirm_delete.is_some() =>
-            {
-                Some(iced::Task::none())
-            }
             Message::Draft(DraftMessage::AddStep(_))
-            | Message::Number(NumberMessage::TypeKey(_))
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -89,6 +84,8 @@ impl PartWorkspace {
             }
             Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
                 if self.tree_focused
+                    && (!matches!(message, Message::Confirm)
+                        || icara::focus::shown().is_none())
                     && self.tree_selected.is_some()
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
@@ -174,21 +171,10 @@ impl PartWorkspace {
         } else if self.calibration.is_none()
             && Self::draft(&cx.read())
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
-            && !self.overlay_open(&cx.read())
         {
             self.accept_draft(cx);
         }
         iced::Task::none()
-    }
-
-    /// Whether a menu or the pick list is open over the draft.
-    pub(crate) fn overlay_open(&self, cx: &crate::ViewCx<'_>) -> bool {
-        self.menu.is_some()
-            || cx
-                .viewport
-                .state
-                .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.tools.pick_list.is_some())
     }
 
     /// D: converts the ruler, else arms the Dimension constraint, ignored while a dimension is typed.
@@ -383,9 +369,8 @@ pub fn shortcut(
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() && !modifiers.control() => {
-            Some(Message::Number(NumberMessage::TabKey))
-        }
+        Key::Named(Named::Tab) => workspace_kit::modifiers::tab_direction(modifiers)
+            .map(|direction| Message::Number(NumberMessage::TabKey(direction))),
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
             Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
         }

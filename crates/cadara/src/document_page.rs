@@ -650,6 +650,7 @@ impl App {
                 );
             }
         };
+        let placed = dialog_area(placed, dialog.key, modal);
         let placed = measured_dialog(shield(placed), dialog.key, modal, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| {
@@ -719,7 +720,7 @@ impl App {
             2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
         );
         let chip = column![measured_dialog(shield(chip), key, false, resized)]
-            .push(below.map(shield))
+            .push(below.map(|below| shield(dialog_area(below, key, false))))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
             top: at.y,
@@ -749,6 +750,16 @@ pub fn dialog_place(
     } else {
         page.layout().dialog
     }
+}
+
+/// `placed` as an area the keyboard's ring stays in, told from another dialog by its `key`.
+pub fn dialog_area<'a, M: 'a>(
+    placed: iced::Element<'a, M>,
+    key: u64,
+    modal: bool,
+) -> iced::Element<'a, M> {
+    use icara::focus::Area;
+    icara::focus::area(placed, if modal { Area::Modal } else { Area::Dialog }, key)
 }
 
 /// `placed` sending the workspace's `resized` of its size and telling the shell once it shows.

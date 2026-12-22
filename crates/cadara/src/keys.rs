@@ -109,6 +109,9 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
             Some(Message::ToolSearch(ToolSearchMessage::Open))
         }
         Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Tab) => {
+            workspace_kit::modifiers::tab_direction(modifiers).map(Message::StepRing)
+        }
         _ => None,
     }
 }
