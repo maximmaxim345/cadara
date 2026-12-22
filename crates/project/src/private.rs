@@ -150,6 +150,20 @@ impl Project {
         }
     }
 
+    /// Writes all user state kept beside the log, each branch's in a session of its own, or none
+    /// while it is held.
+    pub(crate) fn write_all_private(&mut self) {
+        let open = self.branch;
+        let held = self.private.held;
+        while let Some(private) = self.private.changes.first().filter(|_| !held) {
+            self.resume_branch(private.branch.unwrap_or(open));
+            let session = self.ensure_session();
+            self.write_private(session);
+        }
+        self.resume_branch(open);
+        self.reset_session();
+    }
+
     /// Applies the user state kept beside the log to the `data` a view of `branch` shows.
     pub(crate) fn apply_private(
         &self,

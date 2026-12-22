@@ -264,6 +264,15 @@ fn copies_of_a_viewers_project_keep_the_view_to_the_viewer() {
         .unwrap();
     assert_eq!(shown(&then, &reg, data), (5, 0));
 
+    let copy = guest.editable_copy();
+    let user = copy.user();
+    let mut copy = Project::from_bytes(&copy.to_bytes(&reg).unwrap(), &reg).unwrap();
+    copy.set_user(user, None);
+    assert_eq!(shown(&copy, &reg, data), (5, 40), "written into the copy");
+    assert_eq!(copy.write_refusal(), None, "a copy is the viewer's own");
+    edit(&mut copy, &reg, data, 6).unwrap();
+    assert_eq!(shown(&copy, &reg, data), (6, 40));
+
     assert_eq!(
         shown(&guest.fork_replica(UserId::new()), &reg, data),
         (5, 0),

@@ -191,6 +191,7 @@ mod project;
 mod read_only;
 mod receive;
 mod references;
+mod renumber;
 mod replay;
 mod replica;
 mod resolve;
