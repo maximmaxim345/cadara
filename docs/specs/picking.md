@@ -183,6 +183,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   above).
   While a plane picks, a click on a Datum row picks that datum
   (`PartWorkspace::picks_plane_row`).
+- The "Split with" field of a Split picks the same way and takes curved
+  faces too (`PickMode::PlanesOrFaces`, `split.md`).
 
 ## Axis fields
 
@@ -225,6 +227,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Selected faces choose the bodies of a Split. Beside a selected Parts row,
+  or while the part has one body, the face is what it cuts with instead
+  (`split.md`).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields

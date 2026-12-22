@@ -440,6 +440,7 @@ material still resolves.
 | The model changes | What the material does |
 | --- | --- |
 | A cut splits a body | The piece with the oldest faces keeps the body's id, name and assignment, as built and as `combine.md` says (open question 3). The other pieces get new ids and new `Part N` names and take the same material by rule 2. |
+| A Split splits a body | The same, but the piece in front keeps the body's id (`split.md`). |
 | Two bodies with different materials join (an Extrude Join, Combine Join, a Pattern fusing copies) | The joined body keeps the id of the body with the oldest faces, the Target in a Combine, and takes its material. The other assignment stays stored and applies again if the join is undone, rolled back or suppressed. Measure weighs the whole joined body with the kept material's density. |
 | A body is deleted (its step deleted or suppressed, rolled back) and restored by Undo, Unsuppress or the rollback bar | The assignment stays stored, the body comes back with its material. |
 | Steps are reordered | The material follows the body through the resolver, as names do (`crates/modeling-module/tests/reordered_bodies.rs`). |

@@ -755,7 +755,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   an input keep its row in place (Extrude's All shows a greyed Depth
   reading "Through all" and its To next one reading "To next", and a short sheet ends at an Extrude or Hole To face's End face as
   at Depth). A short sheet of a Midway Datum, which has no number, ends at
-  its Second plane.
+  its Second plane, and that of a Split at its "Split with" field.
 - The camera frames the free area beside or above the sheet
   (the sheet counts as covering that side), and
   above the floating buttons riding on it, again when a bottom sheet grows
@@ -871,7 +871,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink. Fillet by
     round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
-    subtract, intersect. Pattern by array, linear pattern, rectangular
+    subtract, intersect. Split by split body, divide, slice, cut in two.
+    Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
     image.
