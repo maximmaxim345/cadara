@@ -290,10 +290,10 @@ pub fn checkbox_maybe<'a, Message: 'a>(
 }
 
 /// The box of a [`checkbox`] without its label, for a row that takes the press itself.
-pub(crate) fn check_mark<'a, Message: 'a>(checked: bool) -> Element<'a, Message> {
+pub(crate) fn check_mark<'a, Message: 'a>(checked: bool, disabled: bool) -> Element<'a, Message> {
     iced::widget::checkbox(checked)
         .size(CHECKBOX_SIZE)
-        .style(move |_theme, _status| checkbox_style(checked, false, false))
+        .style(move |_theme, _status| checkbox_style(checked, false, disabled))
         .into()
 }
 

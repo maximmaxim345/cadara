@@ -8,20 +8,25 @@ use iced::{Background, Border, Element, Length};
 pub const CHECK_ROW_HEIGHT: f32 = 28.0;
 
 /// A row with a checkbox and `name`, which a press anywhere on it toggles, and a grey `note` at
-/// its right end. A long name ends in an ellipsis.
+/// its right end. A long name ends in an ellipsis. Without `on_press` it is greyed.
 pub fn check_row<'a, Message: Clone + 'a>(
     name: impl Into<String>,
     checked: bool,
     note: Option<&'a str>,
-    on_press: Message,
+    on_press: Option<Message>,
 ) -> Element<'a, Message> {
+    let ink = if on_press.is_some() {
+        INK
+    } else {
+        DISABLED_INK
+    };
     let content = row![
-        crate::field::check_mark(checked),
+        crate::field::check_mark(checked, on_press.is_none()),
         container(crate::ellipsized(name, TEXT_ROW, f32::INFINITY))
             .width(Length::Fill)
             .clip(true)
-            .style(|_| container::Style {
-                text_color: Some(INK),
+            .style(move |_| container::Style {
+                text_color: Some(ink),
                 ..container::Style::default()
             }),
     ]
@@ -29,7 +34,11 @@ pub fn check_row<'a, Message: Clone + 'a>(
     .spacing(8)
     .align_y(iced::Alignment::Center)
     .height(crate::density::height(CHECK_ROW_HEIGHT));
-    crate::tap_area(container(content).padding([0, 6]).width(Length::Fill))
+    let content = container(content).padding([0, 6]).width(Length::Fill);
+    let Some(on_press) = on_press else {
+        return content.into();
+    };
+    crate::tap_area(content)
         .on_press(on_press)
         .style(|hovered| container::Style {
             background: hovered.then_some(Background::Color(HOVER_FILL)),

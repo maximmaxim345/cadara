@@ -380,7 +380,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 part.name.clone(),
                 checked,
                 part.hidden.then_some("hidden"),
-                send(DialogMessage::Check(vec![part.id.clone()], !checked)),
+                Some(send(DialogMessage::Check(vec![part.id.clone()], !checked))),
             );
             mouse_area(row)
                 .on_enter(send(DialogMessage::Hover(part.id.clone(), true)))
