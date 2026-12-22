@@ -61,6 +61,8 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A block with one side leaning away from the upright it had.
+    DraftFaces,
     Hole,
     Pattern,
     Mirror,
@@ -185,6 +187,7 @@ impl Icon {
             Self::Shell => outlines::SHELL,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::DraftFaces => outlines::DRAFT_FACES,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
