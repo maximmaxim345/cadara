@@ -330,6 +330,8 @@ pub enum ProfileError {
     CenterlineWire,
     #[error("The sections can't be lofted along the centerline. Pick a centerline that runs through the sections.")]
     LoftCenterline,
+    #[error("The loft comes out broken around this closed centerline. Use fewer sections, or pick an open centerline.")]
+    LoftClosedCenterline,
     #[error(
         "The {0} could not be built from these profiles. Try other profiles, or fewer at once."
     )]
