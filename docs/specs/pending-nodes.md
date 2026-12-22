@@ -23,7 +23,9 @@ last model stands in.
   draws until the new one is ready.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
-- A value with nothing to stand in for it computes where it is asked.
+- A value with nothing to stand in for it computes where it is asked. A
+  reference image is the exception: its outline stands in while its file
+  decodes (`reference-images.md`).
 
 Like Fusion 360, the old geometry stays on screen and stays navigable while
 the new one computes.

@@ -179,7 +179,7 @@ read the PNG to inspect the UI state.
 
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
-no measured body computes, no interference check runs, the tab draws no stand-in for a background
+no measured body computes, no interference check runs, no reference image decodes, the tab draws no stand-in for a background
 output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
