@@ -1298,6 +1298,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// The meshes held back, once [`Self::hold_meshes`] made them wait.
+    held_meshes: Option<Arc<HeldWork>>,
 }
 
 impl ShellHarness {
@@ -1314,6 +1316,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            held_meshes: None,
         }
     }
 
@@ -1331,6 +1334,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            held_meshes: None,
         }
     }
 
@@ -1554,6 +1558,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(),
             held: None,
+            held_meshes: None,
         }
     }
 
@@ -1581,6 +1586,37 @@ impl ShellHarness {
             held.clone(),
         ));
         self.held = Some(held);
+    }
+
+    /// Makes the meshes of the tab on screen wait from now on until [`Self::land_meshes`].
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn hold_meshes(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        let tab = self.app.tab().expect("a tab is on screen");
+        tab.viewport.state.set_spawner(held.clone());
+        self.held_meshes = Some(held);
+    }
+
+    /// Lets the shell run until no build runs, while the view waits for a mesh
+    /// [`Self::hold_meshes`] holds back.
+    ///
+    /// # Panics
+    /// Panics when a build still runs after 30 s.
+    pub fn settle_undrawn(&mut self) {
+        self.settle_but(
+            |running| running == crate::debug_commands::VIEW_WAITS,
+            false,
+        );
+    }
+
+    /// Makes the meshes held back since [`Self::hold_meshes`] and draws them.
+    pub fn land_meshes(&mut self) {
+        while self.held_meshes.as_ref().is_some_and(|held| held.land()) {
+            self.settle_undrawn();
+        }
+        self.settle();
     }
 
     /// Runs the builds held back since [`Self::hold_builds`] and those the view asks for once
