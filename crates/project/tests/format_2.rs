@@ -411,11 +411,40 @@ fn a_copy_at_every_entry_of_the_version_2_fixture_shows_the_log_cut_there() {
     }
 }
 
+/// A purpose this build does not know is kept and applies like any other, from a file and from
+/// another copy.
+#[wasm_bindgen_test(unsupported = test)]
+fn an_unknown_purpose_is_kept_and_applies() {
+    let reg = registry();
+    let base = Project::new();
+    let mut project = base.fork_replica(UserId::new());
+    let id = project.fixed_id(None, "of a later build");
+    let mut cb = ChangeBuilder::from(&project);
+    cb.push(project::Change::EnsureData {
+        id,
+        module: project::ModuleId::from_module::<MinimalTestModule>(),
+        owner: None,
+        purpose: "of a later build".into(),
+    });
+    project.apply_changes_in(cb, id, &reg).unwrap();
+    edit(&mut project, &reg, id, 5);
+
+    let bytes = project.to_bytes(&reg).unwrap();
+    let opened = Project::from_bytes(&bytes, &reg).unwrap();
+    assert_eq!(opened.to_bytes(&reg).unwrap(), bytes);
+    let mut peer = base.fork_replica(UserId::new());
+    peer.merge_remote(&project, &reg).unwrap();
+    for project in [opened, peer] {
+        let view = project.create_view(&reg).unwrap();
+        assert!(view.open_data_by_id::<MinimalTestModule>(id).is_some());
+    }
+}
+
 /// Fixed ids match the test vectors of `docs/specs/saved-format.md`, so every writer derives the
 /// same ids.
 #[wasm_bindgen_test(unsupported = test)]
 fn fixed_ids_match_the_test_vectors_of_the_spec() {
-    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, RENDER_SETUP};
+    use project::fixed::{fixed_id, BRANCH_LIST, MATERIAL_LIBRARY, PROJECT_INFO, RENDER_SETUP};
     let root = uuid::uuid!("7e57da7a-0000-4000-8000-000000000001");
     let document =
         project::DocumentId::from_uuid(uuid::uuid!("da7a0000-0000-4000-8000-000000000003"));
@@ -426,6 +455,10 @@ fn fixed_ids_match_the_test_vectors_of_the_spec() {
     assert_eq!(
         fixed_id(root, None, MATERIAL_LIBRARY).uuid(),
         uuid::uuid!("7caba12a-a66e-5875-abf5-edce5b0526df")
+    );
+    assert_eq!(
+        fixed_id(root, None, PROJECT_INFO).uuid(),
+        uuid::uuid!("b11fe901-0742-50d3-87e1-9c18378dfeef")
     );
     assert_eq!(
         fixed_id(root, Some(document), RENDER_SETUP).uuid(),
