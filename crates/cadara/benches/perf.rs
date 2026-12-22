@@ -119,7 +119,17 @@ fn main() {
         assembly_drags(&mut table, "assembly twenty dry boxes", &twenty);
     }
     if wanted(&filter, "assembly twenty parts") {
-        assembly_drags(&mut table, "assembly twenty parts", &twenty_parts());
+        assembly_drags(
+            &mut table,
+            "assembly twenty parts",
+            &placed_plates(20, false),
+        );
+    }
+    if wanted(&filter, "assembly two hundred parts") {
+        let name = "assembly two hundred parts";
+        assembly_drag(&mut table, name, &placed_plates(200, false), Motion::Free);
+        let name = "assembly two hundred parts, all moving";
+        assembly_drag(&mut table, name, &placed_plates(200, true), Motion::Turn);
     }
     for file in &files {
         let path = PathBuf::from(file);
@@ -1333,12 +1343,13 @@ fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
 /// second turning on a Revolute joint, the third sliding on a Slider joint, the rest free.
 fn twenty_instances(drybox: Loaded) -> Loaded {
     let part = first_part(&drybox.view).expect("the Drybox holds a part");
-    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0)
+    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0, false)
 }
 
 /// Twenty parts, each a plate of its own size with its own count of holes, in an
-/// assembly placing each once, jointed like [`twenty_instances`].
-fn twenty_parts() -> Loaded {
+/// assembly placing `count` in turn, jointed like [`twenty_instances`], or with
+/// all others rigid on the second when `tied`.
+fn placed_plates(count: usize, tied: bool) -> Loaded {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
@@ -1391,12 +1402,21 @@ fn twenty_parts() -> Loaded {
     }
     project.apply_changes(cb, &reg).expect("the plates apply");
     let view = Arc::new(project.create_view(&reg).expect("the plates replay"));
-    with_assembly(Loaded { project, view }, "twenty-parts", &parts, 90.0)
+    let placed: Vec<DataId> = parts.into_iter().cycle().take(count).collect();
+    let name = format!("{count}-plates{}", if tied { "-tied" } else { "" });
+    with_assembly(Loaded { project, view }, &name, &placed, 90.0, tied)
 }
 
 /// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
 /// grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
-fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -> Loaded {
+/// `tied` puts all from the third on rigidly on the second instead.
+fn with_assembly(
+    loaded: Loaded,
+    name: &str,
+    sources: &[DataId],
+    spacing: f64,
+    tied: bool,
+) -> Loaded {
     let reg = modules::registry();
     let Loaded { mut project, view } = loaded;
     let mut cb = ChangeBuilder::from(view.as_ref());
@@ -1427,16 +1447,20 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             None,
         )))
     };
-    for (id, kind, first, offset) in [
-        (101, JointKind::Revolute, 2, spacing),
-        (102, JointKind::Slider, 3, 2.0 * spacing),
-    ] {
+    let mut joints = vec![(JointKind::Revolute, 2, 1, spacing)];
+    if tied {
+        let rest = (3u32..).take(sources.len() - 2);
+        joints.extend(rest.map(|k| (JointKind::Rigid, k, 2, f64::from(k - 2) * spacing)));
+    } else {
+        joints.push((JointKind::Slider, 3, 1, 2.0 * spacing));
+    }
+    for (number, (kind, first, second, offset)) in (1u128..).zip(joints) {
         data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
-            id: Uuid::from_u128(id),
-            name: format!("Joint {}", id - 100),
+            id: Uuid::from_u128(1000 + number),
+            name: format!("Joint {number}"),
             kind,
-            first: origin(first),
-            second: origin(1),
+            first: origin(first.into()),
+            second: origin(second),
             axis: JointAxis::Z,
             offset: [offset, 0.0, 0.0],
             angle_deg: 0.0,
