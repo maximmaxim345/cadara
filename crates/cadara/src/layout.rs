@@ -68,7 +68,7 @@ const SIDE_SHEET: f32 = 320.0;
 /// Part of the window a bottom sheet takes at most.
 const FULL_SHEET: f32 = 0.6;
 /// Height of a bottom sheet's grab bar, title and footer around its inputs.
-const SHEET_FRAME: f32 = 120.0;
+pub const SHEET_FRAME: f32 = 120.0;
 /// Travel of a drag on the grab bar below which it counts as a tap.
 const SHEET_TAP: f32 = 4.0;
 
@@ -205,6 +205,8 @@ pub struct Page {
     pub safe_area: iced::Padding,
     /// The tab on screen shows an earlier state in History.
     pub history: bool,
+    /// The size of the lesson card the view is framed beside.
+    pub card: Option<iced::Size>,
 }
 
 impl Page {
@@ -321,6 +323,7 @@ impl Page {
             } else {
                 VIEW_CUBE_SIZE
             },
+            card: self.card,
             bar: bar_size(0.0),
             bar_beside_sheet: bar_size(sheet),
             strip: if self.class == SizeClass::Phone {
@@ -388,8 +391,9 @@ impl App {
     /// The layout of the pages at the window's size.
     pub(crate) fn page(&self) -> Page {
         let window = self.window;
+        let class = SizeClass::of(window);
         Page {
-            class: SizeClass::of(window),
+            class,
             landscape: window.width > window.height,
             window,
             panels: self.panels_shown(),
@@ -398,6 +402,7 @@ impl App {
             sheet_full: self.sheet.full,
             safe_area: self.safe_area,
             history: self.shown_history().is_some(),
+            card: self.lessons.cover().filter(|_| class != SizeClass::Phone),
         }
     }
 

@@ -1,0 +1,435 @@
+//! The lesson card: the offer, the step on screen and the end, in the form the window has room for.
+
+use super::text::{texts, LessonText, StepText, Words};
+use super::{lesson, LessonMessage, Shown, CARD_ID};
+use crate::layout::{Page, SizeClass, SHEET_FRAME};
+use crate::{App, Message};
+use icara::theme;
+use iced::widget::{column, container, row, space};
+use iced::{Element, Length};
+use modeling_workspace::viewport::navigation::view_cube::VIEW_CUBE_MARGIN;
+use std::borrow::Cow;
+use workspace::{DialogPlace, Facts};
+use workspace_kit::view_frame::{below_cube, FLOAT_MARGIN, MARGIN};
+
+/// Width of the card where the window has room for it.
+const WIDTH: f32 = 260.0;
+/// The narrowest the card gets beside a floating dialog.
+const LEAST_WIDTH: f32 = 180.0;
+/// The least height the card keeps above the suggestion bar or a sheet.
+const LEAST_HEIGHT: f32 = 96.0;
+/// Gap between the card and what lies beside, above or below it.
+const GAP: f32 = 8.0;
+
+/// How much of itself the card shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Form {
+    /// The lesson with a mark for each step.
+    Full,
+    /// The step alone, while a dialog or a sketch needs the room.
+    Short,
+    /// The title alone, on a phone.
+    Line,
+}
+
+/// Where the card lies in the window.
+struct Place {
+    at: iced::Point,
+    width: f32,
+    /// Most height, which keeps the card clear of the suggestion bar and a sheet.
+    height: f32,
+}
+
+impl Place {
+    /// On a phone at the left under the sketch's chip, elsewhere at the right under the view
+    /// cube, `above_bar` px of the window's bottom left to the suggestion bar.
+    fn of(page: Page, dialog: Option<DialogPlace>, sheet: f32, above_bar: f32) -> Self {
+        let cube = page.layout().cube + VIEW_CUBE_MARGIN + GAP;
+        let (left, top, width) = if page.class == SizeClass::Phone {
+            let left = match dialog {
+                Some(DialogPlace::Side { width, .. }) => width + FLOAT_MARGIN,
+                _ => FLOAT_MARGIN,
+            };
+            let chip = match dialog {
+                Some(DialogPlace::Chip { .. }) => icara::floating::FLOATING_HEIGHT + GAP,
+                _ => 0.0,
+            };
+            let room = page.window.width - left - cube;
+            (left, page.top() + chip, room.min(WIDTH))
+        } else {
+            let beside = match dialog {
+                Some(DialogPlace::Float { at, width }) => at.x + width + GAP,
+                Some(DialogPlace::Side { width, .. }) => width + GAP,
+                _ => 0.0,
+            };
+            let room = page.window.width - VIEW_CUBE_MARGIN - beside;
+            let width = room.clamp(LEAST_WIDTH, WIDTH);
+            let left = page.window.width - VIEW_CUBE_MARGIN - width;
+            (left, below_cube(&page.layout()) + MARGIN, width)
+        };
+        let below = above_bar + GAP + sheet;
+        Self {
+            at: iced::Point::new(left, top),
+            width,
+            height: (page.window.height - below - top).max(LEAST_HEIGHT),
+        }
+    }
+}
+
+/// The text of the step `id` for the part's `facts`, and the lines above it.
+fn words<'a>(
+    id: &str,
+    step: &'a StepText,
+    facts: &Facts,
+    again: bool,
+    page: Page,
+) -> (Vec<&'a Words>, &'a Words) {
+    let solid = id == "hole" && facts.solids > 0;
+    let finished = id == "solid" && facts.sketches > 0 && !facts.sketching;
+    let case = if solid && page.class == SizeClass::Phone {
+        "solid-phone"
+    } else if solid {
+        "solid"
+    } else if finished && facts.drafting {
+        "dialog"
+    } else if finished {
+        "finished"
+    } else if id == "resize" && facts.size_number.is_none() {
+        "free"
+    } else {
+        ""
+    };
+    let drawn = matches!(id, "outline" | "hole") && !solid;
+    let sketched = matches!(id, "look-around" | "round") || solid;
+    let reopens = drawn && facts.sketches > 0 && !facts.sketching;
+    let hints = [
+        (again, "again"),
+        (reopens, "reopen-sketch"),
+        (id == "outline" && facts.loose_curves, "gap"),
+        (sketched && facts.sketching, "leave-sketch"),
+        (
+            (reopens || id == "resize" && !facts.sketching) && !page.panels,
+            if page.small() {
+                "panel-bottom"
+            } else {
+                "panel-top"
+            },
+        ),
+    ];
+    let hints = hints
+        .into_iter()
+        .filter(|(shows, _)| *shows)
+        .filter_map(|(_, hint)| texts().hints.get(hint))
+        .collect();
+    (hints, step.when.get(case).unwrap_or(&step.words))
+}
+
+/// `words` with the names and numbers of the part in place of `{sketch}`, `{size}` and the
+/// larger `{wider}`.
+fn filled<'a>(words: &'a Words, facts: &Facts) -> Cow<'a, str> {
+    let text = words.now();
+    if !text.contains('{') {
+        return text.into();
+    }
+    let number = facts.size_number.as_deref().unwrap_or_default();
+    let larger = number.parse::<f64>().map_or_else(
+        |_| String::new(),
+        |size| (size * 4.0 / 3.0).ceil().to_string(),
+    );
+    text.replace("{sketch}", facts.sketch.as_deref().unwrap_or("Sketch"))
+        .replace("{size}", number)
+        .replace("{wider}", &larger)
+        .into()
+}
+
+/// What the card says, whatever its form.
+struct Said<'a> {
+    /// The lesson's name.
+    lesson: &'a str,
+    /// The step's title, after its number while the lesson runs.
+    title: String,
+    count: String,
+    marks: Vec<icara::GuideMark>,
+    hints: Vec<Cow<'a, str>>,
+    text: Cow<'a, str>,
+    /// The button at the end: Skip, or Done at the end of the lesson.
+    end: (&'a str, LessonMessage),
+}
+
+impl Said<'_> {
+    /// What the running lesson `shown` says, `None` for the offer.
+    fn of(shown: &Shown, page: Page) -> Option<Self> {
+        let written = |id: &str| -> Option<&'static LessonText> { texts().lessons.get(id) };
+        match shown {
+            Shown::Offer => None,
+            Shown::Step {
+                lesson: id,
+                at,
+                done,
+                again,
+                facts,
+            } => {
+                let step = lesson(id)?.steps.get(*at)?;
+                let lesson = written(id)?;
+                let said = lesson.steps.get(step.id)?;
+                let (hints, text) = words(step.id, said, facts, *again, page);
+                let count = format!("{}/{}", at + 1, done.len());
+                Some(Said {
+                    lesson: &lesson.title,
+                    title: said.title.clone(),
+                    marks: done
+                        .iter()
+                        .enumerate()
+                        .map(|(n, done)| match (*done, n == *at) {
+                            (true, _) => icara::GuideMark::Done,
+                            (false, true) => icara::GuideMark::Current,
+                            (false, false) => icara::GuideMark::Open,
+                        })
+                        .collect(),
+                    count,
+                    hints: hints.into_iter().map(|hint| filled(hint, facts)).collect(),
+                    text: filled(text, facts),
+                    end: (&texts().skip, LessonMessage::Skip),
+                })
+            }
+            Shown::End { lesson: id, done } => {
+                let lesson = written(id)?;
+                let words = page
+                    .small()
+                    .then(|| lesson.end.when.get("small"))
+                    .flatten()
+                    .unwrap_or(&lesson.end.words);
+                Some(Said {
+                    lesson: &lesson.title,
+                    title: lesson.end.title.clone(),
+                    marks: done
+                        .iter()
+                        .map(|done| {
+                            if *done {
+                                icara::GuideMark::Done
+                            } else {
+                                icara::GuideMark::Open
+                            }
+                        })
+                        .collect(),
+                    count: format!(
+                        "{}/{}",
+                        done.iter().filter(|done| **done).count(),
+                        done.len()
+                    ),
+                    hints: Vec::new(),
+                    text: words.now().into(),
+                    end: (&texts().done, LessonMessage::Done),
+                })
+            }
+        }
+    }
+}
+
+fn step_title<'a>(title: String) -> iced::widget::Text<'a> {
+    iced::widget::text(title)
+        .size(theme::TEXT_ROW)
+        .font(iced::Font {
+            family: theme::SANS,
+            weight: iced::font::Weight::Semibold,
+            ..iced::Font::DEFAULT
+        })
+        .color(theme::INK)
+}
+
+fn close<'a>() -> Element<'a, Message> {
+    icara::icon_button(
+        icara::Icon::Close,
+        Some(Message::Lesson(LessonMessage::Hide)),
+    )
+    .into()
+}
+
+/// The lines above the text, then the text.
+fn body<'a>(said: &Said<'_>) -> iced::widget::Column<'a, Message> {
+    let hints = said.hints.iter().map(|hint| {
+        container(icara::guide_text(hint))
+            .style(|_theme| container::Style {
+                background: Some(theme::HOVER_FILL.into()),
+                border: iced::Border::default().rounded(theme::RADIUS_SM),
+                ..container::Style::default()
+            })
+            .padding([4, 6])
+            .into()
+    });
+    iced::widget::Column::with_children(hints)
+        .push(icara::guide_text(&said.text))
+        .spacing(6)
+}
+
+fn end_button<'a>(said: &Said<'a>) -> Element<'a, Message> {
+    let (label, message) = &said.end;
+    let message = Some(Message::Lesson(message.clone()));
+    if matches!(said.end.1, LessonMessage::Done) {
+        icara::pill_button(*label, message).into()
+    } else {
+        icara::link_button(*label, message).into()
+    }
+}
+
+/// The whole card of a running or finished lesson.
+fn full<'a>(said: &Said<'a>) -> Element<'a, Message> {
+    let head = row![
+        container(icara::heading(said.lesson)).padding([2, 8]),
+        space().width(Length::Fill),
+        close(),
+    ]
+    .align_y(iced::Alignment::Center);
+    let below = column![
+        icara::guide_marks(said.marks.iter().copied(), said.count.clone()),
+        step_title(said.title.clone()),
+        body(said),
+        container(end_button(said)).align_right(Length::Fill),
+    ]
+    .spacing(6);
+    framed(
+        column![
+            head,
+            icara::hairline(theme::OUTLINE),
+            iced::widget::scrollable(container(below).padding(8)).spacing(0.0),
+        ]
+        .spacing(2),
+    )
+}
+
+/// The card without the lesson's name and marks, whose title folds it on a phone.
+fn short<'a>(said: &Said<'a>, folds: bool) -> Element<'a, Message> {
+    let title = if matches!(said.end.1, LessonMessage::Done) {
+        said.title.clone()
+    } else {
+        format!("{} {}", said.count, said.title)
+    };
+    let title = container(step_title(title)).width(Length::Fill);
+    let title: Element<'a, Message> = if folds {
+        icara::tap_area(title)
+            .on_press(Message::Lesson(LessonMessage::Unfold(false)))
+            .into()
+    } else {
+        title.into()
+    };
+    let head = row![title, end_button(said), close()]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+    framed(column![
+        container(head).padding(iced::Padding::ZERO.left(8)),
+        iced::widget::scrollable(container(body(said)).padding([4, 8])).spacing(0.0),
+    ])
+}
+
+/// The number and title of the step as a button that opens the card.
+fn line<'a>(said: &Said<'_>, width: f32) -> Element<'a, Message> {
+    let title = if matches!(said.end.1, LessonMessage::Done) {
+        said.title.clone()
+    } else {
+        format!("{} {}", said.count, said.title)
+    };
+    container(icara::floating_button(
+        iced::widget::text(title)
+            .size(theme::TEXT_BODY)
+            .wrapping(iced::widget::text::Wrapping::None),
+        false,
+        Some(Message::Lesson(LessonMessage::Unfold(true))),
+    ))
+    .max_width(width)
+    .into()
+}
+
+fn offer<'a>() -> Element<'a, Message> {
+    let said = &texts().offer;
+    let button =
+        |label: &'static str, message| icara::pill_button(label, Some(Message::Lesson(message)));
+    framed(
+        column![
+            container(icara::heading(said.title.as_str())).padding([2, 8]),
+            container(
+                column![
+                    icara::guide_text(&said.text),
+                    row![
+                        button(&said.decline, LessonMessage::Decline),
+                        space().width(Length::Fill),
+                        button(&said.accept, LessonMessage::Start),
+                    ],
+                ]
+                .spacing(10),
+            )
+            .padding(8),
+        ]
+        .spacing(2),
+    )
+}
+
+fn framed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .style(theme::panel_style)
+        .padding(4)
+        .into()
+}
+
+/// The lines and the text the card shows for `shown`.
+#[cfg(debug_driver)]
+pub(super) fn shown_text(shown: &Shown, page: Page) -> Option<String> {
+    let said = Said::of(shown, page)?;
+    let lines = said.hints.into_iter().chain([said.text]);
+    Some(lines.collect::<Vec<_>>().join("\n"))
+}
+
+impl App {
+    /// The card in its corner of the document page, under every dialog and menu. It ends above
+    /// the open `dialog` and `above_bar`, the room of the suggestion bar at the window's bottom.
+    pub(crate) fn lesson_layer(
+        &self,
+        page: Page,
+        dialog: Option<DialogPlace>,
+        above_bar: f32,
+    ) -> Option<Element<'_, Message>> {
+        let shown = self.lessons.shown.as_ref()?;
+        let sheet = match dialog {
+            Some(DialogPlace::Bottom { .. }) => self.sheet.inputs(page) + SHEET_FRAME,
+            _ => 0.0,
+        };
+        let place = Place::of(page, dialog, sheet, above_bar);
+        let phone = page.class == SizeClass::Phone;
+        let form = match shown {
+            _ if phone && self.lessons.unfolded => Form::Short,
+            Shown::Offer => Form::Short,
+            _ if phone => Form::Line,
+            Shown::Step { facts, .. } if dialog.is_some() || facts.sketching => Form::Short,
+            Shown::End { .. } if dialog.is_some() => Form::Short,
+            _ => Form::Full,
+        };
+        let card = Said::of(shown, page).map_or_else(offer, |said| match form {
+            Form::Full => full(&said),
+            Form::Short => short(&said, phone),
+            Form::Line => line(&said, place.width),
+        });
+        let card = container(card).id(CARD_ID);
+        let card = if form == Form::Line {
+            card
+        } else {
+            card.width(place.width).max_height(place.height)
+        };
+        let sketching = matches!(shown, Shown::Step { facts, .. } if facts.sketching);
+        let covers = !phone && !sketching;
+        let measured = move |size| Message::Lesson(LessonMessage::Measured(covers.then_some(size)));
+        let card = iced::widget::sensor(icara::shield(card))
+            .key((form, covers))
+            .on_show(measured)
+            .on_resize(measured);
+        let folds = phone && form == Form::Short && !matches!(shown, Shown::Offer);
+        let card: Element<'_, Message> = if folds {
+            icara::press_outside(card, Message::Lesson(LessonMessage::Unfold(false)))
+        } else {
+            card.into()
+        };
+        Some(
+            container(card)
+                .padding(iced::Padding::ZERO.top(place.at.y).left(place.at.x))
+                .into(),
+        )
+    }
+}
