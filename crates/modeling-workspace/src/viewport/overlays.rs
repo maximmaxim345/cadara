@@ -193,7 +193,7 @@ impl Highlights {
             selected_faces: spans(&face_selected),
             hovered_faces: spans(&|face| {
                 (is_hovered(&face.name, &face.fingerprint)
-                    || state.inbox.step_highlight == Some(face.name.step)
+                    || state.inbox.step_highlight.contains(&face.name.step)
                     || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
                     && !face_selected(face)
             }),

@@ -364,9 +364,9 @@ pub struct Inbox {
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
     pub preview: Option<(Uuid, bool)>,
-    /// The step whose faces tint and whose sketch draws hovered, the one of the Design tree row
-    /// under the pointer or else the selected one, set by the application.
-    pub step_highlight: Option<Uuid>,
+    /// The steps whose faces tint and whose sketches draw hovered, the one of the Design tree row
+    /// under the pointer or else the selected ones, set by the application.
+    pub step_highlight: BTreeSet<Uuid>,
     /// The body whose faces tint selected, the one of the selected Parts row, set by the
     /// application.
     pub selected_body: Option<modeling_module::body::BodyId>,

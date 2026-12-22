@@ -160,7 +160,7 @@ pub(super) fn idle_region_fills(
             .picked_regions
             .iter()
             .any(|(s, r)| s == step && r.boundary == mesh.boundary);
-        let hovered = state.inbox.step_highlight == Some(*step)
+        let hovered = state.inbox.step_highlight.contains(step)
             || state
                 .view
                 .hovered_region
@@ -208,7 +208,7 @@ pub(super) fn idle_pick_strokes(
         let stroke = if state.view.picked_curves.contains(id) {
             Stroke::Selected
         } else if state.view.hovered_curve.as_ref() == Some(id)
-            || state.inbox.step_highlight == Some(id.0)
+            || state.inbox.step_highlight.contains(&id.0)
             || state
                 .tools
                 .box_drag

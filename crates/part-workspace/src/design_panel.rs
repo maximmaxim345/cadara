@@ -512,11 +512,13 @@ impl PartWorkspace {
         }
         self.hovered_row
             .take_if(|(id, at)| Self::row_place(cx, *id) != Some(*at));
-        let highlight = self
+        let highlight: std::collections::BTreeSet<Uuid> = self
             .hovered_row
             .map(|(id, _)| id)
             .or(self.tree_selected)
-            .filter(|_| !drafting);
+            .filter(|_| !drafting)
+            .into_iter()
+            .collect();
         if cx
             .viewport
             .state
