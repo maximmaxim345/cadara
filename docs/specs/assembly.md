@@ -299,6 +299,8 @@ Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
 listing them).
 
+The keys of the rows are in `design-panel.md`, Keyboard.
+
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
 A second click on the same part selects the face under the cursor. This is

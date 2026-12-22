@@ -174,6 +174,7 @@ and never while a text field is focused):
 - Up / Down: move selection. Enter: edit. F2: rename. Delete: delete. Esc:
   clear selection. H: toggle visibility.
 - Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z keep their global meaning.
+- What Tab and F6 add is under Keyboard below.
 
 Inline rename:
 - F2 or `Rename` swaps the name label for a text field of the same size and
@@ -206,6 +207,37 @@ Drafts and the panel:
   "editing Extrude 1 while in Sketch 1 breaks the UI" by making it impossible.
 - Esc in the draft dialog cancels the draft unless it has changes, and
   restores the cursor position from before the edit.
+
+## Keyboard
+
+Tab and F6 reach the panels between the title box and the suggestion bar, each
+as one part of the page (`ux-core.md` section 6.4). This holds for the Design,
+Sections, Parts and Parameters panels of a Part and for the Parts, Joints,
+Sections and Parameters panels of an Assembly.
+
+- The ring starts on the selected row, without one on the row it was on last,
+  else on the first. Up and Down go from row to row and to the panel's own
+  buttons, like its title with the chevron, `+ Parameter` or `+ Insert`.
+  Home and End go to the first and last. The list scrolls along.
+- A row that gets the ring is selected, as by a click.
+- Enter does what a double-click does: it edits a step, joint, section or
+  parameter, renames a part of a Part and opens a part placed in an Assembly.
+- Space, Shift+F10 and the Menu key open the row's menu under it with the ring
+  on its first entry. The menu has everything the row can do, so its eye and
+  its other buttons are no stops of their own. After the entry ran the ring
+  is back on the row.
+- F2 renames, Delete or Backspace deletes and H hides or shows, where the menu
+  of the row does that too, else they do nothing and never act on another row.
+  A step or parameter others use asks first.
+- When its row is gone, or renamed, the ring goes away. The next Tab goes on
+  with the row after it.
+- While a dialog's field takes rows, like Combine or a Pattern, the ring only
+  passes the rows, and Space and Enter pick them. While Measure is open the
+  same holds for the Parts rows, and the ring still selects in the Design tree.
+- Esc takes the ring and leaves the row selected.
+- After a click in the Design tree its keys work as above without a ring, and
+  Space opens the tool search. After a click in Parts F2 and H do.
+- Moving a step stays a drag.
 
 ## Suppress
 
@@ -301,7 +333,8 @@ Rules:
   a Move finds the body it picked: a copy made by a body Pattern keeps them
   when a step on its source moves above the Pattern. Export names the part
   the same way.
-- Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
+- Context menu: `Rename` (F2), `Show`/`Hide` (H), `Isolate` and `Export…`.
+  A right click or a long press also selects the row, so F2 and H act on it.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
   part again. It is greyed while the panel lists one part. Later:
@@ -315,6 +348,9 @@ Rules:
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
   the name selects the value, so typing replaces it.
+- F2 opens the selected row with the name selected. Selecting a step or body
+  of a Part, or a part or joint of an Assembly, takes the selection from the
+  parameter, and the other way around.
 - A new row's fields read Name and Value.
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they
