@@ -422,6 +422,10 @@ impl Remote for Wire {
         self.0.lock().unwrap().push((id, request));
     }
 
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
+
     fn restart(&self) {
         self.0.lock().unwrap().clear();
     }

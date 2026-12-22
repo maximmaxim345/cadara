@@ -2436,6 +2436,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+ "view-lines",
  "web-time",
 ]
 
@@ -4629,6 +4630,7 @@ dependencies = [
  "modeling-module",
  "modules",
  "occara",
+ "serde",
  "serde_json",
  "storage",
  "wasm-bindgen-test",

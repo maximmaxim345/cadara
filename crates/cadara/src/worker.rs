@@ -4,9 +4,10 @@
 //! The page posts its compiled module to the worker, which instantiates it,
 //! then sends it build requests of the model cache and lands their replies.
 //! While it builds, the worker names each step it walks, so the page can
-//! stop a build that never ends by ending the worker.
+//! stop a build that never ends by ending the worker. The lines of a view it
+//! works out in slices, taking builds and a word to stop between two.
 
-use model_cache::{ModelCache, PartStep, Remote, Replica};
+use model_cache::{LinesTask, ModelCache, PartStep, Remote, Replica, ServeError};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -16,10 +17,18 @@ use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_lines, forget_lines } from "GLUE";
 let ready;
+// Lets the messages that came meanwhile in, which a promise alone does not.
+const { port1, port2 } = new MessageChannel();
+const paused = [];
+port1.onmessage = () => paused.shift()();
+const pause = () => new Promise((resolve) => {
+  paused.push(resolve);
+  port2.postMessage(0);
+});
 self.onmessage = (event) => {
-  const { module, id, request } = event.data;
+  const { module, id, request, lines, forget } = event.data;
   if (module) {
     ready = init({ module_or_path: module }).then(
       () => self.postMessage({ ready: true }),
@@ -27,6 +36,17 @@ self.onmessage = (event) => {
         self.postMessage({ startFailed: String(error) });
         return new Promise(() => {});
       },
+    );
+    return;
+  }
+  if (forget) {
+    ready.then(() => forget_lines(id));
+    return;
+  }
+  if (lines) {
+    ready.then(() => serve_lines(id, request, pause)).then(
+      (reply) => self.postMessage({ id, lines, reply }, [reply.buffer]),
+      (error) => self.postMessage({ id, lines, failed: String(error) }),
     );
     return;
   }
@@ -54,6 +74,8 @@ thread_local! {
     static REPLICA: RefCell<Option<(Replica, project::ModuleRegistry)>> = const { RefCell::new(None) };
     /// The request the worker serves, which the steps it walks are posted under.
     static SERVING: Cell<f64> = const { Cell::new(0.0) };
+    /// The requests for lines the worker works on, until the page forgets them.
+    static DRAWING: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
 }
 
 static NEXT_WORKER: AtomicU64 = AtomicU64::new(0);
@@ -167,20 +189,28 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
     else {
         return;
     };
+    let lines = field("lines").is_some_and(|lines| lines.is_truthy());
     if reply.is_none() {
         let failed = field("failed").and_then(|failed| failed.as_string());
+        let what = if lines { "a view" } else { "a build" };
         log::error!(
-            "a build in the worker failed: {}",
+            "{what} in the worker failed: {}",
             failed.unwrap_or_default()
         );
         restart(worker, &cache);
     }
-    cache.land(id, reply.as_deref());
+    match (lines, reply) {
+        (true, Some(reply)) => cache.land_lines(id, &reply),
+        (true, None) => cache.replica_died(),
+        (false, reply) => {
+            cache.land(id, reply.as_deref());
+        }
+    }
     workspace_kit::background::wake();
 }
 
-/// Replaces a worker that died while building, such as out of memory,
-/// failing the build it served, else builds on the page when it never started.
+/// Replaces a worker that died, such as out of memory, failing what it served, else builds on the
+/// page when it never started.
 fn died(worker: u64) {
     let slot = WORKERS.with(|w| {
         w.borrow()
@@ -192,11 +222,9 @@ fn died(worker: u64) {
         abandon(worker);
         return;
     };
-    log::error!("the build worker died while building, starting a new one");
+    log::error!("the build worker died, starting a new one");
     restart(worker, &cache);
-    if let Some(id) = cache.served_request() {
-        cache.land(id, None);
-    }
+    cache.replica_died();
     workspace_kit::background::wake();
 }
 
@@ -233,8 +261,9 @@ struct WorkerRemote {
     cache: Weak<ModelCache>,
 }
 
-impl Remote for WorkerRemote {
-    fn send(&self, id: u64, request: Vec<u8>) {
+impl WorkerRemote {
+    /// Posts `request` as `id` to the worker, with the field `kind` set when it asks for no build.
+    fn post(&self, id: u64, request: &[u8], kind: Option<&str>) {
         WORKERS.with(|workers| {
             let mut workers = workers.borrow_mut();
             let slot = match workers.entry(self.worker) {
@@ -254,7 +283,7 @@ impl Remote for WorkerRemote {
                     vacant.insert(slot)
                 }
             };
-            let request = js_sys::Uint8Array::from(request.as_slice());
+            let request = js_sys::Uint8Array::from(request);
             let message = js_sys::Object::new();
             #[expect(
                 clippy::cast_precision_loss,
@@ -264,15 +293,34 @@ impl Remote for WorkerRemote {
             let sent = js_sys::Reflect::set(&message, &"id".into(), &id)
                 .and_then(|_| js_sys::Reflect::set(&message, &"request".into(), &request))
                 .and_then(|_| {
+                    kind.map_or(Ok(true), |kind| {
+                        js_sys::Reflect::set(&message, &kind.into(), &JsValue::TRUE)
+                    })
+                })
+                .and_then(|_| {
                     slot.worker.post_message_with_transfer(
                         &message,
                         &js_sys::Array::of1(&request.buffer()),
                     )
                 });
             if let Err(e) = sent {
-                log::error!("sending a build to the worker failed: {e:?}");
+                log::error!("sending a request to the worker failed: {e:?}");
             }
         });
+    }
+}
+
+impl Remote for WorkerRemote {
+    fn send(&self, id: u64, request: Vec<u8>) {
+        self.post(id, &request, None);
+    }
+
+    fn draw(&self, id: u64, request: Vec<u8>) {
+        self.post(id, &request, Some("lines"));
+    }
+
+    fn forget(&self, id: u64) {
+        self.post(id, &[], Some("forget"));
     }
 
     fn restart(&self) {
@@ -301,17 +349,54 @@ impl Drop for WorkerRemote {
 #[wasm_bindgen]
 pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
     SERVING.set(id);
-    REPLICA.with(|replica| {
-        let mut replica = replica.borrow_mut();
+    with_replica(|replica, reg| replica.serve(request, reg))
+}
+
+/// Works out the lines the page asks for as request `id`, in the worker, and returns the reply the
+/// page lands, empty once the page forgot them. Awaits what `pause` returns every few
+/// milliseconds, so other requests get their turn.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's model cache sends.
+#[wasm_bindgen]
+pub async fn serve_lines(
+    id: f64,
+    request: Vec<u8>,
+    pause: js_sys::Function,
+) -> Result<Vec<u8>, JsError> {
+    SERVING.set(id);
+    let task = with_replica(|replica, reg| replica.lines(&request, reg))?;
+    DRAWING.with_borrow_mut(|drawing| drawing.push(id));
+    let lines = task
+        .run(async || {
+            if let Ok(paused) = pause.call0(&JsValue::NULL) {
+                let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(paused)).await;
+            }
+            DRAWING.with_borrow(|drawing| drawing.contains(&id))
+        })
+        .await;
+    forget_lines(id);
+    Ok(LinesTask::reply(lines.as_ref()))
+}
+
+/// Stops working on the lines asked for as request `id`, in the worker.
+#[wasm_bindgen]
+pub fn forget_lines(id: f64) {
+    DRAWING.with_borrow_mut(|drawing| drawing.retain(|one| one.to_bits() != id.to_bits()));
+}
+
+/// Has the worker's replica do `work`, made with the first request.
+fn with_replica<T>(
+    work: impl FnOnce(&mut Replica, &project::ModuleRegistry) -> Result<T, ServeError>,
+) -> Result<T, JsError> {
+    REPLICA.with_borrow_mut(|replica| {
         let (replica, reg) = replica.get_or_insert_with(|| {
             (
                 Replica::new(modules::kinds()).reporting(report),
                 modules::registry(),
             )
         });
-        replica
-            .serve(request, reg)
-            .map_err(|e| JsError::new(&e.to_string()))
+        work(replica, reg).map_err(|e| JsError::new(&e.to_string()))
     })
 }
 

@@ -8,6 +8,7 @@
 
 use crate::background::{Failed, Running, SOON_WAIT};
 use crate::inputs::{Chain, OuterRead};
+use crate::lines::Answer;
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
@@ -20,13 +21,20 @@ use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesEr
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
 pub trait Remote: Send + Sync + std::fmt::Debug {
     /// Sends `request` to the replica, which answers it under the same `id`.
     fn send(&self, id: u64, request: Vec<u8>);
+
+    /// Sends `request` for the lines of a view to the replica, whose [`Replica::lines`] takes it. The
+    /// host hands the answer to [`ModelCache::land_lines`] under the same `id`.
+    fn draw(&self, id: u64, request: Vec<u8>);
+
+    /// Tells the replica that nobody wants the lines asked for as `id` any more.
+    fn forget(&self, id: u64);
 
     /// Ends the replica, dropping the requests it holds, and starts a new one for the requests sent from now on.
     fn restart(&self);
@@ -53,6 +61,27 @@ impl Link {
 
     pub(crate) fn first_away(&self) -> bool {
         self.remote.first_away()
+    }
+
+    pub(crate) fn remote(&self) -> &Arc<dyn Remote> {
+        &self.remote
+    }
+
+    pub(crate) fn next_request(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// `question` behind what changed in `view` since the view sent last.
+    pub(crate) fn message(&self, view: &Arc<ProjectView>, question: &[u8]) -> Vec<u8> {
+        let mut sent = self.sent();
+        let changes = view.changes_since(sent.as_deref()).to_bytes();
+        *sent = Some(Arc::clone(view));
+        drop(sent);
+        let mut message = Vec::with_capacity(8 + changes.len() + question.len());
+        message.extend_from_slice(&(changes.len() as u64).to_le_bytes());
+        message.extend_from_slice(&changes);
+        message.extend_from_slice(question);
+        message
     }
 
     fn sent(&self) -> MutexGuard<'_, Option<Arc<ProjectView>>> {
@@ -136,23 +165,20 @@ impl ModelCache {
         running.insert(key, crate::background::Running::sent(view, request));
     }
 
+    /// The steps builds leave out, for a replica to leave out as well.
+    pub(crate) fn halted(&self) -> Vec<(PartStep, Halt)> {
+        self.halts().iter().map(|(s, h)| (*s, *h)).collect()
+    }
+
     fn dispatch(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> u64 {
         let link = self
             .remote
             .as_ref()
             .expect("only a remote cache sends requests");
-        let mut sent = link.sent();
-        let changes = view.changes_since(sent.as_deref()).to_bytes();
-        *sent = Some(Arc::clone(view));
-        drop(sent);
-        let mut request = Vec::with_capacity(8 + changes.len());
-        request.extend_from_slice(&(changes.len() as u64).to_le_bytes());
-        request.extend_from_slice(&changes);
-        let halts: Vec<(PartStep, Halt)> = self.halts().iter().map(|(s, h)| (*s, *h)).collect();
-        request.extend_from_slice(
-            &serde_json::to_vec(&(key, halts)).expect("ids and halts serialize to JSON"),
-        );
-        let id = link.next_id.fetch_add(1, Ordering::Relaxed);
+        let question =
+            serde_json::to_vec(&(key, self.halted())).expect("ids and halts serialize to JSON");
+        let request = link.message(view, &question);
+        let id = link.next_request();
         link.remote.send(id, request);
         id
     }
@@ -207,10 +233,19 @@ impl ModelCache {
         }
     }
 
-    /// The request the replica serves.
-    #[must_use]
-    pub fn served_request(&self) -> Option<u64> {
-        served(&self.running()).and_then(Running::request)
+    /// Tells the cache that its replica died and a new one took its place.
+    ///
+    /// The build it served failed with it, unless it was also working out lines, which may be what
+    /// ended it. Then they are cut off and the builds sent again.
+    pub fn replica_died(&self) {
+        let drawing = self.cut_off_lines();
+        let served = served(&self.running()).and_then(Running::request);
+        match served.filter(|_| !drawing) {
+            Some(id) => {
+                self.land(id, None);
+            }
+            None => self.resend_waiting(),
+        }
     }
 
     /// Ends the replica while a request for `data` waits, and sends every
@@ -281,7 +316,7 @@ impl ModelCache {
         Some(self.soon(view, (data, build), Duration::ZERO))
     }
 
-    fn soon(
+    pub(crate) fn soon(
         self: &Arc<Self>,
         view: &Arc<ProjectView>,
         key: (DataId, Build),
@@ -335,6 +370,7 @@ impl ModelCache {
             link.abandoned.store(true, Ordering::Relaxed);
         }
         self.running().retain(|_, run| run.request().is_none());
+        self.cut_off_lines();
         self.notify_landed();
     }
 
@@ -345,8 +381,15 @@ impl ModelCache {
         self.resend_waiting();
     }
 
+    pub(crate) fn asked_lines(&self) -> MutexGuard<'_, HashMap<u64, Weak<Answer>>> {
+        self.asked_lines
+            .lock()
+            .expect("nothing panics while holding the lock")
+    }
+
     /// Sends every request still waiting to a new replica.
     fn resend_waiting(&self) {
+        self.cut_off_lines();
         if let Some(link) = &self.remote {
             *link.sent() = None;
         }
@@ -470,25 +513,47 @@ impl Replica {
     /// # Errors
     /// Returns [`ServeError`] when the request is not one [`ModelCache::remote`] sends.
     pub fn serve(&mut self, request: &[u8], reg: &ModuleRegistry) -> Result<Vec<u8>, ServeError> {
-        let (length, rest) = request.split_first_chunk::<8>().ok_or(ServeError::Short)?;
-        let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ServeError::Short)?;
-        let (changes, key) = rest.split_at_checked(length).ok_or(ServeError::Short)?;
-        let changes = ViewChanges::from_bytes(changes, reg)?;
-        let (key, halts): ((DataId, Build), Vec<(PartStep, Halt)>) = serde_json::from_slice(key)?;
-        *self.cache.halts() = halts.into_iter().collect();
-        let view = Arc::new(changes.apply(self.view.take().map(Arc::unwrap_or_clone), reg));
-        self.view = Some(Arc::clone(&view));
-        self.cache.retain(&view);
-        let chain = self
-            .report
-            .map_or_else(Chain::default, |report| Chain::reporting(Arc::new(report)));
-        let _ = self
-            .cache
-            .entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
+        let (view, question) = self.read(request, reg)?;
+        let (key, halts): ((DataId, Build), Vec<(PartStep, Halt)>) =
+            serde_json::from_slice(question)?;
+        self.leave_out(halts);
+        let _ = self.build(&view, key);
         let mut writer = Writer::new();
         let mut landed = Vec::new();
         self.collect(key, &view, &mut writer, &mut landed);
         Ok(writer.finish(&landed)?)
+    }
+
+    /// Applies the changes of `request`, giving the view it was made on and what it asks.
+    pub(crate) fn read<'a>(
+        &mut self,
+        request: &'a [u8],
+        reg: &ModuleRegistry,
+    ) -> Result<(Arc<ProjectView>, &'a [u8]), ServeError> {
+        let (length, rest) = request.split_first_chunk::<8>().ok_or(ServeError::Short)?;
+        let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ServeError::Short)?;
+        let (changes, question) = rest.split_at_checked(length).ok_or(ServeError::Short)?;
+        let changes = ViewChanges::from_bytes(changes, reg)?;
+        let view = Arc::new(changes.apply(self.view.take().map(Arc::unwrap_or_clone), reg));
+        self.view = Some(Arc::clone(&view));
+        self.cache.retain(&view);
+        Ok((view, question))
+    }
+
+    /// Leaves out the steps in `halts` from now on, and no others.
+    pub(crate) fn leave_out(&self, halts: Vec<(PartStep, Halt)>) {
+        *self.cache.halts() = halts.into_iter().collect();
+    }
+
+    /// The build `key` on `view`, `None` when it fails.
+    pub(crate) fn build(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> Option<Shown> {
+        let chain = self
+            .report
+            .map_or_else(Chain::default, |report| Chain::reporting(Arc::new(report)));
+        self.cache
+            .entry(view, key.0, key.1, &ParameterOverrides::new(), &chain)
+            .value
+            .ok()
     }
 
     /// Adds the entry at `key` holding on `view` to `landed` after the entries of its sources.

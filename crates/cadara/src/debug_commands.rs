@@ -164,6 +164,9 @@ impl App {
                 format!("model builds of {}", tabs.join(", "))
             });
         }
+        if self.model_cache.drawing_lines() {
+            running.push("the lines of a view".into());
+        }
         if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
         }

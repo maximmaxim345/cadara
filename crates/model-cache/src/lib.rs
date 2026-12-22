@@ -16,6 +16,7 @@ mod background;
 mod building;
 mod inputs;
 mod kind;
+mod lines;
 mod part;
 mod reads;
 mod remote;
@@ -24,6 +25,7 @@ pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
 pub use kind::{Kind, KindBuild, Kinds};
+pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
@@ -42,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use uuid::Uuid;
 
 thread_local! {
@@ -274,6 +276,8 @@ pub struct ModelCache {
     /// Keeps the mesh of each model it builds with the model, for the page a replica replies to.
     meshes_for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
+    /// The lines of views asked of the replica, by request.
+    asked_lines: Mutex<HashMap<u64, Weak<lines::Answer>>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
     /// The builds that panicked, by what they built.
@@ -314,6 +318,7 @@ impl ModelCache {
             remote: None,
             meshes_for_page: false,
             running: Mutex::default(),
+            asked_lines: Mutex::default(),
             landed: Condvar::default(),
             failed: Mutex::default(),
             closed: Mutex::default(),

@@ -1,8 +1,7 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use assembly_module::AssemblyModule;
-use model_cache::{Halt, ModelCache, PartStep, Remote, Replica, Soon, WalkedStep};
+use model_cache::{Halt, ModelCache, Remote, Replica, Soon};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
-use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
@@ -14,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod common;
-use common::Fixture;
+use common::{walked, Fixture};
 
 /// Holds the requests it is given until the test serves them.
 #[derive(Debug, Default)]
@@ -28,6 +27,10 @@ impl Remote for Wire {
     fn send(&self, id: u64, request: Vec<u8>) {
         self.sent.lock().unwrap().push((id, request));
     }
+
+    fn draw(&self, _id: u64, _request: Vec<u8>) {}
+
+    fn forget(&self, _id: u64) {}
 
     fn restart(&self) {
         self.sent.lock().unwrap().clear();
@@ -43,32 +46,6 @@ fn remote() -> (Arc<Wire>, Arc<ModelCache>) {
     let wire = Arc::new(Wire::default());
     let cache = Arc::new(ModelCache::remote(modules::kinds(), wire.clone()));
     (wire, cache)
-}
-
-/// Notes the steps a walk names to its project.
-#[derive(Default)]
-struct Walked(Mutex<Vec<WalkedStep>>);
-
-impl ProjectInputs for Walked {
-    fn walking(&self, step: WalkedStep) {
-        self.0.lock().unwrap().push(step);
-    }
-}
-
-/// Step `id` of `data` as a walk names it to its project.
-fn walked(f: &Fixture, data: project::DataId, id: u128) -> PartStep {
-    let view = f.view();
-    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
-    let walked = Walked::default();
-    let _ = part.persistent.build_with(&walked);
-    let step = walked
-        .0
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .find(|walked| walked.step == uuid::Uuid::from_u128(id))
-        .unwrap();
-    PartStep { part: data, step }
 }
 
 /// The id of the one request waiting.

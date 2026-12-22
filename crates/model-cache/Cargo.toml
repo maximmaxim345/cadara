@@ -23,6 +23,7 @@ nalgebra.workspace = true
 thiserror.workspace = true
 occara.workspace = true
 model-mesh.workspace = true
+view-lines.workspace = true
 web-time.workspace = true
 
 [dev-dependencies]

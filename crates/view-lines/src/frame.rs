@@ -3,6 +3,7 @@
 use crate::solid::Solid;
 use crate::vector::{across, cross, dot, length, unit, V3};
 use occara::step::{Location, IDENTITY};
+use serde::{Deserialize, Serialize};
 
 /// The model's directions that point right and up on the sheet, at length 1 and square to each
 /// other. The viewer sits along `right` x `up`.
@@ -122,7 +123,7 @@ impl Sheet {
 }
 
 /// The directions a view is named after, with Z up and the front toward -Y.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Direction {
     Front,
     Back,
