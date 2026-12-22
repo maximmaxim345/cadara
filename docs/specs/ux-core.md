@@ -377,6 +377,8 @@ suggestion bar can never disagree with the toolbar.
   `value_handle.rs`) shows a value box next to its tip: the field's label,
   the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`.
   The snap step is not shown, it shows in how the value moves.
+- The arrows on the open point of a 3D path share one box, beside the arrow
+  of the distance that takes typing (`path-3d.md`).
 - The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
   clear of the panels and floating buttons like the Joint's Offset box

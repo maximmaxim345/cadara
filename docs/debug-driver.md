@@ -597,11 +597,13 @@ such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg pathpoint:<n>` opens the n-th point of a 3D path, counted from 1, and
 `msg pathpoint:add` adds one after the open one. `msg value:x=<mm>`, `y`, `z`
 and `radius` type into the open point, and `msg value:bend_radius=<mm>` into
-the path's own. `msg pathfrom:<previous|origin>` presses the open point's From,
+the path's own. `msg pathfrom:<previous|origin|point>` presses the open point's From,
 `msg pathradius` toggles its Own bend radius, `msg pathremove:<n>` presses the
 cross of the n-th point and `msg pathclosed` toggles Closed. `dump` logs the
 open point and, for every point, where it lies and where its dot sits in the
-view (`debug dump path:`, `debug dump path point:`).
+view (`debug dump path:`, `debug dump path point:`). The open point's arrows
+and dot drag with `uimove`, `uipress`, `uimove` and `uirelease` from its dot, and
+`debug dump manipulator:` says which one is held.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axes drawn in the view (`shown`) and the one under the cursor
