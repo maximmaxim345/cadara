@@ -172,6 +172,7 @@ dependencies = [
  "project",
  "serde",
  "serde_json",
+ "sketch-solver",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -3666,6 +3667,7 @@ dependencies = [
  "modeling-module",
  "module",
  "modules",
+ "nalgebra",
  "project",
  "serde",
  "serde_json",
