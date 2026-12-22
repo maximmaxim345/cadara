@@ -62,6 +62,14 @@ impl System {
         &self.constraints[index]
     }
 
+    /// How far constraint `index` is from holding at the current values, as the largest of its residuals.
+    #[must_use]
+    pub fn residual(&self, index: usize) -> f64 {
+        let mut residuals = Vec::new();
+        self.constraints[index].residuals(self, &mut residuals);
+        residuals.into_iter().map(f64::abs).fold(0.0, f64::max)
+    }
+
     /// The candidates (indices in the order added) whose removal alone ends the over definition, else a smallest set per conflict keeping later candidates.
     #[must_use]
     pub fn conflicts(&self, candidates: &[usize], swaps: &[Swap]) -> Vec<usize> {
