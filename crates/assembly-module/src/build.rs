@@ -1,19 +1,20 @@
 //! Building an assembly: its instances placed and its joints solved.
 
-use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::joint::{Joint, JointKind, Snap};
+use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use crate::joint::{Joint, JointChange, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
-use modeling_module::occurrence::{isometry, joined_names, Occurrence};
+use modeling_module::occurrence::{isometry, joined_names, placement, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use module::DataSection;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
@@ -198,6 +199,175 @@ impl Assembly {
         }
         state.into_built(session.map(|s| s.hidden))
     }
+}
+
+/// The turn in radians and the slide or shift in mm the loop solve leaves as noise, which count as none.
+const NOISE: f64 = 1e-9;
+
+/// `value` in degrees or mm on the grid stored numbers keep, which drops what the loop solve leaves behind the digits.
+fn stored(value: f64) -> f64 {
+    (value * 1e10).round() / 1e10
+}
+
+/// `new` as a stored number, `old` itself while they differ by less than `noise`.
+fn moved(old: f64, new: f64, noise: f64) -> f64 {
+    if (new - old).abs() < noise {
+        old
+    } else {
+        stored(new)
+    }
+}
+
+impl Assembly {
+    /// The changes that keep the parts deleting joint `id` frees or loosens where `built` shows
+    /// them. The other joints are applied again to the parts `built` places, without `id`. Where
+    /// a joint then holds its two parts otherwise to each other than shown, it stores the angle
+    /// and offset that hold them so, and a group without a grounded part stores the placement of
+    /// the part it hangs on. A value past its joint's limit stores the limit.
+    ///
+    /// `built` is what the view shows, which is the build of an older version of this assembly
+    /// while a slow one runs.
+    #[must_use]
+    pub fn kept_without_joint(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
+        let shown: BTreeMap<Uuid, Isometry3<f64>> = built
+            .model
+            .occurrences
+            .iter()
+            .map(|o| (o.id, o.placement))
+            .collect();
+        let mut next = self.clone();
+        next.apply(AssemblyTransaction::RemoveJoint(id));
+        let mut kept = Vec::new();
+        // A joint that failed in `built` held nothing, so what it does next is its own.
+        let mut open: BTreeSet<Uuid> = built.joint_moves.iter().map(|(joint, _)| *joint).collect();
+        // The values of a loop are only where its solve starts, so they stay unless a part of its
+        // group still lies elsewhere once the joints that hold otherwise stored theirs.
+        let mut whole_groups = false;
+        loop {
+            let state = next.joined_as_shown(built);
+            let joints = || state.joint_moves.iter().zip(&state.joints);
+            let as_shown = |constraint: &JointConstraint| {
+                let [first, second] = constraint.parts;
+                near(
+                    &state.pose(second).inv_mul(&state.pose(first)),
+                    &shown[&second].inv_mul(&shown[&first]),
+                )
+            };
+            let group = |constraint: &JointConstraint| state.group_of(constraint.parts[0]);
+            let off: BTreeSet<Uuid> = joints()
+                .filter(|(_, (_, constraint))| !as_shown(constraint))
+                .map(|(_, (_, constraint))| group(constraint))
+                .collect();
+            let turned: Vec<(Uuid, JointChange)> = joints()
+                .filter(|((joint, moved), _)| moved.is_some() && open.contains(joint))
+                .filter(|(_, (_, constraint))| {
+                    !as_shown(constraint) || whole_groups && off.contains(&group(constraint))
+                })
+                .flat_map(|((joint, _), (_, constraint))| {
+                    next.held_as_shown(*joint, constraint, &shown)
+                        .into_iter()
+                        .map(|change| (*joint, change))
+                })
+                .collect();
+            if turned.is_empty() && !whole_groups && !off.is_empty() {
+                whole_groups = true;
+                continue;
+            }
+            if turned.is_empty() {
+                kept.extend(next.roots_as_shown(&state, &shown));
+                return kept;
+            }
+            for (id, change) in turned {
+                open.remove(&id);
+                let change = AssemblyTransaction::EditJoint { id, change };
+                next.apply(change.clone());
+                kept.push(change);
+            }
+        }
+    }
+
+    /// The parts `built` places, back at their stored placements, with this assembly's joints applied.
+    fn joined_as_shown(&self, built: &BuiltAssembly) -> BuildState {
+        let mut state = BuildState::default();
+        for instance in self.instances() {
+            if let Some(shown) = built.model.occurrences.iter().find(|o| o.id == instance.id) {
+                let (resolved, _) = instance.resolved(self.parameters());
+                state.occurrences.push(Occurrence {
+                    placement: isometry(&resolved.placement),
+                    ..shown.clone()
+                });
+            }
+        }
+        for joint in self.joints() {
+            let (resolved, _) = joint.resolved(self.parameters());
+            state.join(&resolved);
+        }
+        state
+    }
+
+    /// The changes of `joint`'s angle and offset that hold its parts to each other as `shown`.
+    fn held_as_shown(
+        &self,
+        joint: Uuid,
+        constraint: &JointConstraint,
+        shown: &BTreeMap<Uuid, Isometry3<f64>>,
+    ) -> Vec<JointChange> {
+        let Some(joint) = self.joint(joint) else {
+            return Vec::new();
+        };
+        let (joint, _) = joint.resolved(self.parameters());
+        let step = constraint.error(shown);
+        let along: f64 = joint
+            .offset
+            .iter()
+            .zip(joint.axis.direction().iter())
+            .map(|(offset, axis)| offset * axis)
+            .sum();
+        let turn = step.rotation.scaled_axis().z.to_degrees();
+        let angle = moved(joint.angle_deg, joint.angle_deg + turn, NOISE.to_degrees());
+        let offset = moved(along, along + step.translation.vector.z, NOISE);
+        joint.unbinding(joint.dragged(
+            joint.limits.angle.clamp(angle),
+            joint.limits.offset.clamp(offset),
+        ))
+    }
+
+    /// The changes that put the part each group without a grounded one hangs on where `shown`.
+    fn roots_as_shown(
+        &self,
+        state: &BuildState,
+        shown: &BTreeMap<Uuid, Isometry3<f64>>,
+    ) -> Vec<AssemblyTransaction> {
+        state
+            .occurrences
+            .iter()
+            .filter(|o| state.group_of(o.id) == o.id && !state.group_grounded(o.id))
+            .filter(|o| !near(&o.placement, &shown[&o.id]))
+            .filter_map(|o| {
+                let (instance, _) = self.instance(o.id)?.resolved(self.parameters());
+                let (old, new) = (instance.placement, placement(&shown[&o.id]));
+                let kept = |old: [f64; 3], new: [f64; 3], noise| {
+                    std::array::from_fn(|i| moved(old[i], new[i], noise))
+                };
+                let changes = instance.moved_to(Placement {
+                    translation: kept(old.translation, new.translation, NOISE),
+                    rotation_deg: kept(old.rotation_deg, new.rotation_deg, NOISE.to_degrees()),
+                });
+                Some(
+                    changes
+                        .into_iter()
+                        .map(move |change| AssemblyTransaction::EditInstance { id: o.id, change }),
+                )
+            })
+            .flatten()
+            .collect()
+    }
+}
+
+/// Whether `a` and `b` place a part at the same spot.
+fn near(a: &Isometry3<f64>, b: &Isometry3<f64>) -> bool {
+    let step = a.inverse() * b;
+    step.translation.vector.norm() < NOISE && step.rotation.angle() < NOISE
 }
 
 /// Gap between a new instance and the parts already in the assembly.
