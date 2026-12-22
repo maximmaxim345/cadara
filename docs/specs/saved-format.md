@@ -106,6 +106,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 3, the assembly module only: exploded views (`Assembly::explosions`,
     `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
     Explode dialog, `assembly.md` section 12). Version 2 reads unchanged.
+  - 4, the assembly module only: `exploded` in the state of a named view
+    (`named-views.md` section 2). Version 3 reads unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -1336,8 +1338,9 @@ one entry in the tab's scope. The transaction args, version 1:
   module's JSON with object keys sorted: for a Part
   `step_visibility`, `hidden_parts` and `sections` as
   `PersistentUserData` stores them (the sections that cut, at most six),
-  for an Assembly `{"hidden":["I1"],"sections":[...]}`. A recall migrates
-  `state` with the module's own step from `version` and refuses a newer
+  for an Assembly `{"exploded":{"amount":600,"explosion":"E1"},"hidden":["I1"],"sections":[...]}`,
+  `exploded` left out while the parts show together and `amount` running
+  from 1 to 1000, all steps in full. A recall migrates `state` with the module's own step from `version` and refuses a newer
   one.
 - `number` is the N of the default name "View N" the save took. Applying
   `AddView` raises the data's `last_number` to it and adds nothing when a

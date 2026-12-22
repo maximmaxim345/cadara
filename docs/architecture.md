@@ -605,7 +605,8 @@ stores the camera, the free area it was saved in and a `KindView`: JSON the
 module of the document's primary data writes and recalls through its
 `ViewKind` (`crates/modeling-module/src/view_state.rs`,
 `crates/assembly-module/src/view_state.rs`), so `render-setup` names no
-kind. A recall is user state only. The model cache never reads the render
+kind. A recall is user state, and session state for the exploded view of an
+Assembly. The model cache never reads the render
 setup, so a view change builds nothing. `FieldWrites` names a view's
 content and name as fields, and a delete competes with both. The data keeps
 what a deleted view held, so a choice in the review can bring it back.

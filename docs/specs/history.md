@@ -289,7 +289,7 @@ proposal: where the text below depends on one, it names the open point.
   covered like the suggestion bar), and `Ray traced`, which changes only
   the view (`ray-traced-view.md`). The views the document had at the
   point recall (`named-views.md`), which moves only this temporary view
-  with its eyes and sections.
+  with its eyes, sections and exploded view.
 - Selection of faces, edges and bodies, and the pick list, for Measure and
   Section. It is temporary and ends with History.
 - Measure (`U`), as in `section-measure.md`, on the model on screen.
