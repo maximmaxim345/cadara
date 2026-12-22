@@ -283,6 +283,22 @@ impl System {
         }
     }
 
+    /// The values of `points` and `scalars`.
+    pub(crate) fn values<const POINTS: usize, const SCALARS: usize>(
+        &self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+    ) -> ([(f64, f64); POINTS], [f64; SCALARS]) {
+        let mut out = ([(0.0, 0.0); POINTS], [0.0; SCALARS]);
+        for (value, &p) in out.0.iter_mut().zip(&points) {
+            *value = self.point(p);
+        }
+        for (value, &s) in out.1.iter_mut().zip(&scalars) {
+            *value = self.scalar(s);
+        }
+        out
+    }
+
     pub(crate) fn point_defs(&self) -> &[PointDef] {
         &self.points
     }

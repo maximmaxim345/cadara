@@ -130,139 +130,148 @@ fn wrap(x: f64) -> f64 {
     }
 }
 
+/// A use of the equations of a [`Constraint`], whose kinds differ in what they read and how many rows they give.
+pub trait Equations {
+    type Output;
+
+    /// Takes the points and scalars a constraint reads and its residuals as a function of their values.
+    fn of<const POINTS: usize, const SCALARS: usize, const ROWS: usize>(
+        self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+        residuals: impl Fn([Vec2; POINTS], [f64; SCALARS]) -> [f64; ROWS],
+    ) -> Self::Output;
+}
+
+struct Operands;
+
+impl Equations for Operands {
+    type Output = (Vec<PointHandle>, Vec<ScalarHandle>);
+
+    fn of<const POINTS: usize, const SCALARS: usize, const ROWS: usize>(
+        self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+        _: impl Fn([Vec2; POINTS], [f64; SCALARS]) -> [f64; ROWS],
+    ) -> Self::Output {
+        (points.to_vec(), scalars.to_vec())
+    }
+}
+
+struct Residuals<'a> {
+    sys: &'a System,
+    out: &'a mut Vec<f64>,
+}
+
+impl Equations for Residuals<'_> {
+    type Output = ();
+
+    fn of<const POINTS: usize, const SCALARS: usize, const ROWS: usize>(
+        self,
+        points: [PointHandle; POINTS],
+        scalars: [ScalarHandle; SCALARS],
+        residuals: impl Fn([Vec2; POINTS], [f64; SCALARS]) -> [f64; ROWS],
+    ) {
+        let (points, scalars) = self.sys.values(points, scalars);
+        self.out.extend_from_slice(&residuals(points, scalars));
+    }
+}
+
 impl Constraint {
     /// The points and scalars the residuals read.
     pub(crate) fn operands(&self) -> (Vec<PointHandle>, Vec<ScalarHandle>) {
-        match *self {
-            Self::Coincident(p, q)
-            | Self::Horizontal(p, q)
-            | Self::Vertical(p, q)
-            | Self::Distance(p, q, _)
-            | Self::HorizontalDistance(p, q, _)
-            | Self::VerticalDistance(p, q, _) => (vec![p, q], vec![]),
-            Self::PointAtRadius {
-                center,
-                point,
-                radius,
-            } => (vec![center, point], vec![radius]),
-            Self::ScalarValue(s, _) => (vec![], vec![s]),
-            Self::EqualScalar(r1, r2) => (vec![], vec![r1, r2]),
-            Self::PointOnLine { point, a, b }
-            | Self::PointLineDistance { point, a, b, .. }
-            | Self::Midpoint { p: point, a, b } => (vec![point, a, b], vec![]),
-            Self::Parallel { a, b }
-            | Self::Perpendicular { a, b }
-            | Self::Angle { a, b, .. }
-            | Self::EqualLength { a, b } => (vec![a.0, a.1, b.0, b.1], vec![]),
-            Self::TangentLineCircle {
-                a,
-                b,
-                center,
-                radius,
-            } => (vec![a, b, center], vec![radius]),
-            Self::TangentCircles { c1, r1, c2, r2, .. } => (vec![c1, c2], vec![r1, r2]),
-            Self::Symmetric { p, q, a, b } => (vec![p, q, a, b], vec![]),
-            Self::Drag { p, .. } => (vec![p], vec![]),
-        }
+        self.equations(Operands)
     }
 
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
+        self.equations(Residuals { sys, out });
+    }
+
+    /// Hands the equations of this constraint to `used`.
+    #[inline]
+    pub(crate) fn equations<U: Equations>(&self, used: U) -> U::Output {
         match *self {
-            Self::Coincident(p, q) => {
-                let (p, q) = (sys.point(p), sys.point(q));
-                out.push(p.0 - q.0);
-                out.push(p.1 - q.1);
-            }
-            Self::Horizontal(a, b) => out.push(sys.point(a).1 - sys.point(b).1),
-            Self::Vertical(a, b) => out.push(sys.point(a).0 - sys.point(b).0),
-            Self::Distance(p, q, value) => {
-                out.push(len(d(sys.point(p), sys.point(q))) - value);
-            }
+            Self::Coincident(p, q) => used.of([p, q], [], |[p, q], []| [p.0 - q.0, p.1 - q.1]),
+            Self::Horizontal(a, b) => used.of([a, b], [], |[a, b], []| [a.1 - b.1]),
+            Self::Vertical(a, b) => used.of([a, b], [], |[a, b], []| [a.0 - b.0]),
+            Self::Distance(p, q, value) => used.of([p, q], [], |[p, q], []| [len(d(p, q)) - value]),
             Self::HorizontalDistance(p, q, value) => {
-                out.push(sys.point(q).0 - sys.point(p).0 - value);
+                used.of([p, q], [], |[p, q], []| [q.0 - p.0 - value])
             }
             Self::VerticalDistance(p, q, value) => {
-                out.push(sys.point(q).1 - sys.point(p).1 - value);
+                used.of([p, q], [], |[p, q], []| [q.1 - p.1 - value])
             }
             Self::PointAtRadius {
                 center,
                 point,
                 radius,
-            } => {
-                out.push(len(d(sys.point(center), sys.point(point))) - sys.scalar(radius));
-            }
-            Self::ScalarValue(s, value) => out.push(sys.scalar(s) - value),
-            Self::EqualScalar(r1, r2) => out.push(sys.scalar(r1) - sys.scalar(r2)),
-            Self::PointOnLine { point, a, b } => {
-                let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
+            } => used.of([center, point], [radius], |[center, point], [radius]| {
+                [len(d(center, point)) - radius]
+            }),
+            Self::ScalarValue(s, value) => used.of([], [s], |[], [s]| [s - value]),
+            Self::EqualScalar(r1, r2) => used.of([], [r1, r2], |[], [r1, r2]| [r1 - r2]),
+            Self::PointOnLine { point, a, b } => used.of([point, a, b], [], |[p, a, b], []| {
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, p)) / len(ab).max(1e-12));
-            }
+                [cross(ab, d(a, p)) / len(ab).max(1e-12)]
+            }),
             Self::PointLineDistance { point, a, b, value } => {
-                let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
-                let ab = d(a, b);
-                out.push(cross(ab, d(a, p)) / len(ab).max(1e-12) - value);
+                used.of([point, a, b], [], |[p, a, b], []| {
+                    let ab = d(a, b);
+                    [cross(ab, d(a, p)) / len(ab).max(1e-12) - value]
+                })
             }
-            Self::Parallel { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(cross(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
-            }
+            Self::Parallel { a, b } => used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                let (da, db) = (d(a0, a1), d(b0, b1));
+                [cross(da, db) / (len(da).max(1e-12) * len(db).max(1e-12))]
+            }),
             Self::Perpendicular { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(dot(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
+                used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                    let (da, db) = (d(a0, a1), d(b0, b1));
+                    [dot(da, db) / (len(da).max(1e-12) * len(db).max(1e-12))]
+                })
             }
             Self::Angle { a, b, radians } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(wrap(math::atan2(cross(da, db), dot(da, db)) - radians));
+                used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                    let (da, db) = (d(a0, a1), d(b0, b1));
+                    [wrap(math::atan2(cross(da, db), dot(da, db)) - radians)]
+                })
             }
             Self::EqualLength { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(len(da) - len(db));
+                used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                    [len(d(a0, a1)) - len(d(b0, b1))]
+                })
             }
             Self::TangentLineCircle {
                 a,
                 b,
                 center,
                 radius,
-            } => {
-                let (a, b, c) = (sys.point(a), sys.point(b), sys.point(center));
+            } => used.of([a, b, center], [radius], |[a, b, c], [radius]| {
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, c)).abs() / len(ab).max(1e-12) - sys.scalar(radius));
-            }
+                [cross(ab, d(a, c)).abs() / len(ab).max(1e-12) - radius]
+            }),
             Self::TangentCircles {
                 c1,
                 r1,
                 c2,
                 r2,
                 internal,
-            } => {
-                let dist = len(d(sys.point(c1), sys.point(c2)));
-                let (r1, r2) = (sys.scalar(r1), sys.scalar(r2));
+            } => used.of([c1, c2], [r1, r2], |[c1, c2], [r1, r2]| {
                 let target = if internal { (r1 - r2).abs() } else { r1 + r2 };
-                out.push(dist - target);
-            }
-            Self::Symmetric { p, q, a, b } => {
-                let (p, q, a, b) = (sys.point(p), sys.point(q), sys.point(a), sys.point(b));
+                [len(d(c1, c2)) - target]
+            }),
+            Self::Symmetric { p, q, a, b } => used.of([p, q, a, b], [], |[p, q, a, b], []| {
                 let ab = d(a, b);
                 let mid = (f64::midpoint(p.0, q.0), f64::midpoint(p.1, q.1));
                 let norm = len(ab).max(1e-12);
-                out.push(cross(ab, d(a, mid)) / norm);
-                out.push(dot(ab, d(q, p)) / norm);
-            }
-            Self::Midpoint { p, a, b } => {
-                let (p, a, b) = (sys.point(p), sys.point(a), sys.point(b));
-                out.push(p.0 - f64::midpoint(a.0, b.0));
-                out.push(p.1 - f64::midpoint(a.1, b.1));
-            }
-            Self::Drag { p, target, weight } => {
-                let p = sys.point(p);
-                out.push(weight * (p.0 - target.0));
-                out.push(weight * (p.1 - target.1));
-            }
+                [cross(ab, d(a, mid)) / norm, dot(ab, d(q, p)) / norm]
+            }),
+            Self::Midpoint { p, a, b } => used.of([p, a, b], [], |[p, a, b], []| {
+                [p.0 - f64::midpoint(a.0, b.0), p.1 - f64::midpoint(a.1, b.1)]
+            }),
+            Self::Drag { p, target, weight } => used.of([p], [], |[p], []| {
+                [weight * (p.0 - target.0), weight * (p.1 - target.1)]
+            }),
         }
     }
 }
