@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use js_sys::{Array, Uint8Array};
-use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
+use wasm_bindgen::prelude::{wasm_bindgen, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 use super::{half, levels, Awaited, File, Levels};
 use crate::viewport::appearance::refine;
-use crate::viewport::web_worker;
+use crate::viewport::web_worker::{self, Answering};
 
 thread_local! {
     static SCRIPT: Result<String, JsValue> = web_worker::script_url(include_str!("web.js"));
@@ -24,19 +24,11 @@ enum Reply {
     NotStarted,
 }
 
-/// A worker decoding one file, ended with this.
+/// A worker decoding one file, ended once it answered or with this.
 #[derive(Debug)]
 struct Worker {
-    handle: web_sys::Worker,
     reply: Rc<RefCell<Option<Reply>>>,
-    _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
-    _on_error: Closure<dyn FnMut(web_sys::Event)>,
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.handle.terminate();
-    }
+    _answering: Answering,
 }
 
 #[derive(Debug)]
@@ -49,7 +41,7 @@ pub(super) struct Job {
 
 impl Job {
     pub(super) fn start(file: File, max_size: u32, awaited: Arc<Awaited>) -> Self {
-        let worker = Worker::start(file.bytes(), max_size, &awaited)
+        let worker = Worker::start(file.bytes(), max_size, Arc::clone(&awaited))
             .inspect_err(|e| log::warn!("starting the worker of a reference image failed: {e:?}"))
             .ok();
         if worker.is_none() {
@@ -82,46 +74,30 @@ impl Job {
 }
 
 impl Worker {
-    fn start(file: &[u8], max_size: u32, awaited: &Arc<Awaited>) -> Result<Self, JsValue> {
-        let handle = web_worker::start(&SCRIPT.with(Clone::clone)?)?;
+    fn start(file: &[u8], max_size: u32, awaited: Arc<Awaited>) -> Result<Self, JsValue> {
         let reply = Rc::new(RefCell::new(None));
-        let land = |reply: &Rc<RefCell<Option<Reply>>>| {
-            let (reply, awaited) = (Rc::clone(reply), Arc::clone(awaited));
-            move |landed| {
-                *reply.borrow_mut() = Some(landed);
+        let landed = Rc::clone(&reply);
+        let file = Uint8Array::from(file);
+        let answering = Answering::ask(
+            &SCRIPT.with(Clone::clone)?,
+            &Array::of2(&file, &max_size.into()),
+            &Array::of1(&file.buffer()),
+            move |data| {
+                *landed.borrow_mut() = Some(data.map_or(Reply::NotStarted, |data| {
+                    Reply::Decoded(data.dyn_into().map_err(|failed: JsValue| {
+                        failed
+                            .as_string()
+                            .unwrap_or_else(|| "the worker's reply is damaged".into())
+                    }))
+                }));
                 awaited.end();
                 refine();
-            }
-        };
-        let landed = land(&reply);
-        let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
-            move |event: web_sys::MessageEvent| {
-                let data = event.data();
-                landed(match data.as_string() {
-                    Some(failed) => Reply::Decoded(Err(failed)),
-                    None => data
-                        .dyn_into()
-                        .map_or(Reply::NotStarted, |levels| Reply::Decoded(Ok(levels))),
-                });
             },
-        );
-        let landed = land(&reply);
-        let on_error =
-            Closure::<dyn FnMut(web_sys::Event)>::new(move |_| landed(Reply::NotStarted));
-        handle.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-        handle.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-        let worker = Self {
-            handle,
-            reply,
-            _on_message: on_message,
-            _on_error: on_error,
-        };
-        let file = Uint8Array::from(file);
-        worker.handle.post_message_with_transfer(
-            &Array::of3(&wasm_bindgen::module(), &file, &max_size.into()),
-            &Array::of1(&file.buffer()),
         )?;
-        Ok(worker)
+        Ok(Self {
+            reply,
+            _answering: answering,
+        })
     }
 }
 
