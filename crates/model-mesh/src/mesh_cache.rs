@@ -1,8 +1,10 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use modeling_module::persistent_data::BuiltModel;
+use uuid::Uuid;
 
-use crate::rich_mesh::{mesh_of, placed_mesh, RichMesh, SourceMesh};
+use crate::rich_mesh::{mesh_of, placed_mesh, RichMesh, Run, SourceMesh};
 
 /// How many meshes the cache keeps, the ones used last.
 const KEPT: usize = 8;
@@ -20,7 +22,15 @@ struct Kept {
 
 /// The meshes of the models the meshes made last place, each meshed once.
 #[derive(Debug, Default)]
-pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
+pub(crate) struct Sources(Vec<Source>);
+
+#[derive(Debug)]
+struct Source {
+    model: Arc<BuiltModel>,
+    mesh: Arc<SourceMesh>,
+    /// Per instance the run it added last with where it was placed, reused while it stays there.
+    runs: HashMap<Uuid, ([u64; 7], Run)>,
+}
 
 impl MeshCache {
     /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.
@@ -88,20 +98,41 @@ impl Sources {
     /// The mesh of `built`, which places others, made of their meshes moved into place.
     pub(crate) fn placed(&mut self, built: &BuiltModel) -> RichMesh {
         // A source only this holds can never be placed again.
-        self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
-        placed_mesh(built, |occurrence, into, first| {
-            self.source(&occurrence.source)
-                .place(occurrence, into, first);
-        })
+        self.0.retain(|source| Arc::strong_count(&source.model) > 1);
+        let mesh = placed_mesh(built, |occurrence, into, first| {
+            let start = into.next_run(first);
+            let Source { mesh, runs, .. } = self.source(&occurrence.source);
+            let bits = occurrence.placement_bits();
+            let (at, run) = runs
+                .entry(occurrence.id)
+                .or_insert_with(|| (bits, mesh.place(occurrence, start)));
+            if *at != bits || run.start != start {
+                (*at, *run) = (bits, mesh.place(occurrence, start));
+            }
+            into.add(run, Some(Arc::clone(mesh)));
+        });
+        let placed: HashSet<(Uuid, *const BuiltModel)> = built
+            .occurrences
+            .iter()
+            .map(|o| (o.id, Arc::as_ptr(&o.source)))
+            .collect();
+        for Source { model, runs, .. } in &mut self.0 {
+            runs.retain(|instance, _| placed.contains(&(*instance, Arc::as_ptr(model))));
+        }
+        mesh
     }
 
-    fn source(&mut self, model: &Arc<BuiltModel>) -> Arc<SourceMesh> {
-        if let Some((_, mesh)) = self.0.iter().find(|(m, _)| Arc::ptr_eq(m, model)) {
-            return Arc::clone(mesh);
-        }
-        let mesh = Arc::new(SourceMesh::of(model));
-        self.0.push((Arc::clone(model), Arc::clone(&mesh)));
-        mesh
+    fn source(&mut self, model: &Arc<BuiltModel>) -> &mut Source {
+        let known = self.0.iter().position(|s| Arc::ptr_eq(&s.model, model));
+        let index = known.unwrap_or_else(|| {
+            self.0.push(Source {
+                model: Arc::clone(model),
+                mesh: Arc::new(SourceMesh::of(model)),
+                runs: HashMap::new(),
+            });
+            self.0.len() - 1
+        });
+        &mut self.0[index]
     }
 }
 

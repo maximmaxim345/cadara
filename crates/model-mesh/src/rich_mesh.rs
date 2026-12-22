@@ -39,9 +39,9 @@ pub struct RichMesh {
     pub normals: Vec<glam::Vec3>,
     /// The body of each vertex of `mesh`, whose cap a cut hatches apart from other bodies.
     pub bodies: Vec<u32>,
-    /// Triangle index spans per face.
-    pub faces: Vec<PickableFace>,
-    pub edges: Vec<PickableEdge>,
+    /// Triangle index spans per face, shared with later meshes while the model they are of stays.
+    pub faces: Vec<Arc<PickableFace>>,
+    pub edges: Vec<Arc<PickableEdge>>,
     /// Polylines of edges without a semantic name, drawn but never pickable.
     pub unnamed_edges: Vec<Vec<glam::Vec3>>,
     /// Subshapes that had no semantic name and are therefore not pickable.
@@ -355,8 +355,8 @@ impl Derive for RichMesh {
             meshes.extend([&preview.added.mesh, &preview.removed.mesh]);
         }
         let sent = Sent {
-            faces: self.faces.clone(),
-            edges: self.edges.clone(),
+            faces: self.faces.iter().map(|f| (**f).clone()).collect(),
+            edges: self.edges.iter().map(|e| (**e).clone()).collect(),
             unnamed_edges: self.unnamed_edges.clone(),
             unnamed: self.unnamed,
             errors: self.errors.clone(),
@@ -435,8 +435,8 @@ impl RichMesh {
             mesh,
             bodies: bytemuck::pod_collect_to_vec(bodies),
             normals: bytemuck::pod_collect_to_vec(normals),
-            faces: sent.faces,
-            edges: sent.edges,
+            faces: sent.faces.into_iter().map(Arc::new).collect(),
+            edges: sent.edges.into_iter().map(Arc::new).collect(),
             unnamed_edges: sent.unnamed_edges,
             unnamed: sent.unnamed,
             errors: sent.errors,
@@ -730,7 +730,7 @@ impl SourceMesh {
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
-    fn alone(self, built: &BuiltModel) -> RichMesh {
+    fn alone(&self, built: &BuiltModel) -> RichMesh {
         let id = uuid::Uuid::new_v4();
         let mut mesh = RichMesh {
             mesh: MeshData {
@@ -758,41 +758,28 @@ impl SourceMesh {
             }),
             pieces: Vec::new(),
         };
-        self.add(&mut mesh, None, 0, key(&id), None);
-        mesh.normals = self.normals;
+        mesh.add(&self.run(None, mesh.next_run(0), key(&id)), None);
         mesh
     }
 
-    /// Adds this mesh where `occurrence` places it to `into`, its names those of the instance, its body ids from `first`.
-    pub fn place(self: &Arc<Self>, occurrence: &Occurrence, into: &mut RichMesh, first: u32) {
+    /// The run of a mesh this makes where `occurrence` places it, its names those of the instance.
+    pub(crate) fn place(&self, occurrence: &Occurrence, start: RunStart) -> Run {
         let mut hasher = std::hash::DefaultHasher::new();
-        (self.id, occurrence.id, first).hash(&mut hasher);
-        for value in occurrence
-            .placement
-            .translation
-            .vector
-            .iter()
-            .chain(occurrence.placement.rotation.coords.iter())
-        {
-            value.to_bits().hash(&mut hasher);
-        }
-        self.add(
-            into,
+        (
+            self.id,
+            occurrence.id,
+            start.body,
+            occurrence.placement_bits(),
+        )
+            .hash(&mut hasher);
+        self.run(
             Some((occurrence.id, &occurrence.placement)),
-            first,
+            start,
             hasher.finish(),
-            Some(Arc::clone(self)),
-        );
+        )
     }
 
-    fn add(
-        &self,
-        into: &mut RichMesh,
-        at: Option<(uuid::Uuid, &Isometry3<f64>)>,
-        first: u32,
-        key: u64,
-        mesh: Option<Arc<Self>>,
-    ) {
+    fn run(&self, at: Option<(uuid::Uuid, &Isometry3<f64>)>, start: RunStart, key: u64) -> Run {
         let moved = |p: &Exact| match at {
             Some((_, placement)) => point(
                 &placement
@@ -813,63 +800,127 @@ impl SourceMesh {
         };
         let fingerprint = |f: Fingerprint| at.map_or(f, |(_, placement)| f.transformed(placement));
         let snaps = |anchor: Option<Anchor>| anchor.map_or_else(Vec::new, |a| a.snaps(&moved));
-        let (vertices, indices) = (into.mesh.vertices.len(), into.mesh.indices.len());
-        let (edges, unnamed_edges) = (into.edges.len(), into.unnamed_edges.len());
-        let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");
-        into.mesh.vertices.extend(self.nodes.iter().map(moved));
-        if let Some((_, placement)) = at {
-            let rotation = glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
-            into.normals
-                .extend(self.normals.iter().map(|&n| rotation * n));
-        }
-        into.bodies
-            .extend(self.bodies.iter().map(|&body| match body {
-                LOOSE_FACE => LOOSE_FACE,
-                body => first + body,
-            }));
-        into.mesh
-            .indices
-            .extend(self.indices.iter().map(|i| offset + i));
-        into.faces
-            .extend(self.faces.iter().map(|(face, anchor)| PickableFace {
-                name: name(&face.name),
-                fingerprint: fingerprint(face.fingerprint),
-                adjacency: face.adjacency.iter().map(name).collect(),
-                planar: face.planar,
-                axial: face.axial,
-                cylinder: face.cylinder,
-                snap: snaps(*anchor).into_iter().next(),
-                edges: face.edges.iter().map(name).collect(),
-                start: indices + face.start,
-                count: face.count,
-            }));
-        into.edges.extend(
-            self.edges
-                .iter()
-                .map(|(edge, polyline, anchor)| PickableEdge {
-                    name: name(&edge.name),
-                    fingerprint: fingerprint(edge.fingerprint),
-                    adjacency: edge.adjacency.iter().map(name).collect(),
-                    polyline: polyline.iter().map(moved).collect(),
-                    snaps: snaps(*anchor),
-                    axial: edge.axial,
-                    smooth: edge.smooth,
-                }),
-        );
-        into.unnamed_edges.extend(
-            self.unnamed_edges
-                .iter()
-                .map(|polyline| polyline.iter().map(moved).collect()),
-        );
-        into.unnamed += self.unnamed;
-        into.pieces.push(MeshPiece {
+        let offset = u32::try_from(start.vertex).expect("a mesh holds fewer than 2^32 vertices");
+        let normals = match at {
+            Some((_, placement)) => {
+                let rotation =
+                    glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
+                self.normals.iter().map(|&n| rotation * n).collect()
+            }
+            None => self.normals.clone(),
+        };
+        Run {
+            start,
             key,
             source: self.id,
-            mesh,
-            vertices: vertices..into.mesh.vertices.len(),
-            indices: indices..into.mesh.indices.len(),
-            edges: edges..into.edges.len(),
-            unnamed_edges: unnamed_edges..into.unnamed_edges.len(),
+            vertices: self.nodes.iter().map(moved).collect(),
+            normals,
+            bodies: self
+                .bodies
+                .iter()
+                .map(|&body| match body {
+                    LOOSE_FACE => LOOSE_FACE,
+                    body => start.body + body,
+                })
+                .collect(),
+            indices: self.indices.iter().map(|i| offset + i).collect(),
+            faces: self
+                .faces
+                .iter()
+                .map(|(face, anchor)| {
+                    Arc::new(PickableFace {
+                        name: name(&face.name),
+                        fingerprint: fingerprint(face.fingerprint),
+                        adjacency: face.adjacency.iter().map(name).collect(),
+                        planar: face.planar,
+                        axial: face.axial,
+                        cylinder: face.cylinder,
+                        snap: snaps(*anchor).into_iter().next(),
+                        edges: face.edges.iter().map(name).collect(),
+                        start: start.index + face.start,
+                        count: face.count,
+                    })
+                })
+                .collect(),
+            edges: self
+                .edges
+                .iter()
+                .map(|(edge, polyline, anchor)| {
+                    Arc::new(PickableEdge {
+                        name: name(&edge.name),
+                        fingerprint: fingerprint(edge.fingerprint),
+                        adjacency: edge.adjacency.iter().map(name).collect(),
+                        polyline: polyline.iter().map(moved).collect(),
+                        snaps: snaps(*anchor),
+                        axial: edge.axial,
+                        smooth: edge.smooth,
+                    })
+                })
+                .collect(),
+            unnamed_edges: self
+                .unnamed_edges
+                .iter()
+                .map(|polyline| polyline.iter().map(moved).collect())
+                .collect(),
+            unnamed: self.unnamed,
+        }
+    }
+}
+
+/// Where the run of a placed model starts in the mesh holding it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunStart {
+    vertex: usize,
+    index: usize,
+    /// The id of its first body.
+    body: u32,
+}
+
+/// What one model adds to a mesh where it is placed, for a mesh that holds it from `start` on.
+#[derive(Debug)]
+pub struct Run {
+    pub(crate) start: RunStart,
+    key: u64,
+    source: uuid::Uuid,
+    vertices: Vec<glam::Vec3>,
+    normals: Vec<glam::Vec3>,
+    bodies: Vec<u32>,
+    indices: Vec<u32>,
+    faces: Vec<Arc<PickableFace>>,
+    edges: Vec<Arc<PickableEdge>>,
+    unnamed_edges: Vec<Vec<glam::Vec3>>,
+    unnamed: usize,
+}
+
+impl RichMesh {
+    /// Where a run added next starts, its first body being `body`.
+    pub(crate) const fn next_run(&self, body: u32) -> RunStart {
+        RunStart {
+            vertex: self.mesh.vertices.len(),
+            index: self.mesh.indices.len(),
+            body,
+        }
+    }
+
+    /// Adds `run`, made for where this mesh ends, of the source mesh `of` where it is at hand.
+    pub(crate) fn add(&mut self, run: &Run, of: Option<Arc<SourceMesh>>) {
+        let (edges, unnamed_edges) = (self.edges.len(), self.unnamed_edges.len());
+        self.mesh.vertices.extend_from_slice(&run.vertices);
+        self.normals.extend_from_slice(&run.normals);
+        self.bodies.extend_from_slice(&run.bodies);
+        self.mesh.indices.extend_from_slice(&run.indices);
+        self.faces.extend_from_slice(&run.faces);
+        self.edges.extend_from_slice(&run.edges);
+        self.unnamed_edges.extend_from_slice(&run.unnamed_edges);
+        self.unnamed += run.unnamed;
+        self.pieces.push(MeshPiece {
+            key: run.key,
+            source: run.source,
+            mesh: of,
+            vertices: run.start.vertex..self.mesh.vertices.len(),
+            indices: run.start.index..self.mesh.indices.len(),
+            edges: edges..self.edges.len(),
+            unnamed_edges: unnamed_edges..self.unnamed_edges.len(),
         });
     }
 }

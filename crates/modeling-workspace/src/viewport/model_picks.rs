@@ -517,7 +517,10 @@ fn edge_face<'m>(
     under: Option<&super::picking::PickHit>,
     view: glam::Vec3,
 ) -> Option<&'m PickableFace> {
-    let adjacent = || mesh.faces.iter().filter(|f| f.edges.contains(&edge.name));
+    let adjacent = || {
+        (mesh.faces.iter().map(AsRef::as_ref))
+            .filter(|f: &&PickableFace| f.edges.contains(&edge.name))
+    };
     if let Some(face) = adjacent()
         .find(|f| under.is_some_and(|u| u.name == f.name && u.fingerprint == f.fingerprint))
     {
@@ -720,6 +723,7 @@ pub(super) fn face_edges(mesh: &RichMesh, hit: &PickHit) -> Option<Vec<SelectedP
     let around: Vec<&PickableEdge> = mesh
         .edges
         .iter()
+        .map(AsRef::as_ref)
         .filter(|e| face.edges.contains(&e.name))
         .collect();
     let sharp = around.iter().any(|e| !e.smooth);

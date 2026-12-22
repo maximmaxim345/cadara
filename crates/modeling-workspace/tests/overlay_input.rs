@@ -107,8 +107,9 @@ fn top_face(mesh: &RichMesh) -> &PickableFace {
 fn top_edge(mesh: &RichMesh) -> (usize, &PickableEdge) {
     mesh.edges
         .iter()
+        .map(AsRef::as_ref)
         .enumerate()
-        .find(|(_, edge)| edge.polyline.iter().all(|&p| on_top(p)))
+        .find(|(_, edge): &(usize, &PickableEdge)| edge.polyline.iter().all(|&p| on_top(p)))
         .expect("the plate has edges around its top")
 }
 
@@ -199,7 +200,7 @@ fn the_highlighted_step_tints_the_faces_it_made_except_selected_ones() {
     let highlights = Highlights::of(&content(&mesh, state.clone()));
     let others: Vec<_> = (mesh.faces.iter())
         .filter(|f| f.name != face.name)
-        .map(span)
+        .map(|face| span(face))
         .collect();
     assert!(!others.is_empty());
     assert_eq!(highlights.hovered_faces, others);
@@ -289,7 +290,7 @@ fn halved_plate() -> BuiltModel {
 fn body_spans(mesh: &RichMesh, body: u32) -> Vec<std::ops::Range<u32>> {
     (mesh.faces.iter())
         .filter(|f| mesh.bodies[mesh.mesh.indices[f.start] as usize] == body)
-        .map(span)
+        .map(|face| span(face))
         .collect()
 }
 
@@ -298,7 +299,7 @@ fn a_selected_part_tints_its_faces_selected_and_a_hovered_one_hovered() {
     let mesh = common::drawn(plate());
     let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
     let body = model.shape_bodies()[0].id.clone();
-    let all: Vec<_> = mesh.faces.iter().map(span).collect();
+    let all: Vec<_> = mesh.faces.iter().map(|face| span(face)).collect();
     let mut state = ModelingViewportState::default();
     state.inbox.selected_body = Some(body.clone());
     let highlights = Highlights::of(&content(&mesh, state.clone()));
@@ -326,7 +327,7 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
     // faces of two bodies that only their fingerprints tell apart.
     let name = mesh.faces[0].name.clone();
     for face in &mut mesh.faces {
-        face.name.clone_from(&name);
+        Arc::make_mut(face).name.clone_from(&name);
     }
     let mesh = Arc::new(mesh);
     for (index, body) in bodies.iter().enumerate() {

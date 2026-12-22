@@ -164,33 +164,51 @@ const HIDDEN: u128 = 4;
 /// Two plates, one placing only the plate's body and turned about every axis, a post and a
 /// fourth plate, `moved` shifting the post and the instance `hidden` hidden.
 fn assembly(sources: &Table, moved: f64, hidden: u128) -> Arc<BuiltModel> {
-    let mut assembly = Assembly::default();
     let [plate, post] = [sources.0[0].0, sources.0[1].0];
     let body = InstanceTarget::Body(sources.0[0].1.bodies[0].id.clone());
-    for (id, source, translation, rotation_deg) in [
+    let instances = [
         (1, plate, [0.0, 0.0, 0.0], [0.0; 3]),
         (2, plate, [20.0, 5.0, -3.0], [30.0, 10.0, 45.0]),
         (3, post, [-10.0 + moved, 0.0, 0.0], [0.0, 90.0, 0.0]),
         (HIDDEN, plate, [40.0, 0.0, 0.0], [0.0; 3]),
-    ] {
-        assembly.apply(AssemblyTransaction::AddInstance(Instance {
-            id: Uuid::from_u128(id),
-            source,
-            target: if id == 2 {
-                body.clone()
-            } else {
-                InstanceTarget::Whole
-            },
-            name: String::new(),
-            number: 1,
-            placement: Placement {
-                translation,
-                rotation_deg,
-            },
-            grounded: id == 1,
-            expressions: Default::default(),
-            overrides: Default::default(),
-        }));
+    ];
+    let instances = instances.map(|(id, source, translation, rotation_deg)| Instance {
+        target: if id == 2 {
+            body.clone()
+        } else {
+            InstanceTarget::Whole
+        },
+        ..instance(id, source, translation, rotation_deg)
+    });
+    placing(instances, sources, hidden)
+}
+
+/// The whole of `source` placed as instance `id`, the first one grounded.
+fn instance(id: u128, source: DataId, translation: [f64; 3], rotation_deg: [f64; 3]) -> Instance {
+    Instance {
+        id: Uuid::from_u128(id),
+        source,
+        target: InstanceTarget::Whole,
+        name: String::new(),
+        number: 1,
+        placement: Placement {
+            translation,
+            rotation_deg,
+        },
+        grounded: id == 1,
+        expressions: Default::default(),
+        overrides: Default::default(),
+    }
+}
+
+fn placing<const N: usize>(
+    instances: [Instance; N],
+    sources: &Table,
+    hidden: u128,
+) -> Arc<BuiltModel> {
+    let mut assembly = Assembly::default();
+    for instance in instances {
+        assembly.apply(AssemblyTransaction::AddInstance(instance));
     }
     let session = AssemblySession {
         hidden: BTreeSet::from([Uuid::from_u128(hidden)]),
@@ -312,6 +330,92 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     assert_eq!(before[..2], after[..2]);
     assert_ne!(before[2], after[2]);
     assert!(before.iter().zip(&edited).take(2).all(|(b, e)| b != e));
+}
+
+#[test]
+fn a_mesh_made_of_kept_runs_equals_one_made_anew() {
+    let sources = sources();
+    let edited = Table(vec![(sources.0[0].0, plate(3.0)), sources.0[1].clone()]);
+    let cache = MeshCache::default();
+    for (table, moved, hidden) in [
+        (&sources, 0.0, HIDDEN),
+        (&sources, 3.0, HIDDEN),
+        (&sources, 3.0, 1),
+        (&sources, 3.0, HIDDEN),
+        (&edited, 3.0, HIDDEN),
+        (&sources, 0.0, HIDDEN),
+    ] {
+        let built = assembly(table, moved, hidden);
+        let kept = cache.mesh(&SharedModel(Arc::clone(&built), true));
+        let new = rich_mesh(&built);
+
+        assert_eq!(kept.mesh.vertices, new.mesh.vertices);
+        assert_eq!(kept.mesh.indices, new.mesh.indices);
+        assert_eq!(kept.normals, new.normals);
+        assert_eq!(kept.bodies, new.bodies);
+        assert_eq!(kept.faces, new.faces);
+        assert_eq!(kept.edges, new.edges);
+        assert_eq!(kept.unnamed_edges, new.unnamed_edges);
+        let runs = |mesh: &RichMesh| {
+            (mesh.pieces.iter())
+                .map(|p| (p.vertices.clone(), p.indices.clone(), p.edges.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(runs(&kept), runs(&new));
+    }
+}
+
+#[test]
+fn only_a_moved_or_turned_instance_is_meshed_again() {
+    let sources = sources();
+    let [plate, post] = [sources.0[0].0, sources.0[1].0];
+    let cache = MeshCache::default();
+    let at = |translation, rotation_deg| {
+        let instances = [
+            instance(1, plate, [0.0; 3], [0.0; 3]),
+            instance(2, post, translation, rotation_deg),
+        ];
+        let built = placing(instances, &sources, HIDDEN);
+        let kept = cache.mesh(&SharedModel(Arc::clone(&built), true));
+        assert_eq!(kept.mesh.vertices, rich_mesh(&built).mesh.vertices);
+        // The model stays alive as one on screen does, so its sources keep their meshes.
+        (built, kept)
+    };
+
+    let frames = [
+        at([20.0, 0.0, 0.0], [0.0; 3]),
+        at([23.0, 0.0, 0.0], [0.0; 3]),
+        at([23.0, 0.0, 0.0], [0.0, 90.0, 0.0]),
+    ];
+    for ((_, before), (_, after)) in frames.iter().zip(&frames[1..]) {
+        for (b, a) in before.faces.iter().zip(after.faces.iter()) {
+            assert_eq!(Arc::ptr_eq(b, a), b.name.step == Uuid::from_u128(1));
+        }
+        for (b, a) in before.edges.iter().zip(after.edges.iter()) {
+            assert_eq!(Arc::ptr_eq(b, a), b.name.step == Uuid::from_u128(1));
+        }
+    }
+}
+
+#[test]
+fn an_instance_that_stays_follows_the_bodies_before_it() {
+    let sources = sources();
+    let [plate, post] = [sources.0[0].0, sources.0[1].0];
+    let blocks = Table(vec![
+        (plate, Arc::new(two_blocks().build())),
+        sources.0[1].clone(),
+    ]);
+    let cache = MeshCache::default();
+    let bodies = |table: &Table| {
+        let instances = [
+            instance(1, plate, [0.0; 3], [0.0; 3]),
+            instance(2, post, [20.0, 0.0, 0.0], [0.0; 3]),
+        ];
+        piece_bodies(&cache.mesh(&SharedModel(placing(instances, table, 1), true)))
+    };
+
+    assert_eq!(bodies(&sources), [BTreeSet::from([1])]);
+    assert_eq!(bodies(&blocks), [BTreeSet::from([2])]);
 }
 
 /// `built` meshed in a worker and read back on the page.
