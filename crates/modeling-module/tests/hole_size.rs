@@ -372,3 +372,64 @@ fn a_custom_hole_is_saved_as_before_sizes() {
     let saved = serde_json::to_value(Hole::default()).unwrap();
     assert!(saved.get("size").is_none(), "{saved}");
 }
+
+#[test]
+fn threading_a_hole_drills_the_tap_drill_of_its_screw() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::Normal);
+    hole.set_threaded(true);
+    assert_eq!(hole.diameter(), 4.2);
+    assert_eq!(hole.size, Some(HoleSize::metric("M5", HoleFit::TapDrill)));
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M5 x 0.8".into()));
+}
+
+#[test]
+fn a_hole_without_a_size_gets_no_thread() {
+    let mut hole = Hole::default();
+    hole.set_threaded(true);
+    assert_eq!(hole, Hole::default());
+}
+
+#[test]
+fn another_size_brings_its_own_thread() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    let hole = sized(&hole, "M6", HoleFit::TapDrill);
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M6 x 1".into()));
+}
+
+#[test]
+fn a_clearance_fit_takes_the_thread_away() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    assert_eq!(sized(&hole, "M5", HoleFit::Close).thread, None);
+}
+
+#[test]
+fn a_typed_diameter_keeps_the_thread() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    hole.set_threaded(true);
+    hole.set_diameter(4.4);
+    assert_eq!(hole.size, None);
+    assert_eq!(hole.thread.map(|t| t.to_string()), Some("M5 x 0.8".into()));
+}
+
+#[test]
+fn taking_the_thread_away_keeps_the_numbers() {
+    let mut hole = sized(&Hole::default(), "M5", HoleFit::TapDrill);
+    let plain = hole.clone();
+    hole.set_threaded(true);
+    hole.set_threaded(false);
+    assert_eq!(hole, plain);
+}
+
+#[test]
+fn every_thread_leaves_its_tap_drill_about_a_pitch_smaller_than_the_screw() {
+    for row in ISO_METRIC {
+        let thread = row.thread();
+        let screw: f64 = row.designation[1..].parse().expect("M and a diameter");
+        assert_eq!(thread.diameter, screw);
+        let core = thread.diameter - thread.pitch;
+        let drill = row.diameter(HoleFit::TapDrill);
+        assert!((core - drill).abs() <= 0.05 + 1e-9, "{row:?}");
+    }
+}

@@ -2,7 +2,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::body::PartId;
-use crate::built_model::{BuiltModel, ToolPreview};
+use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
@@ -243,7 +243,22 @@ impl PersistentData {
         if let Some(cache) = cache {
             cache.keep(&state, links);
         }
-        state.into_built(hidden)
+        let mut built = state.into_built(hidden);
+        built.threads = plan
+            .steps
+            .iter()
+            .zip(&resolved)
+            .filter(|((_, role), _)| *role == Role::Apply)
+            .filter_map(|((step, _), resolved)| Some((step.id, wall_thread(&resolved.0)?)))
+            .collect();
+        if let Some(preview) = &mut built.preview {
+            preview.thread = built
+                .threads
+                .iter()
+                .find(|(step, _)| Some(*step) == plan.preview)
+                .map(|(_, thread)| *thread);
+        }
+        built
     }
 
     /// Replays the steps before the open draft, leaving the hidden parts out
@@ -284,6 +299,19 @@ impl PersistentData {
     pub fn shape(&self) -> Shape {
         self.build().shape
     }
+}
+
+/// The thread on the walls of the hole `step` drills.
+fn wall_thread(step: &Step) -> Option<WallThread> {
+    let ModelingOperation::Hole(hole) = &step.operation else {
+        return None;
+    };
+    let thread = hole.thread.as_ref()?;
+    Some(WallThread {
+        bore: hole.diameter(),
+        diameter: thread.diameter,
+        pitch: thread.pitch,
+    })
 }
 
 /// How the walk takes a planned step.
@@ -521,6 +549,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
+            threads: Vec::new(),
             bodies,
             unpreviewed_bodies,
             origins,

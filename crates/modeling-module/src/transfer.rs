@@ -6,7 +6,7 @@
 //! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview, WallThread};
 use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
@@ -88,6 +88,7 @@ impl Writer {
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
             images: model.images.clone(),
+            threads: model.threads.clone(),
             bodies: self.bodies(&model.bodies),
             unpreviewed_bodies: model
                 .unpreviewed_bodies
@@ -99,6 +100,7 @@ impl Writer {
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
+                thread: preview.thread,
             }),
         };
         self.models.push(written);
@@ -275,6 +277,7 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                thread: preview.thread,
             }),
             None => None,
         };
@@ -289,6 +292,7 @@ impl Reader {
             sketches: model.sketches,
             datum_frames: model.datum_frames,
             images: model.images,
+            threads: model.threads,
             bodies,
             unpreviewed_bodies,
             origins: model.origins,
@@ -319,6 +323,7 @@ struct Model {
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     images: Vec<(Uuid, PlacedImage)>,
+    threads: Vec<(Uuid, WallThread)>,
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
@@ -349,6 +354,7 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    thread: Option<WallThread>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.

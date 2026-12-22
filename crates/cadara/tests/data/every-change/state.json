@@ -944,6 +944,12 @@
                       "designation": "7d83728d33f447b77d23d7c2eb5ca99f321ced5024ec0a2c7f89433188846d64",
                       "fit": "Normal",
                       "standard": "IsoMetric"
+                    },
+                    "thread": {
+                      "designation": "M5",
+                      "diameter": 5.0,
+                      "pitch": 0.8,
+                      "standard": "IsoMetric"
                     }
                   }
                 },
