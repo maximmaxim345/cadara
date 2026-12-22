@@ -2,8 +2,9 @@
 
 Scope: assembly content inside a unified document (see projects.md): inserting
 parts or documents from the same project, placing and moving them with a
-manipulator, joints on geometry, grounding, how all of it shows in the Design
-timeline and Parts panel, and the first-time experience.
+manipulator, joints on geometry, grounding, patterns of placed parts (section
+12), how all of it shows in the Design timeline and Parts panel, and the
+first-time experience.
 
 Builds on: drafts (every insert and joint is a draft with Cancel/Accept, one
 undo entry), the timeline rail and rows (design-panel.md), selection fields and
@@ -770,6 +771,100 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
+## 12. Patterns of placed parts
+
+A pattern copies placed parts in a line or around an axis: one leg becomes
+six, one bracket a row of brackets.
+
+- `Pattern` in the Assemble group, among the tiles of a selected part or
+  selected parts and in the command search opens it, greyed until a part is
+  placed. A second one on a part that a pattern copies already opens that
+  pattern from its tile (`Edit pattern`), the toolbar always starts a new
+  one.
+- A pattern is an entry of its own (`InstancePattern`), not a set of
+  inserted parts. The copies are computed at every build from where the
+  copied parts lie then, after the joints, so turning the joint of the
+  first leg turns all six, and nothing about a copy is saved but whether
+  it is hidden. Its id is saved there, and in an Assembly placing this one
+  by every joint, pattern axis and section on the copy.
+- A pattern copies instances, sub-assemblies with all they place, and
+  patterns that come before it in the list, which gives a grid. It copies
+  parts, not the joints between them.
+- Copies add nothing to the joints. They hold still like grounded parts:
+  a drag, `Move`, `Ground` and a joint don't take a copy, and the tip of
+  its greyed `Move` and a notice for `M` or `G` say "Placed by Pattern 1".
+  A part dragged by a joint takes its copies along.
+
+The dialog:
+
+```
+┌ Pattern 1 ─────────────────────────┐
+│ Type    [ Linear | Circular ]      │
+│ Parts   [ Leg                    x]│
+│ Axis    [ Table top, edge        x]│
+│ Origin axis  [ X ][ Y ][ Z ] [Flip]│
+│ Count   [ 6            ]           │
+│ Angle   [ 360 deg      ]           │
+│              [ Cancel ] [ Accept ] │
+└────────────────────────────────────┘
+```
+
+- `Parts` takes whole parts from the view, a box or their rows, a second
+  click taking a part out again. A click on a copy of another pattern
+  takes that whole pattern, and refuses one that comes after this one. The
+  copies of the open pattern can't be picked. It opens with the selected
+  parts and then picks its direction, or picks parts when none was
+  selected.
+- `Direction` or `Axis` takes a straight or round edge or a flat or round
+  face of a placed part, or an origin axis, by click or by `X`, `Y`, `Z`
+  under it. A pick ends picking. The axis follows the part it lies on,
+  which may be a copied one, as a row along the bracket's own edge.
+  Copies can't hold the axis, so a pick on one says so in a notice. The
+  axis shows in the view as in a Part's Pattern (`picking.md`, Axis fields).
+- `Count` includes the copied part, 2 to 500. A pattern makes at most 500
+  copies, those of a pattern it copies counted too.
+- `Spacing` goes from one place to the next. In a new pattern it follows
+  the parts and the direction, one and a half times their size along it in
+  whole millimeters, until a value is typed. A typed one stays through
+  Undo after Cancel and comes back with `Linear` after a look at
+  `Circular`.
+- Another `Type` keeps a changed count and a picked axis, and starts with
+  its own `Spacing` or `Angle`. In a pattern opened again an expression
+  typed there before is gone then, also when the type is switched back.
+- `Angle` is the whole sweep, 360° at first. A full turn spreads the places
+  evenly, less puts the last one on its end.
+- `Count`, `Spacing` and `Angle` take expressions over the Assembly's
+  parameters (`assembly-parameters.md`).
+- On a phone the sheet ends at `Count`, the rest is behind `All inputs`.
+- Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
+  Insert and Joint. One pattern is one undo step.
+
+In the Parts panel a pattern has a row below the first part it copies,
+"Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows
+of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
+
+- A click on the pattern's row selects its copies, a click on a copy's row
+  or on a copy in the view that copy. Double-click on the pattern opens the
+  dialog, on a copy the document of its part.
+- The eye of the pattern hides or shows all copies, the one of a copy that
+  copy alone. Hidden copies are kept per user like hidden parts, and stay
+  hidden when the count changes and in a reopened tab.
+- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies` and
+  `Delete`, the menu of a copy's row `Hide`, `Edit pattern` and `Open`.
+- Deleting the last part a pattern copies deletes the pattern, after a
+  question naming it with its number of copies. One Undo brings both back.
+  Deleting one of several copied parts keeps the pattern with the rest.
+- A pattern whose axis is gone places no copies. Its row carries the red
+  mark, and the row's tip and the dialog say why. Nothing else in the
+  Assembly changes.
+- An axis found again by its position or its neighbors, as after the hole it
+  is on was made again a little aside, may be the wrong one. The row and
+  the dialog then warn like a joint: "Axis was found by its position, check
+  it." or "Direction was found ...", in the dialog with `Pick again`.
+
+Copies count as parts in Interference, Measure, Section, the thumbnail and
+exports (`export.md`), and in an Assembly placed in another one.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
@@ -808,8 +903,10 @@ faces, Cylindrical, Planar and Ball joints, joint limits, local axes for the man
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
 sets, exploded views, bill of materials.
 
+Built since: patterns of placed parts (section 12).
+
 Out of scope: inserting from other projects (Notes.md: assemblies only work
-inside one project), flexible sub-assemblies, patterns of inserts.
+inside one project), flexible sub-assemblies.
 
 ## Acceptance criteria
 
