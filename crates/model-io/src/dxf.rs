@@ -2,6 +2,9 @@
 //!
 //! They are written as version R2000, the oldest whose header says the unit of the drawing.
 
+pub mod read;
+pub mod sketched;
+
 use crate::path2::{bounds, Curve2, Path2};
 use std::fmt::Write;
 

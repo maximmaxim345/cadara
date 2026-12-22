@@ -225,32 +225,35 @@ impl Path2 {
 /// The least and the greatest corner of a box around `paths`, `None` without any.
 #[must_use]
 pub fn bounds<'a>(paths: impl IntoIterator<Item = &'a Path2>) -> Option<[[f64; 2]; 2]> {
-    let points = paths
-        .into_iter()
-        .flat_map(|path| &path.curves)
-        .flat_map(|curve| {
-            let mut points = match curve {
-                Curve2::Polyline(points) => points.clone(),
-                _ => vec![curve.start(), curve.end()],
-            };
-            if let Curve2::Arc {
-                center,
-                radius,
-                start,
-                sweep,
-            } = curve
-            {
-                let from = start.min(start + sweep);
-                points.extend(
-                    [0.0, 0.5, 1.0, 1.5]
-                        .map(|turn| turn * PI)
-                        .into_iter()
-                        .filter(|angle| (angle - from).rem_euclid(TAU) <= sweep.abs())
-                        .map(|angle| on_circle(*center, *radius, angle)),
-                );
-            }
-            points
-        });
+    curve_bounds(paths.into_iter().flat_map(|path| &path.curves))
+}
+
+/// The least and the greatest corner of a box around `curves`, `None` without any.
+#[must_use]
+pub fn curve_bounds<'a>(curves: impl IntoIterator<Item = &'a Curve2>) -> Option<[[f64; 2]; 2]> {
+    let points = curves.into_iter().flat_map(|curve| {
+        let mut points = match curve {
+            Curve2::Polyline(points) => points.clone(),
+            _ => vec![curve.start(), curve.end()],
+        };
+        if let Curve2::Arc {
+            center,
+            radius,
+            start,
+            sweep,
+        } = curve
+        {
+            let from = start.min(start + sweep);
+            points.extend(
+                [0.0, 0.5, 1.0, 1.5]
+                    .map(|turn| turn * PI)
+                    .into_iter()
+                    .filter(|angle| (angle - from).rem_euclid(TAU) <= sweep.abs())
+                    .map(|angle| on_circle(*center, *radius, angle)),
+            );
+        }
+        points
+    });
     box_of(points)
 }
 
