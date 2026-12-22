@@ -166,3 +166,38 @@ fn every_join_tells_of_itself_also_after_the_notice_of_an_earlier_one_was_closed
         "the later join tells of itself too"
     );
 }
+
+#[test]
+fn a_tab_closed_since_another_window_deleted_its_document_says_which_one() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    rename_document(&mut first, "Bracket");
+    first.msg("tab:0");
+    first.msg("newdoc");
+    rename_document(&mut first, "Plate");
+    first.msg("save");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    let bracket = second.tab_data();
+    second.msg("tab:0");
+    second.msg("opendoc:1");
+
+    first.msg("tab:0");
+    first.msg("deldoc:0");
+    first.msg("confirmdel");
+    first.msg("save");
+    rename_document(&mut second, "Plate_2");
+    second.msg("save");
+
+    second.msg("tab:1");
+    assert_ne!(second.tab_data(), bracket, "the tab closed");
+    assert_eq!(
+        second.file_banner(),
+        Some("Bracket was deleted in another window.")
+    );
+}

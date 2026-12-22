@@ -283,6 +283,12 @@ impl App {
     /// beside it as a copy.
     fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
         let reg = self.reg.clone();
+        let shown: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.path == path)
+            .map(|tab| (tab.home().1, self.tab_name(tab)))
+            .collect();
         let Some((project, view, autosave)) = self.open_project_mut(path) else {
             return;
         };
@@ -317,11 +323,24 @@ impl App {
         }
         self.close_vanished_tabs();
         self.rescan();
-        self.report_error_on(
+        let mut closed: Vec<String> = shown
+            .into_iter()
+            .filter(|(data, _)| {
+                let stays = |tab: &crate::tabs::Tab| tab.path == path && tab.home().1 == *data;
+                !self.tabs.iter().any(stays)
+            })
+            .map(|(_, name)| name)
+            .collect();
+        closed.dedup();
+        let were = if closed.len() == 1 { "was" } else { "were" };
+        let notice = if closed.is_empty() {
             "This project was also saved from another window. Its changes and yours are both kept."
-                .into(),
-            ErrorOn::Notice,
-        );
+                .into()
+        } else {
+            let names = workspace_kit::documents::and_list(&closed);
+            format!("{names} {were} deleted in another window.")
+        };
+        self.report_error_on(notice, ErrorOn::Notice);
     }
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
