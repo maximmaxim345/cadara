@@ -2,7 +2,7 @@
 //! same way.
 
 use crate::persistent_data::BuiltModel;
-use crate::snap::{FaceNormal, SnapError, SnapGeometry};
+use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::{
     hole_section, CurveFragmentKey, FragmentStart, NameTag, TopoName, TopoRef,
 };
@@ -67,6 +67,8 @@ pub struct Hole {
     pub key: HoleKey,
     /// The point lying in it as the snap lies in the hole it is on.
     pub center: Point3<f64>,
+    /// A face of its wall among [`Walls::parts`].
+    face: usize,
 }
 
 /// The hole a snap lies in and the others like it.
@@ -154,6 +156,8 @@ pub(crate) struct Wall {
     rims: Vec<Rim>,
     /// It goes all the way around, unlike a rounded corner.
     closed: bool,
+    /// One of its faces among [`Walls::parts`].
+    face: usize,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -216,9 +220,15 @@ impl Faces {
             .map_or(&[], |(_, faces)| faces)
     }
 
+    /// The flat face at `edge` and its outward normal.
+    fn flat_beside(&self, edge: &Shape) -> Option<(&Face, Vector3<f64>)> {
+        let mut near = self.beside(edge).iter();
+        near.find_map(|f| Some((&self.all[*f], self.normals[*f]?)))
+    }
+
     /// The outward normal of the flat face at `edge`.
     fn flat_at(&self, edge: &Shape) -> Option<Vector3<f64>> {
-        self.beside(edge).iter().find_map(|f| self.normals[*f])
+        self.flat_beside(edge).map(|(_, normal)| normal)
     }
 
     /// The center of the hole in the flat face it opens in along `out`, past the chamfer or
@@ -275,6 +285,7 @@ impl Wall {
             bore,
             rims: Vec::new(),
             closed: false,
+            face: 0,
         })
     }
 
@@ -343,24 +354,26 @@ impl Wall {
         }
     }
 
+    /// The end like `end` of another wall.
+    fn end_like(&self, end: &Rim) -> Option<&Rim> {
+        self.rims.iter().find(|rim| {
+            rim.open == end.open
+                && (rim.radius - end.radius).abs() < LIKE
+                && rim.out.dot(&end.out) > 1.0 - LIKE
+        })
+    }
+
     /// Where the hole has what lies in the `own` one at `end`, or at its middle without one.
     fn center_like(&self, own: &Self, end: Option<&Rim>) -> Option<Point3<f64>> {
-        let alike = |a: &Rim| {
-            self.rims.iter().find(|b| {
-                a.open == b.open
-                    && (a.radius - b.radius).abs() < LIKE
-                    && a.out.dot(&b.out) > 1.0 - LIKE
-            })
-        };
         if let Some(end) = end {
-            return Some(end.center + (alike(end)?.mouth - end.mouth));
+            return Some(end.center + (self.end_like(end)?.mouth - end.mouth));
         }
         if !self.closed {
             return None;
         }
         let (mut shift, mut ends) = (Vector3::zeros(), 0.0);
         for rim in &own.rims {
-            shift += alike(rim)?.mouth - rim.mouth;
+            shift += self.end_like(rim)?.mouth - rim.mouth;
             ends += 1.0;
         }
         Some(if own.rims.is_empty() {
@@ -483,6 +496,7 @@ impl Walls {
         let mut walls = Vec::with_capacity(found.len());
         let mut parts: Vec<(Shape, usize)> = Vec::new();
         for (index, (mut wall, faces)) in found.into_iter().enumerate() {
+            wall.face = parts.len();
             let own = faces.iter().map(|f| Shape::from_face(&part.all[*f]));
             parts.extend(own.map(|face| (face, index)));
             let mut edges: Vec<(Shape, &Edge)> = Vec::new();
@@ -656,9 +670,68 @@ pub fn like_holes(
     let hole = |(wall, center): (&Wall, Point3<f64>)| Hole {
         key: wall.key.clone(),
         center,
+        face: wall.face,
     };
     Ok(LikeHoles {
         own: hole((own, origin)),
         others: others.into_iter().map(hole).collect(),
     })
+}
+
+/// The snap `at` of `model` moved into each of `holes`, which [`like_holes`] found for it.
+///
+/// `on` is the face it reads its normal from. `None` where a hole has no place like it.
+#[must_use]
+pub fn snaps_in(
+    model: &BuiltModel,
+    (at, on): (&SnapGeometry, Option<&TopoRef>),
+    normal: FaceNormal,
+    holes: &[Hole],
+) -> Vec<Option<(SnapGeometry, Option<TopoRef>)>> {
+    let BuiltModel { shape, names, .. } = model;
+    let found = model.hole_walls(normal);
+    let own = found.at(model, at).ok();
+    let own = own.zip(frame_at(names, shape, at, on, normal).ok());
+    let Some(((_, end), frame)) = own else {
+        return vec![None; holes.len()];
+    };
+    let up = frame.rotation * Vector3::z();
+    let faces = Faces::of(shape, normal);
+    let neighbors = names.neighbors(shape);
+    let reference = |part: &Shape| neighbors.reference(part);
+    let upright = |normal: &Vector3<f64>| normal.dot(&up) > 1.0 - LIKE;
+    let moved = |hole: &Hole| {
+        let (face, wall) = &found.parts[hole.face];
+        let wall = &found.all[*wall];
+        let near = |p: Point3<f64>| (p - hole.center).norm() < LIKE;
+        let Some(end) = end else {
+            let face = near(wall.middle).then(|| reference(face))??;
+            return Some((SnapGeometry::CylinderAxis(face), None));
+        };
+        let end = wall.end_like(end).filter(|end| near(end.center))?;
+        let (edge, _) = &found.parts[*end.edges.first()?];
+        let flat = faces.flat_beside(edge);
+        let flat_like = || {
+            let (flat, _) = flat.filter(|(_, normal)| upright(normal))?;
+            reference(&Shape::from_face(flat))
+        };
+        Some(match at {
+            SnapGeometry::CylinderEnd { .. } => {
+                let (face, rim) = (Box::new(reference(face)?), reference(edge)?);
+                (SnapGeometry::CylinderEnd { face, rim }, None)
+            }
+            SnapGeometry::FaceCenter(_) => (SnapGeometry::FaceCenter(flat_like()?), None),
+            _ if on.is_some() => {
+                let on = flat_like()?;
+                (SnapGeometry::CircleCenter(reference(edge)?), Some(on))
+            }
+            _ => {
+                let axis = || Some(direction(&edge.as_edge()?.circle_axis()?.direction()));
+                let normal = flat.map_or_else(axis, |(_, normal)| Some(normal));
+                normal.filter(upright)?;
+                (SnapGeometry::CircleCenter(reference(edge)?), None)
+            }
+        })
+    };
+    holes.iter().map(moved).collect()
 }
