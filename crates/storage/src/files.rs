@@ -177,9 +177,11 @@ pub fn store_attachments(
     Ok(())
 }
 
-/// The drafts open in a view that the recovery file keeps.
-pub type KeepDrafts =
-    fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
+/// The drafts open in a view of a branch that the recovery file keeps.
+pub type KeepDrafts = fn(
+    &project::ProjectView,
+    project::BranchId,
+) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
 #[derive(Debug)]
@@ -405,7 +407,7 @@ impl Autosave {
         if log_changed {
             self.saved_len = project.log_len();
         }
-        let kept = (self.keep)(view)?;
+        let kept = (self.keep)(view, project.current_branch())?;
         let kept_changed = kept != self.kept;
         if kept_changed {
             crate::recovery::write(&self.path, &kept, registry)?;

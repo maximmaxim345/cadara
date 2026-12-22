@@ -13,6 +13,7 @@ use uuid::Uuid;
 /// The drafts of a project without open drafts.
 fn no_drafts(
     _: &project::ProjectView,
+    _: project::BranchId,
 ) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
     Ok(Vec::new())
 }

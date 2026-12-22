@@ -267,7 +267,12 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
         };
         session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     }
-    let kept = recovery::kept_drafts(&kinds(), &project.create_view(&reg).unwrap()).unwrap();
+    let kept = recovery::kept_drafts(
+        &kinds(),
+        &project.create_view(&reg).unwrap(),
+        project.current_branch(),
+    )
+    .unwrap();
     for &(_, data) in &parts {
         session(&mut project, &reg, data, SessionChange::CloseDraft);
     }
@@ -282,8 +287,66 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
     )
 }
 
+/// Names `data` in the marker as format version 1 wrote it, a bare data id.
 fn mark_crashed(dir: &std::path::Path, data: project::DataId) {
     std::fs::write(opening_path(dir), serde_json::to_vec(&[data]).unwrap()).unwrap();
+}
+
+/// A recovery file as format version 1 wrote it: prefix version 1 and no `branch` on a draft.
+fn version_1_recovery(
+    kept: &[storage::recovery::KeptDraft],
+    reg: &project::ModuleRegistry,
+) -> Vec<u8> {
+    let bytes = storage::recovery::encode(kept, reg).unwrap();
+    let mut body: serde_json::Value =
+        serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
+    for draft in body["drafts"].as_array_mut().unwrap() {
+        draft.as_object_mut().unwrap().remove("branch");
+    }
+    let mut old = project::format::encode(&serde_json::to_vec(&body).unwrap());
+    old[6..8].copy_from_slice(&1u16.to_le_bytes());
+    old
+}
+
+#[test]
+fn a_version_1_recovery_file_opens_with_its_drafts_on_main() {
+    let (p, kept) = two_parts();
+    let old = version_1_recovery(&kept, &p.reg);
+    assert!(!String::from_utf8_lossy(&project::format::decode(&old).unwrap()).contains("branch"));
+    let read = storage::recovery::decode(&old, &p.reg).unwrap();
+    assert_eq!(read, kept);
+    assert!(read.iter().all(|d| d.branch == project::BranchId::main()));
+    let written = storage::recovery::encode(&read, &p.reg).unwrap();
+    assert_eq!(&written[..8], b"CADARA\x02\x00");
+    std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
+#[test]
+fn the_marker_names_a_branch_and_data_pair_and_reads_both_forms() {
+    let (mut p, kept) = two_parts();
+    let (crashed, other) = (p.parts[0].1, p.parts[1].1);
+    let main = project::BranchId::main();
+    std::fs::write(
+        opening_path(&p.dir),
+        serde_json::to_vec(&serde_json::json!([[main, crashed]])).unwrap(),
+    )
+    .unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
+    assert!(guards.is_held(&p.dir, crashed));
+    assert!(!guards.is_guarded(&p.dir, other));
+    guards.arm(&p.dir, other, None);
+    let marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(opening_path(&p.dir)).unwrap()).unwrap();
+    let mut named: Vec<_> = marker.as_array().unwrap().clone();
+    named.sort_by_key(ToString::to_string);
+    let mut expected = vec![
+        serde_json::json!([main, crashed]),
+        serde_json::json!([main, other]),
+    ];
+    expected.sort_by_key(ToString::to_string);
+    assert_eq!(named, expected);
+    std::fs::remove_dir_all(&p.dir).unwrap();
 }
 
 fn session_of(p: &Parts, data: project::DataId) -> modeling_module::session_data::SessionData {
@@ -439,31 +502,27 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     .unwrap();
 
     let view = project.create_view(&reg).unwrap();
-    let mut again = recovery::kept_drafts(&kinds(), &view).unwrap();
+    let mut again = recovery::kept_drafts(&kinds(), &view, project.current_branch()).unwrap();
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
-    // The file was written at version 1 of the format and the modules, so only the versions in
-    // its prefix and header change.
-    let rewritten = storage::recovery::encode(&again, &reg).unwrap();
+    // The fixture was written at version 1 of the format and the modules: written back, it is the
+    // same body with the module versions of today and the branch of each draft, Main.
     assert_eq!(&written[..8], b"CADARA\x01\x00");
-    assert_eq!(&rewritten[..8], b"CADARA\x02\x00");
-    let body = |bytes: &[u8]| String::from_utf8(project::format::decode(bytes).unwrap()).unwrap();
-    let (written, again_written) = (body(&written), body(&rewritten));
-    let drafts = |body: &str| body[body.find(r#","drafts":"#).unwrap()..].to_owned();
-    assert_eq!(drafts(&again_written), drafts(&written));
-    let modules =
-        |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap()["modules"].clone();
-    assert!(modules(&written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 1));
-    assert!(modules(&again_written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 2));
+    let again = storage::recovery::encode(&again, &reg).unwrap();
+    assert_eq!(&again[..8], b"CADARA\x02\x00");
+    let body = |bytes: &[u8]| -> serde_json::Value {
+        serde_json::from_slice(&project::format::decode(bytes).unwrap()).unwrap()
+    };
+    let mut expected = body(&written);
+    for version in expected["modules"].as_object_mut().unwrap().values_mut() {
+        assert_eq!(*version, 1);
+        *version = 2.into();
+    }
+    for draft in expected["drafts"].as_array_mut().unwrap() {
+        draft["branch"] = serde_json::json!(project::BranchId::main());
+    }
+    assert_eq!(body(&again), expected);
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

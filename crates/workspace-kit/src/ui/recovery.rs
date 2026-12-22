@@ -10,13 +10,14 @@ use storage::recovery::KeptDraft;
 pub const PREVIEW_HELD: &str =
     "The preview did not finish last time, so it starts off. Change a value to turn it back on.";
 
-/// The drafts open in `view`, as the workspaces of `kinds` keep them.
+/// The drafts open in `view` of `branch`, as the workspaces of `kinds` keep them.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn kept_drafts(
     kinds: &Kinds,
     view: &project::ProjectView,
+    branch: project::BranchId,
 ) -> Result<Vec<KeptDraft>, serde_json::Error> {
     let mut kept = Vec::new();
     for document in view.documents() {
@@ -26,6 +27,7 @@ pub fn kept_drafts(
             };
             if let Some(draft) = kinds.kept_draft(module, view, data)? {
                 kept.push(KeptDraft {
+                    branch,
                     document: document.id,
                     data,
                     module,
@@ -88,8 +90,22 @@ fn read_marker(folder: &Path) -> Vec<project::DataId> {
     storage::fs::store()
         .read(&path)
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<Vec<Marked>>(&bytes).ok())
         .unwrap_or_default()
+        .into_iter()
+        .map(|marked| match marked {
+            Marked::OnBranch(_, data) | Marked::OnMain(data) => data,
+        })
+        .collect()
+}
+
+/// A draft named in `draft.opening`: a `[branch, data]` pair, or a bare data id on Main as
+/// format version 1 wrote it.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum Marked {
+    OnBranch(project::BranchId, project::DataId),
+    OnMain(project::DataId),
 }
 
 /// The dialog notice of a draft once its hold ended, `notice` without the hold's part.
@@ -271,7 +287,12 @@ fn write_marker(folder: &Path, named: &[project::DataId]) {
             Ok(())
         }
     } else {
-        serde_json::to_vec(named)
+        // The app opens only Main until it shows branches.
+        let named: Vec<_> = named
+            .iter()
+            .map(|&data| Marked::OnBranch(project::BranchId::main(), data))
+            .collect();
+        serde_json::to_vec(&named)
             .map_err(std::io::Error::other)
             .and_then(|bytes| storage::fs::store().write_atomic(&path, &bytes))
     };
