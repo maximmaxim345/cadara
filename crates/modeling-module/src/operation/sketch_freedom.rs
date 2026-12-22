@@ -2,6 +2,7 @@
 
 use super::sketch::Point2D;
 use sketch_solver::math;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// Where a free point, or a group of points moving together, can slide.
@@ -33,12 +34,15 @@ pub struct SketchFreedom {
     pub groups: Vec<FreeGroup>,
 }
 
-/// A free point at `at`, with its velocity along each of an orthonormal basis of the directions the sketch can still move in, and where it lands after each of the [`NUDGES`] that solves.
+/// The velocity of a point along each direction that moves it, of an orthonormal basis of those the sketch can still move in.
+pub(crate) type Motions = [(usize, (f64, f64))];
+
+/// A free point at `at`, with its [`Motions`] and where it lands after each of the [`NUDGES`] that solves.
 pub(crate) struct Moving {
     pub id: Uuid,
     pub at: Point2D,
     pub nudged: Vec<Point2D>,
-    pub motions: Vec<(f64, f64)>,
+    pub motions: Vec<(usize, (f64, f64))>,
 }
 
 /// Squared speeds up to this count as standing still, matching the solver's pinned points.
@@ -59,7 +63,7 @@ const NOISE: f64 = 1e-9;
 /// The share of each direction for one step that mixes them all and moves the fastest of the points with `motions` by a hundredth of `extent`.
 #[allow(clippy::cast_precision_loss)]
 pub(crate) fn nudge<'a>(
-    motions: impl Iterator<Item = &'a [(f64, f64)]>,
+    motions: impl Iterator<Item = &'a Motions>,
     directions: usize,
     extent: f64,
     turn: f64,
@@ -70,12 +74,9 @@ pub(crate) fn nudge<'a>(
         .collect();
     let fastest = motions
         .map(|velocities| {
-            let (x, y) = velocities
-                .iter()
-                .zip(&mix)
-                .fold((0.0, 0.0), |(x, y), (v, share)| {
-                    (math::mul_add(*share, v.0, x), math::mul_add(*share, v.1, y))
-                });
+            let (x, y) = velocities.iter().fold((0.0, 0.0), |(x, y), &(k, v)| {
+                (math::mul_add(mix[k], v.0, x), math::mul_add(mix[k], v.1, y))
+            });
             math::hypot(x, y)
         })
         .fold(0.0, f64::max);
@@ -122,6 +123,17 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
     )))
 }
 
+/// The velocity of `a` as seen from `b` along each direction that moves either.
+fn relative(a: &Motions, b: &Motions) -> impl Iterator<Item = (f64, f64)> {
+    let mut velocities: BTreeMap<usize, (f64, f64)> = a.iter().copied().collect();
+    for &(k, (x, y)) in b {
+        let velocity = velocities.entry(k).or_default();
+        velocity.0 -= x;
+        velocity.1 -= y;
+    }
+    velocities.into_values()
+}
+
 /// Whether no motion of the sketch changes the distance between `a` and `b`, in a sketch of `size`.
 ///
 /// Every motion keeping it to first order is not enough, since points sliding square to the line between them do too, so the distance must also stay after every nudge.
@@ -141,8 +153,7 @@ fn fixed_distance(a: &Moving, b: &Moving, size: f64) -> bool {
     };
     // The nudges reject most pairs in one step, before the check of every direction.
     a.nudged.iter().zip(&b.nudged).all(stays)
-        && a.motions.iter().zip(&b.motions).all(|(va, vb)| {
-            let (vx, vy) = (va.0 - vb.0, va.1 - vb.1);
+        && relative(&a.motions, &b.motions).all(|(vx, vy)| {
             if apart {
                 math::mul_add(vx, dx, vy * dy).abs() <= RIGID * distance
             } else {
@@ -153,6 +164,12 @@ fn fixed_distance(a: &Moving, b: &Moving, size: f64) -> bool {
 
 /// The groups of free points that keep their distances to each other in a sketch of `size`, each point in at most one, in the order of `moving`.
 pub(crate) fn rigid_groups(moving: &[Moving], size: f64) -> Vec<FreeGroup> {
+    let mut along: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (at, point) in moving.iter().enumerate() {
+        for (k, _) in &point.motions {
+            along.entry(*k).or_default().push(at);
+        }
+    }
     let mut taken = vec![false; moving.len()];
     let mut groups = Vec::new();
     for seed in 0..moving.len() {
@@ -160,7 +177,19 @@ pub(crate) fn rigid_groups(moving: &[Moving], size: f64) -> Vec<FreeGroup> {
             continue;
         }
         let mut members = vec![seed];
-        for candidate in seed + 1..moving.len() {
+        let later = seed + 1..moving.len();
+        let lists = || moving[seed].motions.iter().map(|(k, _)| &along[k]);
+        // Points no direction moves both of never hold their distance, but in a dense net the lists name most points many times.
+        let candidates: Vec<usize> = if lists().map(Vec::len).sum::<usize>() < later.len() {
+            let mut shared: Vec<usize> = lists().flatten().copied().collect();
+            shared.retain(|at| later.contains(at));
+            shared.sort_unstable();
+            shared.dedup();
+            shared
+        } else {
+            later.collect()
+        };
+        for candidate in candidates {
             if !taken[candidate]
                 && members
                     .iter()
@@ -201,33 +230,24 @@ fn group_of(moving: &[Moving], members: &[usize], size: f64) -> Option<FreeGroup
         return None;
     }
     let radius = (spread / count).sqrt();
-    let directions = moving[members[0]].motions.len();
     // Each direction moves the group by a velocity of its center and a turn about it.
-    let motions: Vec<((f64, f64), f64)> = (0..directions)
-        .map(|k| {
-            let (tx, ty) = members.iter().fold((0.0, 0.0), |(x, y), &m| {
-                let v = moving[m].motions[k];
-                (x + v.0 / count, y + v.1 / count)
-            });
-            let turn: f64 = members
-                .iter()
-                .map(|&m| {
-                    let (x, y) = offset(m);
-                    let v = moving[m].motions[k];
-                    math::mul_add(x, v.1 - ty, -(y * (v.0 - tx)))
-                })
-                .sum::<f64>()
-                / spread;
-            ((tx, ty), turn)
-        })
-        .collect();
+    let mut motions: BTreeMap<usize, ((f64, f64), f64)> = BTreeMap::new();
+    for &m in members {
+        let (x, y) = offset(m);
+        for &(k, (vx, vy)) in &moving[m].motions {
+            let (velocity, turn) = motions.entry(k).or_default();
+            velocity.0 += vx / count;
+            velocity.1 += vy / count;
+            *turn += math::mul_add(x, vy, -(y * vx)) / spread;
+        }
+    }
     let turning = motions
-        .iter()
+        .values()
         .copied()
         .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
         .filter(|(_, turn)| turn.abs() * radius > RIGID);
     // Slides are the motions left once the turning one is taken out of each.
-    let slides = motions.iter().map(|&((x, y), turn)| match turning {
+    let slides = motions.values().map(|&((x, y), turn)| match turning {
         Some(((tx, ty), pivot)) => {
             let share = turn / pivot;
             (math::mul_add(share, -tx, x), math::mul_add(share, -ty, y))

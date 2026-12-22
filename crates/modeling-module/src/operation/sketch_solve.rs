@@ -2080,7 +2080,7 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
         .filter(|(_, h, _)| !determined.point(*h))
         .map(|(id, h, (x, y))| {
             let at = Point2D::new(x, y);
-            let motions = determined.motions(h);
+            let motions = determined.motions(h).to_vec();
             (
                 h,
                 Moving {
@@ -2094,7 +2094,7 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
         .collect();
     let slides = free
         .iter()
-        .filter_map(|(_, m)| Some((m.id, slide(m.motions.iter().copied())?)))
+        .filter_map(|(_, m)| Some((m.id, slide(m.motions.iter().map(|&(_, v)| v))?)))
         .collect();
     let mut solved = false;
     for turn in NUDGES {

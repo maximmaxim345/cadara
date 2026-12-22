@@ -3,8 +3,9 @@
 use crate::jacobian::{Metric, Normal, Structure};
 use crate::math;
 use crate::rank::Triangular;
-use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
+use crate::system::{PointHandle, ScalarDef, ScalarHandle, System};
 use nalgebra::DVector;
+use std::collections::BTreeMap;
 
 /// Outcome of a [`System::solve`] run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,25 +41,22 @@ pub enum ConstraintState {
 /// Which variables of a [`System`] no longer move, reported by [`System::determined`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Determination {
-    vars: Vec<bool>,
-    /// Whether each point is pinned down.
-    points: Vec<bool>,
+    /// The velocity of each point, see [`Self::motions`].
+    points: Vec<Vec<(usize, (f64, f64))>>,
+    /// Whether each scalar is pinned down.
     scalars: Vec<bool>,
-    /// The free variable slots, in the order of the components of `null`.
+    /// The free variable slots.
     free: Vec<usize>,
-    /// An orthonormal basis of the directions the free variables can still move in together.
-    null: Vec<Vec<f64>>,
-    /// The velocity of each computed point along each direction of `null`, empty for other points.
-    computed: Vec<Vec<(f64, f64)>>,
-    /// The slot of the x of each point defined by its own variables.
-    slots: Vec<Option<usize>>,
+    /// How far each free variable moves along each direction that moves it.
+    moves: Vec<Vec<(usize, f64)>>,
+    directions: usize,
 }
 
 impl Determination {
     /// Whether the point can no longer move.
     #[must_use]
     pub fn point(&self, h: PointHandle) -> bool {
-        self.points[h.0]
+        still(self.points[h.0].iter().flat_map(|(_, (x, y))| [*x, *y]))
     }
 
     /// Whether the scalar is pinned down.
@@ -67,25 +65,22 @@ impl Determination {
         self.scalars[h.0]
     }
 
-    /// The velocity of the point along each of an orthonormal basis of the directions the system can still move in.
+    /// The velocity of the point along each direction that moves it, of an orthonormal basis of those the system can still move in.
     #[must_use]
-    pub fn motions(&self, h: PointHandle) -> Vec<(f64, f64)> {
-        let Some(slot) = self.slots[h.0] else {
-            return self.computed[h.0].clone();
-        };
-        let along =
-            |slot: usize, n: &[f64]| self.free.binary_search(&slot).map_or(0.0, |col| n[col]);
-        self.null
-            .iter()
-            .map(|n| (along(slot, n), along(slot + 1, n)))
-            .collect()
+    pub fn motions(&self, h: PointHandle) -> &[(usize, (f64, f64))] {
+        &self.points[h.0]
     }
 
-    /// How many directions the system can still move in.
+    /// The directions are numbered below this, with gaps.
     #[must_use]
     pub const fn directions(&self) -> usize {
-        self.null.len()
+        self.directions
     }
+}
+
+/// Whether a point or scalar with these velocities counts as pinned down.
+fn still(velocities: impl Iterator<Item = f64>) -> bool {
+    velocities.fold(0.0, math::hypot) < 1e-6
 }
 
 /// A quantity that [`System::solve_keeping`] changes as little as the constraints allow.
@@ -253,75 +248,46 @@ impl System {
     /// Which variables the constraints pin down at the current values, ignoring drags.
     #[must_use]
     pub fn determined(&self) -> Determination {
-        let mut sys = self.without_drags();
-        let mut vars = sys.frozen.clone();
+        let sys = self.without_drags();
         let free = sys.free_slots();
-        // Directions the free variables can still move in together.
-        let null: Vec<Vec<f64>> = if free.is_empty() || sys.constraints.is_empty() {
-            (0..free.len())
-                .map(|col| {
-                    (0..free.len())
-                        .map(|i| f64::from(u8::from(i == col)))
-                        .collect()
-                })
-                .collect()
-        } else {
-            let rows = sys.jacobian_rows(&free);
-            Triangular::new(free.len(), &rows, SINGULAR).null_space()
-        };
-        for (col, &slot) in free.iter().enumerate() {
-            vars[slot] = null.iter().all(|n| n[col].abs() < 1e-6);
+        let mut column = vec![None; sys.vars.len()];
+        for (at, &slot) in free.iter().enumerate() {
+            column[slot] = Some(at);
         }
-        let computed: Vec<PointHandle> = (0..sys.point_defs().len())
-            .filter(|&h| !matches!(sys.point_defs()[h], PointDef::Var(_)))
-            .map(PointHandle)
+        let moves = Triangular::motions(free.len(), &sys.jacobian_rows(&free), SINGULAR);
+        let points = (0..sys.point_defs().len())
+            .map(|h| {
+                let mut motions: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+                for (at, (x, y)) in sys.point_slopes(PointHandle(h), &column) {
+                    for &(direction, share) in &moves[at] {
+                        let motion = motions.entry(direction).or_default();
+                        motion.0 = math::mul_add(share, x, motion.0);
+                        motion.1 = math::mul_add(share, y, motion.1);
+                    }
+                }
+                motions.into_iter().collect()
+            })
             .collect();
-        let mut computed_motions = vec![Vec::with_capacity(null.len()); computed.len()];
-        for direction in &null {
-            for (at, velocity) in sys
-                .point_motions(&free, direction, &computed)
-                .into_iter()
-                .enumerate()
-            {
-                computed_motions[at].push(velocity);
-            }
-        }
-        let mut computed_motions = computed_motions.into_iter();
-        let count = sys.point_defs().len();
-        let (mut points, mut computed, mut slots) = (
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-            Vec::with_capacity(count),
-        );
-        for def in sys.point_defs() {
-            if let PointDef::Var(slot) = *def {
-                points.push(vars[slot] && vars[slot + 1]);
-                computed.push(Vec::new());
-                slots.push(Some(slot));
-            } else {
-                let velocities = computed_motions.next().unwrap_or_default();
-                points.push(velocities.iter().all(|(x, y)| math::hypot(*x, *y) < 1e-6));
-                computed.push(velocities);
-                slots.push(None);
-            }
-        }
-        let defs = sys.scalar_defs();
-        let mut scalars = Vec::with_capacity(defs.len());
-        for def in defs {
-            let pinned = match *def {
-                ScalarDef::Var(slot) => vars[slot],
+        let mut scalars = Vec::with_capacity(sys.scalar_defs().len());
+        for def in sys.scalar_defs() {
+            scalars.push(match *def {
+                ScalarDef::Var(slot) => {
+                    column[slot].is_none_or(|at: usize| still(moves[at].iter().map(|(_, v)| *v)))
+                }
                 ScalarDef::Offset { base, .. } => scalars[base.0],
-            };
-            scalars.push(pinned);
+            });
         }
         Determination {
-            vars,
             points,
             scalars,
+            directions: moves
+                .iter()
+                .flatten()
+                .map(|(k, _)| k + 1)
+                .max()
+                .unwrap_or(0),
             free,
-            null,
-            computed,
-            slots,
+            moves,
         }
     }
 
@@ -329,38 +295,12 @@ impl System {
     #[must_use]
     pub fn nudged(&self, determination: &Determination, mix: &[f64]) -> Option<Self> {
         let mut sys = self.without_drags();
-        for (direction, &share) in determination.null.iter().zip(mix) {
-            for (&slot, &component) in determination.free.iter().zip(direction) {
-                sys.vars[slot] = math::mul_add(share, component, sys.vars[slot]);
-            }
+        for (&slot, moves) in determination.free.iter().zip(&determination.moves) {
+            sys.vars[slot] = moves.iter().fold(sys.vars[slot], |at, &(k, share)| {
+                math::mul_add(share, mix[k], at)
+            });
         }
         (sys.solve().status == SolveStatus::Converged).then_some(sys)
-    }
-
-    /// The velocity of each of `points` when the free variables move along `direction`.
-    fn point_motions(
-        &mut self,
-        free: &[usize],
-        direction: &[f64],
-        points: &[PointHandle],
-    ) -> Vec<(f64, f64)> {
-        const STEP: f64 = 1e-6;
-        let original: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
-        let at = |sign: f64, sys: &mut Self| -> Vec<(f64, f64)> {
-            for (col, &slot) in free.iter().enumerate() {
-                sys.vars[slot] = math::mul_add(sign * STEP, direction[col], original[col]);
-            }
-            points.iter().map(|h| sys.point(*h)).collect()
-        };
-        let (ahead, behind) = (at(1.0, self), at(-1.0, self));
-        for (col, &slot) in free.iter().enumerate() {
-            self.vars[slot] = original[col];
-        }
-        ahead
-            .iter()
-            .zip(&behind)
-            .map(|(a, b)| ((a.0 - b.0) / (2.0 * STEP), (a.1 - b.1) / (2.0 * STEP)))
-            .collect()
     }
 
     fn without_drags(&self) -> Self {
