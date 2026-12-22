@@ -255,7 +255,8 @@ fn rows<'a, Message: Clone + 'a>(
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
         let entry: Element<'a, Message> = if cut {
-            crate::side_tooltip(entry, item.label.clone())
+            // Above the entry its name would read as the one of the entry it covers.
+            crate::tooltip::name_tooltip(entry, item.label.clone())
         } else {
             entry.into()
         };

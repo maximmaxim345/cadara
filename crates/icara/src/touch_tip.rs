@@ -4,7 +4,7 @@ use crate::pointer::{Gesture, Tracker};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
-use iced::{touch, window, Element, Event, Length, Rectangle, Size, Vector};
+use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Wraps `tooltip`, an iced tooltip, so a finger opens its tip only with a
 /// long press, and lifting after the long press doesn't press what it covers.
@@ -13,11 +13,25 @@ pub fn touch_tip<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(TouchTip {
         content: tooltip.into(),
+        beside: None,
+    })
+}
+
+/// A [`touch_tip`] of a tooltip that opens right of its content by `gap`, or above or below it where the window has no room there.
+pub fn touch_tip_beside<'a, Message: 'a>(
+    tooltip: impl Into<Element<'a, Message>>,
+    gap: f32,
+) -> Element<'a, Message> {
+    Element::new(TouchTip {
+        content: tooltip.into(),
+        beside: Some(gap),
     })
 }
 
 struct TouchTip<'a, Message> {
     content: Element<'a, Message>,
+    /// The gap to a tip right of the content, which moves where it doesn't fit there.
+    beside: Option<f32>,
 }
 
 #[derive(Default)]
@@ -182,12 +196,112 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        self.content.as_widget_mut().overlay(
+        let tip = self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,
             renderer,
             viewport,
             translation,
-        )
+        )?;
+        let Some(gap) = self.beside else {
+            return Some(tip);
+        };
+        Some(overlay::Element::new(Box::new(Beside {
+            tip,
+            content: layout.bounds() + translation,
+            gap,
+        })))
+    }
+}
+
+/// The overlay of an iced tooltip right of `content`, its tip moved where it would cover `content`.
+struct Beside<'a, Message> {
+    tip: overlay::Element<'a, Message, iced::Theme, iced::Renderer>,
+    content: Rectangle,
+    gap: f32,
+}
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Beside<'_, Message> {
+    fn layout(&mut self, renderer: &iced::Renderer, window: Size) -> layout::Node {
+        let node = self.tip.as_overlay_mut().layout(renderer, window);
+        let mut layers = node.children().to_vec();
+        // iced puts the tip over the overlays of its content.
+        if let Some(tip) = layers.last_mut() {
+            let size = tip.size();
+            let right = self.content.x + self.content.width + self.gap;
+            if right + size.width > window.width {
+                let centered = self.content.center_x() - size.width / 2.0;
+                let x = centered.clamp(0.0, (window.width - size.width).max(0.0));
+                let above = self.content.y - self.gap - size.height;
+                let y = if above >= 0.0 {
+                    above
+                } else {
+                    self.content.y + self.content.height + self.gap
+                };
+                tip.move_to_mut(Point::new(x, y));
+            }
+        }
+        layout::Node::with_children(node.size(), layers)
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.tip
+            .as_overlay()
+            .draw(renderer, theme, style, layout, cursor);
+    }
+
+    fn operate(
+        &mut self,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.tip
+            .as_overlay_mut()
+            .operate(layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        self.tip
+            .as_overlay_mut()
+            .update(event, layout, cursor, renderer, clipboard, shell);
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.tip
+            .as_overlay()
+            .mouse_interaction(layout, cursor, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.tip.as_overlay_mut().overlay(layout, renderer)
+    }
+
+    fn index(&self) -> f32 {
+        self.tip.as_overlay().index()
     }
 }
