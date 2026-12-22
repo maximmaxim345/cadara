@@ -36,6 +36,10 @@ export in `attachments-and-step-import.md`.
 - Both show only on the tab that made them, while errors of the project (a
   failed autosave) show on every page. A tab's error ends with its next
   notice or its closing, a failed autosave's once a write succeeds.
+- While the rollback marker leaves steps out of a Part, every format writes
+  the model up to the marker, without an open step, and the dialog lists
+  only the parts of it. A line under the format says "The model is rolled
+  back. Steps below the marker are not in the file."
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 
