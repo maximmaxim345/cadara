@@ -5,6 +5,7 @@ use super::camera::Camera;
 use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
+use super::spot_grid::SpotGrid;
 use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
     SketchEntity,
@@ -651,9 +652,27 @@ pub fn layout(
         })
         .collect();
     let natural: Vec<usize> = (0..dimensions.len()).collect();
-    let pill = |at: Point2D, id: Uuid| pill(at, width(id));
-    let place =
-        |order: &[usize]| place_in_order(order, &dimensions, pill, &fixed, &covered, &curves, kept);
+    let widths: Vec<f64> = dimensions.iter().map(|(id, _, _)| width(*id)).collect();
+    let pill = |at: Point2D, i: usize| pill(at, widths[i]);
+    let spots = dimensions
+        .iter()
+        .flat_map(|(_, _, spots)| spots.iter().copied());
+    let cell = (
+        DEFAULT_PILL_PX * world_per_px,
+        pill_height_px * world_per_px,
+    );
+    let (mut near_curves, taken) = grids(&curves, spots, fixed, cell);
+    let mut place = |order: &[usize]| {
+        place_in_order(
+            order,
+            &dimensions,
+            pill,
+            taken.clone(),
+            &covered,
+            &mut near_curves,
+            kept,
+        )
+    };
     let (mut spots, on_values) = place(&natural);
     if !on_values.is_empty() {
         let first: Vec<usize> = on_values
@@ -678,6 +697,36 @@ pub fn layout(
         .collect()
 }
 
+/// The segments `curves` and the values `fixed` by where they lie, in cells of about `cell` around the curves and `spots`.
+fn grids(
+    curves: &[(Point2D, Point2D)],
+    spots: impl Iterator<Item = Point2D>,
+    fixed: Vec<Rect>,
+    cell: (f64, f64),
+) -> (SpotGrid<(Point2D, Point2D)>, SpotGrid<Rect>) {
+    let (low, high) = curves
+        .iter()
+        .flat_map(|(a, b)| [*a, *b])
+        .chain(spots)
+        .map(|p| (p, p))
+        .reduce(|(low, high), (p, _)| {
+            (
+                Point2D::new(low.x.min(p.x), low.y.min(p.y)),
+                Point2D::new(high.x.max(p.x), high.y.max(p.y)),
+            )
+        })
+        .unwrap_or_default();
+    let mut near_curves = SpotGrid::new(low, high, cell);
+    for &(a, b) in curves {
+        near_curves.insert_segment((a, b), a, b);
+    }
+    let mut taken = SpotGrid::new(low, high, cell);
+    for rect in fixed {
+        taken.insert_box(rect, rect.min, rect.max);
+    }
+    (near_curves, taken)
+}
+
 /// Where a value shows and which of its automatic spots that is.
 type Spot = (Option<Point2D>, Option<usize>);
 
@@ -685,13 +734,12 @@ type Spot = (Option<Point2D>, Option<usize>);
 fn place_in_order(
     order: &[usize],
     dimensions: &[(Uuid, Ruler, Vec<Point2D>)],
-    pill: impl Fn(Point2D, Uuid) -> Rect,
-    fixed: &[Rect],
+    pill: impl Fn(Point2D, usize) -> Rect,
+    mut taken: SpotGrid<Rect>,
     covered: &[Rect],
-    curves: &[(Point2D, Point2D)],
+    curves: &mut SpotGrid<(Point2D, Point2D)>,
     kept: &[(Uuid, usize)],
 ) -> (Vec<Spot>, Vec<usize>) {
-    let mut taken = fixed.to_vec();
     let mut placed = vec![(None, None); dimensions.len()];
     let mut on_values = Vec::new();
     for &i in order {
@@ -700,37 +748,57 @@ fn place_in_order(
             placed[i] = (spots.first().copied(), None);
             continue;
         }
-        let clashes = |at: Point2D| {
-            let pill = pill(at, *id);
-            (
-                covered.iter().filter(|c| c.overlaps(&pill)).count(),
-                taken.iter().filter(|t| t.overlaps(&pill)).count(),
-                curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
-            )
+        // The panels, values and curves at a spot, `None` where they are no fewer than `least`.
+        let mut clashes = |at: Point2D, least: (usize, usize, usize)| {
+            let pill = pill(at, i);
+            let panels = covered.iter().filter(|c| c.overlaps(&pill)).count();
+            if panels > least.0 {
+                return None;
+            }
+            let bounds = (pill.min, pill.max);
+            let most = if panels < least.0 {
+                usize::MAX
+            } else {
+                least.1
+            };
+            let values = taken.count(bounds, most, |t| t.overlaps(&pill))?;
+            let most = if (panels, values) < (least.0, least.1) {
+                usize::MAX
+            } else {
+                least.2.checked_sub(1)?
+            };
+            let crossed = curves.count(bounds, most, |(a, b)| pill.crosses(*a, *b))?;
+            Some((panels, values, crossed))
         };
         let held = kept
             .iter()
             .find(|(k, _)| k == id)
             .map(|(_, spot)| *spot)
-            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0, 0)));
-        let spot = held.unwrap_or_else(|| {
-            let mut best = ((usize::MAX, usize::MAX, usize::MAX), 0);
-            for (n, at) in spots.iter().enumerate() {
-                let count = clashes(*at);
-                if count < best.0 {
-                    best = (count, n);
+            .filter(|spot| {
+                let at = spots.get(*spot);
+                at.is_some_and(|at| clashes(*at, (0, 0, 1)).is_some())
+            });
+        let (count, spot) = held.map_or_else(
+            || {
+                let mut best = ((usize::MAX, usize::MAX, usize::MAX), 0);
+                for (n, at) in spots.iter().enumerate() {
+                    if let Some(count) = clashes(*at, best.0) {
+                        best = (count, n);
+                    }
+                    if best.0 == (0, 0, 0) {
+                        break;
+                    }
                 }
-                if count == (0, 0, 0) {
-                    break;
-                }
-            }
-            best.1
-        });
+                best
+            },
+            |spot| ((0, 0, 0), spot),
+        );
         let at = spots[spot];
-        if clashes(at).1 > 0 {
+        if count.1 > 0 {
             on_values.push(i);
         }
-        taken.push(pill(at, *id));
+        let pill = pill(at, i);
+        taken.insert_box(pill, pill.min, pill.max);
         placed[i] = (Some(at), Some(spot));
     }
     (placed, on_values)

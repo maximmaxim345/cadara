@@ -39,6 +39,7 @@ pub mod sketch_memo;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
+pub mod spot_grid;
 pub mod state;
 pub mod value_handle;
 
