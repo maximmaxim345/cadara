@@ -556,9 +556,40 @@ Visibility:
 - Coincident points never show a glyph. They render as a filled dot, free
   endpoints as hollow dots.
 
-Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
-curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
-Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their entities.
+Placement: 24 x 18 px glyph plates (16 px icons) in one row per element
+(`⊥ ∥ =`), along the curve and 10 px clear of it, so clear of its points too.
+Pair glyphs (Parallel, Perpendicular, Equal, Tangent, Concentric, Symmetric)
+appear on each of their entities.
+- A row never jumps: its place follows from the curves of the sketch, the zoom,
+  how many glyphs it has and the dimension values, never from which other
+  glyphs there are or show.
+- A line's row sits at its middle, that of a steep line up to a third from its upper end,
+  above the line or right of an upright one. It takes the other side, or a
+  quarter of the line, where the usual spot has less than 60 % of the best
+  room. The room of a spot is the largest circle that touches the curve there
+  and crosses no other curve, at most as wide as the line, so it doesn't depend on the zoom.
+- A circle's row lies outside the rim at the upper left, an arc's outside its
+  middle, or at another place of the rim or inside by the same rule.
+- In a narrow gap between curves a row sits closer to its own, down to 3 px, so in a small
+  rectangle the icons of two sides don't join to look like another.
+- The row of an axis starts 44 px from the origin, clear of the other axis.
+- The glyphs of a point start at its upper right, or in the quarter around it
+  farthest from its curves and from the rows of its lines. Points at one place share a row.
+- A row a dimension value covers takes its next best spot. The ruler of the
+  selection keeps off the rows itself and takes the other side of its line.
+- In a dense sketch glyphs of different curves can still overlap: rather that
+  than glyphs that jump or lie far from their curve. A selected glyph and
+  those of the hovered or selected element lie on top, and a click takes the
+  glyph drawn there.
+- Without `Show all constraints` the glyphs of the hovered element stay while
+  the cursor is within 24 px of one of them, and the whole row stays beside a selected glyph.
+- Under touch density the glyphs of a row lie farther apart, so a finger's
+  44 px reach never takes the next glyph of the row, and farther from the
+  curve, so where there is room the reach ends before it. In a narrow gap it
+  covers the curve too. A tap on a glyph or a value takes that one, also
+  within reach of another glyph.
+- The buttons and the refusal's name beside a glyph start past the glyphs of
+  its row on the same height.
 
 Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
 Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
