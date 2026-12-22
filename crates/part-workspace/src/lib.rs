@@ -29,6 +29,7 @@ mod parts_panel;
 mod pattern_boxes;
 mod pick_list;
 mod reference_images;
+mod row_selection;
 mod selection;
 mod selection_handle;
 mod sketch;
@@ -94,8 +95,8 @@ pub struct PartWorkspace {
     dialog: modeling_module::tool::StepDialog,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
-    /// Row selected in the Design panel.
-    tree_selected: Option<Uuid>,
+    /// Rows selected in the Design panel.
+    rows: crate::row_selection::RowSelection,
     /// Body row selected in the Parts panel.
     body_selected: Option<modeling_module::body::BodyId>,
     /// The view offers the origin planes of an empty part without a tool.
@@ -140,8 +141,8 @@ pub struct PartWorkspace {
     fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
-    /// Step waiting for the confirmation to delete it.
-    confirm_delete_step: Option<Uuid>,
+    /// Steps waiting for the confirmation to delete them.
+    confirm_delete_steps: Option<Vec<Uuid>>,
     params: crate::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
@@ -230,7 +231,7 @@ impl PartWorkspace {
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
-            tree_selected: None,
+            rows: crate::row_selection::RowSelection::default(),
             body_selected: None,
             origin_planes: false,
             tree_focused: false,
@@ -250,7 +251,7 @@ impl PartWorkspace {
             fillet_typing: None,
             fillet_target: None,
             hovered_glyph: None,
-            confirm_delete_step: None,
+            confirm_delete_steps: None,
             params: crate::parameters::ParamsUi::default(),
             restore_pending: true,
             cancelled: None,

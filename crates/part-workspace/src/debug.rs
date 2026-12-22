@@ -385,6 +385,15 @@ impl PartWorkspace {
             .map(|s| s.name)
             .collect();
         lines.push(format!("debug dump suppressed: {suppressed:?}"));
+        let selected: Vec<String> = Self::steps(cx)
+            .into_iter()
+            .filter(|s| self.rows.contains(s.id))
+            .map(|s| s.name)
+            .collect();
+        lines.push(format!(
+            "debug dump selected rows: {selected:?} select_more={}",
+            self.rows.more()
+        ));
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
@@ -975,13 +984,18 @@ impl PartWorkspace {
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
             "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "addrow" => Message::Step(StepMessage::ToggleRow(nth_step(arg)?)),
+            "rowsto" => Message::Step(StepMessage::SelectRowsTo(nth_step(arg)?)),
+            "selectmore" => Message::Step(StepMessage::SelectMore(nth_step(arg)?)),
+            "selectdone" => Message::Step(StepMessage::DoneSelecting),
             "hoverrow" => match arg {
                 "off" => Message::Step(StepMessage::HoverRow(self.hovered_row?.0, false)),
                 _ => Message::Step(StepMessage::HoverRow(nth_step(arg)?, true)),
             },
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "suppress" | "unsuppress" => {
-                Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
+                let steps = vec![nth_step(arg)?];
+                Message::Step(StepMessage::Suppress(steps, head == "suppress"))
             }
             "rename" => Message::Step(StepMessage::StartRename(
                 crate::design_panel::RenameTarget::Step(nth_step(arg)?),
@@ -1056,6 +1070,8 @@ impl PartWorkspace {
             "treekey" => Message::Step(StepMessage::TreeKey(match arg {
                 "up" => crate::design_panel::TreeKey::Up,
                 "down" => crate::design_panel::TreeKey::Down,
+                "shiftup" => crate::design_panel::TreeKey::GrowUp,
+                "shiftdown" => crate::design_panel::TreeKey::GrowDown,
                 "enter" => crate::design_panel::TreeKey::Edit,
                 "f2" => crate::design_panel::TreeKey::Rename,
                 "delete" => crate::design_panel::TreeKey::Delete,

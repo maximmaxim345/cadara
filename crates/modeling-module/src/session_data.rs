@@ -502,10 +502,9 @@ impl SessionData {
             .collect()
     }
 
-    /// The change that opens the step's eye when closed and closes it otherwise.
+    /// The change that closes the step's eye, or opens it for `!hide`.
     #[must_use]
-    pub fn toggle_step_visibility(&self, steps: &[Step], id: Uuid) -> SessionChange {
-        let hide = !self.step_hidden(steps, id);
+    pub fn set_step_hidden(&self, steps: &[Step], id: Uuid, hide: bool) -> SessionChange {
         let default = consumed(&steps[..self.built_count(steps)], id);
         SessionChange::SetStepVisibility(id, (hide != default).then_some(!hide))
     }

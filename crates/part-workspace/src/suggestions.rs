@@ -5,6 +5,7 @@ use crate::design_panel::{has_eye, StepMessage};
 use crate::glyphs::element_name;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
+use crate::row_selection::RowSelection;
 use crate::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
@@ -157,7 +158,7 @@ type SuggestionKey = (
     PickSnapshot,
     Vec<SketchPick>,
     Option<BodyId>,
-    Option<Uuid>,
+    RowSelection,
     Option<PlaneCandidate>,
     bool,
     bool,
@@ -175,7 +176,7 @@ impl PartWorkspace {
             pick_snapshot(&state),
             state.tools.sketch_selection.clone(),
             self.body_selected.clone(),
-            self.tree_selected,
+            self.rows.clone(),
             state.inbox.held_plane.clone(),
             state.tools.show_free,
             self.dimension_unreadable(cx),
@@ -345,10 +346,14 @@ impl PartWorkspace {
             );
         }
         if let Some(row) = self
-            .tree_selected
+            .selected_row(cx)
             .and_then(|id| self.step_row_candidates(cx, state, id))
         {
             return row;
+        }
+        let rows = self.rows.ids(&Self::steps(cx)).len();
+        if rows > 1 {
+            return (format!("{rows} steps selected"), Vec::new());
         }
         if let Some(plane) = self.selected_plane(cx, state) {
             return (
@@ -601,7 +606,7 @@ impl PartWorkspace {
                     } else {
                         Icon::Close
                     },
-                    Message::Step(StepMessage::Suppress(id, !step.suppressed)),
+                    Message::Step(StepMessage::Suppress(vec![id], !step.suppressed)),
                 ),
                 if !cursor_below {
                     action(

@@ -2186,7 +2186,8 @@ pub fn pick_snapshot(state: &ModelingViewportState) -> PickSnapshot {
     )
 }
 
-fn clear_picks(state: &mut ModelingViewportState) {
+/// Ends every selection in the view.
+pub fn clear_picks(state: &mut ModelingViewportState) {
     state.view.selected = Shared::default();
     state.view.selected_datums.clear();
     state.inbox.held_plane = None;

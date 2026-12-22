@@ -1,5 +1,6 @@
 //! Parameter edits and pick sessions of the selected step.
 
+use crate::row_selection::RowSelection;
 #[cfg(debug_driver)]
 use crate::Message;
 use crate::{Cx, PartWorkspace, ViewCx};
@@ -496,7 +497,7 @@ impl PartWorkspace {
             .map(SketchPlane::Datum);
         let preselection = self.preselection(&cx.read());
         self.body_selected = None;
-        self.tree_selected = None;
+        self.rows = RowSelection::default();
         Self::pick_bodies(&preselection, &mut operation);
         self.add_draft_step(
             cx,
@@ -901,7 +902,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| Preselection::of(&s, self.body_selected.clone()))
-            .with_row(self.tree_selected)
+            .with_row(self.selected_row(cx))
     }
 
     /// A pattern copies the selected body row's body while no face is picked.

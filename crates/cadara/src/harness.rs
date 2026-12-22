@@ -666,6 +666,28 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// [`Self::ui_click`] with `modifiers` held, like `hold` around it.
+    pub fn ui_click_holding(&mut self, at: iced::Point, modifiers: iced::keyboard::Modifiers) {
+        let held =
+            |modifiers| iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+        self.ui_event(&held(modifiers));
+        self.ui_click(at);
+        self.ui_event(&held(iced::keyboard::Modifiers::empty()));
+    }
+
+    /// Right clicks the window point `at` through the page's widgets.
+    pub fn ui_right_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Right),
+            Event::ButtonReleased(Button::Right),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+        self.settle();
+    }
+
     /// Taps the window point `at` with a finger, like `uitouch 1 down` then `uitouch 1 up`. The
     /// workspace's layers and dialog get the finger, the view does not, and the finger is noted
     /// as the last pointer like the shell's page notes it.
@@ -686,6 +708,23 @@ impl WorkspaceHarness {
             self.ui_event(&iced::Event::Touch(event));
         }
         self.settle();
+    }
+
+    /// Puts a finger down at the window point `from` and lifts it at `to`, which scrolls the list
+    /// under it, like the `uitouch` lines of [`Self::ui_tap`] with a move between them.
+    pub fn ui_swipe(&mut self, from: iced::Point, to: iced::Point) {
+        use iced::touch::{Event, Finger};
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        let id = Finger(1);
+        for (at, event) in [
+            (from, Event::FingerPressed { id, position: from }),
+            (to, Event::FingerMoved { id, position: to }),
+            (to, Event::FingerLifted { id, position: to }),
+        ] {
+            self.ui.cursor = at;
+            self.ui_event(&iced::Event::Touch(event));
+            self.settle();
+        }
     }
 
     /// Moves the pointer to the window point `at`, like `uimove X Y`.
