@@ -387,6 +387,12 @@ impl ChangeBuilder {
         self.changes.push(PendingChange::Change(change));
     }
 
+    /// Whether no change is planned.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
     ///
     /// Compared to applying multiple [`ChangeBuilder`]s separately, this will make
