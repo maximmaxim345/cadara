@@ -98,8 +98,8 @@ pub fn named_bodies<'a>(
         .collect()
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// The assembly `data` named after its document, holding its shown instances where they really
+/// stand, also while an exploded view shows them apart.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds, when its build failed or when its
@@ -129,6 +129,11 @@ pub fn assembly_product(
         view,
         &instances,
         &built.model.occurrences,
+        |occurrence| {
+            built
+                .placement(occurrence.id)
+                .unwrap_or(occurrence.placement)
+        },
         &assembly.session_data.hidden,
     );
     if placed.is_empty() {
@@ -145,6 +150,7 @@ fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrences: &[modeling_module::occurrence::Occurrence],
+    place: impl Fn(&modeling_module::occurrence::Occurrence) -> nalgebra::Isometry3<f64>,
     hidden: &std::collections::BTreeSet<uuid::Uuid>,
 ) -> Vec<(Location, Product)> {
     occurrences
@@ -154,7 +160,7 @@ fn placed(
             let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
             let name = crate::documents::instance_name(view, instances, occurrence.id);
             let product = source_product(view, name, source, &occurrence.source)?;
-            let m = occurrence.placement.to_homogeneous();
+            let m = place(occurrence).to_homogeneous();
             Some((
                 std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
                 product,
@@ -176,6 +182,7 @@ fn source_product(
             view,
             assembly.persistent.instances(),
             &built.occurrences,
+            |occurrence| occurrence.placement,
             &std::collections::BTreeSet::new(),
         );
         return (!placed.is_empty()).then_some(Product {
