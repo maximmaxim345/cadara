@@ -6,6 +6,7 @@ use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::slide::SlideMessage;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -57,6 +58,8 @@ pub enum Message {
     Explode,
     /// Shows the parts of an exploded view together again.
     PutTogether,
+    /// Slides or plays the exploded view shown.
+    Slide(SlideMessage),
     Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
@@ -382,6 +385,7 @@ impl AssemblyWorkspace {
             }
             Message::Views(message) => return self.update_views(cx, message),
             Message::Animation(message) => self.update_animation(cx, message),
+            Message::Slide(message) => self.update_slide(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
             Message::Draft(message) => return self.update_draft(cx, message),
@@ -840,7 +844,7 @@ impl AssemblyWorkspace {
             Some(if self.bar_shown(cx) {
                 iced::Padding {
                     bottom: workspace_kit::view_frame::bottom_with_suggestion_bar(
-                        &cx.layout,
+                        &self.layout(cx),
                         insets.bottom,
                         false,
                     ),
@@ -1147,7 +1151,7 @@ impl AssemblyWorkspace {
             title_menu: Vec::new(),
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),
-            controls: None,
+            controls: self.slide_controls(cx),
             notice: None,
         }
     }
@@ -1187,6 +1191,7 @@ impl AssemblyWorkspace {
         self.sync_field(cx);
         self.sync_joint_draft(cx);
         self.sync_explode(cx);
+        self.sync_trails(cx);
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let dragging = Self::session(&cx.read()).drag.is_some()
@@ -1221,8 +1226,9 @@ impl AssemblyWorkspace {
         self.sync_free_frame(&cx.read());
         self.restore_view(&cx.read());
         let bar = self.bar_shown(&cx.read());
+        let layout = self.layout(&cx.read());
         self.dialog_frame
-            .request(cx.viewport, &cx.layout, key.0, self.dialog_height, bar);
+            .request(cx.viewport, &layout, key.0, self.dialog_height, bar);
         Self::frame_inserted(&cx.read());
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
@@ -1298,7 +1304,7 @@ impl AssemblyWorkspace {
         let fit = FitIfCovered {
             covers: workspace_kit::view_frame::idle_covers(
                 cx.viewport,
-                &cx.layout,
+                &self.layout(&read),
                 self.bar_shown(&read),
             ),
             pan_first: true,
@@ -1497,6 +1503,8 @@ impl Workspace for AssemblyWorkspace {
             iced::Subscription::none()
         } else if self.animation.is_some() {
             iced::window::frames().map(|now| Message::Animation(AnimationMessage::Frame(now)))
+        } else if self.slides.playing() {
+            iced::window::frames().map(|now| Message::Slide(SlideMessage::Frame(now)))
         } else if workspace_kit::view_frame::animating(cx.viewport) {
             iced::window::frames().map(|_| Message::Poll)
         } else {
@@ -1645,6 +1653,7 @@ const fn stops_animation(message: &Message) -> bool {
         message,
         Message::Poll
             | Message::Animation(_)
+            | Message::Slide(_)
             | Message::Escape
             | Message::DialogResized(..)
             | Message::Row(RowMessage::HoverJoint(_))

@@ -6,7 +6,7 @@
 #![cfg(debug_driver)]
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance};
-use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion};
+use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion, Extent};
 use assembly_module::session::AssemblySession;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
@@ -358,8 +358,8 @@ fn esc_during_a_pull_puts_the_steps_back() {
     assembly.ui_release();
     assert_eq!(drafted(&assembly), before);
     assert_eq!(
-        session(&assembly).exploded.and_then(|e| e.until),
-        Some(before.steps[0].id)
+        session(&assembly).exploded.map(|e| e.extent),
+        Some(Extent::UpTo(before.steps[0].id))
     );
 }
 
@@ -457,7 +457,7 @@ fn one_eye_opens_at_a_time_and_stores_nothing() {
         session(&assembly).exploded,
         Some(Exploded {
             explosion: explosions[0].id,
-            until: None
+            extent: Extent::APART
         })
     );
     assert_shown(&assembly, &first);
@@ -468,6 +468,181 @@ fn one_eye_opens_at_a_time_and_stores_nothing() {
         entries,
         "eyes add nothing to the log"
     );
+}
+
+/// How far the shown exploded view is apart, `None` while the parts show together or its dialog is open.
+fn amount(assembly: &WorkspaceHarness) -> Option<u16> {
+    session(assembly).exploded?.extent.amount()
+}
+
+fn playing(assembly: &WorkspaceHarness) -> bool {
+    let lines = assembly.dump();
+    let slide = lines.iter().find(|l| l.starts_with("debug dump slide:"));
+    slide.is_some_and(|line| line.contains("playing=true"))
+}
+
+#[test]
+fn the_slider_shows_the_steps_one_after_another_and_stores_nothing() {
+    let together = shown(&plates());
+    let mut assembly = apart();
+    let entries = assembly.project().log_len();
+    let camera = assembly.view_state().view.camera.clone();
+
+    assembly.msg("slide:500");
+    assert_shown(&assembly, &moved(together.clone(), 2, [0.0, 0.0, 40.0]));
+    assembly.msg("slide:0");
+    assert_shown(&assembly, &together);
+    assembly.msg("slide:750");
+    let half = moved(
+        moved(together.clone(), 2, [0.0, 0.0, 40.0]),
+        1,
+        [12.5, 0.0, 0.0],
+    );
+    assert_shown(&assembly, &half);
+
+    assert_eq!(assembly.project().log_len(), entries);
+    assembly.wait(1000);
+    assert_eq!(
+        assembly.view_state().view.camera,
+        camera,
+        "the slider moves no camera"
+    );
+
+    assembly.msg("puttogether");
+    assert_shown(&assembly, &together);
+    assembly.msg("explosioneye:0");
+    assert_shown(&assembly, &half);
+    assembly.msg("explode:0");
+    assembly.msg("accept");
+    assert_eq!(
+        amount(&assembly),
+        Some(Extent::FULL),
+        "Accept shows it whole"
+    );
+
+    // An eye never opens on parts that show together.
+    assembly.msg("slide:0");
+    assembly.msg("explosioneye:0");
+    assembly.msg("explosioneye:0");
+    assert_eq!(amount(&assembly), Some(Extent::FULL));
+}
+
+#[test]
+fn play_runs_back_from_apart_and_then_apart_again_a_second_per_step() {
+    let mut assembly = apart();
+    let together = shown(&plates());
+    let whole = shown(&assembly);
+
+    assembly.msg("playexploded");
+    assert!(playing(&assembly));
+    assembly.msg("playframe:0.5");
+    assert_eq!(amount(&assembly), Some(750));
+    assembly.msg("playframe:2");
+    assert_shown(&assembly, &together);
+    assert!(!playing(&assembly), "it ends together");
+
+    assembly.msg("playexploded");
+    assembly.msg("playframe:1");
+    assert_eq!(amount(&assembly), Some(500));
+    assembly.msg("playexploded");
+    assert!(!playing(&assembly), "a second press stops it where it is");
+    assert_eq!(amount(&assembly), Some(500));
+    assembly.msg("playexploded");
+    assembly.msg("playframe:1");
+    assert_shown(&assembly, &whole);
+    assert!(!playing(&assembly));
+}
+
+#[test]
+fn a_click_esc_the_slider_and_a_tool_stop_the_play() {
+    let mut assembly = apart();
+    let start = |assembly: &mut WorkspaceHarness| {
+        // Two steps take 2 s from apart to together.
+        assembly.msg("slide:1000");
+        assembly.msg("playexploded");
+        assembly.msg("playframe:0.2");
+        assert!(playing(assembly));
+    };
+
+    start(&mut assembly);
+    let at = shown(&assembly)[0];
+    assembly.click_world([at[0] + 70.0, at[1] + 40.0, at[2] + 8.0]);
+    assert!(!playing(&assembly));
+    assert!(
+        assembly.view_state().view.selected_parts.is_empty(),
+        "the click that stops it picks nothing"
+    );
+    assert!(amount(&assembly).is_some());
+
+    start(&mut assembly);
+    assembly.msg("escape");
+    assert!(!playing(&assembly));
+    assert!(
+        session(&assembly).exploded.is_some(),
+        "the parts stay apart"
+    );
+
+    start(&mut assembly);
+    assembly.msg("slide:300");
+    assert!(!playing(&assembly));
+    assert_eq!(amount(&assembly), Some(300));
+
+    start(&mut assembly);
+    assembly.msg("move:2");
+    assert!(!playing(&assembly));
+    assert_eq!(session(&assembly).exploded, None);
+}
+
+#[test]
+fn a_tool_says_nothing_about_parts_slid_together() {
+    let mut assembly = apart();
+    assembly.msg("slide:0");
+    assembly.msg("move:2");
+    assert_eq!(session(&assembly).exploded, None);
+    assert_eq!(assembly.take_notices(), Vec::<String>::new());
+}
+
+#[test]
+fn trail_lines_run_from_where_a_part_stands_to_where_it_shows() {
+    let mut assembly = apart();
+    let trails = |assembly: &WorkspaceHarness| assembly.view_state().inbox.trails.clone();
+    let lines = trails(&assembly);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let ways: Vec<glam::Vec3> = lines.iter().map(|l| l[l.len() - 1] - l[0]).collect();
+    assert_eq!(lines[0].len(), 2);
+    assert!(
+        ways[0].distance(glam::vec3(25.0, 0.0, 0.0)) < 1e-3,
+        "{ways:?}"
+    );
+    assert!(
+        ways[1].distance(glam::vec3(0.0, 0.0, 40.0)) < 1e-3,
+        "{ways:?}"
+    );
+    // They start in the middle of the part where it stands.
+    let stands = placed(&assembly, 2).placement.translation;
+    let middle = glam::dvec3(stands[0], stands[1], stands[2] + 4.0).as_vec3();
+    assert!(lines[1][0].distance(middle) < 1e-2, "{lines:?}, {middle}");
+
+    assembly.msg("slide:250");
+    assert_eq!(trails(&assembly).len(), 1, "one part moved so far");
+    assembly.msg("slide:1000");
+    assembly.msg("parthide:2");
+    assert_eq!(trails(&assembly).len(), 1, "a hidden part has none");
+    assembly.msg("parthide:2");
+
+    assembly.msg("explode:0");
+    assert_eq!(trails(&assembly).len(), 2);
+    assembly.msg("traillines");
+    assert!(trails(&assembly).is_empty());
+    assembly.msg("undo");
+    assert_eq!(trails(&assembly).len(), 2, "the switch is an undo step");
+    assembly.msg("traillines");
+    assembly.msg("accept");
+    assert!(!stored(&assembly).explosions()[0].trails);
+    assert!(trails(&assembly).is_empty());
+
+    assembly.msg("puttogether");
+    assert!(trails(&assembly).is_empty());
 }
 
 #[test]
@@ -824,23 +999,18 @@ fn a_new_section_while_apart_starts_where_it_would_together() {
 }
 
 #[test]
-fn put_together_comes_first_whatever_is_selected() {
-    let bar = |shell: &ShellHarness| {
-        let texts = shell.texts();
-        let at = texts.iter().position(|text| text == "Put together");
-        let at = at.unwrap_or_else(|| panic!("the bar puts together, not {texts:?}"));
-        texts[at - 1..at + 4].to_vec()
-    };
+fn the_controls_show_whatever_is_selected() {
     let mut shell = shell();
     lift(&mut shell);
-    assert_eq!(
-        bar(&shell),
-        ["Lid off", "Put together", "Insert", "New part", "Joint"]
-    );
-    shell.workspace_msg("part:1");
-    shell.settle();
-    let one = bar(&shell);
-    assert_eq!(one[1..], ["Put together", "Joint", "Edit joint", "Ground"]);
+    for part in [None, Some("part:0"), Some("part:1")] {
+        if let Some(part) = part {
+            shell.workspace_msg(part);
+            shell.settle();
+        }
+        let texts = shell.texts();
+        let together = texts.iter().filter(|text| *text == "Put together");
+        assert_eq!(together.count(), 1, "with {part:?}: {texts:?}");
+    }
     shell.workspace_msg("puttogether");
     shell.settle();
     assert!(!shell.shows_text("Put together"));
@@ -993,4 +1163,75 @@ fn accept_brings_back_the_open_view_another_person_deleted() {
     assert_eq!(view.steps[0].distance, 7.0);
     assert!(shell.shows_text("Put together"), "{:?}", shell.texts());
     assert_eq!(shell.notice(), None);
+}
+
+/// What the debug driver says of the slider, its play and the lines.
+fn slide_line(shell: &ShellHarness) -> String {
+    let lines = shell.dump();
+    let slide = lines.iter().find(|l| l.starts_with("debug dump slide:"));
+    slide.expect("the Assembly dumps its slider").clone()
+}
+
+#[test]
+fn leaving_the_tab_stops_the_play() {
+    let mut shell = shell();
+    lift(&mut shell);
+    shell.workspace_msg("playexploded");
+    assert!(slide_line(&shell).contains("playing=true"));
+
+    shell.msg("tab:0");
+    shell.msg("tab:1");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    let line = slide_line(&shell);
+    assert!(line.contains("playing=false"), "{line}");
+}
+
+#[test]
+fn the_controls_slide_the_view_at_every_window_size() {
+    let mut shell = shell();
+    let (data, _) = lift(&mut shell);
+    let exploded = |shell: &ShellHarness| {
+        let view = shell.project_view().expect("a tab is on screen");
+        let data = view
+            .open_data_by_id::<AssemblyModule>(data)
+            .expect("the tab shows the Assembly");
+        data.session_data.exploded.and_then(|e| e.extent.amount())
+    };
+    for (width, height) in [
+        (1440.0, 900.0),
+        (820.0, 1180.0),
+        (390.0, 844.0),
+        (844.0, 390.0),
+    ] {
+        shell.resize(width, height);
+        shell.settle();
+        let size = format!("{width} by {height}");
+        let button = shell
+            .text_bounds("Put together")
+            .unwrap_or_else(|| panic!("no controls at {size}: {:?}", shell.texts()));
+        let bar = shell
+            .text_bounds("Nothing selected")
+            .expect("the suggestion bar shows");
+        assert!(
+            button.y + button.height < bar.y,
+            "{size}: {button:?} over {bar:?}"
+        );
+        assert!(
+            button.x >= 0.0 && button.x + button.width <= width && button.y >= 0.0,
+            "{size}: {button:?}"
+        );
+        // The slider lies left of the button, or on the line below it.
+        let line = if width < 400.0 { 49.0 } else { 0.0 };
+        let at = Point::new(button.x - 90.0, button.center_y() + line);
+        let before = exploded(&shell);
+        shell.click_at(at);
+        shell.settle();
+        let after = exploded(&shell);
+        assert!(
+            after.is_some_and(|a| a > 0 && a < Extent::FULL) && after != before,
+            "{size}: a press at {at:?} slid from {before:?} to {after:?}"
+        );
+        shell.workspace_msg("slide:1000");
+    }
 }

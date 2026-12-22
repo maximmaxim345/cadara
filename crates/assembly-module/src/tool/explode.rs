@@ -3,7 +3,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::BuiltAssembly;
-use crate::explosion::{Along, ExplodeStep, Exploded, Explosion, ExplosionChange};
+use crate::explosion::{Along, ExplodeStep, Exploded, Explosion, ExplosionChange, Extent};
 use crate::joint::Snap;
 use crate::session::SessionChange;
 use crate::tool::{ItemTool, Writes};
@@ -219,11 +219,11 @@ impl<'a> ItemTool<'a> {
     #[must_use]
     pub fn open_step(&self) -> Option<&'a ExplodeStep> {
         let explosion = self.explosion()?;
-        let until = self.session.exploded.and_then(|e| e.until);
+        let until = self.session.exploded.map(|e| e.extent);
         explosion
             .steps
             .iter()
-            .find(|step| Some(step.id) == until)
+            .find(|step| Some(Extent::UpTo(step.id)) == until)
             .or_else(|| explosion.steps.last())
     }
 
@@ -233,7 +233,7 @@ impl<'a> ItemTool<'a> {
         let mut writes = Writes::new();
         let exploded = self.explosion().map(|e| Exploded {
             explosion: e.id,
-            until: Some(id),
+            extent: Extent::UpTo(id),
         });
         if exploded.is_some() && self.session.exploded != exploded {
             writes.session(SessionChange::Explode(exploded));
@@ -251,7 +251,7 @@ impl<'a> ItemTool<'a> {
             .take_while(|s| s.id != open.id)
             .last();
         let shifts = before.map_or_else(BTreeMap::new, |step| {
-            explosion.shifts(&built.places(), Some(step.id))
+            explosion.shifts(&built.places(), Extent::UpTo(step.id))
         });
         let mut around: Option<(Point3<f64>, Point3<f64>)> = None;
         for occurrence in &built.model.occurrences {
@@ -337,6 +337,19 @@ impl<'a> ItemTool<'a> {
             .map(|e| AssemblyTransaction::EditExplosion {
                 id: e.id,
                 change: ExplosionChange::SetSteps(steps),
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// The edit showing the way each part took, or not.
+    #[must_use]
+    pub fn set_trails(&self, trails: bool) -> Vec<AssemblyTransaction> {
+        self.explosion()
+            .filter(|e| e.trails != trails)
+            .map(|e| AssemblyTransaction::EditExplosion {
+                id: e.id,
+                change: ExplosionChange::SetTrails(trails),
             })
             .into_iter()
             .collect()

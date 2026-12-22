@@ -11,7 +11,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::{
-    Along, ExplodeStep, Exploded, Explosion, ExplosionChange, StepProblem,
+    Along, ExplodeStep, Exploded, Explosion, ExplosionChange, Extent, StepProblem,
 };
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::explode::{new_step, parallel, part_direction, StepArrow, StepMove, UP};
@@ -54,6 +54,8 @@ pub enum ExplodeMessage {
     /// Along an axis of the assembly.
     Axis(usize),
     Flip,
+    /// Shows or leaves out the lines of the way each part took.
+    Trails(bool),
 }
 
 /// What the Explode dialog keeps beside its draft.
@@ -236,10 +238,7 @@ impl AssemblyWorkspace {
             return;
         };
         let before = Self::session(&read).exploded;
-        let shown = Exploded {
-            explosion: explosion.id,
-            until: explosion.steps.last().map(|step| step.id),
-        };
+        let shown = with_all_steps(&explosion);
         self.picker = None;
         self.close_analysis(&read);
         self.open_draft(cx, DraftItem::Explosion(explosion), id.is_none(), false);
@@ -256,10 +255,8 @@ impl AssemblyWorkspace {
             .built(&read)
             .map(|built| built.places().into_iter().collect());
         self.edit_draft(cx, None, edits);
-        Some(SessionChange::Explode(Some(Exploded {
-            explosion,
-            until: None,
-        })))
+        self.slides.forget(explosion);
+        Some(SessionChange::Explode(Some(self.slides.shown(explosion))))
     }
 
     /// What Cancel of the Explode dialog shows again, `None` in another dialog.
@@ -339,6 +336,10 @@ impl AssemblyWorkspace {
             ExplodeMessage::Flip => {
                 self.explode.chosen = true;
                 self.edit_step(cx, |step| step.along = step.along.flipped());
+            }
+            ExplodeMessage::Trails(trails) => {
+                let edits = Self::tool(&cx.read()).set_trails(trails);
+                self.edit_draft(cx, None, edits);
             }
         }
     }
@@ -616,10 +617,16 @@ impl AssemblyWorkspace {
     /// so once, `why` ending the sentence.
     pub(crate) fn put_together(cx: &mut Cx<'_>, why: &str) {
         let read = cx.read();
-        if Self::session(&read).exploded.is_none() || Self::draft_explosion(&read).is_some() {
+        let Some(exploded) = Self::session(&read)
+            .exploded
+            .filter(|_| Self::draft_explosion(&read).is_none())
+        else {
+            return;
+        };
+        Self::commit_session(cx, SessionChange::Explode(None));
+        if exploded.extent == Extent::Amount(0) {
             return;
         }
-        Self::commit_session(cx, SessionChange::Explode(None));
         cx.request(workspace::Request::Notice(format!(
             "Shown together again to {why}."
         )));
@@ -630,10 +637,7 @@ impl AssemblyWorkspace {
     fn toggle_explosion(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let read = cx.read();
         let shown = Self::session(&read).exploded.map(|e| e.explosion);
-        let exploded = (shown != Some(id)).then_some(Exploded {
-            explosion: id,
-            until: None,
-        });
+        let exploded = (shown != Some(id)).then(|| self.slides.shown(id));
         if exploded.is_some() {
             self.history_fit = self.shown_places(&read);
         }
@@ -858,6 +862,9 @@ impl AssemblyWorkspace {
             ]
             .spacing(12),
             self.number_field(cx, Number::Distance(open.id)),
+            icara::checkbox("Trail lines", explosion.trails, move |trails| {
+                send(ExplodeMessage::Trails(trails))
+            }),
         ]
         .spacing(6)
         .into()
@@ -988,10 +995,16 @@ pub fn set_distance(explosion: &Explosion, id: Uuid, distance: f64) -> Vec<Assem
 
 /// What a draft Undo opens again shows: its own exploded view, else the parts together.
 pub fn shown_with(item: &DraftItem) -> Option<Exploded> {
-    item.explosion().map(|explosion| Exploded {
+    item.explosion().map(with_all_steps)
+}
+
+/// `explosion` as its dialog shows it with the last step open.
+fn with_all_steps(explosion: &Explosion) -> Exploded {
+    let last = explosion.steps.last();
+    Exploded {
         explosion: explosion.id,
-        until: explosion.steps.last().map(|step| step.id),
-    })
+        extent: last.map_or(Extent::APART, |step| Extent::UpTo(step.id)),
+    }
 }
 
 /// `writes` followed by `change`.

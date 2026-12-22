@@ -7,6 +7,7 @@ use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::slide::SlideMessage;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::parameters::ParamMessage;
@@ -189,6 +190,10 @@ impl AssemblyWorkspace {
                 iced::Point::new(200.0, 500.0),
             ),
             "puttogether" => Message::PutTogether,
+            "slide" => Message::Slide(SlideMessage::To(arg.parse().ok()?)),
+            "playexploded" => Message::Slide(SlideMessage::TogglePlay),
+            "playframe" => Message::Slide(self.play_frame_at(arg.parse().ok()?)?),
+            "traillines" => explode(ExplodeMessage::Trails(!Self::draft_explosion(cx)?.trails)),
             "step" => explode(ExplodeMessage::Open(nth_step(arg)?)),
             "nextstep" => explode(ExplodeMessage::NextStep),
             "stepup" => explode(ExplodeMessage::Move(nth_step(arg)?, StepMove::Up)),
@@ -393,6 +398,7 @@ impl AssemblyWorkspace {
             ));
         }
         lines.extend(Self::explosion_lines(cx));
+        lines.push(self.slide_dump(cx));
         if let Some(state) = &state {
             if let Some(pick) = &state.view.hovered_snap_pick {
                 let frame = model

@@ -34,20 +34,12 @@ impl AssemblyWorkspace {
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
         let parts = state.view.selected_parts.len();
-        let exploded = Self::shown_explosion(cx);
-        let (label, mut suggestions) = match (joint, Self::selected_instance(cx)) {
+        let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
             (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
             (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
             (None, None) if parts > 1 => (format!("{parts} parts"), parts_suggestions(parts)),
-            (None, None) => (
-                exploded.map_or_else(|| "Nothing selected".to_owned(), |e| e.name.clone()),
-                Self::empty_suggestions(cx),
-            ),
+            (None, None) => ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
         };
-        if exploded.is_some() {
-            let together = tile("Put together", Icon::Assembly, Message::PutTogether);
-            suggestions.insert(0, together);
-        }
         Some(SuggestionBar {
             label,
             detail: None,

@@ -1,7 +1,7 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::explosion::{Exploded, Explosion, Places};
+use crate::explosion::{Exploded, Explosion, Extent, Places, Trails};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
@@ -91,6 +91,8 @@ pub struct BuiltAssembly {
     pub(crate) applied: Vec<AppliedJoint>,
     /// Where the parts an exploded view moved stand when put together.
     pub(crate) together: Places,
+    /// The way each of those parts took, empty while the exploded view shows no lines.
+    pub trails: Trails,
 }
 
 /// A joint as it holds the built placements.
@@ -118,6 +120,7 @@ pub struct WrittenAssembly {
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
     together: Vec<(Uuid, Isometry3<f64>)>,
+    trails: Vec<(Uuid, Vec<Vector3<f64>>)>,
 }
 
 impl BuiltAssembly {
@@ -163,6 +166,7 @@ impl BuiltAssembly {
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
             together: self.together.iter().map(|(a, b)| (*a, *b)).collect(),
+            trails: self.trails.clone().into_iter().collect(),
         }
     }
 }
@@ -183,6 +187,7 @@ impl WrittenAssembly {
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
             together: self.together.into_iter().collect(),
+            trails: self.trails.into_iter().collect(),
         })
     }
 }
@@ -560,17 +565,23 @@ impl BuildState {
         true
     }
 
-    /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood.
-    fn explode(&mut self, explosion: &Explosion, until: Option<Uuid>) -> Places {
+    /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood
+    /// and the way they took.
+    fn explode(&mut self, explosion: &Explosion, extent: Extent) -> (Places, Trails) {
         let mut together = self.poses();
-        let shifts = explosion.shifts(&together, until);
+        let shifts = explosion.shifts(&together, extent);
+        let trails = if explosion.trails {
+            explosion.trails(&together, extent)
+        } else {
+            Trails::new()
+        };
         for occurrence in &mut self.occurrences {
             if let Some(shift) = shifts.get(&occurrence.id) {
                 occurrence.placement.translation.vector += shift;
             }
         }
         together.retain(|part, _| shifts.contains_key(part));
-        together
+        (together, trails)
     }
 
     fn into_built(
@@ -597,8 +608,8 @@ impl BuildState {
                 }
             })
             .collect();
-        let together =
-            exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.until));
+        let (together, trails) =
+            exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.extent));
         let mut shape = Compound::builder();
         let mut names = Vec::new();
         for occurrence in &mut self.occurrences {
@@ -644,6 +655,7 @@ impl BuildState {
             joined: self.joined,
             applied,
             together,
+            trails,
         }
     }
 }
