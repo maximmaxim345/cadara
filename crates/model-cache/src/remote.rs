@@ -374,7 +374,7 @@ impl ModelCache {
                     validator: landed.validator,
                     sources: sources.unwrap_or_default(),
                     reads: landed.reads.into(),
-                    looped,
+                    spent: looped,
                     outer: landed.outer,
                     value: value.clone(),
                     used: self.clock.fetch_add(1, Ordering::Relaxed),
@@ -485,7 +485,7 @@ impl Replica {
         let validator = entry.validator.clone();
         let reads = entry.reads.to_vec();
         let outer = entry.outer.clone();
-        let looped = entry.looped;
+        let looped = entry.spent;
         let value = entry.value.clone();
         drop(entries);
         for source in &sources {

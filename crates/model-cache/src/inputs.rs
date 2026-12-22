@@ -213,10 +213,13 @@ impl ProjectInputs for Inputs<'_> {
             part: self.host,
             step,
         };
-        if self.named && self.current() {
-            self.cache
-                .walking_now()
-                .insert(self.host, (step, web_time::Instant::now()));
+        if self.current() {
+            self.cache.note(self.claim, Some(step));
+            if self.named {
+                self.cache
+                    .walking_now()
+                    .insert(self.host, (step, web_time::Instant::now()));
+            }
         }
         self.chain.report(Some(step));
     }

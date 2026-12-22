@@ -303,6 +303,7 @@ impl ModelCache {
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
+            self.drop_notes_let_go();
             if key.1 == Build::BeforeDraft {
                 continue;
             }
@@ -364,6 +365,7 @@ impl ModelCache {
             self.restart_remote();
         } else {
             self.building.let_go(key, &run.view, None);
+            self.drop_notes_let_go();
             self.walks().retain(|_, walk| walk.try_walk().is_some());
             self.walking_now().remove(&data);
         }
@@ -480,6 +482,7 @@ impl ModelCache {
         for read in found.reads.iter() {
             read.repeat(view, &self.kinds);
         }
+        self.track_left_out(view);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
