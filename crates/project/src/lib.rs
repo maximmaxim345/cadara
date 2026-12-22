@@ -185,6 +185,7 @@ mod merge;
 mod migration;
 mod module_data;
 mod oplog;
+mod private;
 mod project;
 mod read_only;
 mod references;
@@ -447,6 +448,7 @@ pub struct Project {
     log: Vec<LogEntry>,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
+    private: private::Private,
     /// The root of fixed ids a host gave this guest, used until the log records one.
     given_root: Option<uuid::Uuid>,
     /// Writes entries without `seen`, as format version 1 did, for tests of old logs.
@@ -480,6 +482,7 @@ impl Default for Project {
             lamport_clock: 0,
             log: Vec::default(),
             heads: BTreeSet::new(),
+            private: private::Private::default(),
             given_root: None,
             version_1_writer: false,
             shared_data: HashMap::default(),
@@ -592,7 +595,8 @@ impl Project {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let state = replay.state.to_view(reg);
+            let mut state = replay.state.to_view(reg);
+            self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
                 .lock()
@@ -692,7 +696,8 @@ impl Project {
     /// The fork shares this project's `uuid` and full log snapshot, but starts
     /// with no active session. The next `apply_changes` on the fork opens a
     /// fresh session for `user`. Shared and session data (which are per-replica
-    /// in-memory state) are NOT carried over, nor is the display name for another user.
+    /// in-memory state) are NOT carried over, nor is the display name for another user. The fork
+    /// holds its user state back while this project does ([`Project::hold_user_state`]).
     ///
     /// The shared `uuid` is load-bearing: [`Project::merge_remote`] requires
     /// the two replicas to agree on it, so only replicas produced via
@@ -708,6 +713,10 @@ impl Project {
             lamport_clock: self.lamport_clock,
             log: self.log.clone(),
             heads: self.heads.clone(),
+            private: private::Private {
+                held: self.private.held,
+                ..private::Private::default()
+            },
             given_root: self.given_root,
             version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
@@ -985,7 +994,7 @@ impl Project {
             }
         }
 
-        let session = self.ensure_session();
+        let session = (!(user_state && self.private.held)).then(|| self.ensure_session());
 
         let mut grouped: Vec<Change> = Vec::new();
         for pc in cb.changes {
@@ -1020,15 +1029,20 @@ impl Project {
             }
         }
 
-        if !grouped.is_empty() {
-            let payload = if user_state {
-                LogPayload::UserState(grouped)
-            } else {
-                LogPayload::Changes(grouped)
-            };
-            let head = self.new_entry(session, scope, payload);
-            self.expose(head);
+        if grouped.is_empty() {
+            return Ok(());
         }
+        let Some(session) = session else {
+            self.keep_private(grouped, reg);
+            return Ok(());
+        };
+        let payload = if user_state {
+            LogPayload::UserState(grouped)
+        } else {
+            LogPayload::Changes(grouped)
+        };
+        let head = self.new_entry(session, scope, payload);
+        self.expose(head);
 
         Ok(())
     }
@@ -1167,6 +1181,7 @@ impl Project {
 
     fn ensure_session(&mut self) -> SessionId {
         if let Some(s) = self.session {
+            self.write_private(s);
             return s;
         }
         let new_session = SessionId::new();
@@ -1188,6 +1203,7 @@ impl Project {
         );
         self.expose(entry);
         self.session = Some(new_session);
+        self.write_private(new_session);
         new_session
     }
 
@@ -1309,7 +1325,8 @@ impl Project {
     }
 
     /// Sets the user new sessions write as and views show user state for, and the display name
-    /// sessions record. The sessions of another user end, on every branch.
+    /// sessions record. The sessions of another user end, on every branch. User state held back
+    /// goes to the new user ([`Project::hold_user_state`]).
     pub fn set_user(&mut self, user: UserId, name: Option<String>) {
         if user != self.user {
             // The kept replay applied the user state of the user before.
@@ -1318,6 +1335,9 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.reset_session();
+            if !self.private.held {
+                self.private.changes.clear();
+            }
         }
         self.user = user;
         self.name = name;

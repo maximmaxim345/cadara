@@ -72,4 +72,10 @@ impl ModuleRegistry {
     {
         self.hooks_mut::<M>().project_wide = true;
     }
+
+    pub(crate) fn hooks(&self, module: ModuleId) -> Hooks {
+        self.0
+            .get(&module)
+            .map_or_else(Hooks::default, |entry| entry.hooks)
+    }
 }

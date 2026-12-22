@@ -3,6 +3,7 @@
 
 use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
+use crate::private::Private;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
 use crate::{ModuleRegistry, Project, ProjectViewError};
@@ -89,6 +90,16 @@ impl Project {
             later.sort_by_key(key_of);
             log.extend(later);
         }
+        let private = match user_state {
+            UserStateAt::Present => Private {
+                copied: self.private.changes.len(),
+                ..self.private.clone()
+            },
+            UserStateAt::Point => Private {
+                held: self.private.held,
+                ..Private::default()
+            },
+        };
         let mut copy = Self {
             user: self.user,
             session: None,
@@ -96,6 +107,7 @@ impl Project {
             branch: self.branch,
             lamport_clock: self.lamport_clock,
             log,
+            private,
             given_root: Some(self.root()),
             version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
@@ -113,8 +125,9 @@ impl Project {
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first
-    /// `since` entries: its per user state entries with the sessions that wrote them, and its
-    /// shared data. Its session data, where an open draft lives, stays behind.
+    /// `since` entries: its per user state entries with the sessions that wrote them, what it
+    /// kept beside its log since it was made, and its shared data. Its session data, where an
+    /// open draft lives, stays behind.
     ///
     /// A copy holds no change of its own, so what it takes over applies after everything it holds.
     pub fn carry_view_state(&mut self, from: &Self, since: usize) {
@@ -136,6 +149,10 @@ impl Project {
         }
         self.log.extend(carried);
         self.rebuild_heads();
+        let private = &from.private;
+        self.private
+            .changes
+            .extend_from_slice(private.changes.get(private.copied..).unwrap_or_default());
         self.shared_data.clone_from(&from.shared_data);
     }
 }
