@@ -10,6 +10,7 @@ use module::Module;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Debug;
+use std::sync::Arc;
 
 /// A read-only snapshot of a [`crate::Project`] at a specific point in time.
 ///
@@ -20,8 +21,8 @@ use std::fmt::Debug;
 pub struct ProjectView {
     /// The user currently interacting with the project.
     pub(crate) user: UserId,
-    /// A map containing all [`crate::module_data::Data`]
-    pub(crate) data: HashMap<DataId, ErasedData>,
+    /// A map containing all [`crate::module_data::Data`], each shared with the views it is alike in
+    pub(crate) data: HashMap<DataId, Arc<ErasedData>>,
     /// A map of all documents found in this project
     pub(crate) documents: HashMap<DocumentId, Document>,
     /// Folders created explicitly, also when empty.

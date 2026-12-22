@@ -10,6 +10,7 @@ use crate::user::SessionId;
 use crate::{BranchId, Project, ProjectViewError};
 use log::error;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// User state kept beside the log.
 #[derive(Clone, Debug, Default)]
@@ -88,7 +89,7 @@ impl Project {
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
-        data: &mut HashMap<DataId, ErasedData>,
+        data: &mut HashMap<DataId, Arc<ErasedData>>,
     ) -> Result<(), ProjectViewError> {
         let shown = self.private.changes.iter().filter(|p| p.shows_on(branch));
         for private in shown {
@@ -100,7 +101,7 @@ impl Project {
                 .get(&args.module)
                 .ok_or(ProjectViewError::UnknownModule(args.module))?;
             if let Some(d) = data.get_mut(id).filter(|d| d.module == args.module) {
-                if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
+                if let Err(err) = (entry.apply_user_data_transaction)(Arc::make_mut(d), args) {
                     error!("Failed to apply the user state kept beside the log: {err}");
                 }
             }

@@ -595,7 +595,7 @@ impl Project {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let mut state = replay.state.to_view(reg);
+            let mut state = replay.state.clone().into_view(reg);
             self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
@@ -641,7 +641,7 @@ impl Project {
                         .0
                         .get(&session_data.module)
                         .ok_or(ProjectViewError::UnknownModule(session_data.module))?;
-                    if let Err(err) = (entry.replace_session_data)(d, session_data) {
+                    if let Err(err) = (entry.replace_session_data)(Arc::make_mut(d), session_data) {
                         error!("Failed to replace Data::session with SessionData: {err}");
                     }
                 }
@@ -659,7 +659,7 @@ impl Project {
                         .0
                         .get(&shared_data.module)
                         .ok_or(ProjectViewError::UnknownModule(shared_data.module))?;
-                    if let Err(err) = (entry.replace_shared_data)(d, shared_data) {
+                    if let Err(err) = (entry.replace_shared_data)(Arc::make_mut(d), shared_data) {
                         error!("Failed to replace Data::shared with SharedData: {err}");
                     }
                 }
