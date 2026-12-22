@@ -333,15 +333,15 @@ impl PartDrag {
         Some([ray.origin, ray.dir].map(|v| v.to_array().map(f64::from)))
     }
 
-    /// `angle_deg` snapped for a point turning `radius` millimeters from its axis, `None` while the drag snaps nothing.
+    /// `angle_deg`, dragged from `start`, snapped for a point turning `radius` millimeters from its axis, `None` while the drag snaps nothing.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the step depends on pixels"
     )]
-    pub fn snapped_angle(&self, angle_deg: f64, radius: f64) -> Option<f64> {
+    pub fn snapped_angle(&self, start: f64, angle_deg: f64, radius: f64) -> Option<f64> {
         let step = angle_step(radius as f32 / self.per_px);
-        (!self.fine).then(|| (angle_deg / step).round() * step)
+        (!self.fine).then(|| snapped(start, angle_deg, step))
     }
 
     /// `offset`, dragged from `start`, snapped, `None` while the drag snaps nothing.

@@ -2,7 +2,7 @@
 
 use crate::build::BuiltAssembly;
 use crate::linkage::Bodies;
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -23,6 +23,8 @@ pub enum Freedom {
         axis: Isometry3<f64>,
         turns: bool,
         slides: bool,
+        /// Where a Planar joint slides this instance as each of its two offsets across the axis grows.
+        across: Option<[Vector3<f64>; 2]>,
     },
     /// Joints hold it in a loop that leaves motion, or loops pushed the one it hangs by off its
     /// stored values: a drag changes several of them, see
@@ -49,6 +51,16 @@ impl BuiltAssembly {
             .iter()
             .find(|applied| applied.id == joint)
             .map(|applied| applied.axis)
+    }
+
+    /// Where the applied `joint` slides the part it moved as each of its offsets along
+    /// [`JointAxis::across`](crate::joint::JointAxis::across) grows, `None` for a joint that failed.
+    #[must_use]
+    pub fn joint_across(&self, joint: Uuid) -> Option<[Vector3<f64>; 2]> {
+        self.applied
+            .iter()
+            .find(|applied| applied.id == joint)
+            .map(|applied| applied.across)
     }
 
     pub(crate) fn grounded(&self, instance: Uuid) -> bool {
@@ -100,6 +112,7 @@ impl BuiltAssembly {
                         axis: applied.axis,
                         turns: applied.kind().turns(),
                         slides: applied.kind().slides(),
+                        across: applied.kind().slides_across().then_some(applied.across),
                     }
                 } else if bodies.storable(own, root) {
                     // The next build would return it to its values unless the drag stores where

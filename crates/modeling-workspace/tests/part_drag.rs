@@ -290,6 +290,8 @@ fn a_slide_along_one_offset_keeps_the_other_as_stored() {
     let there = drag(StandardView::Top, unlimited([4.7, 12.3]), grab, grab, false);
     assert_eq!(there.snapped_offset(12.3, 12.3 + 1e-3), Some(12.3));
     assert_ne!(there.snapped_offset(12.3, 22.3), Some(12.3));
+    assert_eq!(there.snapped_angle(12.3, 12.4, 10.0), Some(12.3));
+    assert_ne!(there.snapped_angle(12.3, 52.3, 10.0), Some(12.3));
 }
 
 #[test]

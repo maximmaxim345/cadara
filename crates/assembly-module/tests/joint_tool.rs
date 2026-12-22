@@ -6,11 +6,13 @@ mod common;
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use assembly_module::number::Number;
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::{edit_joint, JointBlocker, JointDialog, SnapField, SnapRefusal};
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
 use common::{edge_at, face_at, instance, source_cube, Fixed};
+use modeling_module::expression::{Expression, Units};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
@@ -286,6 +288,27 @@ fn the_default_name_follows_the_type_until_the_user_renames_the_joint() {
     assy.edit(None, |tool| tool.with_kind(JointKind::Slider));
     assert_eq!(assy.joint().kind, JointKind::Slider);
     assert_eq!(assy.joint().name, "Hinge");
+}
+
+#[test]
+fn leaving_planar_drops_the_shifts_across_the_axis() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    let typed = Expression::new("reach", Units::default());
+    assy.edit(None, |tool| {
+        [
+            JointChange::SetKind(JointKind::Planar),
+            JointChange::SetOffset([4.0, 5.0, 6.0]),
+            JointChange::SetExpression(Number::Across(1), Some(typed)),
+        ]
+        .map(|change| edit_joint(tool.joint().unwrap(), change))
+        .into()
+    });
+    assy.edit(None, |tool| tool.with_kind(JointKind::Slider));
+
+    let joint = assy.joint();
+    assert_eq!(joint.offset, [0.0, 0.0, 6.0]);
+    assert!(joint.expressions.is_empty());
 }
 
 #[test]

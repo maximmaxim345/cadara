@@ -7,16 +7,17 @@ use crate::overlay::OFFSET_FROM_PX;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointChange, Limits};
+use assembly_module::joint::{Joint, JointAxis, JointChange, Limits};
 use assembly_module::linkage::{JointValue, LinkageDrag};
-use assembly_module::number::Numbered;
+use assembly_module::number::{Number as Bound, Numbered};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
-use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLIDE_FROM_PX};
+use modeling_workspace::viewport::joint_handle::{JointHandles, SLIDE_FROM_PX};
 use modeling_workspace::viewport::outbox::ViewRequest;
-use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
+use modeling_workspace::viewport::part_drag::{AcrossMotion, PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use nalgebra::Vector3;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::ui::numbers::value_text;
@@ -27,8 +28,8 @@ pub struct LinkageDragged {
     /// The drag the joints follow, as far as they did.
     drag: PartDrag,
     solved: LinkageDrag,
-    /// The offset of the part's own joint at the start.
-    offset: f64,
+    /// Where the part's own joint stood at the start.
+    from: JointValue,
     /// The joints as stored when the drag started.
     joints: Vec<Joint>,
 }
@@ -43,6 +44,7 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 slides,
                 angle_deg,
                 offset,
+                across,
                 ..
             },
             PartMotion::Joint {
@@ -51,11 +53,13 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 slides: other_slides,
                 angle_deg: other_angle,
                 offset: other_offset,
+                across: other_across,
                 ..
             },
         ) => {
             (joint, turns, slides, angle_deg, offset)
                 == (other, other_turns, other_slides, other_angle, other_offset)
+                && across.map(|a| a.offsets) == other_across.map(|a| a.offsets)
         }
         _ => a == b,
     }
@@ -102,18 +106,29 @@ fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
     edit_joint_unbinding(joint, vec![JointChange::SetOffset(shifted)])
 }
 
-/// The angle and offset of a dragged joint, each with the range that holds it.
-fn joint_label(angle: Option<(f64, [f64; 2])>, offset: Option<(f64, [f64; 2])>) -> String {
-    let angle = angle.map(|(value, range)| {
-        let text = value_text(UNITS, Unit::Degree, value);
-        format!("Angle {text}\u{b0}{}", held_at(value, range))
-    });
-    let offset = offset.map(|(value, range)| {
-        let text = value_text(UNITS, Unit::Millimeter, value);
-        format!("Offset {text} mm{}", held_at(value, range))
-    });
-    let shown: Vec<String> = angle.into_iter().chain(offset).collect();
+/// The numbers of a joint about `axis` a drag sets, each with its value and the range that holds it.
+fn joint_label(
+    axis: JointAxis,
+    values: impl IntoIterator<Item = (Number, f64, [f64; 2])>,
+) -> String {
+    let shown: Vec<String> = values
+        .into_iter()
+        .map(|(number, value, range)| {
+            let text = value_with_unit(number.unit(), value);
+            format!("{} {text}{}", number.label(axis), held_at(value, range))
+        })
+        .collect();
     shown.join("  ")
+}
+
+/// The slides across the axis of `joint`, along `directions` as built, it leaves a part, and the
+/// values they start from.
+pub fn across_motion(joint: &Joint, directions: [Vector3<f64>; 2]) -> AcrossMotion {
+    AcrossMotion {
+        directions,
+        offsets: joint.across(),
+        ranges: joint.limits.across.map(|limits| range(limits, false)),
+    }
 }
 
 impl LinkageDragged {
@@ -122,7 +137,9 @@ impl LinkageDragged {
     fn edits(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
         let joints = self.solved.changed().into_iter().flat_map(|value| {
             assembly.joint(value.joint).map_or_else(Vec::new, |joint| {
-                edit_joint_unbinding(joint, joint.dragged(value.angle_deg, value.offset))
+                let mut changes = joint.dragged(value.angle_deg, value.offset);
+                changes.extend(joint.slid_across(value.across));
+                edit_joint_unbinding(joint, changes)
             })
         });
         let root = self.solved.root().and_then(|(root, at)| {
@@ -323,6 +340,7 @@ impl AssemblyWorkspace {
                                 axis,
                                 turns,
                                 slides,
+                                across,
                             } => {
                                 let stored = assembly.joint(joint)?;
                                 PartMotion::Joint {
@@ -337,7 +355,7 @@ impl AssemblyWorkspace {
                                         stored.limits.offset,
                                         !stored.kind.slides(),
                                     ),
-                                    across: None,
+                                    across: across.map(|along| across_motion(stored, along)),
                                 }
                             }
                         };
@@ -443,7 +461,7 @@ impl AssemblyWorkspace {
                 .and_then(|built| LinkageDrag::new(&built, drag.instance, drag.grabbed()))
                 .map(|solved| LinkageDragged {
                     drag: drag.clone(),
-                    offset: solved.own().offset,
+                    from: solved.own(),
                     solved,
                     joints: Self::assembly(cx).joints().to_vec(),
                 });
@@ -456,10 +474,18 @@ impl AssemblyWorkspace {
         linkage.drag = drag.clone();
         linkage.solved.pull(eye, direction);
         let own = linkage.solved.own();
-        linkage.solved.snap(
-            drag.snapped_angle(own.angle_deg, linkage.solved.radius()),
-            drag.snapped_offset(linkage.offset, own.offset),
-        );
+        let radius = linkage.solved.radius();
+        let angle = drag.snapped_angle(linkage.from.angle_deg, own.angle_deg, radius);
+        let offset = drag.snapped_offset(linkage.from.offset, own.offset);
+        let across = [0, 1].map(|i| {
+            let to = drag.snapped_offset(linkage.from.across[i], own.across[i])?;
+            Some((Bound::Across(i), to))
+        });
+        let numbers = [
+            angle.map(|to| (Bound::Angle, to)),
+            offset.map(|to| (Bound::Offset, to)),
+        ];
+        (linkage.solved).snap(numbers.into_iter().chain(across).flatten());
     }
 
     /// The live drag through loops that `joint` places the dragged part in, with where it stands.
@@ -474,13 +500,8 @@ impl AssemblyWorkspace {
     fn linkage_waits(&self, cx: &ViewCx<'_>) -> Option<String> {
         let beyond = self.linkage.as_ref()?.solved.beyond()?;
         let joint = Self::assembly(cx).joint(beyond.joint)?;
-        let unit = if beyond.turns {
-            Unit::Degree
-        } else {
-            Unit::Millimeter
-        };
         let side = if beyond.above { "maximum" } else { "minimum" };
-        let limit = value_with_unit(unit, beyond.limit);
+        let limit = value_with_unit(beyond.number.unit(), beyond.limit);
         Some(format!("{} is past its {side}, {limit}", joint.name))
     }
 
@@ -506,7 +527,9 @@ impl AssemblyWorkspace {
                     return offset_dragged(drafted, drag.offset);
                 }
                 assembly.joint(joint).map_or_else(Vec::new, |j| {
-                    edit_joint_unbinding(j, j.dragged(drag.angle_deg, drag.offset))
+                    let mut changes = j.dragged(drag.angle_deg, drag.offset);
+                    changes.extend(j.slid_across(drag.across));
+                    edit_joint_unbinding(j, changes)
                 })
             }
             PartMotion::Linkage { .. } => self
@@ -551,17 +574,20 @@ impl AssemblyWorkspace {
                 format!("Moved {} mm", value_text(UNITS, Unit::Millimeter, moved))
             }
             PartMotion::Joint {
-                turns,
-                slides,
+                joint,
                 angle_range,
                 offset_range,
+                across,
                 ..
             } => {
-                let turns = turns && drag.handle != Some(JointHandle::Slide);
-                let slides = slides && drag.handle != Some(JointHandle::Turn);
-                let angle = turns.then_some((drag.angle_deg, angle_range));
-                let offset = slides.then_some((drag.offset, offset_range));
-                joint_label(angle, offset)
+                let axis = Self::assembly(cx).joint(joint)?.axis;
+                let angle = (drag.turns()).then_some((Number::Angle, drag.angle_deg, angle_range));
+                let offset = (drag.slides()).then_some((Number::Offset, drag.offset, offset_range));
+                let across = across.filter(|_| drag.slides_across()).map(|across| {
+                    [0, 1].map(|i| (Number::Across(i), drag.across[i], across.ranges[i]))
+                });
+                let across = across.into_iter().flatten();
+                joint_label(axis, angle.into_iter().chain(offset).chain(across))
             }
             PartMotion::Linkage { joint } => {
                 if let Some(waits) = self.linkage_waits(cx) {
@@ -569,11 +595,25 @@ impl AssemblyWorkspace {
                 }
                 let own = self.linkage_value(joint)?;
                 let joint = Self::assembly(cx).joint(joint)?;
-                let angle =
-                    (joint.kind.turns()).then(|| (own.angle_deg, range(joint.limits.angle, false)));
-                let offset =
-                    (joint.kind.slides()).then(|| (own.offset, range(joint.limits.offset, false)));
-                joint_label(angle, offset)
+                let angle = (joint.kind.turns()).then_some((
+                    Number::Angle,
+                    own.angle_deg,
+                    joint.limits.angle,
+                ));
+                let offset = (joint.kind.slides()).then_some((
+                    Number::Offset,
+                    own.offset,
+                    joint.limits.offset,
+                ));
+                let across = joint.kind.slides_across().then(|| {
+                    [0, 1].map(|i| (Number::Across(i), own.across[i], joint.limits.across[i]))
+                });
+                let across = across.into_iter().flatten();
+                let values = angle.into_iter().chain(offset).chain(across);
+                joint_label(
+                    joint.axis,
+                    values.map(|(number, value, limits)| (number, value, range(limits, false))),
+                )
             }
         })
     }
