@@ -907,7 +907,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
-    plane, construction plane. Image by canvas, picture, photo, reference
+    plane, construction plane, reference plane. Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,
@@ -923,8 +923,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, save as, download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
-  way, found by their own name and the tool's search names, each right
-  after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
+  way, found by their own names and the tool's search names, each right
+  after the tool: `Offset datum` (offset plane, parallel plane), `Angle
+  datum` (plane at angle, angle plane), `Midway datum` (midplane, mid
+  plane), `Three point datum` (plane through three points, 3 point plane),
+  `Edge and point datum` (plane through an edge and a point, line and point
+  plane) and `Tangent datum` (tangent plane) open
   Datum with that Type, which the selection doesn't change (`steps.md`,
   Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
   is greyed with the tool's reason while the tool can't run.
