@@ -1366,20 +1366,27 @@ fn apply_session_transitions(
     if state.outbox.step_notes != mesh.notes {
         state.outbox.step_notes.clone_from(&mesh.notes);
     }
-    let mut step_faces: Vec<SelectedPick> = Vec::new();
-    for face in &mesh.faces {
-        if step_faces.iter().all(|f| f.name.step != face.name.step) {
-            step_faces.push(SelectedPick {
+    let first_faces = mesh.step_faces();
+    let step_faces = || first_faces.iter().map(|face| &mesh.faces[*face]);
+    let known = &state.outbox.step_faces;
+    let same = known.len() == first_faces.len()
+        && known.iter().zip(step_faces()).all(|(pick, face)| {
+            pick.name == face.name
+                && pick.fingerprint == face.fingerprint
+                && pick.planar == face.planar
+                && pick.adjacency == face.adjacency
+        });
+    if !same {
+        let picks: Vec<_> = step_faces()
+            .map(|face| SelectedPick {
                 name: face.name.clone(),
                 kind: SubshapeKind::Face,
                 fingerprint: face.fingerprint,
                 planar: face.planar,
                 adjacency: face.adjacency.clone(),
-            });
-        }
-    }
-    if *state.outbox.step_faces != step_faces {
-        state.outbox.step_faces = step_faces.into();
+            })
+            .collect();
+        state.outbox.step_faces = picks.into();
     }
     if state.outbox.parts != mesh.parts {
         state.outbox.parts.clone_from(&mesh.parts);

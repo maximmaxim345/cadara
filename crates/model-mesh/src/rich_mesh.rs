@@ -469,6 +469,12 @@ impl RichMesh {
     pub fn bounds(&self) -> Option<(glam::Vec3, glam::Vec3)> {
         self.index.bounds(self)
     }
+
+    /// The first face of each step. It needs no [`Self::pick_index`].
+    #[must_use]
+    pub fn step_faces(&self) -> &[usize] {
+        self.index.step_faces(self)
+    }
 }
 
 /// Meshes a built model and attributes every triangle span and polyline to

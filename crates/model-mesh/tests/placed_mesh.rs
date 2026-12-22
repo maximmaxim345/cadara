@@ -353,11 +353,12 @@ fn a_model_whose_settled_flag_changes_keeps_its_boxes() {
 }
 
 #[test]
-fn the_bounds_of_a_mesh_put_nothing_in_boxes() {
+fn the_bounds_and_step_faces_of_a_mesh_put_nothing_in_boxes() {
     let built = assembly(&sources(), 0.0, 2);
     let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
     let start = boxed();
     assert!(read.bounds().is_some());
+    assert!(!read.step_faces().is_empty());
     assert_eq!(boxed(), start);
     let _ = read.pick_index();
     assert!(boxed() > start);

@@ -6,6 +6,7 @@
 use glam::{Mat3, Quat, Vec3};
 use nalgebra::Isometry3;
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 
@@ -25,6 +26,7 @@ pub struct PickIndexSlot(Arc<Made>);
 struct Made {
     index: OnceLock<PickIndex>,
     bounds: OnceLock<Option<(Vec3, Vec3)>>,
+    step_faces: OnceLock<Vec<usize>>,
 }
 
 impl Clone for PickIndexSlot {
@@ -54,6 +56,15 @@ impl PickIndexSlot {
             .0
             .bounds
             .get_or_init(|| around(mesh.mesh.vertices.iter().map(|p| (*p, *p))))
+    }
+
+    pub(crate) fn step_faces(&self, mesh: &RichMesh) -> &[usize] {
+        self.0.step_faces.get_or_init(|| {
+            let mut steps = HashSet::new();
+            (0..mesh.faces.len())
+                .filter(|face| steps.insert(mesh.faces[*face].name.step))
+                .collect()
+        })
     }
 }
 
