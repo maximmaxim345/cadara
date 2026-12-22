@@ -4,7 +4,7 @@ use crate::theme::RADIUS_SM;
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Renderer as _};
-use iced::advanced::widget::{tree, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, Widget};
 use iced::widget::canvas::{self, fill, Fill, Path};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Vector};
@@ -350,6 +350,20 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for IconView {
         limits: &layout::Limits,
     ) -> layout::Node {
         layout::Node::new(limits.resolve(self.size, self.size, Size::new(self.size, self.size)))
+    }
+
+    /// Hands a custom operation the icon and the color it drew last, an `(Icon, Color)`.
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let state = tree.state.downcast_ref::<IconState>();
+        if let Some(mut drawn) = state.drawn.get() {
+            operation.custom(None, layout.bounds(), &mut drawn);
+        }
     }
 
     fn draw(
