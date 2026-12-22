@@ -618,7 +618,7 @@ fn initialize_access_tracking(
 fn update_cache_metadata(
     metadata: &mut CacheMetadata,
     access_recorders: &AccessRecorders,
-    active_node_names: Option<&HashSet<String>>,
+    active_nodes: &HashSet<&str>,
 ) {
     let access_recorders = std::mem::take(&mut *(access_recorders.lock().unwrap()));
     // Freeze and collect all access recorder data.
@@ -627,15 +627,9 @@ fn update_cache_metadata(
         .map(|(node_name, (recorder, version))| (node_name, (recorder.freeze(), version)))
         .collect();
 
-    // Drop metadata for nodes no longer in the graph.
-    if let Some(active_nodes) = active_node_names {
-        // Pipeline nodes: explicit list, independent of ProjectState usage.
-        metadata.retain(|node_name, _| active_nodes.contains(node_name));
-    } else {
-        // Scene graph nodes: access_data holds every node tracked this computation,
-        // so anything missing was removed. Metadata only ever holds tracked nodes.
-        metadata.retain(|node_name, _| access_data.contains_key(node_name));
-    }
+    // An update and a render each compute only some nodes, so a node left out keeps its metadata
+    // until it leaves the graph.
+    metadata.retain(|node_name, _| active_nodes.contains(node_name.as_str()));
 
     // Update metadata for nodes that already existed.
     for (node_name, (existing_validator, existing_version)) in metadata.iter_mut() {
@@ -650,6 +644,13 @@ fn update_cache_metadata(
     for (node_name, data) in access_data {
         metadata.insert(node_name, data);
     }
+}
+
+fn node_names(graph: &ComputeGraph) -> HashSet<&str> {
+    graph
+        .iter_nodes()
+        .map(|node| node.handle().node_name.as_str())
+        .collect()
 }
 
 impl ViewportPipeline {
@@ -922,7 +923,11 @@ impl ViewportPipeline {
         drop(ctx);
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
         state.scenegraph_cache.metadata = Some(cache_metadata);
         Ok(backdrop_of(result?))
     }
@@ -1017,20 +1022,10 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        // Collect active node names from the pipeline (both main nodes and cache nodes)
-        let active_node_names: HashSet<String> = self
-            .nodes
-            .iter()
-            .flat_map(|n| {
-                let cache_name = format!("{}_cache", n.node.node_name);
-                vec![n.node.node_name.clone(), cache_name]
-            })
-            .collect();
-
         update_cache_metadata(
             &mut cache_metadata,
             &access_recorders,
-            Some(&active_node_names),
+            &node_names(&self.graph),
         );
 
         cache.metadata = Some(cache_metadata);
@@ -1104,7 +1099,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 
@@ -1184,7 +1183,11 @@ impl ViewportPipeline {
         let mut cache_metadata =
             Arc::try_unwrap(cache_metadata).expect("we dropped ctx, which had the only other copy");
 
-        update_cache_metadata(&mut cache_metadata, &access_recorders, None);
+        update_cache_metadata(
+            &mut cache_metadata,
+            &access_recorders,
+            &node_names(&scene.graph),
+        );
 
         state.scenegraph_cache.metadata = Some(cache_metadata);
 
