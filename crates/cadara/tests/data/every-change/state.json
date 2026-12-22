@@ -4724,14 +4724,36 @@
                     "closed": false,
                     "points": [
                       {
-                        "from": "Origin",
-                        "id": "ed83dc45-e3b2-e28f-7ac0-c7ca5188c48a",
+                        "from": {
+                          "Point": {
+                            "Vertex": {
+                              "adjacency": [],
+                              "fingerprint": {
+                                "centroid": [
+                                  4.75,
+                                  0.5,
+                                  9.25
+                                ],
+                                "geometry": "Unknown",
+                                "size": 1.0
+                              },
+                              "name": {
+                                "kind": "Edge",
+                                "parents": [],
+                                "step": "5e4ed769-44dc-7a47-f5b0-e40a48e5b373",
+                                "tag": "FilletFace"
+                              },
+                              "selector": "All"
+                            }
+                          }
+                        },
+                        "id": "e58f03a1-006e-b96f-ae27-c8303157dfdd",
                         "offset": [
-                          1.5,
-                          9.5,
-                          10.0
+                          2.25,
+                          8.5,
+                          10.25
                         ],
-                        "radius": 4.0
+                        "radius": 9.25
                       }
                     ],
                     "radius": 9.5
