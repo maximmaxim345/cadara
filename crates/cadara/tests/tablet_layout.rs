@@ -1,4 +1,4 @@
-//! What a tablet held upright shows: the tool gallery.
+//! What a tablet held upright shows: the tool gallery and the title box of a part edited in place.
 //!
 //! The project is the one of `edit_in_place_values.rs`.
 #![cfg(debug_driver)]
@@ -34,4 +34,21 @@ fn the_gallery_shows_the_whole_reason_of_a_greyed_tool() {
         let width = icara::text_width(line, icara::theme::TEXT_TINY);
         assert!(width <= room + 0.5, "{line} is {width} wide in {room}");
     }
+}
+
+#[test]
+fn the_back_button_lies_inside_the_outline_of_the_title_box() {
+    let mut shell = assembly();
+    shell.workspace_msg("partinplace:1");
+    shell.settle();
+    shell.msg("drawer");
+    let back = shell
+        .text_bounds("\u{2039} Back to Untitled 2")
+        .expect("the drawer shows the title box");
+    let button = back.x - 6.0;
+    let edge = workspace_kit::view_frame::FLOAT_MARGIN;
+    assert!(
+        button >= edge + 2.0,
+        "the button starts at {button}, the box at {edge}"
+    );
 }
