@@ -958,11 +958,16 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ### 5.3.2 Keys that open a step
 
-- E opens Extrude outside a sketch (`toolbar::step_key`), also while a
-  part is edited in place in its Assembly. It does what a press on the
-  button does, so the selection made before fills `Profiles`. In a sketch E
-  is the Extend tool (`sketch.md`, section 2).
-- The button's tip names the key (`Extrude (E)`), and so does its row in
+- Outside a sketch E opens Extrude, R Revolve, M Move, Shift+F Fillet and
+  Shift+S Sketch (`toolbar::step_key`), also while a part is edited in place
+  in its Assembly. A key does what a press on the button does, so the
+  selection made before fills `Profiles`, `Edges` or the sketch's plane.
+- F alone stays Fit (section 4) and S alone the tool search (5.3.1), so
+  Fillet and Sketch take Shift. Hole has no key, since H hides the selected
+  step (`design-panel.md`).
+- In a sketch E is the Extend and R the Rectangle tool (`sketch.md`, section
+  2), and the other three do nothing.
+- The button's tip names the key (`Fillet (Shift+F)`), and so does its row in
   the tool search (5.3.1).
 - While the document lacks what the step needs, the key says so in the
   notice above the suggestion bar (`Draw a sketch first`), the reason the
