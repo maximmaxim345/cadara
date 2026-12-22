@@ -24,6 +24,9 @@ pub enum PickCandidate {
     FaceEdges(PickHit, Vec<SelectedPick>),
     /// The body of a face, as the face it lies under.
     Body(PickHit),
+    /// What an instance places as a whole, or a part or assembly inside a placed one, as the
+    /// instances from the shown assembly down to it.
+    Placed(Vec<Uuid>),
     /// A region of a shown sketch, with the sketch step.
     Region(Uuid, RegionRef),
     /// A curve of a shown sketch, as sketch step and entity.
@@ -44,7 +47,11 @@ impl PickCandidate {
             Self::Region(step, _)
             | Self::Curve(step, _)
             | Self::Plane(PlaneCandidate::Datum(step)) => Some(*step),
-            Self::Pick(_) | Self::FaceEdges(..) | Self::Body(_) | Self::Plane(_) => None,
+            Self::Pick(_)
+            | Self::FaceEdges(..)
+            | Self::Body(_)
+            | Self::Placed(_)
+            | Self::Plane(_) => None,
         }
     }
 }
@@ -112,6 +119,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
     state.view.hovered = None;
     state.view.hovered_piece = None;
     state.view.hovered_body_faces.clear();
+    state.view.hovered_inside = None;
     state.view.hovered_region = None;
     state.view.hovered_curve = None;
     state.view.plane_hover = None;
@@ -122,8 +130,9 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// Everything under `at` the pick mode takes, each nearest first.
 ///
 /// Edges near it, the face in front and in plain selection and Measure its
-/// body, regions and curves of shown sketches, then planes (only shown datums
-/// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
+/// body, or the part placing it and each assembly around that, regions and
+/// curves of shown sketches, then planes (only shown datums in plain
+/// selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 pub fn candidates(
     state: &ModelingViewportState,
@@ -146,6 +155,10 @@ pub fn candidates(
     }
     // Only the face in front, which the cursor shows.
     let face = face_hit(mesh, &ray, clip);
+    let placed = placed_around(face.as_ref().or_else(|| match out.first() {
+        Some(PickCandidate::Pick(edge)) => Some(edge),
+        _ => None,
+    }));
     out.extend(match mode {
         PickMode::Normal | PickMode::Measure => face
             .into_iter()
@@ -154,6 +167,7 @@ pub fn candidates(
                     (face.name.tag != NameTag::Inserted).then(|| PickCandidate::Body(face.clone()));
                 std::iter::once(PickCandidate::Pick(face)).chain(body)
             })
+            .chain(placed)
             .collect(),
         PickMode::Faces | PickMode::FacesOrDatums => {
             face.map(PickCandidate::Pick).into_iter().collect()
@@ -219,13 +233,22 @@ pub fn candidates(
         out.extend(planes.into_iter().map(|(_, c)| PickCandidate::Plane(c)));
     }
     // Features only take the own body, like a click.
-    if mode != PickMode::Normal {
+    if !matches!(mode, PickMode::Normal | PickMode::Measure) {
         out.retain(|c| {
             !matches!(c, PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)
                 if hit.name.tag == NameTag::Inserted)
         });
     }
     out
+}
+
+/// The part placing `hit` and each assembly around it, the innermost first.
+fn placed_around(hit: Option<&PickHit>) -> Vec<PickCandidate> {
+    let path: Vec<Uuid> = hit.map_or_default(|hit| hit.name.instances().collect());
+    (1..=path.len())
+        .rev()
+        .map(|depth| PickCandidate::Placed(path[..depth].to_vec()))
+        .collect()
 }
 
 /// Shows entry `index` of the open pick list in the view, `None` for none.
@@ -252,6 +275,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
                 })
             });
         }
+        Some(PickCandidate::Placed(path)) => state.view.hovered_inside = Some(path),
         Some(PickCandidate::Region(sketch, region)) => {
             state.view.hovered_region = Some((sketch, region.boundary));
         }

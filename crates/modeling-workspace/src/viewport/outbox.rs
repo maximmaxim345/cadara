@@ -42,6 +42,9 @@ pub enum ViewRequest {
     AxisPicked(AxisCandidate),
     /// A face whose body the pick list chose, for the application to select.
     BodyPicked(TopoName),
+    /// The pick list selected a part or an assembly, maybe the one selected before, for the
+    /// application to show its row.
+    PlacedPicked,
     /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the
     /// application drops what it selected itself and the view's selection stays alone. The
     /// Assembly workspace selects nothing of its own and leaves it unread, the outbox keeps one.

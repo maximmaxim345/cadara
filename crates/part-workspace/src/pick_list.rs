@@ -58,6 +58,7 @@ impl PartWorkspace {
                 || "Body".into(),
                 |body| Self::part_title(cx, &PartId::Body(body)),
             ),
+            PickCandidate::Placed(_) => "Part".into(),
             PickCandidate::Region(sketch, _) => of("Region", *sketch),
             PickCandidate::Curve(sketch, entity) => {
                 let kind = steps
