@@ -874,7 +874,7 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
                 };
                 inner["step_id"] = step_of(operation);
             }
-            (Target::Part, "SetExpression" | "ReplaceReferences" | "Suppress") => {
+            (Target::Part, "SetExpression" | "ReplaceReferences" | "Suppress" | "MarkPieces") => {
                 inner["step_id"] = first.clone();
             }
             (Target::Part, "Rename") => inner["id"] = first.clone(),
