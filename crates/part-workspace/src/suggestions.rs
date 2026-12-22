@@ -423,20 +423,24 @@ impl PartWorkspace {
             .collect();
         let edges = state.view.selected.len() - faces.len();
         let measure = |n: usize| (n <= 2).then_some(Candidate::Measure);
+        let fillet = Self::has_sharp_edge(cx, &faces)
+            .then_some(Candidate::Tool(StepKind::Fillet, "Fillet edges"));
         let candidates: Vec<Option<Candidate>> = match (faces.len(), edges) {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
                 Some(Candidate::Measure),
+                fillet,
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, faces open")),
                 (n == 2).then_some(Candidate::Measure),
+                fillet,
             ],
             (n, 0) => vec![
-                Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
+                fillet,
                 Some(Candidate::Tool(
                     StepKind::Shell,
                     if n == 1 {
@@ -663,6 +667,19 @@ impl PartWorkspace {
                 model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
             })
             .is_some_and(|edge| edge.circle_radius().is_some())
+    }
+
+    /// Whether one of `faces` has an edge with a corner to round.
+    fn has_sharp_edge(cx: &ViewCx<'_>, faces: &[&SelectedPick]) -> bool {
+        let Some(model) = Self::shown_model(cx) else {
+            return false;
+        };
+        let faces: Vec<_> = faces.iter().map(|face| face.fingerprint).collect();
+        model
+            .face_boundary_edges(&faces)
+            .iter()
+            .filter_map(|edge| model.names.resolve_single(edge)?.as_edge())
+            .any(|edge| !model.shape.is_smooth_edge(&edge))
     }
 
     /// `Some` when `kind` on the sketch selection, with `extra` picked after it, takes freedom.
