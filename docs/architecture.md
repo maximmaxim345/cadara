@@ -465,6 +465,11 @@ the file format.
   `rules.rs` reads each branch's history from what the entries name, the
   imports it routes and the entries in effect, and `review.rs` lists the
   writes that compete (`Project::review_items`, `choose`).
+  The source of a copied document is the state its branch showed just
+  before the copy. The replay keeps that state until it ends, so it
+  replays no edit again for a copy (`Apply::sources` in `replay.rs`).
+  It still works out which entries count there, so opening costs the
+  number of copies times the length of the log.
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records.
 - `receive.rs` takes entries of another peer (`Project::receive`): it
