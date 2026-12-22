@@ -662,7 +662,8 @@ impl OverlayLayer {
             } else {
                 self.edges.iter().flat_map(ModelEdges::strokes).collect()
             };
-            for edges in edges {
+            let shown = self.edges.iter().filter(|_| self.guides);
+            for edges in edges.into_iter().chain(shown.flat_map(ModelEdges::threads)) {
                 self.strokes.draw(
                     render_pass,
                     edges,

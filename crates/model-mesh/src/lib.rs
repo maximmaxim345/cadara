@@ -9,3 +9,4 @@
 pub mod mesh_cache;
 pub mod rich_mesh;
 pub mod snap;
+mod thread;
