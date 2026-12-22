@@ -4,6 +4,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
+use std::time::Duration;
 
 const WINDOW: iced::Size = iced::Size::new(1440.0, 900.0);
 
@@ -39,6 +40,15 @@ fn errors(shell: &ShellHarness) -> Vec<String> {
     lines
 }
 
+/// What the notice of a model still drawn says after its name, `None` while it does not show.
+fn notice(shell: &ShellHarness) -> Option<String> {
+    let texts = shell.texts();
+    texts
+        .iter()
+        .find_map(|text| text.strip_prefix("Drawing the new model"))
+        .map(str::to_owned)
+}
+
 #[test]
 fn the_errors_of_the_steps_follow_the_newest_model_before_it_is_drawn() {
     let mut shell = filleted(60);
@@ -55,4 +65,25 @@ fn the_errors_of_the_steps_follow_the_newest_model_before_it_is_drawn() {
 
     shell.land_meshes();
     assert_eq!(errors(&shell).len(), 2);
+}
+
+#[test]
+fn a_notice_says_that_the_new_model_is_still_drawn() {
+    let mut shell = filleted(2);
+    shell.hold_meshes();
+    shell.driver_msg("value:3");
+    shell.settle_undrawn();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(notice(&shell).is_some(), "{:#?}", shell.texts());
+    assert!(!shell.shows_text("Stop"), "nothing stops a mesh");
+
+    std::thread::sleep(Duration::from_millis(1700));
+    let counted = notice(&shell).expect("the mesh is still held back");
+    assert!(
+        counted.starts_with(", ") && counted.ends_with(" s"),
+        "{counted}"
+    );
+
+    shell.land_meshes();
+    assert_eq!(notice(&shell), None, "the new model is drawn");
 }
