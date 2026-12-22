@@ -25,10 +25,11 @@ const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
     " Closing CADara now keeps your changes as a copy of the project beside it."
 };
 
-/// A free project folder beside the project folder `path`, named for it and the time.
+/// A free project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
-    let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
-    let name = format!("{} ({date} {time})", ui::library::project_name(path));
+    let now = std::time::Duration::from_secs(storage::layout::now_secs());
+    let time = crate::history_mode::Local::of(std::time::UNIX_EPOCH + now).stamp();
+    let name = format!("{} ({time})", ui::library::project_name(path));
     let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
     storage::layout::free_project_path(&dir, &name)
 }
