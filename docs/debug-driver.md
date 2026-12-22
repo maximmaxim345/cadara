@@ -66,10 +66,10 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
-  types a space into a focused field), or a character,
-  e.g. `key f`) replayed into the
-  whole widget tree, then to the app's shortcuts when no widget captured it.
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`,
+  `F2`, `Space` (which types a space into a focused field), or a character,
+  e.g. `key f`) replayed into the whole widget tree, then to the app's
+  shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
   the widget tree until the next `hold` (`hold` alone lets go), so a
   `press`, `move` or `release` runs with them held.

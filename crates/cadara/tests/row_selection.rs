@@ -414,6 +414,9 @@ fn the_menu_of_a_row_outside_the_selection_selects_it_alone() {
 fn several_rows_seed_no_tool_and_open_no_step() {
     let mut part = part();
     part.msg("row:0");
+    part.ui_key("F2");
+    assert!(part.ui_field("inline-rename").is_some());
+    part.ui_key("Escape");
     part.msg("rowsto:2");
     part.ui_key("Enter");
     part.ui_key("F2");
