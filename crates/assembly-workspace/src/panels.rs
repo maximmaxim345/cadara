@@ -788,8 +788,5 @@ impl AssemblyWorkspace {
 }
 
 fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
-    match tip {
-        Some(tip) => icara::tooltip(row, tip),
-        None => row.into(),
-    }
+    row.tip(tip).into()
 }

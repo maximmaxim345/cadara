@@ -1922,6 +1922,70 @@ impl ShellHarness {
         find.found
     }
 
+    /// Where the tips lie that a mouse resting at `at` opens.
+    #[must_use]
+    pub fn tips_at(&self, at: iced::Point) -> Vec<iced::Rectangle> {
+        self.tips_after(&[(at, false)])
+    }
+
+    /// Where the tips lie after the mouse moved to each of `points` in turn and clicked there
+    /// where `true` stands beside it, without running what the clicks send.
+    #[must_use]
+    pub fn tips_after(&self, points: &[(iced::Point, bool)]) -> Vec<iced::Rectangle> {
+        use iced::advanced::{layout, widget, Layout, Shell};
+        use iced::mouse::{Button, Event as Mouse};
+        fn collect(node: &layout::Node, window: iced::Size, tips: &mut Vec<iced::Rectangle>) {
+            // Several overlays share a group over the whole window.
+            if node.size() == window {
+                for child in node.children() {
+                    collect(child, window, tips);
+                }
+            } else {
+                tips.push(node.bounds());
+            }
+        }
+        let renderer = headless_renderer();
+        let window = self.app.window;
+        let viewport = iced::Rectangle::with_size(window);
+        let mut root = self.app.view();
+        let mut tree = widget::Tree::new(&root);
+        let limits = layout::Limits::new(iced::Size::ZERO, window);
+        let node = root.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        for (at, clicked) in points {
+            let click = [
+                Mouse::ButtonPressed(Button::Left),
+                Mouse::ButtonReleased(Button::Left),
+            ];
+            let events = std::iter::once(Mouse::CursorMoved { position: *at })
+                .chain(click.into_iter().filter(|_| *clicked));
+            for event in events {
+                root.as_widget_mut().update(
+                    &mut tree,
+                    &iced::Event::Mouse(event),
+                    Layout::new(&node),
+                    iced::mouse::Cursor::Available(*at),
+                    &renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &viewport,
+                );
+            }
+        }
+        let mut tips = Vec::new();
+        let overlay = root.as_widget_mut().overlay(
+            &mut tree,
+            Layout::new(&node),
+            &renderer,
+            &viewport,
+            iced::Vector::ZERO,
+        );
+        if let Some(mut overlay) = overlay {
+            let node = overlay.as_overlay_mut().layout(&renderer, window);
+            collect(&node, window, &mut tips);
+        }
+        tips
+    }
+
     /// Runs `operation` over the widgets the window shows.
     fn operate(&self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = headless_renderer();
