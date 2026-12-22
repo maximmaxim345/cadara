@@ -22,6 +22,7 @@ use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 mod cache;
+mod chain_ends;
 mod coil;
 mod combine;
 mod drill;

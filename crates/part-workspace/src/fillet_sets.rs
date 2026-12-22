@@ -190,6 +190,7 @@ impl PartWorkspace {
                     id,
                     radius,
                     edges: Vec::new(),
+                    end: None,
                 });
             }
         });

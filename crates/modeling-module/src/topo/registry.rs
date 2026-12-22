@@ -578,6 +578,16 @@ impl NameRegistry {
         }
     }
 
+    /// The live subshapes whose name is `name` but for the numbers given by position.
+    #[must_use]
+    pub fn alike_but_order(&self, name: &TopoName) -> Vec<&Shape> {
+        self.entries
+            .iter()
+            .filter(|(other, _)| other.alike_but_order(name))
+            .flat_map(|(_, live)| live.iter().map(|l| &l.shape))
+            .collect()
+    }
+
     /// The one subshape a reference resolves to, `None` when it resolves to none or several.
     #[must_use]
     pub fn resolve_single(&self, r: &TopoRef) -> Option<&Shape> {

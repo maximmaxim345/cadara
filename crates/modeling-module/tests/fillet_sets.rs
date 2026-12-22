@@ -217,6 +217,7 @@ fn editing_a_fillet_into_another_replays_as_that_fillet() {
         id: Uuid::from_u128(5),
         radius: 0.5,
         edges: vec![],
+        end: None,
     });
     let mut edited = from.clone();
     for change in from.changes_to(&to) {

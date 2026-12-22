@@ -89,12 +89,14 @@ impl Step {
                     change,
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
-                    ) | crate::operation::ModelingChange::Fillet(FilletChange::RemoveSet(_))
+                    ) | crate::operation::ModelingChange::Fillet(
+                        FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
+                    )
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section or removing a fillet's set drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil or its section or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
                 if drops_numbers {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));

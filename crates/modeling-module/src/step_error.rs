@@ -113,7 +113,7 @@ impl WalkError {
 }
 
 /// `sentence` to go on after a comma.
-fn lowercased(sentence: &str) -> String {
+pub(crate) fn lowercased(sentence: &str) -> String {
     let mut letters = sentence.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_lowercase().chain(letters).collect()
@@ -412,6 +412,8 @@ pub struct Corner {
     pub edge: PickedEdge,
     /// The corner lies on the edges running smoothly on from the picked edge, which the feature follows.
     pub on_chain: bool,
+    /// The radius the edges meeting it there build with in a set of their own, since a radius that changes covers one chain only.
+    pub radius: Option<Length>,
 }
 
 impl Corner {
@@ -421,9 +423,13 @@ impl Corner {
         } else {
             self.edge.to_string()
         };
-        format!(
-            "The {feature} can't end at the corner where {place} meets other edges. Pick the edges that meet it there too."
-        )
+        let advice = self.radius.map_or_else(
+            || "Pick the edges that meet it there too.".into(),
+            |radius| {
+                format!("Use Add another radius to round the edges that meet it there too. A radius of {radius} builds.")
+            },
+        );
+        format!("The {feature} can't end at the corner where {place} meets other edges. {advice}")
     }
 }
 
@@ -468,6 +474,17 @@ pub enum FilletError {
     },
     #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
     Smaller { builds: Length },
+    /// A changing radius on edges that form no single chain.
+    #[error("A radius changes along one edge and the edges that continue it smoothly. Give the other edges a radius of their own.")]
+    SeveralChains,
+    /// A changing radius on a chain without ends.
+    #[error("This edge runs all the way around, so it has no start and end for the radius to change between. Use one radius.")]
+    ClosedChain,
+    /// Nothing tells anymore which end of a chain has the start radius.
+    #[error(
+        "It is no longer clear which end of the edge has the start radius. Pick the edge again."
+    )]
+    UnclearStart,
     #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]

@@ -3,7 +3,9 @@
 use super::{add, rect_sketch, Stopped};
 use modeling_module::expression::{Expression, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
+use modeling_module::operation::fillet::{
+    ChainEnd, EndRadius, Fillet, FilletChange, FilletTarget, RadiusSet,
+};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{extrude::Extrude, extrude::ExtrudeExtent};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -88,15 +90,43 @@ pub fn edge_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
     }
 }
 
+pub fn picked(pd: &PersistentData, edges: &[[f64; 3]]) -> Vec<TopoRef> {
+    edges.iter().map(|&at| edge_at(pd, at)).collect()
+}
+
+/// The end of the chain `edges` lie on that is at `at` in `pd`.
+pub fn end_at(pd: &PersistentData, edges: &[[f64; 3]], at: [f64; 3]) -> ChainEnd {
+    pd.build()
+        .radius_ends(&picked(pd, edges))
+        .expect("the edges are one open chain")
+        .into_iter()
+        .find(|end| (0..3).all(|i| (end.corner.fingerprint.centroid[i] - at[i]).abs() < 1e-6))
+        .expect("the chain ends there")
+}
+
+/// A fillet of `edges` whose radius goes from `radii[0]` at the end at `start` to `radii[1]` at the other.
+pub fn changing(
+    pd: &PersistentData,
+    edges: &[[f64; 3]],
+    start: [f64; 3],
+    radii: [f64; 2],
+) -> Fillet {
+    Fillet {
+        end: Some(Box::new(EndRadius {
+            radius: radii[1],
+            start: end_at(pd, edges, start),
+        })),
+        ..Fillet::new(radii[0], FilletTarget::Edges(picked(pd, edges)))
+    }
+}
+
 pub const fn set_id(place: usize) -> Uuid {
     Uuid::from_u128(1000 + place as u128)
 }
 
 /// A fillet with one set per entry of `sets`: its radius and the middles of its edges in `pd`.
 pub fn fillet(pd: &PersistentData, sets: &[(f64, &[[f64; 3]])]) -> Fillet {
-    let picked =
-        |edges: &[[f64; 3]]| -> Vec<TopoRef> { edges.iter().map(|&at| edge_at(pd, at)).collect() };
-    let mut fillet = Fillet::new(sets[0].0, FilletTarget::Edges(picked(sets[0].1)));
+    let mut fillet = Fillet::new(sets[0].0, FilletTarget::Edges(picked(pd, sets[0].1)));
     fillet.more_sets = sets
         .iter()
         .enumerate()
@@ -104,7 +134,8 @@ pub fn fillet(pd: &PersistentData, sets: &[(f64, &[[f64; 3]])]) -> Fillet {
         .map(|(place, (radius, edges))| RadiusSet {
             id: set_id(place),
             radius: *radius,
-            edges: picked(edges),
+            edges: picked(pd, edges),
+            end: None,
         })
         .collect();
     fillet

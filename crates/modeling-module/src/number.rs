@@ -6,6 +6,7 @@ use crate::operation::{
     coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
     extrude::ExtrudeExtent,
+    fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::MoveBody,
     pattern::Pattern,
@@ -68,6 +69,10 @@ pub enum Number {
     SectionSize,
     /// The radius of a fillet's further set of edges with this id.
     RadiusOf(Uuid),
+    /// The radius at the far end of the edge of a fillet's first set.
+    EndRadius,
+    /// The radius at the far end of the edge of the fillet's further set with this id.
+    EndRadiusOf(Uuid),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +93,7 @@ impl Number {
         match self {
             Self::Depth | Self::HoleDepth => "Depth",
             Self::Radius | Self::RadiusOf(_) => "Radius",
+            Self::EndRadius | Self::EndRadiusOf(_) => "End radius",
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
@@ -124,22 +130,61 @@ impl Number {
     /// The label in a message about `operation`, telling the radii of a fillet's sets apart.
     #[must_use]
     pub fn label_in(self, operation: &ModelingOperation) -> &'static str {
+        let label = self.field_label(operation);
         let ModelingOperation::Fillet(fillet) = operation else {
-            return self.label();
+            return label;
         };
         let place = match self {
-            Self::Radius if !fillet.more_sets.is_empty() => Some(0),
-            Self::RadiusOf(id) => fillet
+            Self::Radius | Self::EndRadius if !fillet.more_sets.is_empty() => Some(0),
+            Self::RadiusOf(id) | Self::EndRadiusOf(id) => fillet
                 .more_sets
                 .iter()
                 .position(|s| s.id == id)
                 .map(|further| further + 1),
             _ => None,
         };
-        place.map_or_else(
-            || self.label(),
-            |place| crate::transfer::keep(format!("Set {} radius", place + 1)),
-        )
+        place.map_or(label, |place| {
+            crate::transfer::keep(format!("Set {} {}", place + 1, label.to_lowercase()))
+        })
+    }
+
+    /// The label of the field in the dialog of `operation`, telling the two radii of a fillet that changes along its edge apart.
+    #[must_use]
+    pub fn field_label(self, operation: &ModelingOperation) -> &'static str {
+        let ModelingOperation::Fillet(fillet) = operation else {
+            return self.label();
+        };
+        let changes = match self {
+            Self::Radius => fillet.end.is_some(),
+            Self::RadiusOf(id) => fillet.end_of(Some(id)).is_some(),
+            _ => false,
+        };
+        if changes {
+            "Start radius"
+        } else {
+            self.label()
+        }
+    }
+
+    /// The numbers of a fillet's further set with id `set`, or of its first without one: the radius, then the end radius.
+    #[must_use]
+    pub fn of_set(fillet: &Fillet, set: Option<Uuid>) -> Vec<Self> {
+        let (radius, end) = set.map_or((Self::Radius, Self::EndRadius), |id| {
+            (Self::RadiusOf(id), Self::EndRadiusOf(id))
+        });
+        let mut numbers = vec![radius];
+        numbers.extend(fillet.end_of(set).map(|_| end));
+        numbers
+    }
+
+    /// The set of a fillet whose radius this is: `Some(None)` for the first, `None` for any other number.
+    #[must_use]
+    pub const fn fillet_set(self) -> Option<Option<Uuid>> {
+        match self {
+            Self::Radius | Self::EndRadius => Some(None),
+            Self::RadiusOf(id) | Self::EndRadiusOf(id) => Some(Some(id)),
+            _ => None,
+        }
     }
 
     /// The label in the value box beside the number's handle, shorter where the box has no room.
@@ -174,6 +219,8 @@ impl Number {
             | Self::Depth
             | Self::Radius
             | Self::RadiusOf(_)
+            | Self::EndRadius
+            | Self::EndRadiusOf(_)
             | Self::Distance
             | Self::Thickness
             | Self::Diameter
@@ -197,11 +244,13 @@ impl Number {
     /// The inputs a step dialog shows, in order.
     #[must_use]
     pub fn of(operation: &ModelingOperation) -> Vec<Self> {
-        let mut numbers = Self::fixed(operation).to_vec();
-        if let ModelingOperation::Fillet(fillet) = operation {
-            numbers.extend(fillet.more_sets.iter().map(|s| Self::RadiusOf(s.id)));
-        }
-        numbers
+        let ModelingOperation::Fillet(fillet) = operation else {
+            return Self::fixed(operation).to_vec();
+        };
+        std::iter::once(None)
+            .chain(fillet.more_sets.iter().map(|s| Some(s.id)))
+            .flat_map(|set| Self::of_set(fillet, set))
+            .collect()
     }
 
     /// The inputs every operation of this kind and extent has.
@@ -211,7 +260,6 @@ impl Number {
                 ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
                 _ => &[],
             },
-            ModelingOperation::Fillet(_) => &[Self::Radius],
             ModelingOperation::Chamfer(_) => &[Self::Distance],
             ModelingOperation::Shell(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
@@ -281,6 +329,10 @@ impl Number {
             },
             (Self::Radius, ModelingOperation::Fillet(f)) => Some(f.radius),
             (Self::RadiusOf(id), ModelingOperation::Fillet(f)) => f.set(id).map(|s| s.radius),
+            (Self::EndRadius, ModelingOperation::Fillet(f)) => f.end_of(None).map(|e| e.radius),
+            (Self::EndRadiusOf(id), ModelingOperation::Fillet(f)) => {
+                f.end_of(Some(id)).map(|e| e.radius)
+            }
             (Self::Distance, ModelingOperation::Chamfer(c)) => Some(c.distance),
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
@@ -354,6 +406,14 @@ impl Number {
             (Self::RadiusOf(id), ModelingOperation::Fillet(f)) => {
                 if let Some(set) = f.more_sets.iter_mut().find(|s| s.id == id) {
                     set.radius = value;
+                }
+            }
+            (Self::EndRadius | Self::EndRadiusOf(_), ModelingOperation::Fillet(f)) => {
+                if let Some(end) = f
+                    .end_mut(self.fillet_set().flatten())
+                    .and_then(Option::as_mut)
+                {
+                    end.radius = value;
                 }
             }
             (Self::Distance, ModelingOperation::Chamfer(c)) => c.distance = value,
@@ -622,6 +682,8 @@ impl Number {
             Self::Depth | Self::Spacing => value.abs() > 1e-12,
             Self::Radius
             | Self::RadiusOf(_)
+            | Self::EndRadius
+            | Self::EndRadiusOf(_)
             | Self::Distance
             | Self::Thickness
             | Self::Diameter
@@ -678,6 +740,8 @@ impl Number {
             Self::Depth | Self::Spacing => "Enter a length other than 0, like 10 or 5 mm.",
             Self::Radius
             | Self::RadiusOf(_)
+            | Self::EndRadius
+            | Self::EndRadiusOf(_)
             | Self::Distance
             | Self::Thickness
             | Self::Diameter

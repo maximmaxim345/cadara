@@ -447,6 +447,20 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": {
+                        "EndRadiusOf": "3c931946-adff-f9de-29c5-fba3c33bb1ad"
+                      }
+                    },
+                    {
+                      "text": "596da2cd7eff6f34400a659a764805618bbe0097e4011b8fe0c697f2bdefcad7",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Centimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",

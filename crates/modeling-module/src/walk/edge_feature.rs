@@ -1,4 +1,4 @@
-use super::edge_sets::{in_set, plain_error, sets_error, EdgeSet};
+use super::edge_sets::{in_set, plain_error, sets_error, EdgeSet, SetTarget};
 use super::naming::edge_touches_vertex;
 use super::WalkState;
 use crate::number::Number;
@@ -18,8 +18,14 @@ use web_time::Duration;
 /// A fillet or chamfer with its size.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EdgeFeature {
-    Fillet { radius: f64 },
-    Chamfer { distance: f64 },
+    /// The radius at the first and at the last vertex of a chain of tangent edges.
+    Fillet {
+        radius: f64,
+        last: f64,
+    },
+    Chamfer {
+        distance: f64,
+    },
 }
 
 impl EdgeFeature {
@@ -30,16 +36,37 @@ impl EdgeFeature {
         }
     }
 
+    /// A fillet with one radius.
+    pub(super) const fn fillet(radius: f64) -> Self {
+        Self::Fillet {
+            radius,
+            last: radius,
+        }
+    }
+
+    /// Whether a fillet's radius changes along its edges.
+    pub(super) const fn changes(self) -> bool {
+        match self {
+            Self::Fillet { radius, last } => radius.to_bits() != last.to_bits(),
+            Self::Chamfer { .. } => false,
+        }
+    }
+
+    /// The largest size along the edges.
     pub(super) const fn size(self) -> f64 {
         match self {
-            Self::Fillet { radius } => radius,
+            Self::Fillet { radius, last } => radius.max(last),
             Self::Chamfer { distance } => distance,
         }
     }
 
+    /// The feature with `size` at most, which is below the size it has.
     pub(super) const fn resized(self, size: f64) -> Self {
         match self {
-            Self::Fillet { .. } => Self::Fillet { radius: size },
+            Self::Fillet { radius, last } => Self::Fillet {
+                radius: radius.min(size),
+                last: last.min(size),
+            },
             Self::Chamfer { .. } => Self::Chamfer { distance: size },
         }
     }
@@ -139,12 +166,15 @@ pub(super) type Part<'a> = (EdgeFeature, Vec<&'a Edge>);
 /// The builder holding the edges of `parts`, `None` when the kernel refuses the body or an edge.
 pub(super) fn builder(body: &Shape, parts: &[Part<'_>]) -> Option<EdgeBuilder> {
     let mut builder = match parts.first()?.0 {
-        EdgeFeature::Fillet { .. } => EdgeBuilder::Fillet(body.fillet().ok()?),
+        EdgeFeature::Fillet { .. } => EdgeBuilder::Fillet {
+            builder: body.fillet().ok()?,
+            changing: parts.iter().any(|(feature, _)| feature.changes()),
+        },
         EdgeFeature::Chamfer { .. } => EdgeBuilder::Chamfer(body.chamfer().ok()?),
     };
     for (feature, edges) in parts {
         for edge in edges {
-            builder.add(feature.size(), edge)?;
+            builder.add(*feature, edge)?;
         }
     }
     Some(builder)
@@ -157,6 +187,17 @@ pub(super) fn builds(body: &Shape, parts: &[Part<'_>]) -> bool {
 /// Whether every face of `result` that is not a face of `body` meshes as the view meshes it.
 /// Faces the kernel's checks pass skip the mesh, and a copy takes the triangles, since triangles kept in a shape widen its bounding box.
 fn made_faces_mesh(body: &Shape, result: &Shape) -> bool {
+    let made = made_faces(body, result);
+    made.is_valid()
+        || made
+            .deep_copy()
+            .ok()
+            .and_then(|copy| copy.mesh_mapped(crate::VIEW_DEFLECTION).ok())
+            .is_some_and(|mesh| mesh.face_spans().iter().all(|span| span.count > 0))
+}
+
+/// The faces of `result` that are not faces of `body`.
+fn made_faces(body: &Shape, result: &Shape) -> Shape {
     let kept: Vec<Shape> = body.faces().map(|f| Shape::from_face(&f)).collect();
     let mut made = Compound::builder();
     for face in result.faces().map(|f| Shape::from_face(&f)) {
@@ -164,13 +205,7 @@ fn made_faces_mesh(body: &Shape, result: &Shape) -> bool {
             made.add(&face);
         }
     }
-    let made = made.build();
-    made.is_valid()
-        || made
-            .deep_copy()
-            .ok()
-            .and_then(|copy| copy.mesh_mapped(crate::VIEW_DEFLECTION).ok())
-            .is_some_and(|mesh| mesh.face_spans().iter().all(|span| span.count > 0))
+    made.build()
 }
 
 /// Whether a face the feature made from `chosen` or their corners meets a face of its solid in `result` it shares no corner with.
@@ -232,15 +267,24 @@ fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
 }
 
 pub(super) enum EdgeBuilder {
-    Fillet(FilletBuilder),
+    Fillet {
+        builder: FilletBuilder,
+        /// Whether the radius of one of its fillets changes along the edges.
+        changing: bool,
+    },
     Chamfer(ChamferBuilder),
 }
 
 impl EdgeBuilder {
-    fn add(&mut self, size: f64, edge: &Edge) -> Option<()> {
-        match self {
-            Self::Fillet(builder) => builder.add(size, edge).ok(),
-            Self::Chamfer(builder) => builder.add(size, edge).ok(),
+    fn add(&mut self, feature: EdgeFeature, edge: &Edge) -> Option<()> {
+        match (self, feature) {
+            (Self::Fillet { builder, .. }, EdgeFeature::Fillet { radius, last })
+                if feature.changes() =>
+            {
+                builder.add_changing(radius, last, edge).ok()
+            }
+            (Self::Fillet { builder, .. }, _) => builder.add(feature.size(), edge).ok(),
+            (Self::Chamfer(builder), _) => builder.add(feature.size(), edge).ok(),
         }
     }
 
@@ -248,26 +292,33 @@ impl EdgeBuilder {
     /// and when a face it made doesn't mesh, since the view and exports would leave that face out.
     pub(super) fn build(&mut self, body: &Shape) -> Option<Shape> {
         let shape = match self {
-            Self::Fillet(builder) => builder.build().ok(),
+            Self::Fillet { builder, .. } => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
         }?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
         let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
         // The check of the whole result is cheap and nearly always passes. The faces the step made decide otherwise.
         let draws = || shape.is_valid() || made_faces_mesh(body, &shape);
+        // A changing radius now and then gives a shape that draws but crosses itself, so it has to pass the kernel's checks.
+        let sound =
+            || shape.is_valid() || (!body.is_valid() && made_faces(body, &shape).is_valid());
+        let draws = || match self {
+            Self::Fillet { changing: true, .. } => sound(),
+            _ => draws(),
+        };
         (sized && shape.shells_are_closed() && draws()).then_some(shape)
     }
 
     pub(super) fn contours(&self) -> Vec<Vec<Shape>> {
         match self {
-            Self::Fillet(builder) => builder.contours(),
+            Self::Fillet { builder, .. } => builder.contours(),
             Self::Chamfer(builder) => builder.contours(),
         }
     }
 
     fn into_history(self) -> Box<dyn ShapeHistory> {
         match self {
-            Self::Fillet(builder) => Box::new(builder),
+            Self::Fillet { builder, .. } => Box::new(builder),
             Self::Chamfer(builder) => Box::new(builder),
         }
     }
@@ -279,19 +330,15 @@ impl WalkState<'_> {
             self.apply_fillet_sets(step, f);
             return;
         }
-        let Some((edges, picks)) = self.fillet_target(step, &f.target, None) else {
-            return;
+        let target = SetTarget {
+            place: None,
+            id: None,
+            target: &f.target,
+            radius: f.radius,
         };
-        self.apply_edge_feature(
-            step,
-            &[EdgeSet {
-                place: None,
-                number: Number::Radius,
-                feature: EdgeFeature::Fillet { radius: f.radius },
-                edges,
-                picks,
-            }],
-        );
+        if let Some(set) = self.fillet_set(step, f, &target) {
+            self.apply_edge_feature(step, &[set]);
+        }
     }
 
     /// The edges `target` picks with their places in the pick list, `None` with none left to round.
@@ -359,6 +406,7 @@ impl WalkState<'_> {
                 },
                 edges: chosen,
                 picks,
+                ends: None,
             }],
         );
     }
@@ -534,7 +582,7 @@ impl WalkState<'_> {
                     }
                 }
             }
-            self.preview_edge_feature(step, set.number, &edge_faces, set.feature.size());
+            self.preview_edge_feature(step, set, &edge_faces);
         }
         for vertex in &old_vertices {
             let mut parents: Vec<TopoName> = targets
@@ -600,7 +648,12 @@ fn from_other_starts(
 ) -> Option<EdgeBuilder> {
     let starts: Vec<Option<Vec<Edge>>> = parts
         .iter()
-        .map(|(_, edges)| other_starts(edges, contours))
+        .map(|(feature, edges)| {
+            // The start edge sets which end of the chain comes first, so a changing radius keeps its own.
+            (!feature.changes())
+                .then(|| other_starts(edges, contours))
+                .flatten()
+        })
         .collect();
     if starts.iter().all(Option::is_none) {
         return None;
@@ -679,10 +732,11 @@ pub(super) fn edge_feature_error(
         PickedEdge(picked.and_then(|(_, pick)| *pick))
     };
     let parts = [(feature, edges.to_vec())];
-    if let Some((edge, on_chain)) = failed_corner(body, &parts, contours, failed, time_left) {
+    if let Some(corner) = failed_corner(body, &parts, contours, failed, time_left) {
         return feature.corner_error(Corner {
-            edge: pick_of(&edge),
-            on_chain,
+            edge: pick_of(&corner.edge),
+            on_chain: corner.on_chain,
+            radius: corner.radius,
         });
     }
     let narrowest = narrowest_reach(body, contours, feature);
@@ -863,18 +917,27 @@ fn round_down(value: f64) -> f64 {
     (value / unit + 1e-9).floor() * unit
 }
 
-/// The contour edge at a corner where the failed build could not end the feature, and whether that edge only follows the picked one,
-/// when picking the sharp edges meeting there makes it build.
+/// A corner a failed build could not end a feature at, which building the feature on the sharp edges meeting there too gets past.
+pub(super) struct FailedCorner {
+    /// The contour edge ending at the corner.
+    pub edge: Shape,
+    /// Whether that edge only follows the picked one.
+    pub on_chain: bool,
+    /// The one radius those edges built with beside a radius that changes along its chain.
+    pub radius: Option<Length>,
+}
+
+/// The first corner the `failed` build of `parts` could not end a feature at, `None` when the edges meeting there don't help.
 pub(super) fn failed_corner(
     body: &Shape,
     parts: &[Part<'_>],
     contours: &[Vec<Shape>],
     failed: &EdgeBuilder,
     time_left: &dyn Fn() -> bool,
-) -> Option<(Shape, bool)> {
+) -> Option<FailedCorner> {
     let edges = || parts.iter().flat_map(|(_, edges)| edges.iter().copied());
     let corners = match failed {
-        EdgeBuilder::Fillet(builder) => builder.faulty_vertices(),
+        EdgeBuilder::Fillet { builder, .. } => builder.faulty_vertices(),
         EdgeBuilder::Chamfer(_) if !time_left() => return None,
         EdgeBuilder::Chamfer(_) => {
             // The chamfer reports no corners, so a fillet of its size looks for them.
@@ -899,7 +962,7 @@ pub(super) fn failed_corner(
             .any(|v| corners.iter().any(|c| c.is_same(&Shape::from_vertex(&v))))
     };
     let in_contour = |shape: &Shape| contours.iter().flatten().any(|e| e.is_same(shape));
-    let vertex_edge = edges()
+    let (edge, on_chain) = edges()
         .map(Shape::from_edge)
         .find(|e| at_corner(e))
         .map(|e| (e, false))
@@ -917,17 +980,50 @@ pub(super) fn failed_corner(
             at_corner(&sub) && !in_contour(&sub) && !body.is_smooth_edge(e)
         })
         .collect();
+    if meeting.is_empty() {
+        return None;
+    }
     // The edges meeting there take the size of the picked edge whose chain ends there.
-    let chain = contours
+    let place = contours
         .iter()
-        .find(|chain| chain.iter().any(|e| e.is_same(&vertex_edge.0)))?;
+        .position(|chain| chain.iter().any(|e| e.is_same(&edge)))?;
     let owner = parts.iter().position(|(_, edges)| {
         edges.iter().any(|edge| {
             let edge = Shape::from_edge(edge);
-            chain.iter().any(|e| e.is_same(&edge))
+            contours[place].iter().any(|e| e.is_same(&edge))
         })
     })?;
-    let mut all = parts.to_vec();
-    all[owner].1.extend(meeting.iter());
-    (!meeting.is_empty() && time_left() && builds(body, &all)).then_some(vertex_edge)
+    let corner = |radius| FailedCorner {
+        edge,
+        on_chain,
+        radius,
+    };
+    let feature = parts[owner].0;
+    let mut radii = match feature {
+        EdgeFeature::Fillet { radius, last } if feature.changes() => [radius, last],
+        _ => {
+            let mut all = parts.to_vec();
+            all[owner].1.extend(meeting.iter());
+            return (time_left() && builds(body, &all)).then(|| corner(None));
+        }
+    };
+    // A radius changes along one chain only, so the edges meeting there need one of their own.
+    if let EdgeBuilder::Fillet { builder, .. } = failed {
+        let ends = builder.contour_ends();
+        let ends_there = |end: &Shape| corners.iter().any(|c| c.is_same(end));
+        if let Some(Some([first, end])) = ends.get(place) {
+            if ends_there(end) && !ends_there(first) {
+                radii.reverse();
+            }
+        }
+    }
+    radii
+        .into_iter()
+        .map(round_down)
+        .find_map(|radius| {
+            let mut all = parts.to_vec();
+            all.push((EdgeFeature::fillet(radius), meeting.iter().collect()));
+            (radius > 0.0 && time_left() && builds(body, &all)).then(|| Length::mm(radius))
+        })
+        .map(|radius| corner(Some(radius)))
 }
