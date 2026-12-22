@@ -423,7 +423,9 @@ fn assembly_draft(
 #[test]
 fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     use assembly_module::session::{DraftItem, DraftOrigin as ItemOrigin};
+    use assembly_module::AssemblyModule;
     use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
+    use module::Module;
     let (dir, reg, mut project, kept) = four_drafts();
     let written = std::fs::read(recovery_path(&dir)).unwrap();
     let mut guards = recovery::PreviewGuards::default();
@@ -459,11 +461,10 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .unwrap()
         .values()
         .all(|v| v == 1));
-    assert!(modules(&again_written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 2));
+    let now = modules(&again_written);
+    let (part, assembly) = (ModelingModule::uuid(), AssemblyModule::uuid());
+    assert_eq!(now[part.to_string()], ModelingModule::version());
+    assert_eq!(now[assembly.to_string()], AssemblyModule::version());
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

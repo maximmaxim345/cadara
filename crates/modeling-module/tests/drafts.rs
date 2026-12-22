@@ -45,6 +45,7 @@ impl Fixture {
                     name: "Sketch 1".into(),
                     operation: ModelingOperation::Sketch(Sketch::default()),
                     part_number: None,
+                    folder: None,
                 }),
                 cb,
             );
@@ -236,6 +237,7 @@ fn session_build_walks_up_to_the_draft() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let mut edit = SessionData {
@@ -293,6 +295,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
             name: String::new(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let session = SessionData {

@@ -82,6 +82,7 @@ fn plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -278,6 +279,7 @@ fn halved_plate() -> BuiltModel {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();

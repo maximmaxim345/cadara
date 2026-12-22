@@ -15,6 +15,9 @@ pub struct PersistentUserData {
     /// Whether the user showed a step, absent steps follow the default.
     pub step_visibility: BTreeMap<Uuid, bool>,
     pub hidden_parts: BTreeSet<PartId>,
+    /// Folders of the Design tree the user collapsed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed_folders: BTreeSet<Uuid>,
 }
 
 /// A camera view: orbit, distance, the projection the user chose and the size of the view it was saved in.
@@ -73,6 +76,7 @@ pub enum UserChange {
     /// Shows (`Some(true)`) or hides a step, `None` follows the default.
     SetStepVisibility(Uuid, Option<bool>),
     SetPartHidden(PartId, bool),
+    SetFolderCollapsed(Uuid, bool),
 }
 
 impl DataSection for PersistentUserData {
@@ -94,6 +98,12 @@ impl DataSection for PersistentUserData {
             UserChange::SetPartHidden(part, false) => {
                 self.hidden_parts.remove(&part);
             }
+            UserChange::SetFolderCollapsed(folder, true) => {
+                self.collapsed_folders.insert(folder);
+            }
+            UserChange::SetFolderCollapsed(folder, false) => {
+                self.collapsed_folders.remove(&folder);
+            }
         }
     }
 
@@ -104,6 +114,8 @@ impl DataSection for PersistentUserData {
             UserChange::SetStepVisibility(..) | UserChange::SetPartHidden(..) => {
                 "Toggle visibility"
             }
+            UserChange::SetFolderCollapsed(_, true) => "Collapse folder",
+            UserChange::SetFolderCollapsed(_, false) => "Open folder",
         }
         .into()
     }

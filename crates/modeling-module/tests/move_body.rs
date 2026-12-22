@@ -170,6 +170,7 @@ fn a_move_of_a_mirrored_body_follows_it_when_a_chamfer_of_its_source_moves_up() 
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(CHAMFER),
         before: Some(Uuid::from_u128(MIRROR)),
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);

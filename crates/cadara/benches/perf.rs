@@ -390,6 +390,7 @@ fn create(id: u128, name: &str, operation: ModelingOperation) -> ModelingTransac
         name: name.to_string(),
         operation,
         part_number: None,
+        folder: None,
     })
 }
 

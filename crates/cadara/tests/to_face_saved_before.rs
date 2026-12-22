@@ -267,6 +267,7 @@ fn add_new_post(project: &mut Project, reg: &ModuleRegistry, data: DataId) {
                     ..Extrude::default()
                 }),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );

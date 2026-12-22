@@ -80,6 +80,7 @@ fn plate() -> PersistentData {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd

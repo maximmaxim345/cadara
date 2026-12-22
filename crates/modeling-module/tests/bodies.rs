@@ -26,6 +26,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         name: String::new(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -380,6 +381,7 @@ fn add_box(pd: &mut PersistentData, x: f64, part_number: u32) -> Uuid {
             ExtrudeMode::NewBody,
         ),
         part_number: Some(part_number),
+        folder: None,
     }));
     boss
 }

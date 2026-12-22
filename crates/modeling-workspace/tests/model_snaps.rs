@@ -95,6 +95,7 @@ fn cube() -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd

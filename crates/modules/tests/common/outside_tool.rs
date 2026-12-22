@@ -234,6 +234,7 @@ fn create(
         name: name.into(),
         operation,
         part_number,
+        folder: None,
     })
 }
 

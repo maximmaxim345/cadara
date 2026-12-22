@@ -66,6 +66,7 @@ impl Fixture {
                 name: format!("Step {step}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );

@@ -82,6 +82,7 @@ fn block() -> (Project, DataId) {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );

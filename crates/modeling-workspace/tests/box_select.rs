@@ -203,6 +203,7 @@ fn slab() -> PersistentData {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -488,6 +489,7 @@ fn slab_under_a_datum() -> PersistentData {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     pd
 }

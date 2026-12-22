@@ -66,6 +66,7 @@ impl FrontEnd {
                 name: format!("Step {id}"),
                 operation,
                 part_number,
+                folder: None,
             }));
             front.act(|_, _| writes);
         }

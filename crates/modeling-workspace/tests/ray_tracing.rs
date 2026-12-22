@@ -515,6 +515,7 @@ fn l_body() -> PersistentData {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                folder: None,
             }));
         }
     }

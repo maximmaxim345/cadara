@@ -82,6 +82,7 @@ fn steps(points: &[(f64, f64)], entities: &[SketchEntity], depth: f64) -> Persis
             name: format!("Step {step}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd

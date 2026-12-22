@@ -469,7 +469,15 @@ impl<'a> StepTool<'a> {
             return writes;
         };
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
-        let (transactions, session) = draft.accept(committed, self.session.rollback);
+        let (mut transactions, session) = draft.accept(committed, self.session.rollback);
+        // A new step goes into the folder whose steps lie on both sides of the bar.
+        if let Some(ModelingTransaction::Create(create)) = transactions.first_mut() {
+            create.folder = create
+                .before
+                .and_then(|id| self.steps().iter().position(|s| s.id == id))
+                .and_then(|at| self.persistent.folder_around(at, at))
+                .map(|folder| folder.id);
+        }
         for tx in self.persistent.settled(transactions) {
             writes.persistent(tx);
         }

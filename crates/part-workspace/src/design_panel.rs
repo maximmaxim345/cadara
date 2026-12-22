@@ -365,6 +365,7 @@ impl PartWorkspace {
                         ModelingTransaction::Reorder(modeling_module::persistent_data::Reorder {
                             id,
                             before: steps.get(*to).map(|s| s.id),
+                            folder: None,
                         });
                     // The cursor stays in its gap when the step it follows moves away.
                     let rollback = (Self::session(&cx.read()).rollback == Rollback::After(id))
@@ -445,7 +446,7 @@ impl PartWorkspace {
     fn refuses_restructure(&mut self, cx: &mut Cx<'_>, message: &StepMessage) -> bool {
         let steps = Self::steps(&cx.read());
         if let StepMessage::ReorderStep(from, to) = message {
-            let blocker = Self::persistent(&cx.read()).order_blocker(*from, *to);
+            let blocker = Self::persistent(&cx.read()).order_blocker(*from..from + 1, *to);
             let Some((later, earlier)) = blocker else {
                 return false;
             };
@@ -1003,7 +1004,7 @@ impl PartWorkspace {
                 .on_cursor_drag(|gap| Message::Step(StepMessage::CursorDrag(gap)))
                 .on_cursor_drop(Message::Step(StepMessage::CursorDropped))
                 .on_reorder(
-                    move |from, to| design.order_blocker(from, to).is_none(),
+                    move |from, to| design.order_blocker(from..from + 1, to).is_none(),
                     |from, to| Message::Step(StepMessage::ReorderStep(from, to)),
                 )
                 .on_pick_up(Message::CloseMenu)
