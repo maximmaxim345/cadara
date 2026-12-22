@@ -545,9 +545,9 @@ fn write_output(
         }
         Output::Outline(outline) => {
             let file = match to {
-                Some(path) => Some(super::write_file(&path, &dxf(&outline))?),
+                Some(path) => Some(super::write_file(&path, &dxf(&outline)?)?),
                 None => super::save(&files::stamped(&outline.file, stamp), Format::Dxf, || {
-                    Ok(dxf(&outline))
+                    dxf(&outline)
                 })?,
             };
             Ok(file.map_or(Saved::Cancelled, Saved::Made))
@@ -591,7 +591,7 @@ fn write_output(
             )
         }
         Output::Outline(outline) => {
-            let make = || Ok(dxf(&outline));
+            let make = || dxf(&outline);
             Ok(
                 super::save(&files::stamped(&outline.file, stamp), Format::Dxf, make)?
                     .map_or(Saved::Cancelled, Saved::Made),
@@ -610,8 +610,8 @@ fn write_output(
     }
 }
 
-fn dxf(outline: &Outline) -> Vec<u8> {
-    outline.flat.dxf().into_bytes()
+fn dxf(outline: &Outline) -> Result<Vec<u8>, ExportError> {
+    Ok(outline.flat.dxf()?.into_bytes())
 }
 
 /// What Export writes of `outline`, its file name ending in `stamp`.

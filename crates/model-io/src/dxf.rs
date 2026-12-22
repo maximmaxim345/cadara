@@ -31,9 +31,16 @@ pub struct Layer<'a> {
     pub paths: &'a [Path2],
 }
 
+/// A curve lies nowhere, since one of its numbers is not finite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("A line of the drawing has no valid position.")]
+pub struct NotFinite;
+
 /// The DXF file of `layers`, the curves of each path after one another in order.
-#[must_use]
-pub fn write(layers: &[Layer<'_>]) -> String {
+///
+/// # Errors
+/// Returns [`NotFinite`] when a number of a curve is not finite.
+pub fn write(layers: &[Layer<'_>]) -> Result<String, NotFinite> {
     let [low, high] = bounds(layers.iter().flat_map(|layer| layer.paths)).unwrap_or_default();
     let mut body = Writer::default();
     tables(&mut body, layers, low, high);
@@ -61,7 +68,10 @@ pub fn write(layers: &[Layer<'_>]) -> String {
     file.pair(5, format_args!("{:X}", body.handles + 1));
     file.pair(0, "ENDSEC");
     file.text.push_str(&body.text);
-    file.text
+    if file.lost || body.lost {
+        return Err(NotFinite);
+    }
+    Ok(file.text)
 }
 
 /// Group codes with their values, counting the handles given out.
@@ -69,6 +79,8 @@ pub fn write(layers: &[Layer<'_>]) -> String {
 struct Writer {
     text: String,
     handles: u32,
+    /// A number that is not finite was among them.
+    lost: bool,
 }
 
 /// Handles the records point back to.
@@ -86,6 +98,7 @@ impl Writer {
     }
 
     fn number(&mut self, code: u16, value: f64) {
+        self.lost |= !value.is_finite();
         self.pair(code, number(value));
     }
 

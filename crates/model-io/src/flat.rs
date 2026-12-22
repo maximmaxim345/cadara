@@ -2,7 +2,7 @@
 
 mod sheet;
 
-use crate::dxf::{self, Layer, LayerColor};
+use crate::dxf::{self, Layer, LayerColor, NotFinite};
 use crate::path2::{angle, apart, chained, Curve2, Path2, JOIN, LEVEL};
 use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::snap::FaceNormal;
@@ -104,8 +104,10 @@ impl Flat {
     }
 
     /// The DXF file of it, its pockets on a layer of their own when it has some.
-    #[must_use]
-    pub fn dxf(&self) -> String {
+    ///
+    /// # Errors
+    /// Returns [`NotFinite`] when a number of a curve is not finite.
+    pub fn dxf(&self) -> Result<String, NotFinite> {
         let mut layers = vec![Layer {
             name: CUT,
             color: LayerColor::Plain,

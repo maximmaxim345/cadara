@@ -80,6 +80,8 @@ pub enum ExportError {
     #[error(transparent)]
     Outline(#[from] OutlineError),
     #[error(transparent)]
+    Number(#[from] model_io::dxf::NotFinite),
+    #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
     Mesh(#[from] TrianglesError),
