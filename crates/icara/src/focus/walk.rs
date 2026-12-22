@@ -307,11 +307,12 @@ impl Walk {
     /// Where Tab goes from a part of the page or without a dialog: to the next part, or on in the
     /// part whose control with the ring is gone.
     fn step_page(&self, direction: Direction, leave: bool) -> Place {
-        if !leave && self.stops.iter().any(|stop| stop.focus == Focus::Caret) {
+        let caret = self.stops.iter().any(|stop| stop.focus == Focus::Caret);
+        if caret && !leave {
             return Place::nowhere();
         }
         let open = self.open_stops();
-        if self.ring().is_none() {
+        if self.ring().is_none() && !caret {
             let left = self.memory.last.as_ref().and_then(|last| {
                 open.iter().find(|area| {
                     self.areas[**area].key == last.area && last.dialog == self.dialog()
@@ -649,9 +650,19 @@ impl Walk {
                 })
                 .min_by(|a, b| across(a).total_cmp(&across(b)))
         };
+        // Left and Right pass the cards of a grid, not the rows of a list.
+        let along = |next: usize| {
+            let to = self.stops[next].bounds;
+            let list = self.stops[ring].role == Role::Row && (from.x - to.x).abs() < TOUCHING;
+            if list {
+                ring
+            } else {
+                next
+            }
+        };
         Some(match key {
-            Named::ArrowLeft => entries[at.saturating_sub(1)],
-            Named::ArrowRight => entries[(at + 1).min(entries.len() - 1)],
+            Named::ArrowLeft => along(entries[at.saturating_sub(1)]),
+            Named::ArrowRight => along(entries[(at + 1).min(entries.len() - 1)]),
             Named::ArrowUp => row(false).unwrap_or(ring),
             Named::ArrowDown => row(true).unwrap_or(ring),
             Named::Home => entries[0],

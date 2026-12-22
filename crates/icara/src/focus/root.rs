@@ -1,7 +1,7 @@
 //! What wraps a whole page: a press takes the ring away, arrow keys move it, Esc drops it.
 
 use super::walk::{Follow, Walk};
-use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role};
+use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role, TOOK_ESC};
 use crate::pointer::{Phase, Pointer};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::black_box;
@@ -293,6 +293,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
             return;
         }
         let ring = shown();
+        if matches!(key, Some((Key::Named(Named::Escape), _))) {
+            TOOK_ESC.set(false);
+        }
         // The next number opens right away, so another key of the same frame doesn't press the control.
         if ring.as_ref().is_some_and(|ring| ring.role != Role::Number)
             && key.is_some_and(|(key, modifiers)| types_number(key, modifiers))
@@ -349,6 +352,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
             return;
         }
         if *key == Named::Escape && ring.area < Area::Modal {
+            TOOK_ESC.set(true);
             self.drop_ring(tree, layout, renderer);
         } else if let Some(mut place) = walk.along(*key) {
             self.visit(tree, layout, renderer, &mut black_box(&mut place));
