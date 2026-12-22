@@ -1,6 +1,7 @@
-//! Per-session state of an assembly: the open draft and hidden instances.
+//! Per-session state of an assembly: the open draft, hidden instances and the exploded view shown.
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::explosion::Exploded;
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
@@ -23,6 +24,9 @@ pub struct AssemblySession {
     pub drag: Option<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
     pub animated: Vec<Joint>,
+    /// The exploded view the parts show apart in, `None` while they show together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploded: Option<Exploded>,
 }
 
 impl AssemblySession {
@@ -37,6 +41,7 @@ impl AssemblySession {
             drag: self.drag.as_ref(),
             animated: &self.animated,
             hidden: &self.hidden,
+            exploded: self.exploded,
         }
     }
 }
@@ -49,6 +54,7 @@ pub struct ShownSession<'a> {
     pub drag: Option<&'a DraftItem>,
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
+    pub exploded: Option<Exploded>,
 }
 
 /// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
@@ -276,6 +282,8 @@ pub enum SessionChange {
     Drag(Option<DraftItem>),
     /// Shows the joints an animation plays at these values, empty when it stops.
     Animate(Vec<Joint>),
+    /// Shows the parts apart in an exploded view, `None` puts them together.
+    Explode(Option<Exploded>),
     /// Puts `to` in place of parameter `from` in the open draft, also in its overrides when `overrides` is set.
     ReplaceParameter {
         from: String,
@@ -330,6 +338,7 @@ impl DataSection for AssemblySession {
             }
             SessionChange::Drag(item) => self.drag = item,
             SessionChange::Animate(joints) => self.animated = joints,
+            SessionChange::Explode(exploded) => self.exploded = exploded,
             SessionChange::ReplaceParameter {
                 from,
                 to,
@@ -355,6 +364,7 @@ impl DataSection for AssemblySession {
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
+            SessionChange::Explode(_) => "Show exploded view",
             SessionChange::ReplaceParameter { .. } => "Replace parameter",
         }
         .into()

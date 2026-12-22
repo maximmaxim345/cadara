@@ -1,0 +1,68 @@
+//! Assemblies of cubes with an exploded view.
+
+use super::{assembly_of, data_id, face_at, source_cube, Fixed};
+use assembly_module::assembly::{Assembly, AssemblyTransaction};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion};
+use assembly_module::joint::{Joint, JointKind, Snap};
+use modeling_module::snap::SnapGeometry;
+use module::DataSection;
+use uuid::Uuid;
+
+pub const VIEW: Uuid = Uuid::from_u128(100);
+pub const X: Along = Along::of_assembly([1.0, 0.0, 0.0]);
+pub const Y: Along = Along::of_assembly([0.0, 1.0, 0.0]);
+pub const Z: Along = Along::of_assembly([0.0, 0.0, 1.0]);
+
+pub fn id(id: u128) -> Uuid {
+    Uuid::from_u128(id)
+}
+
+/// Moves `parts` by `distance` `along` a line.
+pub fn step(number: u128, parts: &[u128], along: Along, distance: f64) -> ExplodeStep {
+    ExplodeStep {
+        id: id(200 + number),
+        instances: parts.iter().map(|p| id(*p)).collect(),
+        along,
+        distance,
+    }
+}
+
+pub fn explosion(steps: Vec<ExplodeStep>) -> Explosion {
+    Explosion {
+        id: VIEW,
+        name: "Exploded 1".into(),
+        steps,
+        trails: true,
+    }
+}
+
+/// Three cubes at x 0, 2 and 4, the first grounded, with `steps` as an exploded view.
+pub fn row(steps: Vec<ExplodeStep>) -> (Assembly, Fixed) {
+    let cube = data_id();
+    let mut assembly = assembly_of(cube, &[(1, 0.0, true), (2, 2.0, false), (3, 4.0, false)]);
+    assembly.apply(AssemblyTransaction::AddExplosion(explosion(steps)));
+    (assembly, Fixed::of(&[(cube, source_cube())]))
+}
+
+/// A cube held on the top of a grounded one by a joint of `kind` turned by `angle_deg`.
+pub fn stacked(kind: JointKind, angle_deg: f64) -> (Assembly, Fixed) {
+    let cube = data_id();
+    let source = source_cube();
+    let snap = |part: u128, z: f64| {
+        Some(Box::new(Snap::new(
+            id(part),
+            SnapGeometry::FaceCenter(face_at(&source, [0.5, 0.5, z])),
+            None,
+        )))
+    };
+    let mut assembly = assembly_of(cube, &[(1, 0.0, true), (2, 5.0, false)]);
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        id: id(10),
+        kind,
+        first: snap(2, 0.0),
+        second: snap(1, 1.0),
+        angle_deg,
+        ..Joint::default()
+    }));
+    (assembly, Fixed::of(&[(cube, source)]))
+}

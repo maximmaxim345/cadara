@@ -4,10 +4,11 @@
 #![allow(clippy::cognitive_complexity)]
 
 //! Assemblies: parts and other assemblies of a project placed as instances
-//! and held together by joints.
+//! and held together by joints, and the exploded views showing them apart.
 
 pub mod assembly;
 pub mod build;
+pub mod explosion;
 pub mod freedom;
 mod inline_part;
 pub mod interference;
@@ -47,9 +48,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
+    // Versions 2 and 3 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        2
+        3
     }
 }
 

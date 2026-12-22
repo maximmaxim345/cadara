@@ -1,6 +1,7 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
+use crate::explosion::{Exploded, Explosion, Places};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
@@ -18,7 +19,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -69,7 +70,8 @@ pub enum JointError {
 
 #[derive(Debug, Clone)]
 pub struct BuiltAssembly {
-    /// The placed instances as one compound, `occurrences` holding each instance.
+    /// The placed instances as one compound, `occurrences` holding each instance where it
+    /// shows, which an exploded view moves away from [`Self::placement`].
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
     /// Instances whose part fails at a step only with their overrides, each with that step.
@@ -87,6 +89,8 @@ pub struct BuiltAssembly {
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
     pub(crate) applied: Vec<AppliedJoint>,
+    /// Where the parts an exploded view moved stand when put together.
+    pub(crate) together: Places,
 }
 
 /// A joint as it holds the built placements.
@@ -113,9 +117,37 @@ pub struct WrittenAssembly {
     seated: Vec<Uuid>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
+    together: Vec<(Uuid, Isometry3<f64>)>,
 }
 
 impl BuiltAssembly {
+    /// Where the placed part `part` really stands, also while an exploded view shows it
+    /// elsewhere. What is stored, measured or joined reads this, not the occurrence.
+    #[must_use]
+    pub fn placement(&self, part: Uuid) -> Option<Isometry3<f64>> {
+        self.together.get(&part).copied().or_else(|| {
+            self.model
+                .occurrences
+                .iter()
+                .find(|o| o.id == part)
+                .map(|o| o.placement)
+        })
+    }
+
+    /// Where every placed part really stands.
+    #[must_use]
+    pub fn places(&self) -> Places {
+        let mut places = places(&self.model.occurrences);
+        places.extend(&self.together);
+        places
+    }
+
+    /// Whether an exploded view shows `part` away from where it stands.
+    #[must_use]
+    pub fn is_apart(&self, part: Uuid) -> bool {
+        self.together.contains_key(&part)
+    }
+
     /// Writes the model into `writer` and keeps the rest for the message's content.
     #[must_use]
     pub fn write(&self, writer: &mut Writer) -> WrittenAssembly {
@@ -130,6 +162,7 @@ impl BuiltAssembly {
             seated: self.seated.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
+            together: self.together.iter().map(|(a, b)| (*a, *b)).collect(),
         }
     }
 }
@@ -149,14 +182,15 @@ impl WrittenAssembly {
             seated: self.seated,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
+            together: self.together.into_iter().collect(),
         })
     }
 }
 
 impl Assembly {
     /// Places the instances and applies the joints in creation order. With a session, its
-    /// draft, dragged item and animated joints are spliced in and its hidden instances are
-    /// left out of the shape.
+    /// draft, dragged item and animated joints are spliced in, its hidden instances are
+    /// left out of the shape and its exploded view moves the parts apart.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
         self.build_shown(session.map(AssemblySession::shown), sources)
@@ -196,8 +230,14 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             state.join(&resolved);
         }
-        state.into_built(session.map(|s| s.hidden))
+        let shown = session.and_then(|s| s.exploded);
+        let exploded = shown.and_then(|shown| self.explosion(shown.explosion).zip(Some(shown)));
+        state.into_built(session.map(|s| s.hidden), exploded)
     }
+}
+
+fn places(occurrences: &[Occurrence]) -> Places {
+    occurrences.iter().map(|o| (o.id, o.placement)).collect()
 }
 
 /// Gap between a new instance and the parts already in the assembly.
@@ -484,11 +524,8 @@ impl BuildState {
             .map_or_else(Isometry3::identity, |o| o.placement)
     }
 
-    fn poses(&self) -> BTreeMap<Uuid, Isometry3<f64>> {
-        self.occurrences
-            .iter()
-            .map(|o| (o.id, o.placement))
-            .collect()
+    fn poses(&self) -> Places {
+        places(&self.occurrences)
     }
 
     /// Solves `added` with every joint already holding the instances of
@@ -518,7 +555,24 @@ impl BuildState {
         true
     }
 
-    fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
+    /// Moves the parts of `explosion` apart, over what the joints hold. Returns where they stood.
+    fn explode(&mut self, explosion: &Explosion, until: Option<Uuid>) -> Places {
+        let mut together = self.poses();
+        let shifts = explosion.shifts(&together, until);
+        for occurrence in &mut self.occurrences {
+            if let Some(shift) = shifts.get(&occurrence.id) {
+                occurrence.placement.translation.vector += shift;
+            }
+        }
+        together.retain(|part, _| shifts.contains_key(part));
+        together
+    }
+
+    fn into_built(
+        mut self,
+        hidden: Option<&BTreeSet<Uuid>>,
+        exploded: Option<(&Explosion, Exploded)>,
+    ) -> BuiltAssembly {
         let applied = self
             .joints
             .iter()
@@ -538,6 +592,8 @@ impl BuildState {
                 }
             })
             .collect();
+        let together =
+            exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.until));
         let mut shape = Compound::builder();
         let mut names = Vec::new();
         for occurrence in &mut self.occurrences {
@@ -582,6 +638,7 @@ impl BuildState {
             seated: self.seated,
             joined: self.joined,
             applied,
+            together,
         }
     }
 }
