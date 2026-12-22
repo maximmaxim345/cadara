@@ -142,6 +142,12 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Face of a thickened solid moved off the first parent face.
+    ThickenOffset,
+    /// Face of a thickened solid lying on the first parent face.
+    ThickenBase,
+    /// Face of a thickened solid along the first parent edge, a border of the picked faces.
+    ThickenSide,
 }
 
 /// The sections of a drilled hole its face names tell apart.

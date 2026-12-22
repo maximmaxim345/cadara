@@ -272,6 +272,13 @@ impl PartWorkspace {
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
+            ModelingOperation::Thicken(thicken) => {
+                thicken.thickness = cx
+                    .shared
+                    .last_sizes
+                    .thicken
+                    .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
+            }
             ModelingOperation::OffsetFace(offset) => {
                 offset.offset = size(0.05).unwrap_or(offset.offset);
             }
@@ -438,6 +445,7 @@ pub struct LastSizes {
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    pub(crate) thicken: Option<f64>,
 }
 
 impl LastSizes {
@@ -447,6 +455,7 @@ impl LastSizes {
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
             _ => {}
         }
     }

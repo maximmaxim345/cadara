@@ -19,6 +19,7 @@ use modeling_module::operation::{
     shell::Shell,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
+    thicken::Thicken,
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -95,7 +96,7 @@ impl PickField {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, ExtentError,
             FilletError, HoleError, MoveError, OffsetFaceError, PatternError, ProfileError,
-            ProfileFeature, ShellError,
+            ProfileFeature, ShellError, ThickenError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -127,6 +128,9 @@ impl PickField {
             )
             | WalkError::OffsetFace(
                 OffsetFaceError::MissingFace | OffsetFaceError::Smooth | OffsetFaceError::Kernel,
+            )
+            | WalkError::Thicken(
+                ThickenError::MissingFace | ThickenError::Tip | ThickenError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -286,7 +290,9 @@ impl PickField {
             Self::OpenFaces
                 if matches!(
                     operation,
-                    ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+                    ModelingOperation::DeleteFace(_)
+                        | ModelingOperation::OffsetFace(_)
+                        | ModelingOperation::Thicken(_)
                 ) =>
             {
                 "Faces"
@@ -385,6 +391,9 @@ impl PickField {
             Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
                 "Pick the faces to move."
             }
+            Self::OpenFaces if matches!(operation, ModelingOperation::Thicken(_)) => {
+                "Pick the faces to thicken."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -407,7 +416,8 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_) => Some(Self::OpenFaces),
+            | ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Thicken(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -454,7 +464,8 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_) => vec![Self::OpenFaces],
+            | ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Thicken(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -553,6 +564,9 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => {
                 count(o.faces.len(), "face", "faces")
             }
+            (Self::OpenFaces, ModelingOperation::Thicken(t)) => {
+                count(t.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -588,6 +602,7 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::Thicken(t)) => t.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -710,7 +725,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 state
                     .view
@@ -1124,7 +1140,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }

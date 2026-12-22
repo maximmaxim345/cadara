@@ -838,6 +838,7 @@ impl PartWorkspace {
                 "combine" => StepKind::Combine,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
+                "thicken" => StepKind::Thicken,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -1176,6 +1177,11 @@ impl PartWorkspace {
                 "circle" => CoilSection::Circle,
                 "square" => CoilSection::Square,
                 "sketch" => CoilSection::Sketch,
+                _ => return None,
+            })),
+            "side" => Message::Draft(DraftMessage::SetThickenInside(match arg {
+                "outside" => false,
+                "inside" => true,
                 _ => return None,
             })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {

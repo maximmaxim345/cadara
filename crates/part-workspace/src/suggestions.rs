@@ -437,34 +437,7 @@ impl PartWorkspace {
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete faces")),
                 (n == 2).then_some(Candidate::Measure),
             ],
-            (n, 0) => vec![
-                Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
-                Some(Candidate::Tool(
-                    StepKind::OffsetFace,
-                    if n == 1 {
-                        "Offset face"
-                    } else {
-                        "Offset faces"
-                    },
-                )),
-                Some(Candidate::Tool(
-                    StepKind::DeleteFace,
-                    if n == 1 {
-                        "Delete face"
-                    } else {
-                        "Delete faces"
-                    },
-                )),
-                Some(Candidate::Tool(
-                    StepKind::Shell,
-                    if n == 1 {
-                        "Shell, face open"
-                    } else {
-                        "Shell, faces open"
-                    },
-                )),
-                measure(n),
-            ],
+            (n, 0) => round_face_candidates(n),
             (0, 1) if Self::circular_edge(cx, state) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
                 Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
@@ -892,6 +865,29 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
         })
         .collect();
     !changes.is_empty() && sketch_solve::constrains(sketch, &changes)
+}
+
+/// What `n` picked faces that are not all flat offer.
+fn round_face_candidates(n: usize) -> Vec<Option<Candidate>> {
+    let by_count = |one, many| if n == 1 { one } else { many };
+    let tool = |kind, label| Some(Candidate::Tool(kind, label));
+    vec![
+        tool(StepKind::Fillet, "Fillet edges"),
+        tool(
+            StepKind::OffsetFace,
+            by_count("Offset face", "Offset faces"),
+        ),
+        tool(StepKind::Thicken, "Thicken"),
+        tool(
+            StepKind::DeleteFace,
+            by_count("Delete face", "Delete faces"),
+        ),
+        tool(
+            StepKind::Shell,
+            by_count("Shell, face open", "Shell, faces open"),
+        ),
+        (n <= 2).then_some(Candidate::Measure),
+    ]
 }
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.

@@ -14,7 +14,7 @@ use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, DeleteFaceError, ExtentError, FilletError,
     HoleError, OffsetFaceError, PatternError, PlaneError, ProfileError, ShellError, SketchError,
-    WalkError,
+    ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -183,6 +183,11 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::Thicken(thicken) => {
+                for face in &thicken.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -250,6 +255,7 @@ impl ModelingOperation {
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::Thicken(_) => ThickenError::MissingFace.into(),
             _ => return None,
         })
     }
@@ -336,6 +342,7 @@ impl ModelingOperation {
             },
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
             Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
             }
         }
@@ -358,6 +365,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Thicken(thicken) => Some(thicken.mode),
             _ => None,
         }
     }

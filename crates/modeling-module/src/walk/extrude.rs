@@ -54,6 +54,8 @@ pub(super) enum Turn {
     Flip,
     /// The depth's sign picks the mode, `flips` telling whether Flip runs the depth the other way.
     SignedMode { flips: bool },
+    /// The Side of a Thicken that grows out of the body.
+    Inside,
 }
 
 impl Turn {
@@ -350,7 +352,7 @@ impl WalkState<'_> {
                         let hint = match turn {
                             Some(Turn::Flip) => " Press Flip to extrude the other way.",
                             Some(Turn::SignedMode { .. }) => " Pick Subtract to cut it.",
-                            None => "",
+                            Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
                     } else if fused.solids().len() > solids.len() {
@@ -372,6 +374,7 @@ impl WalkState<'_> {
                     Some(Turn::SignedMode { flips: true }) => {
                         " Press Flip, then pick Subtract, to cut the other way."
                     }
+                    Some(Turn::Inside) => " Pick Inside to cut into the body.",
                     Some(Turn::SignedMode { flips: false }) | None => "",
                 };
                 let removes_nothing = format!("This cut removes nothing.{hint}");
@@ -630,7 +633,7 @@ impl WalkState<'_> {
                 ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
                     CoilProfile { sketch_id, regions },
                 )))),
-                ProfileFeature::Loft => None,
+                ProfileFeature::Loft | ProfileFeature::Thicken => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {

@@ -44,6 +44,7 @@ mod revolve;
 mod shell;
 mod sketch;
 mod sweep;
+mod thicken;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
@@ -903,6 +904,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
         }
         if let Some(name) = step
             .operation

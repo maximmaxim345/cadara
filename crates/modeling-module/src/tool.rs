@@ -202,6 +202,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Thicken(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;
@@ -320,6 +321,7 @@ impl<'a> StepTool<'a> {
             ModelingOperation::Sweep(s) => s.mode = mode,
             ModelingOperation::Loft(l) => l.mode = mode,
             ModelingOperation::Coil(c) => c.mode = mode,
+            ModelingOperation::Thicken(t) => t.mode = mode,
             _ => {}
         }
         Some(operation)
