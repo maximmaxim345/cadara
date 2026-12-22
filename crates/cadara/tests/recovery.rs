@@ -4,6 +4,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::ModelingModule;
+use module::Module;
 use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
@@ -527,11 +528,13 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .unwrap()
         .values()
         .all(|v| v == 1));
-    assert!(modules(&again_written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 2));
+    assert_eq!(
+        modules(&again_written),
+        serde_json::json!({
+            ModelingModule::uuid().to_string(): ModelingModule::version(),
+            assembly_module::AssemblyModule::uuid().to_string(): assembly_module::AssemblyModule::version(),
+        })
+    );
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
