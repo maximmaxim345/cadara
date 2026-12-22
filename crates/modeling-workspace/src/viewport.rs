@@ -41,6 +41,8 @@ pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
 pub mod value_handle;
+#[cfg(target_arch = "wasm32")]
+mod web_worker;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
 /// glues them.
