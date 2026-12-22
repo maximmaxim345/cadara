@@ -161,6 +161,7 @@ type SuggestionKey = (
     Option<PlaneCandidate>,
     bool,
     bool,
+    Option<Uuid>,
 );
 
 impl PartWorkspace {
@@ -179,6 +180,7 @@ impl PartWorkspace {
             state.inbox.held_plane.clone(),
             state.tools.show_free,
             self.dimension_unreadable(cx),
+            state.outbox.closed_sketch,
         );
         let mut cache = self.suggestion_cache.borrow_mut();
         let current = cache.view.ptr_eq(&Arc::downgrade(cx.view))
@@ -392,7 +394,7 @@ impl PartWorkspace {
             let (label, candidates) = sketch_candidates(
                 &sketch,
                 &state.tools.sketch_selection,
-                used,
+                state.outbox.closed_sketch == Some(id) && !used,
                 state.tools.show_free,
             );
             return Some((label, candidates));
@@ -821,8 +823,12 @@ impl PartWorkspace {
                     return iced::Task::none();
                 };
                 let regions = closed_regions(sketch, &shown);
+                if regions.is_empty() {
+                    self.notify("The sketch encloses no region to extrude".into());
+                    return iced::Task::none();
+                }
                 let task = self.handle(cx, Message::Step(StepMessage::AcceptStep));
-                if Self::session(&cx.read()).active_sketch.is_none() && !regions.is_empty() {
+                if Self::session(&cx.read()).active_sketch.is_none() {
                     self.add_step(
                         cx,
                         StepKind::Extrude,
@@ -1043,12 +1049,12 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
+/// The name of a sketch's selection and its candidates, Finish and extrude only for a `closed` one no step builds from, Show free while the free geometry is not `shown`.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
     selection: &[SketchPick],
-    used: bool,
+    closed: bool,
     shown: bool,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
@@ -1066,9 +1072,6 @@ fn sketch_candidates(
             }
             _ => "Over defined".into(),
         };
-        let closed = !used
-            && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
-                .is_some_and(|profile| !profile.regions.is_empty());
         let free = !shown
             && solved.status == SolveStatus::Converged
             && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));

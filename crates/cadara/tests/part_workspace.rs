@@ -844,6 +844,46 @@ fn a_selected_datum_names_itself_in_the_suggestion_bar_and_offers_sketch_on_it_f
 }
 
 #[test]
+fn the_suggestion_bar_offers_finish_and_extrude_while_the_sketch_encloses_a_region() {
+    let offers = |part: &WorkspaceHarness| {
+        dump_line(part, "debug dump suggestions:").contains("Finish and extrude")
+    };
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.lag_meshes();
+    assert!(!offers(&part), "an empty sketch");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    assert!(offers(&part), "a rectangle");
+    part.click_sketch(20.0, 0.0);
+    part.msg("suggest:3");
+    assert!(!offers(&part), "a rectangle without its lower line");
+    part.msg("undo");
+    assert!(offers(&part), "the rectangle again");
+}
+
+#[test]
+fn finish_and_extrude_says_when_the_region_it_showed_for_is_gone() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("tool:select");
+    part.stall_meshes();
+    part.click_sketch(20.0, 0.0);
+    part.msg("suggest:3");
+    part.msg("suggest:2");
+
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("The sketch encloses no region to extrude")
+    );
+    let open = draft(&part).expect("the sketch stays open");
+    assert!(matches!(open.item.operation, ModelingOperation::Sketch(_)));
+}
+
+#[test]
 fn sketch_from_the_toolbar_sits_on_the_selected_datum() {
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);

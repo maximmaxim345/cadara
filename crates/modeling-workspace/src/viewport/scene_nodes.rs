@@ -27,6 +27,7 @@ use super::{
     sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
     sketch_picks::visible_sketches,
+    sketch_regions::SketchRegions,
     state::{DrawnPoints, ModelingViewportState, PickMode, Projectable, SelectedPick},
     value_handle::{
         offset_handle, value_handle, HandleShape, HandleTarget, SelectionTool, ValueHandle,
@@ -392,6 +393,9 @@ pub fn run(
         .outbox
         .regions_hidden
         .clone_from(&sketch.regions_hidden);
+    state.outbox.closed_sketch = session
+        .active_sketch
+        .filter(|step| sketch.regions.of(*step).is_some_and(SketchRegions::closed));
     let conflicts = sketch
         .sketch
         .as_ref()

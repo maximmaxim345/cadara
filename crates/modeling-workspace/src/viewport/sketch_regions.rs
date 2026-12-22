@@ -149,6 +149,14 @@ impl SketchRegions {
         })
     }
 
+    /// Whether the curves enclose anything, `false` while they cross too often to tell.
+    #[must_use]
+    pub fn closed(&self) -> bool {
+        self.found
+            .as_ref()
+            .is_some_and(|(profile, _)| !profile.regions.is_empty())
+    }
+
     /// The fills to draw for `sketch` on `frame`, `None` while its curves cross too often. Fills
     /// found for another state of it follow its curves, those that can't are left out.
     #[must_use]
