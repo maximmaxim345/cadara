@@ -45,7 +45,7 @@ mod sketch;
 mod sweep;
 
 pub use cache::{WalkCache, Walking};
-pub use references::{axis_line, face_frame};
+pub use references::{axis_line, face_frame, point_at};
 pub use sketch::{project_edge, project_vertex};
 
 impl PersistentData {

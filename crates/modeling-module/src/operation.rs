@@ -12,6 +12,7 @@ pub mod import;
 pub mod loft;
 pub mod move_body;
 pub mod pattern;
+pub mod point;
 pub mod reference_image;
 pub mod revolve;
 pub mod shell;

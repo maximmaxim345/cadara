@@ -153,6 +153,21 @@ pub enum AxisError {
     NoFaceAxis,
 }
 
+/// Why a point does not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PointError {
+    #[error("A picked corner is no longer in the model. Pick another point.")]
+    MissingVertex,
+    #[error("The sketch holding a picked point is gone. Pick another point.")]
+    MissingSketch,
+    #[error("A picked point is no longer in its sketch. Pick another point.")]
+    MissingPoint,
+    #[error("A picked circle is no longer in the model. Pick another point.")]
+    MissingCircle,
+    #[error("A picked edge is not circular, so it has no center. Pick another point.")]
+    NotCircular,
+}
+
 /// Why an extent does not resolve to distances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ExtentError {
