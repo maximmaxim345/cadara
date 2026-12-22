@@ -307,6 +307,81 @@ fn a_double_click_on_a_row_shows_why_and_opens_no_draft() {
     assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
 }
 
+/// Fails when a control that writes takes a press in the window of `shell`, which shows an
+/// earlier state, with no menu open, that of a row `row_menu` opens and the others.
+fn assert_writing_controls_grey(shell: &mut ShellHarness, row_menu: &str) {
+    assert_eq!(shell.active_refused(), [""; 0], "the panels hidden");
+    shell.msg("historytools");
+    assert_eq!(shell.active_refused(), [""; 0], "the gallery open");
+    shell.msg("gallery:close");
+    shell.msg("drawer");
+    assert_eq!(shell.active_refused(), [""; 0], "no menu open");
+    for menu in [row_menu, "viewmenu", "measure"] {
+        shell.workspace_msg(menu);
+        assert_eq!(shell.active_refused(), [""; 0], "after {menu}");
+        shell.msg("escape");
+    }
+    shell.msg("title_menu");
+    assert_eq!(shell.active_refused(), [""; 0], "the title menu open");
+}
+
+#[test]
+fn every_control_of_a_part_that_writes_greys_in_history() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.workspace_msg("addparam:width=20");
+    for (width, height) in [(1280.0, 800.0), (390.0, 844.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        assert_writing_controls_grey(&mut shell, "menu:0");
+        shell.msg("present");
+    }
+}
+
+#[test]
+fn every_control_of_an_assembly_that_writes_greys_in_history() {
+    let _serial = serial();
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle_view();
+    shell.msg("history");
+    shell.settle_view();
+    // The first part is grounded, so Ground would look pressed.
+    shell.workspace_msg("part:0");
+    let dump = shell.dump();
+    assert!(!has(&dump, "selected=[]"), "a part is selected: {dump:?}");
+    assert_writing_controls_grey(&mut shell, "partmenu:0");
+    shell.msg("present");
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    assert_writing_controls_grey(&mut shell, "partmenu:0");
+}
+
+#[test]
+fn every_control_of_an_inline_part_that_writes_greys_in_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    add_datum(&mut shell);
+    shell.msg("history");
+    assert_writing_controls_grey(&mut shell, "menu:0");
+    shell.msg("present");
+    shell.msg("tab:1");
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    shell.workspace_msg("partdelete:0");
+    shell.msg("history");
+    assert_writing_controls_grey(&mut shell, "inlinemenu:0");
+    shell.msg("escape");
+    assert!(shell.shows_text("Place"), "{:?}", shell.texts());
+}
+
 #[test]
 fn plus_parameter_greys_so_it_opens_no_field() {
     let _serial = serial();
@@ -666,6 +741,10 @@ fn an_empty_assembly_offers_no_parts_in_history() {
     assert!(shell.shows_text(offer));
     shell.msg("history");
     assert!(!shell.shows_text(offer));
+    shell.msg("drawer");
+    let texts = shell.texts();
+    shell.click_text("+ Insert");
+    assert_eq!(shell.texts(), texts, "Insert opens nothing");
     shell.msg("present");
     assert!(shell.shows_text(offer));
 }

@@ -2063,6 +2063,79 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// What a press on each text, field and button the window shows sends that the tab on screen
+    /// refuses, and the tools that take no press but look pressed: in History, the controls that
+    /// write and are not grey. Runs nothing of what the presses send.
+    #[must_use]
+    pub fn active_refused(&self) -> Vec<String> {
+        fn refused(app: &crate::App, message: &crate::Message) -> bool {
+            match message {
+                crate::Message::Workspace(message) => {
+                    app.tab().is_some_and(|tab| !tab.workspace.allows(message))
+                }
+                crate::Message::MenuPick(message) | crate::Message::GalleryPick(message) => {
+                    refused(app, message)
+                }
+                crate::Message::Title(message) => message.writes(),
+                crate::Message::Undo | crate::Message::Redo => true,
+                _ => false,
+            }
+        }
+        assert!(
+            self.app.shown_history().is_some(),
+            "the tab on screen is not in History, which refuses nothing"
+        );
+        // Asked first, since the presses also reach the view and change its selection.
+        let groups = self.app.toolbar_groups(false);
+        let tools = groups.iter().flat_map(|group| &group.tools);
+        let mut found: Vec<String> = tools
+            .filter(|tool| tool.on_press.is_none() && (tool.pressed || tool.active))
+            .map(|tool| format!("{} looks pressed", tool.label))
+            .collect();
+        let mut shown = Centers(Vec::new());
+        self.operate(&mut shown);
+        let window = iced::Rectangle::with_size(self.app.window);
+        let mut points: Vec<iced::Point> = Vec::new();
+        for at in shown.0.into_iter().filter(|at| window.contains(*at)) {
+            if points.iter().all(|other| other.distance(at) > 6.0) {
+                points.push(at);
+            }
+        }
+        let sent = self.sent_by_presses(&points);
+        let sent = sent.iter().filter(|message| refused(&self.app, message));
+        found.extend(sent.map(|message| format!("{message:?}")));
+        found
+    }
+
+    /// The messages clicks with the left button at each of `points` send, run by nothing.
+    fn sent_by_presses(&self, points: &[iced::Point]) -> Vec<crate::Message> {
+        use iced::mouse::{Button, Event};
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        for &at in points {
+            let events = [
+                Event::CursorMoved { position: at },
+                Event::ButtonPressed(Button::Left),
+                Event::ButtonReleased(Button::Left),
+            ]
+            .map(iced::Event::Mouse);
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        messages
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -2223,6 +2296,32 @@ impl iced::advanced::widget::Operation for Texts<'_> {
 struct FindText<'a> {
     label: &'a str,
     found: Option<iced::Rectangle>,
+}
+
+/// Collects the middle of every text, field and button of the widget tree.
+struct Centers(Vec<iced::Point>);
+
+impl iced::advanced::widget::Operation for Centers {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        self.0.push(bounds.center());
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _text: &str) {
+        self.0.push(bounds.center());
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.0.push(bounds.center());
+    }
 }
 
 impl iced::advanced::widget::Operation for FindText<'_> {

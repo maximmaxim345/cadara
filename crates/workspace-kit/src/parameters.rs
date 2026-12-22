@@ -522,11 +522,8 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 continue;
             }
             let name = row.name.clone();
-            let line = Self::line(
-                row,
-                name_column,
-                Some(wrap(ParamMessage::EditValue(name.clone()))),
-            );
+            let edit = || wrap(ParamMessage::EditValue(name.clone()));
+            let line = Self::line(row, name_column, (!self.read_only).then(edit));
             rows = rows.push(
                 icara::tree_row(
                     icara::RowIcon::Icon(icara::Icon::Parameter),

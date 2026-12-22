@@ -279,11 +279,14 @@ impl AssemblyWorkspace {
         }
         rows = rows.push(icara::link_button(
             "+ Insert",
-            Self::draft(cx)
-                .is_none()
-                .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            cx.writing(
+                Self::draft(cx)
+                    .is_none()
+                    .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
+            ),
         ));
-        if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
+        let alone = Self::assembly(cx).instances().len() == 1;
+        if alone && Self::draft(cx).is_none() && !cx.read_only {
             rows = rows.push(
                 container(
                     text("Insert a second part to join them")
@@ -331,7 +334,7 @@ impl AssemblyWorkspace {
                 .state(icara::RowState::RolledBack)
                 .trailing(iced::Element::from(icara::link_button(
                     "Place",
-                    free.then_some(Message::Row(RowMessage::Place(data))),
+                    cx.writing(free.then_some(Message::Row(RowMessage::Place(data)))),
                 )))
                 .on_double_click(Message::Row(RowMessage::OpenPart(data)))
                 .on_right_press(move |at| Message::OpenMenu(target, at))

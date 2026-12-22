@@ -20,19 +20,23 @@ pub enum TitleMessage {
     CommitDocRename,
 }
 
+impl TitleMessage {
+    /// Whether it changes the project or starts to, which History refuses.
+    pub(crate) const fn writes(&self) -> bool {
+        matches!(
+            self,
+            Self::StartDocRename | Self::CommitDocRename | Self::MoveToOwnDocument
+        )
+    }
+}
+
 impl App {
     /// Document title rename and menu: open the rename field, edit the draft, commit.
     pub(crate) fn update_title(&mut self, message: TitleMessage) -> iced::Task<Message> {
         let Some(index) = self.active_doc else {
             return iced::Task::none();
         };
-        let writes = matches!(
-            message,
-            TitleMessage::StartDocRename
-                | TitleMessage::CommitDocRename
-                | TitleMessage::MoveToOwnDocument
-        );
-        if writes && self.shown_history().is_some() {
+        if message.writes() && self.shown_history().is_some() {
             self.tabs[index].menu = None;
             self.show_notice(workspace::READ_ONLY.into());
             return iced::Task::none();

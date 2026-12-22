@@ -679,6 +679,7 @@ impl WorkspaceState {
                 if tool.on_press.as_ref().is_some_and(|message| !keep(message)) {
                     tool.on_press = None;
                     tool.active = false;
+                    tool.pressed = false;
                     tool.tip = Some(workspace::READ_ONLY.into());
                 }
                 tool.variants = std::mem::take(&mut tool.variants)

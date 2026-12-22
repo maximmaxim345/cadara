@@ -840,7 +840,7 @@ impl PartWorkspace {
         }
         let mut timeline = icara::timeline(rows)
             .on_press_outside(|at| Message::Step(StepMessage::PressOutside(at)));
-        if draft.is_none() && !steps.is_empty() {
+        if draft.is_none() && !steps.is_empty() && !cx.read_only {
             let design = Self::persistent(cx).clone();
             timeline = timeline
                 .on_cursor_drag(|gap| Message::Step(StepMessage::CursorDrag(gap)))
