@@ -344,6 +344,13 @@ pub enum ProfileError {
     NoBody(ProfileFeature),
     #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
     RemovesBody,
+    /// The taper that builds, in hundredths of a degree.
+    #[error("The sides can't taper this far. Try an angle between 0 and {} deg.", f64::from(*.builds) / 100.0)]
+    TaperTooFar { builds: i32 },
+    #[error("The sides could not be tapered. Try another taper angle, or a smaller depth.")]
+    Taper,
+    #[error("A side along a free form curve can't taper. Set the taper angle to 0, or draw the profile with lines and arcs.")]
+    TaperCurved,
 }
 
 /// A length the user can type, held in whole nanometres and shown rounded to two significant digits.

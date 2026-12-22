@@ -599,6 +599,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
             part_number: None,
             expressions: vec![],

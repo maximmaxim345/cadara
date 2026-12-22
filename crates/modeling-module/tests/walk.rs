@@ -129,6 +129,7 @@ fn add_extrude_on_empty_seeds_body() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -169,6 +170,7 @@ fn subtract_on_empty_is_noop() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -188,6 +190,7 @@ fn extrude_with_unknown_sketch_id_is_skipped() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -213,6 +216,7 @@ fn extrude_referencing_non_sketch_step_is_skipped() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     assert!(pd.shape().mesh().unwrap().vertices().is_empty());
@@ -238,6 +242,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let (minx0, maxx0, _, _, _, _) = bbox(&pd);
@@ -276,6 +281,7 @@ fn fillet_with_dead_reference_is_noop() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let before = bbox(&pd);
@@ -323,6 +329,7 @@ fn yz_sketch_extrudes_along_x() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let (minx, maxx, miny, maxy, minz, maxz) = bbox(&pd);
@@ -406,6 +413,7 @@ fn disconnected_sketch_walks_without_aborting() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     // The unbuildable sketch is skipped, so the walk yields an empty shape.
@@ -458,6 +466,7 @@ fn extrude_names_caps_and_sides() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -509,6 +518,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     // A small square hole cut through the middle.
@@ -529,6 +539,7 @@ fn subtract_keeps_first_end_cap_resolvable() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -560,6 +571,7 @@ fn extrude_with_missing_sketch_reports_error() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -587,6 +599,7 @@ fn new_body_places_a_disjoint_solid() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     // A second square far away becomes its own body.
@@ -607,6 +620,7 @@ fn new_body_places_a_disjoint_solid() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -640,6 +654,7 @@ fn rollback_bar_stops_the_walk_after_its_step() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let rolled = pd.build_until(Rollback::After(sketch_id));
@@ -702,6 +717,7 @@ fn adjacent_region_extrude_produces_a_seamless_solid() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -741,6 +757,7 @@ fn touching_rectangles_extrude_produces_a_seamless_solid() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

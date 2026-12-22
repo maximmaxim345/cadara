@@ -32,6 +32,7 @@ fn extrude(extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -520,6 +521,7 @@ fn a_ring_around_a_through_hole_goes_up_to_next_onto_the_block() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

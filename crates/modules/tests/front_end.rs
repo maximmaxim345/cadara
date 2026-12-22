@@ -237,6 +237,7 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 

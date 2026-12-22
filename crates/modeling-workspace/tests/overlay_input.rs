@@ -73,6 +73,7 @@ fn plate() -> BuiltModel {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -257,6 +258,7 @@ fn halved_plate() -> BuiltModel {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     let mut pd = PersistentData::default();

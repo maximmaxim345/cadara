@@ -103,6 +103,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3 of the Part module: the Draft step (`draft.md`).
+  - 4 of the Part module: the Taper angle of an Extrude (`sketch.md`
+    section 7).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

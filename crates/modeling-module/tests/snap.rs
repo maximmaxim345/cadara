@@ -139,6 +139,7 @@ fn block_from(min: (f64, f64), max: (f64, f64)) -> BuiltModel {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd.build()
@@ -361,6 +362,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let bottom = edge_at(&pin.build(), [0.5, 0.5, 0.0]);

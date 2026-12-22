@@ -253,6 +253,7 @@ fn box_model() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -470,6 +471,7 @@ fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }

@@ -95,6 +95,7 @@ impl Fixture {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         part

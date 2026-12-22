@@ -1,3 +1,4 @@
+use super::sweep::is_default;
 use crate::profile::RegionRef;
 use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
@@ -78,7 +79,7 @@ pub enum RegionSelection {
     Regions(Vec<RegionRef>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Extrude {
     pub sketch_id: Uuid,
     pub extent: ExtrudeExtent,
@@ -95,6 +96,24 @@ pub struct Extrude {
     /// before it end flat at the depth the plane has on the sketch plane's normal through its origin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_on_plane: bool,
+    /// How far the sides of a Distance extrude lean out along it, in radians, negative leaning in.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub taper: f64,
+}
+
+impl Eq for Extrude {}
+
+impl Hash for Extrude {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.sketch_id.hash(state);
+        self.extent.hash(state);
+        self.picked_mode.hash(state);
+        self.regions.hash(state);
+        self.faces.hash(state);
+        self.faces_oriented.hash(state);
+        self.ends_on_plane.hash(state);
+        self.taper.to_bits().hash(state);
+    }
 }
 
 impl Default for Extrude {
@@ -107,6 +126,7 @@ impl Default for Extrude {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }
     }
 }
@@ -180,7 +200,7 @@ pub enum ExtrudeMode {
     NewBody,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ExtrudeChange {
     SetSketchId(Uuid),
     SetExtent(ExtrudeExtent),
@@ -189,6 +209,24 @@ pub enum ExtrudeChange {
     SetFaces(Vec<TopoRef>),
     SetFacesOriented(bool),
     SetEndsOnPlane(bool),
+    SetTaper(f64),
+}
+
+impl Eq for ExtrudeChange {}
+
+impl Hash for ExtrudeChange {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::SetSketchId(id) => id.hash(state),
+            Self::SetExtent(extent) => extent.hash(state),
+            Self::SetMode(mode) => mode.hash(state),
+            Self::SetRegions(regions) => regions.hash(state),
+            Self::SetFaces(faces) => faces.hash(state),
+            Self::SetFacesOriented(on) | Self::SetEndsOnPlane(on) => on.hash(state),
+            Self::SetTaper(angle) => angle.to_bits().hash(state),
+        }
+    }
 }
 
 impl crate::operation::Operation for Extrude {
@@ -203,6 +241,7 @@ impl crate::operation::Operation for Extrude {
             ExtrudeChange::SetFaces(faces) => self.faces = faces,
             ExtrudeChange::SetFacesOriented(oriented) => self.faces_oriented = oriented,
             ExtrudeChange::SetEndsOnPlane(on_plane) => self.ends_on_plane = on_plane,
+            ExtrudeChange::SetTaper(angle) => self.taper = angle,
         }
     }
 
@@ -229,6 +268,9 @@ impl crate::operation::Operation for Extrude {
         if self.ends_on_plane != target.ends_on_plane {
             changes.push(ExtrudeChange::SetEndsOnPlane(target.ends_on_plane));
         }
+        if self.taper.to_bits() != target.taper.to_bits() {
+            changes.push(ExtrudeChange::SetTaper(target.taper));
+        }
         changes
     }
 }
@@ -242,6 +284,7 @@ impl ExtrudeChange {
             Self::SetMode(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
             Self::SetFaces(_) | Self::SetFacesOriented(_) => "Set faces",
+            Self::SetTaper(_) => "Set taper",
         }
     }
 }

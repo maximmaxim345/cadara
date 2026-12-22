@@ -76,6 +76,7 @@ fn extrude_of(sketch: u128, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -824,6 +825,7 @@ fn plate_with_pin() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

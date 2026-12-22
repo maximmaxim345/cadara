@@ -66,6 +66,7 @@ fn plate_under_datum(base: Plane, offset: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -95,6 +96,7 @@ fn post_to_datum(base: Plane, offset: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -307,6 +309,7 @@ fn extrude_to(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -505,6 +508,7 @@ fn a_face_of_the_plate_extrudes_up_to_the_datum() {
             faces: vec![top],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

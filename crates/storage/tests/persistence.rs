@@ -81,6 +81,7 @@ fn project_round_trips_through_saving() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));
@@ -145,6 +146,7 @@ fn small_part_round_trips_through_cadara_format() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));
@@ -318,6 +320,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));

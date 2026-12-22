@@ -225,6 +225,7 @@ fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData 
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -736,6 +737,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
             faces,
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add_step(&mut pd, 400, extrude(300, vec![]));

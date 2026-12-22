@@ -231,6 +231,7 @@ fn shaft(length: f64) -> PersistentData {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     };
@@ -694,6 +695,7 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     // The fillet and the pocket each take volume off the spring.

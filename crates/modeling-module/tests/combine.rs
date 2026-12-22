@@ -47,6 +47,7 @@ fn block(pd: &mut PersistentData, base: u128, min: (f64, f64), max: (f64, f64), 
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }

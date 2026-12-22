@@ -504,6 +504,7 @@ fn l_body() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         };
         for (id, operation) in [
             (step, ModelingOperation::Sketch(sketch)),

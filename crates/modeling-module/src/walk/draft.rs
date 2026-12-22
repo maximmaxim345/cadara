@@ -1,8 +1,10 @@
 use super::crossing::crosses_itself;
 use super::{body_is_empty, kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::draft::DraftFaces;
-use crate::step_error::DraftFacesError;
-use crate::topo::registry::ShapeMap;
+use crate::operation::extrude::{Extrude, ExtrudeExtent};
+use crate::operation::sketch::ResolvedFrame;
+use crate::step_error::{DraftFacesError, ProfileError};
+use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
 use occara::draft::{FaceDraft, FaceDraftError};
 use occara::shape::{Compound, Edge, Face, Shape, ShapeHistory, SurfaceType, Vertex};
@@ -107,6 +109,46 @@ impl WalkState<'_> {
         }
     }
 
+    /// The parts of `prisms` with their sides leaning by the taper of `e`, each prism standing along
+    /// the normal of its frame.
+    pub(super) fn tapered(
+        &mut self,
+        e: &Extrude,
+        prisms: Vec<(&ResolvedFrame, (Shape, NameRegistry))>,
+    ) -> Result<Vec<(Shape, NameRegistry)>, ProfileError> {
+        let (frames, parts): (Vec<_>, Vec<_>) = prisms.into_iter().unzip();
+        let depth = match e.extent {
+            // The kernel leaves a face alone below about 0.006 degrees.
+            ExtrudeExtent::Blind { depth } if e.taper.abs() >= 1e-4 => depth,
+            _ => return Ok(parts),
+        };
+        let groups: Vec<Tilted> = frames
+            .iter()
+            .zip(&parts)
+            .map(|(frame, (solid, _))| {
+                let pull = frame.normal * depth.signum();
+                Tilted {
+                    solid: solid.clone(),
+                    faces: sides(solid, &pull),
+                    pull,
+                    neutral: frame.origin,
+                }
+            })
+            .collect();
+        let tilted = tilt_all(&groups, -e.taper, self.handle_drag).map_err(|failure| match self
+            .explain_tilt(&groups, -e.taper, failure)
+        {
+            DraftFacesError::TooSteep { builds } => ProfileError::TaperTooFar { builds: -builds },
+            DraftFacesError::Kernel => ProfileError::Taper,
+            _ => ProfileError::TaperCurved,
+        })?;
+        let carry = |((draft, result), (_, mut names)): (_, (Shape, NameRegistry))| {
+            names.apply_history(&draft, &result);
+            (result, names)
+        };
+        Ok(tilted.into_iter().zip(parts).map(carry).collect())
+    }
+
     /// Why not all of `groups` tilt by `angle`, trying smaller angles within the walk's diagnosis time.
     fn explain_tilt(&mut self, groups: &[Tilted], angle: f64, failure: Failure) -> DraftFacesError {
         if let Failure::Surface(error) = failure {
@@ -192,6 +234,19 @@ impl ShapeHistory for BesideOthers<'_> {
     fn is_deleted(&self, sub: &Shape) -> bool {
         self.draft.is_deleted(sub)
     }
+}
+
+/// The faces of the prism `solid` other than the two across `pull`.
+fn sides(solid: &Shape, pull: &Vector3<f64>) -> Vec<(usize, Face)> {
+    let across = |face: &Face| {
+        matches!(face.surface_type(), Some(SurfaceType::Plane { normal })
+            if Vector3::from(normal).dot(pull).abs() > 0.5)
+    };
+    solid
+        .faces()
+        .filter(|face| !across(face))
+        .enumerate()
+        .collect()
 }
 
 fn holds(solid: &Shape, face: &Shape) -> bool {

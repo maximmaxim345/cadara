@@ -96,7 +96,7 @@ impl WalkState<'_> {
                     });
                 }
             };
-            selected
+            let prisms = selected
                 .iter()
                 .map(|region| match span {
                     ExtentSpan::OneSided(depth) => {
@@ -106,8 +106,10 @@ impl WalkState<'_> {
                         extrude_region_two_sided(region, step, &normal, start, end)
                     }
                 })
+                .map(|part| Ok((frame, part?)))
                 .collect::<Result<_, _>>()
-                .map_err(|_| ProfileError::Kernel(ProfileFeature::Extrude))
+                .map_err(|_: OperationError| ProfileError::Kernel(ProfileFeature::Extrude))?;
+            state.tapered(e, prisms)
         };
         self.apply_region_feature(
             step,
@@ -136,7 +138,7 @@ impl WalkState<'_> {
                 profiles.push(profile);
             }
         }
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        let mut prisms: Vec<(&ResolvedFrame, (Shape, NameRegistry))> = Vec::new();
         for profile in &profiles {
             let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
                 Ok(reach) => reach,
@@ -160,13 +162,20 @@ impl WalkState<'_> {
                 }
             };
             match built {
-                Ok(built) => parts.extend(built),
+                Ok(built) => prisms.extend(built.into_iter().map(|part| (&profile.frame, part))),
                 Err(error) => {
                     self.fail(step, error);
                     return;
                 }
             }
         }
+        let parts = match self.tapered(e, prisms) {
+            Ok(parts) => parts,
+            Err(error) => {
+                self.fail(step, error);
+                return;
+            }
+        };
         self.merge_feature_tool(
             step,
             parts,

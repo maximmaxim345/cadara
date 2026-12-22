@@ -148,6 +148,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ];

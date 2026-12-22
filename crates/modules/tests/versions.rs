@@ -82,7 +82,7 @@ fn baseline(name: &str) -> Vec<u8> {
 #[test]
 fn a_new_project_holds_the_module_versions_of_today() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 3);
+    assert_eq!(modules[ModelingModule::uuid().to_string()], 4);
     assert_eq!(modules[AssemblyModule::uuid().to_string()], 2);
 }
 

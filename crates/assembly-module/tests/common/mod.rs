@@ -135,6 +135,7 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -327,6 +328,7 @@ pub fn source_grooved() -> Arc<BuiltModel> {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     Arc::new(source.build())

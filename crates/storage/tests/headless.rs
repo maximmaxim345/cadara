@@ -67,6 +67,7 @@ fn block() -> (Project, DataId) {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     for (id, operation) in [
         (1, ModelingOperation::Sketch(sketch)),
