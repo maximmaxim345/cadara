@@ -539,8 +539,11 @@ message:
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
-  (`settled-angle`) and sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), all in
+  (`settled-angle`), sketch offsets of a rectangle by
+  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  joints close a loop, two that have to be solved (`four-bar`,
+  `slider-crank`), one that already holds (`door-on-two-hinges`) and one
+  that can't hold (`joint-conflict`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
