@@ -771,6 +771,14 @@ inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const Shap
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_remove_faces_op(const Shape& solid, const ShapeList& faces) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::remove_faces(solid, faces));
+}
+
+inline std::unique_ptr<ShapeList> ShapeOperation_unremoved_faces(const ShapeOperation& op) {
+    return std::make_unique<ShapeList>(op.unremoved_faces());
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }

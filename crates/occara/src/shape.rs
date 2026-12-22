@@ -605,6 +605,15 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
     }
 
+    /// This solid without `faces`, the faces around them grown until they close the gap.
+    #[must_use]
+    pub fn remove_faces_op(&self, faces: &[Self]) -> FaceRemoval {
+        FaceRemoval(ShapeOperation::from(ffi::Shape_remove_faces_op(
+            &self.0,
+            &shape_list(faces),
+        )))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
@@ -1075,6 +1084,43 @@ impl ShapeHistory for ShapeCopy {
 
     fn is_deleted(&self, sub: &Shape) -> bool {
         self.image(sub).is_none()
+    }
+}
+
+/// A solid with some of its faces removed, with its [`ShapeHistory`].
+#[derive(Debug)]
+pub struct FaceRemoval(ShapeOperation);
+
+impl FaceRemoval {
+    /// The solid without the faces the kernel could remove, which leaves the [`Self::kept`] ones in it.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel could not run the removal.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        self.0.shape()
+    }
+
+    /// The faces the kernel could not remove, since the faces around them do not close the gap.
+    #[must_use]
+    pub fn kept(&self) -> Vec<Shape> {
+        let Ok(operation) = &self.0 .0 else {
+            return Vec::new();
+        };
+        listed(ffi::ShapeOperation_unremoved_faces(operation))
+    }
+}
+
+impl ShapeHistory for FaceRemoval {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.modified(sub)
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.generated(sub)
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.0.is_deleted(sub)
     }
 }
 
