@@ -4,7 +4,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
-use crate::operation::sketch_pattern::PatternKind;
+use crate::operation::sketch_pattern::{CopyPick, PatternKind};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -1097,6 +1097,31 @@ impl Profile {
         } else {
             vec![start]
         }
+    }
+
+    /// The current regions `r` picks in `sketch`, the ones a step building it uses. `None` when the pick is lost, none for a copy that a pattern it follows no longer makes.
+    #[must_use]
+    pub fn picked_by(&self, sketch: &Sketch, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
+        let keys = || self.regions.iter().map(|reg| &reg.key);
+        match sketch.copy_pick(r, keys()) {
+            Some(CopyPick::Family(family)) => {
+                let bounded = |by: &Vec<_>| self.regions.iter().find(|reg| reg.key.boundary == *by);
+                bounded(&r.key.boundary)?;
+                return Some(family.iter().filter_map(bounded).collect());
+            }
+            Some(CopyPick::Dropped) => return Some(Vec::new()),
+            Some(CopyPick::Gone) => return None,
+            None => {}
+        }
+        if keys().any(|key| *key == r.key) {
+            return Some(self.covered_by(r));
+        }
+        let polygon = sketch.following_polygon(&r.key, keys());
+        let covered = polygon
+            .and_then(|key| self.regions.iter().find(|reg| reg.key == *key))
+            .or_else(|| self.traced_region(sketch, r))
+            .map_or_else(|| self.covered_by(r), |region| vec![region]);
+        (!covered.is_empty()).then_some(covered)
     }
 
     /// The region bounded by the stored pick's fragments, a stored first piece of a curve also counting as a fragment of another curve that runs along it.

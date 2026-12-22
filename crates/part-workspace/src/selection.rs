@@ -14,12 +14,12 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
-    sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
+    sketch::{Plane, PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
-use modeling_module::profile::RegionRef;
+use modeling_module::profile::{shown_profile, Profile, RegionRef};
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::extrude;
@@ -1712,7 +1712,7 @@ fn read_newest_pick(
 /// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
 fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
     let sketch = sketch_of(steps, sketch_id)?;
-    let key = match modeling_module::profile::shown_profile(sketch_id, sketch) {
+    let key = match shown_profile(sketch_id, sketch) {
         Some(profile) => profile.regions.first()?.key.clone(),
         None => RegionKey {
             sketch: sketch_id,
@@ -1759,6 +1759,22 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
     }
 }
 
+/// The sketch `sketch_id` as the walk built it, with its regions unless it has too many crossings to show them.
+fn sketch_profile<'a>(
+    state: &'a ModelingViewportState,
+    sketch_id: Uuid,
+    steps: &'a [Step],
+) -> Option<(&'a Sketch, Profile)> {
+    let walked = state
+        .tools
+        .walked_sketches
+        .iter()
+        .find(|(id, _, _)| *id == sketch_id)
+        .map(|(_, _, walked)| walked);
+    let sketch = walked.or_else(|| sketch_of(steps, sketch_id))?;
+    Some((sketch, shown_profile(sketch_id, sketch)?))
+}
+
 /// The picked regions of the latest pick's sketch, marked with the patterns they cover, and that sketch.
 ///
 /// A `held` reference found again stays as it is while every region it covers now stays picked.
@@ -1795,7 +1811,10 @@ fn read_profiles(
             let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
             let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
             let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
-            if found_again && covered.iter().all(|(_, r)| kept(&r.key).is_some()) {
+            if found_again
+                && !covered.is_empty()
+                && covered.iter().all(|(_, r)| kept(&r.key).is_some())
+            {
                 let at = covered
                     .iter()
                     .filter_map(|(_, r)| kept(&r.key))
@@ -1816,25 +1835,18 @@ fn seed_regions(
     list: &[RegionRef],
     steps: &[Step],
 ) -> Vec<(Uuid, RegionRef)> {
-    let walked = state
-        .tools
-        .walked_sketches
-        .iter()
-        .find(|(id, _, _)| *id == sketch_id)
-        .map(|(_, _, walked)| walked);
-    let Some(profile) = walked
-        .or_else(|| sketch_of(steps, sketch_id))
-        .and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
-    else {
+    let Some((sketch, profile)) = sketch_profile(state, sketch_id, steps) else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
     let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
     for r in list {
-        let covered = profile.covered_by(r);
-        if covered.is_empty() || covered.iter().any(|region| region.key == r.key) {
+        let covered = profile
+            .picked_by(sketch, r)
+            .filter(|covered| covered.iter().all(|region| region.key != r.key));
+        let Some(covered) = covered else {
             seeded.push((sketch_id, r.clone()));
             continue;
-        }
+        };
         for region in covered {
             if seeded.iter().all(|(_, s)| s.key != region.key) {
                 seeded.push((
@@ -1898,7 +1910,7 @@ fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
     chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
-fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {
+fn sketch_of(steps: &[Step], id: Uuid) -> Option<&Sketch> {
     steps.iter().find_map(|s| match &s.operation {
         ModelingOperation::Sketch(sketch) if s.id == id => Some(sketch),
         _ => None,
@@ -2362,8 +2374,11 @@ impl PartWorkspace {
                 }
                 s.view.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
-                        modeling_module::profile::shown_profile(*id, sketch)
-                            .is_none_or(|profile| !profile.covered_by(region).is_empty())
+                        shown_profile(*id, sketch).is_none_or(|profile| {
+                            profile
+                                .picked_by(sketch, region)
+                                .is_some_and(|covered| !covered.is_empty())
+                        })
                     })
                 });
                 s.view.picked_curves.retain(|(id, curve)| {

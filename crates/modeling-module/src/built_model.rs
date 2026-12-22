@@ -305,9 +305,11 @@ impl BuiltModel {
         let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
             RegionSelection::All => shown.regions.iter().collect(),
-            RegionSelection::Regions(list) => {
-                list.iter().flat_map(|r| shown.covered_by(r)).collect()
-            }
+            RegionSelection::Regions(list) => list
+                .iter()
+                .filter_map(|r| shown.picked_by(sketch, r))
+                .flatten()
+                .collect(),
         };
         let (low, high) = regions
             .iter()

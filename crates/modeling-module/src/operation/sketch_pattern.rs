@@ -5,7 +5,7 @@ use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan}
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
-use crate::topo::name::{CurveFragmentKey, FragmentStart};
+use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
@@ -251,6 +251,15 @@ pub struct PatternRegion {
     pub pattern: Uuid,
     /// Picked in every instance, so it follows the count.
     pub follows: bool,
+}
+
+/// What the pattern mark of a pick decides about it.
+pub(crate) enum CopyPick {
+    /// It picks the regions with these boundaries, one per instance.
+    Family(Vec<Vec<CurveFragmentKey>>),
+    /// A copy a followed pattern no longer makes: the rest of its family covers it.
+    Dropped,
+    Gone,
 }
 
 const COPY_SALT: u128 = 0x3c6e_f372_fe94_f82b_a54f_f53a_5f1d_36f1;
@@ -1193,6 +1202,40 @@ impl Sketch {
                 }))
                 .collect(),
         )
+    }
+
+    /// What the pattern mark of `r` decides about it in a sketch with the regions `keys`, `None` when its curves decide.
+    pub(crate) fn copy_pick<'a>(
+        &self,
+        r: &RegionRef,
+        keys: impl Iterator<Item = &'a RegionKey>,
+    ) -> Option<CopyPick> {
+        let PatternRegion { pattern, follows } = r.pattern?;
+        if let Some(family) = follows
+            .then(|| self.pattern_family(pattern, &r.key.boundary))
+            .flatten()
+        {
+            return Some(CopyPick::Family(family));
+        }
+        // A removed copy is gone, never repaired onto the region that now covers its probe, unless it was a side of a copied polygon.
+        let boundary = &r.key.boundary;
+        let gone = boundary
+            .iter()
+            .any(|k| self.entities.iter().all(|(id, _)| *id != k.entity))
+            && self.following_polygon(&r.key, keys).is_none();
+        let dropped = || {
+            follows
+                && boundary
+                    .iter()
+                    .any(|k| self.removed_copy_of(k.entity) == Some(pattern))
+        };
+        gone.then(|| {
+            if dropped() {
+                CopyPick::Dropped
+            } else {
+                CopyPick::Gone
+            }
+        })
     }
 
     /// Records on the references of sketch `sketch_id` which pattern instance they pick and whether they follow its count.

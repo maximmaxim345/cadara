@@ -2,7 +2,7 @@ use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
-use crate::operation::sketch_pattern::PatternRegion;
+use crate::operation::sketch_pattern::CopyPick;
 use crate::profile::{build_profile, Profile, RegionRef};
 use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
@@ -176,12 +176,8 @@ pub(super) fn choose_regions(
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
     for r in refs {
-        if let Some(PatternRegion { pattern, follows }) = r.pattern {
-            // A following reference picks its region in every current instance.
-            if let Some(family) = follows
-                .then(|| sketch.pattern_family(pattern, &r.key.boundary))
-                .flatten()
-            {
+        match sketch.copy_pick(r, regions.iter().map(|reg| &reg.key)) {
+            Some(CopyPick::Family(family)) => {
                 now.push(r.clone());
                 for boundary in family {
                     match regions.iter().find(|reg| reg.key.boundary == boundary) {
@@ -194,26 +190,12 @@ pub(super) fn choose_regions(
                 }
                 continue;
             }
-            // A removed copy is gone, never repaired onto the region that now covers its probe, unless it was a side of a copied polygon.
-            let lost = r
-                .key
-                .boundary
-                .iter()
-                .any(|k| sketch.entities.iter().all(|(id, _)| *id != k.entity))
-                && sketch
-                    .following_polygon(&r.key, regions.iter().map(|reg| &reg.key))
-                    .is_none();
-            if lost {
-                // An instance a followed pattern no longer makes: the rest of its family covers it.
-                let dropped = follows
-                    && r.key
-                        .boundary
-                        .iter()
-                        .any(|k| sketch.removed_copy_of(k.entity) == Some(pattern));
-                missing |= !dropped;
+            Some(gone) => {
+                missing |= matches!(gone, CopyPick::Gone);
                 now.push(r.clone());
                 continue;
             }
+            None => {}
         }
         let covered: Vec<RegionKey> = if regions.iter().any(|reg| reg.key == r.key) {
             now.push(r.clone());
