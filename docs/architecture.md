@@ -389,7 +389,8 @@ The complete list found, since it is the part most likely to matter:
 - A drag solve on every pointer move of a point or curve drag
   (`solve_drag` from `viewport/point_drag.rs`, inside `UpdateStateNode`).
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
-- Face picking against every triangle (`picking.rs`, `face_hit`).
+- The hover pick of a frame, a click's pick and the pick a zoom starts
+  from, through the mesh's index of boxes (`picking.rs`, section 3.7).
 - View creation on every commit, which clones the persistent data of every
   data in the project (`Project::create_view_at` clones the data of
   `replay.state`, and `Data<M>` derives `Clone`,
@@ -956,9 +957,27 @@ nodes (`sketch_overlay.rs`) and reference images.
   orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
   section 1.
 - **Picking.** CPU ray picking over the `RichMesh`
-  (`crates/model-mesh/src/rich_mesh.rs`, `picking.rs`): faces by ray against every triangle (`face_hit`), edges by
-  screen distance to their polylines. No GPU readback, so native and web
-  behave alike. `model_picks.rs`, `sketch_picks.rs`, `plane_pick.rs`,
+  (`crates/model-mesh/src/rich_mesh.rs`, `picking.rs`): faces by ray
+  against the triangles (`face_hit`), edges by screen distance to their
+  polylines. No GPU readback, so native and web behave alike. A pick asks
+  `RichMesh::pick_index` (`crates/model-mesh/src/pick_index.rs`), boxes
+  within boxes around the mesh's triangles and edge segments, for those
+  along the cursor's ray or near it on screen, so its cost follows what
+  lies under the cursor and not the size of the model. The boxes do not
+  depend on the camera, the viewport size or the Section. Those of a model
+  are kept with its `SourceMesh` in the model's own frame, so natively every
+  instance shares them and dragging one makes only the boxes around the
+  instances anew. A Part and a mesh read from a worker's bytes, as on the
+  web, have no source mesh at hand and box their own triangles, there once
+  per instance. Natively `MeshingNode` makes the index with the mesh, in the
+  background once the tab shows a first mesh. On the web, which has no
+  thread to spare, the first pick makes it, so the poses of a drag box
+  nothing. `RichMesh::bounds` and `RichMesh::step_faces` need no index. The
+  boxes take 50 to 70 bytes per triangle and edge segment. iced
+  hands the view every pointer move queued since its last turn, each with
+  the pointer's last position, so `UpdateStateNode` hovers only the move
+  that is at that position. A press, a drag and a sketch still see every
+  move. `model_picks.rs`, `sketch_picks.rs`, `plane_pick.rs`,
   `axis_pick.rs`, `pick_list.rs` and `box_select.rs` build on it.
 - **Sketch interaction.** `sketch_mode.rs`, `sketch_input.rs`,
   `inference.rs`, `point_drag.rs`, `curve_drag.rs`, `constrain.rs`,
@@ -1683,8 +1702,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    (`Replay::continues`, `crates/project/src/replay.rs`), every commit
    clones all data (`Project::create_view_at`), and every sketch edit
    rebuilds and meshes the regions of every shown sketch
-   (`SketchOverlayNode`). Drag solves run per pointer move, picking tests
-   every triangle, autosave rewrites the whole log, and on the web each
+   (`SketchOverlayNode`). Drag solves run per pointer move, autosave
+   rewrites the whole log, and on the web each
    build request serializes every changed data whole. How each scales on
    large real projects is unverified, but undo cost grows with history and
    the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
@@ -2221,6 +2240,9 @@ and overlays placed on stub and ray cast depth images (`clipping.rs`,
 for bit. `crates/viewport/tests/pipeline/` drives a `Viewport` with a test
 primitive and no window (`common.rs`, `program.rs`).
 `crates/modeling-workspace/tests/picking.rs` covers what a click hits,
+`crates/cadara/tests/picks/` compares the picks through the index with
+looking at every edge and triangle (`whole_mesh.rs`) on assemblies and a
+part of the bundled example, and counts what one pick looks at,
 `overlay_input.rs` builds the overlay layer's input from a view, planes
 and content alone, so a field added to it fails to compile there, and
 checks the highlights made from it. `bvh.rs` checks instance bounds,
