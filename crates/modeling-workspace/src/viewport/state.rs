@@ -410,7 +410,7 @@ pub struct Inbox {
     pub manipulator: Option<super::manipulator::Manipulator>,
     /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
-    /// The selected part placed by one joint showing its handles, set by the application.
+    /// The selected part that moves by a joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,

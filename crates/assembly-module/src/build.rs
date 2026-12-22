@@ -79,7 +79,8 @@ pub struct BuiltAssembly {
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// Instances and joints with an expression that does not evaluate, which keep their stored value.
     pub input_errors: Vec<(Uuid, InputError)>,
-    /// Per applied joint, the instance whose group it moved, `None` when it closed a loop.
+    /// Per applied joint, the instance its angle and offset move, the one of its two that hangs on
+    /// the group's grounded part or root through it, `None` when it closed a loop.
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
     pub seated: Vec<Uuid>,
@@ -518,7 +519,37 @@ impl BuildState {
         true
     }
 
+    /// The joints with the instance each moves in the finished groups, which a later joint may
+    /// have hung on the other side of an earlier one.
+    fn moves(&self) -> Vec<(Uuid, Option<Uuid>)> {
+        let mut moves = self.joint_moves.clone();
+        let mut held: BTreeSet<Uuid> = self
+            .occurrences
+            .iter()
+            .filter(|o| o.grounded || !self.joined.contains_key(&o.id))
+            .map(|o| o.id)
+            .collect();
+        let mut left: Vec<usize> = (0..moves.len()).filter(|i| moves[*i].1.is_some()).collect();
+        let mut before = usize::MAX;
+        while left.len() < before {
+            before = left.len();
+            left.retain(|index| {
+                let [first, second] = self.joints[*index].1.parts;
+                let hanging = match (held.contains(&first), held.contains(&second)) {
+                    (true, false) => second,
+                    (false, true) => first,
+                    _ => return true,
+                };
+                held.insert(hanging);
+                moves[*index].1 = Some(hanging);
+                false
+            });
+        }
+        moves
+    }
+
     fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
+        self.joint_moves = self.moves();
         let applied = self
             .joints
             .iter()

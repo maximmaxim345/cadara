@@ -31,9 +31,12 @@ use common::{
 const A: u128 = 900;
 const B: u128 = 901;
 const C: u128 = 902;
+const D: u128 = 903;
+const E: u128 = 904;
 const JOINT: u128 = 950;
 const SECOND_JOINT: u128 = 951;
 const THIRD_JOINT: u128 = 952;
+const FOURTH_JOINT: u128 = 953;
 
 /// An assembly placing `source` once per `(id, x, grounded)`.
 #[derive(Clone)]
@@ -1110,19 +1113,185 @@ fn freedom_follows_the_joints_holding_a_part() {
     assert_eq!(kinds, [(false, true), (true, true)]);
 }
 
+/// Checks that a drag of `id` moves it on `joint`, whose axis is Z, the way the axis of its
+/// freedom points, and that the parts `stay` don't move.
+fn assert_moves_on(f: &Fixture, id: u128, joint: u128, stay: &[u128]) {
+    let before = f.build();
+    assert!(before.joint_errors.is_empty(), "{:?}", before.joint_errors);
+    let stored = f.assembly.joint(Uuid::from_u128(joint)).unwrap();
+    let Freedom::Joint {
+        joint: moving,
+        axis,
+        turns,
+        slides,
+    } = before.freedom(Uuid::from_u128(id))
+    else {
+        panic!("{id} moves on {joint}");
+    };
+    assert_eq!(moving, stored.id);
+    assert_eq!((turns, slides), (stored.kind.turns(), stored.kind.slides()));
+    let (turn, slide) = (30.0, 0.4);
+    let mut after = f.clone();
+    for change in stored.dragged(stored.angle_deg + turn, stored.offset[2] + slide) {
+        after
+            .assembly
+            .apply(AssemblyTransaction::EditJoint { id: moving, change });
+    }
+    let after = after.build();
+    let motion = Isometry3::new(
+        Vector3::z() * if slides { slide } else { 0.0 },
+        Vector3::z() * if turns { turn.to_radians() } else { 0.0 },
+    );
+    let motion = axis * motion * axis.inverse();
+    for corner in [[0.0, 0.0, 0.0], [1.0, 0.0, 1.0]] {
+        assert_near(
+            placed(&after, id, corner),
+            (motion * placed(&before, id, corner)).into(),
+        );
+        for other in stay {
+            assert_near(
+                placed(&after, *other, corner),
+                placed(&before, *other, corner).into(),
+            );
+        }
+    }
+}
+
+fn revolute(joint: Joint) -> Joint {
+    Joint {
+        kind: JointKind::Revolute,
+        ..joint
+    }
+}
+
+/// `first`'s side face onto `second`'s, off the axis [`stack`] turns about.
+fn beside(source: &BuiltModel, first: u128, second: u128) -> Joint {
+    Joint {
+        first: snap(first, face_at(source, SIDE)),
+        second: snap(second, face_at(source, SIDE)),
+        ..Joint::default()
+    }
+}
+
 #[test]
-fn a_part_placed_by_two_joints_is_held() {
-    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
-    for (id, second) in [(JOINT, C), (SECOND_JOINT, A)] {
+fn a_part_rigidly_fixed_to_a_turning_part_turns_it_whichever_joint_came_first() {
+    for (first, second) in [(B, C), (C, B)] {
+        for hinge_first in [true, false] {
+            let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+            let hinge = (JOINT, revolute(stack(&f.source, B, A)));
+            let handle = (SECOND_JOINT, beside(&f.source, first, second));
+            let joints = if hinge_first {
+                [hinge, handle]
+            } else {
+                [handle, hinge]
+            };
+            for (id, joint) in joints {
+                f.join(id, joint);
+            }
+            for part in [B, C] {
+                assert_moves_on(&f, part, JOINT, &[A]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_a_later_joint_hangs_on_the_other_side_moves_against_the_joint_axis() {
+    for kind in [
+        JointKind::Revolute,
+        JointKind::Slider,
+        JointKind::Cylindrical,
+    ] {
+        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
         f.join(
-            id,
+            JOINT,
             Joint {
-                kind: JointKind::Revolute,
-                ..stack(&f.source, B, second)
+                kind,
+                angle_deg: 20.0,
+                offset: [0.3, 0.0, 0.2],
+                ..stack(&f.source, C, B)
             },
         );
+        f.join(SECOND_JOINT, revolute(beside(&f.source, C, A)));
+        assert_moves_on(&f, B, JOINT, &[A, C]);
+        assert_moves_on(&f, C, SECOND_JOINT, &[A]);
+        assert_eq!(
+            f.build().joint_moves,
+            [(JOINT, B), (SECOND_JOINT, C)]
+                .map(|(joint, moved)| (Uuid::from_u128(joint), Some(Uuid::from_u128(moved))))
+        );
     }
-    assert_eq!(f.build().freedom(Uuid::from_u128(B)), Freedom::Held);
+}
+
+#[test]
+fn a_part_rigidly_fixed_to_the_end_of_a_chain_moves_only_the_last_joint() {
+    let mut f = Fixture::cubes(&[
+        (A, 0.0, true),
+        (B, 5.0, false),
+        (C, 9.0, false),
+        (D, 13.0, false),
+    ]);
+    f.join(JOINT, revolute(stack(&f.source, B, A)));
+    f.join(SECOND_JOINT, revolute(beside(&f.source, C, B)));
+    f.join(THIRD_JOINT, stack(&f.source, D, C));
+    for part in [C, D] {
+        assert_moves_on(&f, part, SECOND_JOINT, &[A, B]);
+    }
+    assert_moves_on(&f, B, JOINT, &[A]);
+}
+
+#[test]
+fn a_joint_between_parts_fixed_to_two_grounded_parts_leaves_other_parts_free() {
+    let mut f = Fixture::cubes(&[
+        (A, 0.0, true),
+        (B, 5.0, false),
+        (C, 2.0, true),
+        (D, 9.0, false),
+        (E, 13.0, false),
+    ]);
+    f.join(JOINT, stack(&f.source, B, A));
+    f.join(SECOND_JOINT, stack(&f.source, D, C));
+    let between = Joint {
+        first: snap(B, face_at(&f.source, SIDE)),
+        second: snap(D, face_at(&f.source, [0.0, 0.5, 0.5])),
+        offset: [0.0, 0.0, 1.0],
+        ..Joint::default()
+    };
+    f.join(THIRD_JOINT, revolute(between));
+    f.join(FOURTH_JOINT, revolute(stack(&f.source, E, B)));
+    assert_eq!(
+        f.build().joint_moves[2],
+        (Uuid::from_u128(THIRD_JOINT), None)
+    );
+    assert_moves_on(&f, E, FOURTH_JOINT, &[A, B, C, D]);
+    for part in [B, D] {
+        assert_eq!(f.build().freedom(Uuid::from_u128(part)), Freedom::Held);
+    }
+}
+
+#[test]
+fn a_part_rigidly_fixed_to_a_grounded_part_through_another_is_held() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    f.join(JOINT, stack(&f.source, C, B));
+    f.join(SECOND_JOINT, beside(&f.source, B, A));
+    for part in [B, C] {
+        assert_eq!(f.build().freedom(Uuid::from_u128(part)), Freedom::Held);
+    }
+}
+
+#[test]
+fn a_second_joint_inside_a_rigid_body_leaves_its_hinge_free() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    f.join(JOINT, revolute(stack(&f.source, B, A)));
+    f.join(SECOND_JOINT, stack(&f.source, C, B));
+    f.join(THIRD_JOINT, stack(&f.source, C, B));
+    assert_eq!(
+        f.build().joint_moves[2],
+        (Uuid::from_u128(THIRD_JOINT), None)
+    );
+    for part in [B, C] {
+        assert_moves_on(&f, part, JOINT, &[A]);
+    }
 }
 
 #[test]
@@ -1347,8 +1516,16 @@ fn a_limit_typed_digit_by_digit_holds_the_angle_from_before_the_typing() {
 #[test]
 fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offset() {
     let (angle, along) = (35.0_f64, 0.4);
-    for (first, second, flip) in [(B, A, false), (B, A, true), (A, B, false), (A, B, true)] {
-        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    // B hangs on A, grounded from the start, or on C, which only a later joint fixes to ground.
+    let cases = [A, C].into_iter().flat_map(|holding| {
+        [(B, holding), (holding, B)]
+            .into_iter()
+            .flat_map(move |(first, second)| {
+                [false, true].map(|flip| (holding, first, second, flip))
+            })
+    });
+    for (holding, first, second, flip) in cases {
+        let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
         let joint = Joint {
             id: Uuid::from_u128(JOINT),
             kind: JointKind::Cylindrical,
@@ -1358,6 +1535,9 @@ fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offs
             ..stack(&f.source, first, second)
         };
         f.join(JOINT, joint.clone());
+        if holding == C {
+            f.join(SECOND_JOINT, beside(&f.source, C, A));
+        }
         let zero = f.build();
         for change in [
             JointChange::SetAngle(angle),
@@ -1369,8 +1549,10 @@ fn the_motion_frame_turns_and_slides_the_moved_part_from_its_zero_angle_and_offs
             });
         }
         let moved = f.build();
+        let (_, side) = moved.joint_moves[0];
+        assert_eq!(side, Some(Uuid::from_u128(B)));
         let frame = joint
-            .motion_frame(&moved.model, second == B, false)
+            .motion_frame(&moved.model, side == Some(Uuid::from_u128(second)), false)
             .expect("both snaps resolve");
         let motion = frame
             * Isometry3::new(Vector3::z() * along, Vector3::z() * angle.to_radians())
