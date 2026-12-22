@@ -233,6 +233,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     /// height and of their height down to the first number field, else the first input.
     pub fn bottom_sheet(
         self,
+        key: u64,
         height: SheetHeight<Message>,
         on_measure: impl Fn(f32, f32) -> Message + 'a,
         on_drag: impl Fn(f32) -> Message + 'a,
@@ -273,6 +274,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         }
         let body = crate::first_input::measure(
             container(self.body).padding([8, 12]).width(Length::Fill),
+            key,
             4.0,
             on_measure,
         );

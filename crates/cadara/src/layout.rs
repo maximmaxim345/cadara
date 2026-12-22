@@ -94,8 +94,9 @@ pub enum SheetMessage {
     Release(f32),
     /// Opens the sheet at the full height, or the short one.
     Set(bool),
-    /// The inputs measured this tall without a cap, and this tall down to the first number field.
-    Measured { full: f32, short: f32 },
+    /// The inputs of the dialog `key` measured this tall without a cap, and this tall down to the
+    /// first number field.
+    Measured { key: u64, full: f32, short: f32 },
     /// Opens or closes the popover of a dialog shown as a chip.
     Chip(bool),
 }
@@ -108,8 +109,10 @@ pub struct Sheet {
     pub collapsed: bool,
     /// How far the grab bar moved down while held.
     drag: Option<f32>,
-    /// Height of every input of the open dialog and of those down to its first number field.
+    /// Height of every input of the last measured dialog and of those down to its first number field.
     content: Option<(f32, f32)>,
+    /// The last measured dialog.
+    measured: Option<u64>,
     /// A dialog shown as a chip shows its popover.
     pub chip_open: bool,
 }
@@ -122,7 +125,10 @@ impl Sheet {
             SheetMessage::Collapse => self.collapsed = true,
             SheetMessage::Set(full) => self.set(full),
             SheetMessage::Drag(dy) => self.drag = Some(dy),
-            SheetMessage::Measured { full, short } => self.content = Some((full, short)),
+            SheetMessage::Measured { key, full, short } => {
+                self.content = Some((full, short));
+                self.measured = Some(key);
+            }
             SheetMessage::Chip(open) => self.chip_open = open,
             SheetMessage::Release(dy) => {
                 self.drag = None;
@@ -143,6 +149,11 @@ impl Sheet {
     const fn set(&mut self, full: bool) {
         self.full = full;
         self.collapsed = false;
+    }
+
+    /// The sheet has the height of the dialog `key`, not still the one of the dialog before it.
+    pub fn sized_for(&self, key: u64) -> bool {
+        self.collapsed || self.measured == Some(key)
     }
 
     /// Most height of the inputs, following the grab bar while it drags.

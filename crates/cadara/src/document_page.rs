@@ -609,6 +609,7 @@ impl App {
         let placed = match place {
             workspace::DialogPlace::Float { width, .. } => content.floating(width),
             workspace::DialogPlace::Bottom { collapsed, .. } => content.bottom_sheet(
+                key,
                 icara::SheetHeight {
                     inputs: sheet.inputs(page),
                     full: sheet.full,
@@ -616,7 +617,7 @@ impl App {
                     collapsed,
                     on_toggle: sheet_message(SheetMessage::Toggle),
                 },
-                move |full, short| sheet_message(SheetMessage::Measured { full, short }),
+                move |full, short| sheet_message(SheetMessage::Measured { key, full, short }),
                 move |dy| sheet_message(SheetMessage::Drag(dy)),
                 move |dy| sheet_message(SheetMessage::Release(dy)),
             ),
@@ -645,12 +646,13 @@ impl App {
             }
         };
         let bottom = matches!(place, workspace::DialogPlace::Bottom { .. });
+        let sized = !bottom || sheet.sized_for(key);
         let shown = Message::DialogShown {
             key,
             modal,
             sheet: bottom,
         };
-        let placed = measured_dialog(shield(placed), key, shown, dialog.resized);
+        let placed = measured_dialog(shield(placed), key, sized, shown, dialog.resized);
         let floating = column![]
             .push(notice.map(|notice| {
                 let notice = container(notice).center_x(Fill);
@@ -723,7 +725,7 @@ impl App {
             modal: false,
             sheet: false,
         };
-        let chip = column![measured_dialog(shield(chip), key, shown, resized)]
+        let chip = column![measured_dialog(shield(chip), key, true, shown, resized)]
             .push(below.map(shield))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
@@ -756,10 +758,11 @@ pub fn dialog_place(
     }
 }
 
-/// `placed` sending the workspace's `resized` of its size and `shown` once it shows.
+/// `placed` sending the workspace's `resized` of its size, once `sized`, and `shown` once it shows.
 fn measured_dialog<'a>(
     placed: iced::Element<'a, Message>,
     key: u64,
+    sized: bool,
     shown: Message,
     resized: Option<Box<dyn Fn(iced::Size) -> WorkspaceMessage + 'a>>,
 ) -> iced::Element<'a, Message> {
@@ -767,11 +770,15 @@ fn measured_dialog<'a>(
         Some(resized) => {
             let resized = std::rc::Rc::new(resized);
             let first = std::rc::Rc::clone(&resized);
-            iced::widget::sensor(placed)
-                .key(key)
-                .on_show(move |size| Message::Workspace(first(size)))
-                .on_resize(move |size| Message::Workspace(resized(size)))
-                .into()
+            let placed = iced::widget::sensor(placed).key((key, sized));
+            if sized {
+                placed
+                    .on_show(move |size| Message::Workspace(first(size)))
+                    .on_resize(move |size| Message::Workspace(resized(size)))
+                    .into()
+            } else {
+                placed.into()
+            }
         }
         None => placed,
     };
