@@ -1,11 +1,15 @@
-//! The Export dialog of an assembly: its instances in place.
+//! The Export dialog of an assembly: its instances in place, DXF of a face of one.
 
 use crate::boundary::Message;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use model_cache::{Shown, Soon};
+use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{
+    DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+};
 
 /// The open Export dialog over the assembly's instances.
 pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
@@ -18,7 +22,7 @@ pub enum ExportMessage {
     Save,
     /// Writes to the file or folder `path` without asking, with the open dialog's other choices.
     #[cfg(debug_driver)]
-    SaveTo(workspace_kit::export::Format, std::path::PathBuf),
+    SaveTo(Format, std::path::PathBuf),
     Close,
 }
 
@@ -30,6 +34,7 @@ impl AssemblyWorkspace {
                 self.picker = None;
                 self.export = Some(ExportDialog::new(
                     self.selected_to_export(&cx.read()),
+                    self.picked_face(&cx.read()),
                     cx.export_stamp,
                 ));
                 cx.request(workspace::Request::ShowView);
@@ -48,8 +53,9 @@ impl AssemblyWorkspace {
             ExportMessage::SaveTo(format, path) => {
                 let open = self.export.take();
                 let was_open = open.is_some();
-                let mut dialog =
-                    open.unwrap_or_else(|| ExportDialog::new(Vec::new(), cx.export_stamp));
+                let mut dialog = open.unwrap_or_else(|| {
+                    ExportDialog::new(Vec::new(), self.picked_face(&cx.read()), cx.export_stamp)
+                });
                 dialog.choices.format = format;
                 self.save_export(cx, dialog, Some(path));
                 let closed = self.export.take_if(|_| !was_open);
@@ -85,6 +91,51 @@ impl AssemblyWorkspace {
             .collect()
     }
 
+    /// The one flat face of an instance selected.
+    fn picked_face(&self, cx: &ViewCx<'_>) -> Result<Picked, OutlineError> {
+        let refused = |why| Err(OutlineError::Selection(why));
+        // The first click on a part selects it as a whole.
+        let nothing = "Click a part, then a flat face of it, and open Export again.";
+        if self.analysis.measuring() {
+            return refused(nothing);
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return refused(nothing);
+        };
+        let mut faces = (state.view.selected.iter()).filter(|pick| pick.kind == SubshapeKind::Face);
+        match (faces.next(), faces.next()) {
+            (Some(face), None) if face.planar => Ok(Picked::Face(Box::new(face.reference()))),
+            (Some(_), None) => refused(
+                "This face is not flat. Select a flat face of a part, then open Export again.",
+            ),
+            (Some(_), Some(_)) => {
+                refused("Select only one flat face of a part, then open Export again.")
+            }
+            (None, _) => refused(nothing),
+        }
+    }
+
+    /// The face a DXF file of `dialog` holds, as its part is modeled, in the model `built`.
+    fn outline(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+        built: Option<Soon<Shown>>,
+    ) -> Result<Outline, ExportError> {
+        let picked = dialog.picked()?;
+        let built = workspace_kit::export::landed(built)?;
+        let file = match picked {
+            Picked::Face(face) => Self::instance_name(cx, face.name.step),
+            Picked::Sketch(_) => Self::exported_document(cx),
+        };
+        Ok(Outline {
+            file,
+            sketch: None,
+            projected: 0,
+            flat: self.outlines.flat(built.model(), picked)?,
+        })
+    }
+
     /// Writes the instances `dialog` checks to `to`, or where the user says, or downloads them
     /// in the browser.
     fn save_export(
@@ -103,6 +154,10 @@ impl AssemblyWorkspace {
 
     /// The checked instances where the assembly places them, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+        if dialog.choices.format == Format::Dxf {
+            let built = self.cache.shown_soon(cx.view, self.data);
+            return self.outline(cx, dialog, built).map(Output::Outline);
+        }
         let (listed, placed): (Vec<_>, Vec<_>) =
             workspace_kit::export::assembly_instances(&self.cache, cx.view, self.data)?
                 .into_iter()
@@ -178,9 +233,19 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
-        Some(self.export.as_ref()?.view(
-            &Self::exported_document(cx),
-            &self.listed(cx),
+        let dialog = self.export.as_ref()?;
+        let dxf = dialog.choices.format == Format::Dxf;
+        let exportable = Exportable {
+            document: &Self::exported_document(cx),
+            parts: &self.listed(cx),
+            // Drawing never waits for a build, it draws again once that lands.
+            outline: dxf.then(|| {
+                let built = self.cache.shown_now(cx.view, self.data);
+                self.outline(cx, dialog, built)
+            }),
+        };
+        Some(dialog.view(
+            &exportable,
             &cx.layout,
             cx.viewport.bounds().size(),
             |message| Message::Export(ExportMessage::Dialog(message)),

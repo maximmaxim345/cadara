@@ -401,6 +401,7 @@ fn kinds() -> Kinds {
         registry,
         builds: modules::kinds().with(PostKind),
         workspaces: cadara_lib::workspaces::kinds().with(POST),
+        background: None,
     }
 }
 

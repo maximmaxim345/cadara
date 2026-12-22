@@ -1,11 +1,18 @@
-//! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts.
+//! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts, DXF of a face or sketch.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{
+    DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+};
 
 use modeling_module::body::PartId;
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::operation::sketch::SketchEntity;
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{BuiltModel, Step};
+use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::state::{ModelingViewportState, PointPick};
+use uuid::Uuid;
 
 /// The open Export dialog over the document's parts.
 pub type ExportDialog = workspace_kit::export::ExportDialog<PartId>;
@@ -14,11 +21,13 @@ pub type ExportDialog = workspace_kit::export::ExportDialog<PartId>;
 pub enum ExportMessage {
     /// Opens the dialog with the selected parts checked, or with one part from its row menu.
     Open(Option<PartId>),
+    /// Opens the dialog on DXF with the selected face or sketch, or with a sketch from its row menu.
+    OpenDxf(Option<Uuid>),
     Dialog(DialogMessage<PartId>),
     Save,
     /// Writes to the file or folder `path` without asking, with the open dialog's other choices.
     #[cfg(debug_driver)]
-    SaveTo(workspace_kit::export::Format, std::path::PathBuf),
+    SaveTo(Format, std::path::PathBuf),
     Close,
 }
 
@@ -26,11 +35,24 @@ impl PartWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
             ExportMessage::Open(part) => {
-                self.menu = None;
                 let selected =
                     part.map_or_else(|| self.selected_parts(&cx.read()), |part| vec![part]);
-                self.export = Some(ExportDialog::new(selected, cx.export_stamp));
-                cx.request(workspace::Request::ShowView);
+                let picked = self.picked_outline(&cx.read());
+                let mut dialog = ExportDialog::new(selected, picked, cx.export_stamp);
+                if self.no_bodies(&cx.read()) {
+                    dialog.choices.format = Format::Dxf;
+                }
+                self.open_export(cx, dialog);
+            }
+            ExportMessage::OpenDxf(sketch) => {
+                let picked = sketch.map_or_else(
+                    || self.picked_outline(&cx.read()),
+                    |sketch| Ok(Picked::Sketch(sketch)),
+                );
+                let mut dialog =
+                    ExportDialog::new(self.selected_parts(&cx.read()), picked, cx.export_stamp);
+                dialog.choices.format = Format::Dxf;
+                self.open_export(cx, dialog);
             }
             ExportMessage::Dialog(message) => {
                 if let Some(dialog) = &mut self.export {
@@ -46,8 +68,9 @@ impl PartWorkspace {
             ExportMessage::SaveTo(format, path) => {
                 let open = self.export.take();
                 let was_open = open.is_some();
-                let mut dialog =
-                    open.unwrap_or_else(|| ExportDialog::new(Vec::new(), cx.export_stamp));
+                let mut dialog = open.unwrap_or_else(|| {
+                    ExportDialog::new(Vec::new(), self.picked_outline(&cx.read()), cx.export_stamp)
+                });
                 dialog.choices.format = format;
                 self.save_export(cx, dialog, Some(path));
                 let closed = self.export.take_if(|_| !was_open);
@@ -57,6 +80,102 @@ impl PartWorkspace {
             }
             ExportMessage::Close => self.export = None,
         }
+    }
+
+    fn open_export(&mut self, cx: &mut Cx<'_>, dialog: ExportDialog) {
+        self.menu = None;
+        self.export = Some(dialog);
+        cx.request(workspace::Request::ShowView);
+    }
+
+    /// The one flat face or the one sketch selected, as its row or by what the view shows of it.
+    pub(crate) fn picked_outline(&self, cx: &ViewCx<'_>) -> Result<Picked, OutlineError> {
+        let nothing = || {
+            Err(OutlineError::Selection(
+                "Select a flat face or a sketch, then open Export again.",
+            ))
+        };
+        if Self::draft(cx).is_some() || self.analysis.measuring() {
+            return nothing();
+        }
+        if let Some(row) = self.tree_selected.and_then(|id| Self::step(cx, id)) {
+            return match row.operation {
+                ModelingOperation::Sketch(_) => Ok(Picked::Sketch(row.id)),
+                _ => nothing(),
+            };
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return nothing();
+        };
+        let view = &state.view;
+        let mut sketches: Vec<Uuid> = (view.picked_regions.iter().map(|(sketch, _)| *sketch))
+            .chain(view.picked_curves.iter().map(|(sketch, _)| *sketch))
+            .chain(view.picked_points.iter().filter_map(|point| match point {
+                PointPick::Sketch { sketch, .. } => Some(*sketch),
+                PointPick::Face { .. } => None,
+            }))
+            .collect();
+        sketches.sort_unstable();
+        sketches.dedup();
+        let faces: Vec<_> = (view.selected.iter())
+            .filter(|pick| pick.kind == SubshapeKind::Face)
+            .collect();
+        match (faces.as_slice(), sketches.as_slice()) {
+            ([], []) => nothing(),
+            ([], [sketch]) => Ok(Picked::Sketch(*sketch)),
+            ([face], []) if face.planar => Ok(Picked::Face(Box::new(face.reference()))),
+            ([_], []) => Err(OutlineError::Selection(
+                "This face is not flat. Select a flat face or a sketch, then open Export again.",
+            )),
+            _ => Err(OutlineError::Selection(
+                "Select only one flat face or one sketch, then open Export again.",
+            )),
+        }
+    }
+
+    /// The face or sketch a DXF file of `dialog` holds, in the model `built`.
+    fn outline(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+        built: model_cache::Soon,
+    ) -> Result<Outline, ExportError> {
+        let picked = dialog.picked()?;
+        let step = match picked {
+            Picked::Sketch(id) => Some(Self::step(cx, *id).ok_or(OutlineError::SketchGone)?),
+            Picked::Face(_) => None,
+        };
+        if step.as_ref().is_some_and(|step| step.suppressed) {
+            return Err(OutlineError::SketchSuppressed.into());
+        }
+        let built = workspace_kit::export::landed(Some(built))?;
+        let flat = self.outlines.flat(&built, picked)?;
+        let document = Self::document_name(cx);
+        let projected = step
+            .as_ref()
+            .map_or(0, |step| projected_edges(step, &built));
+        let (file, sketch) = match picked {
+            Picked::Sketch(_) => {
+                let sketch = step.map_or_default(|step| step.name);
+                (format!("{document} {sketch}"), Some(sketch))
+            }
+            Picked::Face(face) => {
+                let several = built.bodies.len() > 1;
+                let body = several.then(|| built.body_of_face(&face.name)).flatten();
+                let part = body.map(|body| {
+                    Self::persistent(cx)
+                        .body_name_in(&built, &body.id)
+                        .map_or_else(|| body.default_name(), str::to_owned)
+                });
+                (part.unwrap_or(document), None)
+            }
+        };
+        Ok(Outline {
+            file,
+            sketch,
+            projected,
+            flat,
+        })
     }
 
     /// The parts whose rows show selected, none while a step or Measure takes the picks or the
@@ -91,6 +210,10 @@ impl PartWorkspace {
 
     /// The checked parts, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+        if dialog.choices.format == Format::Dxf {
+            let built = self.cache.built_soon(cx.view, cx.data);
+            return self.outline(cx, dialog, built).map(Output::Outline);
+        }
         let built = workspace_kit::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
         let listed = Self::listed_in(cx, &built);
         let bodies = built
@@ -109,7 +232,7 @@ impl PartWorkspace {
         let name = dialog.file_name(&document, &listed);
         let mut product =
             workspace_kit::export::bundle(document, parts).ok_or(ExportError::Empty)?;
-        if listed.len() == 1 && dialog.choices.format == workspace_kit::export::Format::Step {
+        if listed.len() == 1 && dialog.choices.format == Format::Step {
             product.name.clone_from(&name);
         }
         Ok(Output::One { name, product })
@@ -138,8 +261,14 @@ impl PartWorkspace {
             .collect()
     }
 
-    /// Whether the part has no body to export, hidden ones counted.
+    /// Whether the open dialog has nothing left to write.
     pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
+        let sketch = |dialog: &ExportDialog| matches!(dialog.picked(), Ok(Picked::Sketch(_)));
+        self.no_bodies(cx) && !self.export.as_ref().is_some_and(sketch)
+    }
+
+    /// Whether the part has no body, hidden ones counted.
+    fn no_bodies(&self, cx: &ViewCx<'_>) -> bool {
         self.cache
             .built_ready(cx.view, cx.data)
             .is_some_and(|built| built.bodies.is_empty())
@@ -151,20 +280,30 @@ impl PartWorkspace {
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
         }
-        Some(if self.cache.first_building(cx.data) {
-            "The model is building"
-        } else {
-            "Make a body first"
-        })
+        if self.cache.first_building(cx.data) {
+            return Some("The model is building");
+        }
+        let sketch = matches!(self.picked_outline(cx), Ok(Picked::Sketch(_)));
+        (!sketch).then_some("Make a body first")
     }
 
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
-        Some(self.export.as_ref()?.view(
-            &Self::document_name(cx),
-            &self.listed(cx),
+        let dialog = self.export.as_ref()?;
+        let dxf = dialog.choices.format == Format::Dxf;
+        let exportable = Exportable {
+            document: &Self::document_name(cx),
+            parts: &self.listed(cx),
+            // Drawing never waits for a build, it draws again once that lands.
+            outline: dxf.then(|| {
+                let built = self.cache.built_now(cx.view, cx.data);
+                self.outline(cx, dialog, built)
+            }),
+        };
+        Some(dialog.view(
+            &exportable,
             &cx.layout,
             cx.viewport.bounds().size(),
             |message| Message::Export(ExportMessage::Dialog(message)),
@@ -174,4 +313,24 @@ impl PartWorkspace {
             ),
         ))
     }
+}
+
+/// How many curves `built` has for the projected edges of the sketch `step`, guides left out.
+fn projected_edges(step: &Step, built: &BuiltModel) -> usize {
+    let ModelingOperation::Sketch(sketch) = &step.operation else {
+        return 0;
+    };
+    let Some((_, resolved)) = built.sketches.iter().find(|(id, _)| *id == step.id) else {
+        return 0;
+    };
+    let projected = |entity: &SketchEntity| matches!(entity, SketchEntity::Projected { .. });
+    let edges = (sketch.entities.iter())
+        .filter(|(id, entity)| projected(entity) && !sketch.construction.contains(id));
+    edges
+        .filter(|(id, _)| {
+            let mut found = resolved.entities.iter().filter(|(other, _)| other == id);
+            // A projected point stays one.
+            found.any(|(_, entity)| !projected(entity))
+        })
+        .count()
 }

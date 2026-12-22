@@ -36,6 +36,8 @@ pub struct Kinds {
     pub registry: ModuleRegistry,
     pub builds: model_cache::Kinds,
     pub workspaces: workspace_kit::kinds::Kinds,
+    /// Runs the builds away from the page, which else waits for each.
+    pub background: Option<Arc<dyn model_cache::Background>>,
 }
 
 impl Default for Kinds {
@@ -45,6 +47,7 @@ impl Default for Kinds {
             registry: modules::registry(),
             builds: modules::kinds(),
             workspaces: crate::workspaces::kinds(),
+            background: None,
         }
     }
 }
@@ -297,10 +300,14 @@ impl WorkspaceHarness {
             registry: reg,
             builds,
             workspaces,
+            background,
         } = kinds;
         let (project, document, data) = load(&reg);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
-        let cache = Arc::new(model_cache::ModelCache::new(builds));
+        let cache = Arc::new(match background {
+            Some(background) => model_cache::ModelCache::in_background(builds, background),
+            None => model_cache::ModelCache::new(builds),
+        });
         let workspace = workspaces
             .workspace(&view, &cache, data)
             .expect("the document's kind has a workspace");

@@ -562,6 +562,25 @@ fn every_file_of_an_export_is_named_with_the_date_of_its_point() {
 }
 
 #[test]
+fn a_sketch_exports_as_dxf_named_with_the_date_of_its_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(0);
+    add_datum(&mut shell);
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_builds();
+    shell.settle_view();
+    shell.workspace_msg("row:0");
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    let texts = shell.texts();
+    let line = texts.iter().find(|text| text.starts_with("Writes "));
+    let line = line.unwrap_or_else(|| panic!("no line in {texts:?}"));
+    let digits = line.replace(|c: char| c.is_ascii_digit(), "0");
+    assert!(digits.contains(" 0000-00-00 00-00.dxf in "), "{line}");
+}
+
+#[test]
 fn a_hidden_instance_stays_hidden_and_out_of_the_export_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(2);

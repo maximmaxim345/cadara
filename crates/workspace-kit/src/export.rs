@@ -1,9 +1,11 @@
-//! STEP, STL, 3MF and OBJ files of solids, and the Export dialog of the Part and Assembly workspaces.
+//! STEP, STL, 3MF and OBJ files of solids, DXF files of a flat face or a sketch, and the Export dialog of the Part and Assembly workspaces.
 
 mod dialog;
 pub mod files;
+mod outline;
 
-pub use dialog::{DialogMessage, ExportDialog, Listed, Output};
+pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
+pub use outline::{Outline, OutlineCache, OutlineError, Picked};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
@@ -16,6 +18,8 @@ pub enum Format {
     Stl,
     ThreeMf,
     Obj,
+    /// The outline of a flat face or a sketch, no solid.
+    Dxf,
 }
 
 impl Format {
@@ -23,7 +27,7 @@ impl Format {
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn from_extension(extension: &str) -> Option<Self> {
-        [Self::Step, Self::Stl, Self::ThreeMf, Self::Obj]
+        [Self::Step, Self::Stl, Self::ThreeMf, Self::Obj, Self::Dxf]
             .into_iter()
             .find(|f| f.extension() == extension)
     }
@@ -34,6 +38,7 @@ impl Format {
             Self::Stl => "stl",
             Self::ThreeMf => "3mf",
             Self::Obj => "obj",
+            Self::Dxf => "dxf",
         }
     }
 
@@ -43,6 +48,7 @@ impl Format {
             Self::Stl => "STL",
             Self::ThreeMf => "3MF",
             Self::Obj => "OBJ",
+            Self::Dxf => "DXF",
         }
     }
 }
@@ -69,6 +75,10 @@ pub struct Choices {
 pub enum ExportError {
     #[error("There is no solid to export.")]
     Empty,
+    #[error("A DXF file holds a flat face or a sketch.")]
+    NoOutline,
+    #[error(transparent)]
+    Outline(#[from] OutlineError),
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
@@ -266,7 +276,13 @@ pub fn write(
     choices: Choices,
     path: &std::path::Path,
 ) -> Result<String, ExportError> {
-    std::fs::write(path, bytes(product, choices)?)?;
+    write_file(path, &bytes(product, choices)?)
+}
+
+/// Writes `bytes` to `path`, returning the file's name.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<String, ExportError> {
+    std::fs::write(path, bytes)?;
     Ok(path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned()))
@@ -288,6 +304,7 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         }
         Format::ThreeMf => mesh_export::three_mf(&named_meshes(product, triangles)?),
         Format::Obj => mesh_export::obj(&named_meshes(product, shaded)?),
+        Format::Dxf => return Err(ExportError::NoOutline),
     })
 }
 
@@ -303,32 +320,35 @@ fn named_meshes<T>(
         .collect()
 }
 
-/// Asks where to save the file `stem` and writes `product` there, or downloads it in the browser, naming the file made.
+/// Asks where to save the file `stem` and writes what `make` makes there, or downloads it in the browser, naming the file made.
 ///
 /// # Errors
-/// Returns [`ExportError`] when `product` can not be written.
-fn save(stem: &str, choices: Choices, product: &Product) -> Result<Option<String>, ExportError> {
-    let file_name = format!("{stem}.{}", choices.format.extension());
+/// Returns [`ExportError`] when `make` fails or the file can not be written.
+fn save(
+    stem: &str,
+    format: Format,
+    make: impl FnOnce() -> Result<Vec<u8>, ExportError>,
+) -> Result<Option<String>, ExportError> {
+    let file_name = format!("{stem}.{}", format.extension());
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let extensions: &[&str] = if choices.format == Format::Step {
+        let extensions: &[&str] = if format == Format::Step {
             &["step", "stp"]
         } else {
-            &[choices.format.extension()]
+            &[format.extension()]
         };
         let Some(path) = rfd::FileDialog::new()
-            .add_filter(choices.format.label(), extensions)
+            .add_filter(format.label(), extensions)
             .set_file_name(&file_name)
             .save_file()
         else {
             return Ok(None);
         };
-        write(product, choices, &path).map(Some)
+        write_file(&path, &make()?).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let bytes = bytes(product, choices)?;
-        crate::ui::download::offer(&file_name, &bytes)?;
+        crate::ui::download::offer(&file_name, &make()?)?;
         Ok(Some(file_name))
     }
 }

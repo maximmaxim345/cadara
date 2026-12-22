@@ -45,6 +45,8 @@ pub struct AssemblyWorkspace {
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
+    /// The outline the Export dialog shows of the picked face.
+    outlines: workspace_kit::export::OutlineCache,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
     /// Inline rename in progress in the Parts or Joints panel.
@@ -114,6 +116,7 @@ impl AssemblyWorkspace {
             analysis: workspace_kit::analysis::Analysis::default(),
             picker: None,
             export: None,
+            outlines: workspace_kit::export::OutlineCache::default(),
             menu: None,
             renaming: None,
             confirm_delete: None,

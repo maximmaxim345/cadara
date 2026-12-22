@@ -71,6 +71,8 @@ pub struct PartWorkspace {
     menu_submenu: Option<usize>,
     /// The open Export dialog.
     export: Option<export::ExportDialog>,
+    /// The outline the Export dialog shows of the picked face or sketch.
+    outlines: workspace_kit::export::OutlineCache,
     /// Constraint selected via its viewport glyph.
     selected_constraint: Option<Uuid>,
     /// Step whose dialog is open.
@@ -219,6 +221,7 @@ impl PartWorkspace {
             menu: None,
             menu_submenu: None,
             export: None,
+            outlines: workspace_kit::export::OutlineCache::default(),
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
