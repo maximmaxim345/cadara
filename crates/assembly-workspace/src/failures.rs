@@ -1,6 +1,7 @@
 //! Why placed parts fail, as their rows, their joints and the dialogs say it.
 
 use crate::{AssemblyWorkspace, ViewCx};
+use assembly_module::assembly::Instance;
 use assembly_module::build::{Failure, FailureReason, JointError, SourceError};
 use assembly_module::joint::Joint;
 use modeling_module::step_error::StepError;
@@ -60,6 +61,35 @@ impl AssemblyWorkspace {
                     icara::StatusLine::warning(line)
                 }
             })
+    }
+
+    /// What an export lacks of the parts `instance` places and why, one line each.
+    pub(crate) fn failure_gaps(&self, cx: &ViewCx<'_>, instance: &Instance) -> Vec<String> {
+        let Some(built) = self.built(cx) else {
+            return Vec::new();
+        };
+        let placed = built.model.occurrences.iter().any(|o| o.id == instance.id);
+        let overridden = self.override_failure(cx, instance).map(|why| {
+            let name = Self::instance_name(cx, instance.id);
+            if placed {
+                format!("{name} will be incomplete in the file. {why}")
+            } else {
+                format!("{name} will be missing from the file. {why}")
+            }
+        });
+        let own = self.failures_at(cx, instance.id).into_iter().map(|f| {
+            let name = Self::failing_name(cx, &f);
+            let gap = if f.missing {
+                "missing from"
+            } else {
+                "incomplete in"
+            };
+            format!(
+                "{name} will be {gap} the file. {}",
+                Self::failure_line(cx, &f)
+            )
+        });
+        overridden.into_iter().chain(own).collect()
     }
 
     fn failure_line(cx: &ViewCx<'_>, failure: &Failure) -> String {

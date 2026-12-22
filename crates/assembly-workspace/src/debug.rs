@@ -433,6 +433,9 @@ impl AssemblyWorkspace {
                 .map(|p| (p.selected, p.filter.as_str())),
             Self::session(cx).hidden,
         ));
+        for gap in self.export.iter().flat_map(|_| self.export_gaps(cx)) {
+            lines.push(format!("debug dump export gap: {gap}"));
+        }
         if Self::draft(cx).is_some() {
             for line in self.status_lines(cx) {
                 let level = match line.level() {

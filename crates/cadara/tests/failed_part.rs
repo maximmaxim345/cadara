@@ -190,3 +190,52 @@ fn an_inline_part_with_a_suppressed_sketch_says_so_on_its_row() {
         ],
     );
 }
+
+/// What the open Export dialog says the file will lack.
+fn gaps(tabs: &WorkspaceHarness) -> Vec<String> {
+    let lines = tabs.dump().into_iter();
+    lines
+        .filter_map(|l| l.strip_prefix("debug dump export gap: ").map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn export_names_each_part_the_file_will_lack_before_it_writes() {
+    let mut placed = placed();
+    placed.tabs.msg("export");
+    assert_eq!(gaps(&placed.tabs), Vec::<String>::new());
+    placed.tabs.msg("cancel");
+
+    for (name, value, says) in [
+        (
+            "thick",
+            "0",
+            "Base will be missing from the file. Base doesn't build, Extrude 1 fails.",
+        ),
+        (
+            "round",
+            "50",
+            "Base will be incomplete in the file. Fillet 1 of Base fails.",
+        ),
+    ] {
+        placed.set_base(name, value);
+        placed.tabs.msg("export");
+        let said = gaps(&placed.tabs);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_says(&said[0], &[says]);
+        assert!(
+            placed.tabs.ui_text(&said[0]).is_some(),
+            "the dialog shows it"
+        );
+        placed.tabs.msg("cancel");
+        placed.set_base("thick", "8");
+    }
+
+    placed.tabs.msg("parthide:0");
+    placed.tabs.msg("export");
+    assert_eq!(
+        gaps(&placed.tabs),
+        Vec::<String>::new(),
+        "a hidden part is left out anyway"
+    );
+}
