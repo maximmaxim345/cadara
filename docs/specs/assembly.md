@@ -349,6 +349,7 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Rigid on a part of a row above, also through other Rigid joints | as that part, so a handle opens its door |
 | On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
+| Copy of a pattern | as the part it copies, seen from the copy (section 12) |
 | Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
 
 A joint's motion wins over the group: a Revolute part in a loose group
@@ -824,9 +825,22 @@ bolt in every hole.
   patterns that come before it in the list, which gives a grid. It copies
   parts, not the joints between them.
 - Copies hold still like grounded parts and add nothing to the joints that
-  place the copied parts. A drag, `Move` and `Ground` don't take a copy,
-  and the tip of its greyed `Move` and a notice for `M` or `G` say "Placed
-  by Pattern 1". A part dragged by a joint takes its copies along.
+  place the copied parts. `Move` and `Ground` don't take a copy, and the
+  tip of its greyed `Move` and a notice for `M` or `G` say "Placed by
+  Pattern 1".
+- Pulling a copy pulls the part it copies: the copy follows the hand, the
+  joint of the first leg turns, and all six fold together. Limits, snapping
+  and the one undo step are those of the first leg's own drag (section 7),
+  and a selected copy shows its joint handles where it lies. Copies of a
+  free part move it so that the pulled copy stays under the hand, and a copy
+  of a bar of a loop moves the whole loop. A copy of
+  a part that can't move pans the view, and so does a copy that turns about
+  no axis of its own while its part moves: one whose pattern runs along an
+  edge of a part the drag moves in another way than what the copy was made
+  from.
+- A loop closed by a joint on a copy that would move with it holds still,
+  also when the copy only follows another copy, or a part joined to one. So
+  do two free parts that a loop over a copy holds together.
 - A part can be joined to a copy, by the `Joint` tile or a snap on it. The
   part moves onto the copy, never the copy, and follows it like any joined
   part: a cap on "Bolt #4" stays on it when the first bolt moves. Two

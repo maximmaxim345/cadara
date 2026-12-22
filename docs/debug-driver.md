@@ -965,7 +965,7 @@ joint handle it grabbed, and the label beside the cursor), the selected part's j
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), each pattern with its parts, kind, expressions,
-error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern and placement
+error, warning and the note of its row (`debug dump pattern:`), each copy with its pattern, freedom and placement
 (`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
