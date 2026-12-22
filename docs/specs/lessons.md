@@ -1,8 +1,8 @@
 # Guided lessons
 
 Scope: the lesson that leads a new user through a first part: who is
-offered it, the card that shows its steps, when a step is done, and what
-is saved. One lesson exists, the key tag.
+offered it, the Learning Center that lists it, the card that shows its
+steps, when a step is done, and what is saved. One lesson exists, the key tag.
 
 Builds on: the gestures, the suggestion bar and the screen sizes
 (`ux-core.md`), sketching (`sketch.md`), framing (`framing.md`), document
@@ -96,15 +96,33 @@ state (`saved-format.md` section 9).
 - It takes no keys: Enter and Esc keep their meaning.
 - Its cross hides it. The title menu then has `Show lesson`.
 
-## 5. What is saved
+## 5. The Learning Center
+
+- The Projects page shows each lesson as a card with its name, a line on
+  what it makes, a drawing and about how long it takes. The section is the
+  last one, and the first one while the offer is on.
+- `Start` makes a Part `Key tag` in the project `Lessons` of Personal,
+  opens it and starts the lesson. The project is made the first time. A
+  project of that name the user made stays theirs, and the lessons get
+  `Lessons (2)`.
+- The next `Start` puts `Key tag 2` in the same project, also after the
+  project was renamed or moved. Once it was deleted, `Start` makes it anew.
+- `Continue at 5/7` opens the part the lesson was left in, wherever it
+  lies, and shows a hidden card again. With several under way it is the one
+  started last.
+- Once finished the card says `Finished` and `Start again`, which makes a
+  new part.
+
+## 6. What is saved
 
 - `lessons` in the library state (`.library/state.json`) holds the offer,
   the lessons under way and the finished ones. No project changes and no
   format version.
 - A lesson under way names its project, document and data, the steps that
-  stay done, the skipped ones, the size `Change the width` compares with,
-  and whether it is hidden. Everything else is read from the part, so
-  closing the tab, the app or the browser loses nothing.
+  stay done, the skipped ones, the step last shown, the size `Change the
+  width` compares with, and whether it is hidden. Everything else is read
+  from the part, so closing the tab, the app or the browser loses nothing.
+- The project new lessons go into, relative to the projects folder.
 - Lessons and steps are saved by id. One this build does not know is kept
   and not shown.
 - At most 10 lessons are under way, the oldest goes.
@@ -116,7 +134,7 @@ state (`saved-format.md` section 9).
 - In a folder that can't be written the lesson runs on, and what it saves
   lasts until the app closes.
 
-## 6. Texts
+## 7. Texts
 
 - The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
   step, one for mouse and touchpad and, where it differs, one for touch.

@@ -75,7 +75,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   and the confirm says it can't be undone), closing their tabs and dropping
   them from the recents. Personal is the projects folder itself, so its
   `Rename` and `Delete` are greyed and say so.
-- Learning Center: hidden until it has tutorials to show.
+- Learning Center: one card per guided lesson (`lessons.md` section 5), the
+  last section, and the first one while a new user is offered a lesson.
 - Below the sections, a caption in `DISABLED_INK` names the build:
   `CADara 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
   commit it was built from and that commit's date. `-dirty` follows the
@@ -314,7 +315,7 @@ NEW:
 
 ## Phasing
 
-Phase 1: breadcrumbs and history, Home with recents, collections and greyed
+Phase 1: breadcrumbs and history, Home with recents, collections and the
 Learning Center, collection page with project grid and New project,
 project page tree with folders, thumbnails, open, rename, new document, new
 folder, delete with confirm, header search with scope chip, real multi-tab
@@ -335,8 +336,8 @@ New debug messages needed: `msg newdoc` (replaces `newpart` and
 `newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
-1. App start, `shot`: the Projects tab is active and shows Recent projects
-   and Collections, without a Learning Center.
+1. App start, `shot`: the Projects tab is active and shows Recent projects,
+   Collections and the Learning Center.
 2. Open a project page, `shot`: a breadcrumb `CADara / <collection> /
    <project>` is visible, and no `New part` or `New assembly` button exists.
 3. `msg newfolder:Parts`, then move or create a document inside it: the tree
