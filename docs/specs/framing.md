@@ -72,8 +72,11 @@ the saved view in `saved-format.md` section 6.
   side sheet) while no dialog shows pans the scene out from under the
   panels and the suggestion bar the same way.
 - Leaving a sketch turns back to the view from before it (also for a
-  sketch reopened after a relaunch) and frames the scene. A face view comes
-  back orthographic until the next orbit, like after a face click.
+  sketch reopened after a relaunch) and frames the scene. While the model
+  with the finished sketch still builds, it turns back at once and frames,
+  animated, when that model shows. A press or wheel scroll before then
+  drops the framing. A face view comes back orthographic until the next
+  orbit, like after a face click.
 
 ## Sketches
 
