@@ -3,13 +3,19 @@
 use crate::button::button;
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
-use crate::panel::{footed_panel, footer_bar, footer_button, hairline, heading, FOOTER_CORNER};
+use crate::panel::{
+    footed_panel_edge_to_edge, footer_bar, footer_button, hairline, heading, CONTENT_BOTTOM,
+    CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
+};
 use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
 use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
 use iced::{Element, Length};
+
+/// The scrolling inputs of an open dialog or sheet.
+pub const DIALOG_INPUTS: iced::widget::Id = iced::widget::Id::new("dialog-inputs");
 
 /// How a bottom sheet shows its inputs.
 pub struct SheetHeight<Message> {
@@ -205,7 +211,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         (button, Some(popover.into()))
     }
 
-    /// The dialog as a floating panel `width` wide.
+    /// The dialog as a floating panel `width` wide, its inputs scrolling in a short window.
     pub fn floating(self, width: f32) -> Element<'a, Message>
     where
         Message: Clone,
@@ -213,17 +219,32 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let hint = self
             .hint
             .map(|hint| container(hint).padding(iced::Padding::ZERO.top(8)));
-        let column = match self.hold {
-            Some(key) => column![
-                self.body,
-                crate::held_height::held_height(column![].push(hint), key)
-            ],
-            None => column![self.body].push(hint),
+        let hint = match self.hold {
+            Some(key) => crate::held_height::held_height(column![].push(hint), key),
+            None => column![].push(hint).into(),
         };
+        let inset = iced::Padding::ZERO.horizontal(CONTENT_INSET);
+        // The inputs give up height first, so the hint and the footer stay in a short window.
+        let content = crate::share_column(
+            vec![
+                scrollable(
+                    container(self.body)
+                        .padding(inset.top(CONTENT_TOP))
+                        .width(Length::Fill),
+                )
+                .id(DIALOG_INPUTS)
+                .into(),
+                container(hint).padding(inset.bottom(CONTENT_BOTTOM)).into(),
+            ],
+            0,
+            0.0,
+            f32::INFINITY,
+            0.0,
+        );
         let footer = self
             .footer
             .map(|footer| footer.render(FOOTER_CORNER, FOOTER_CORNER));
-        footed_panel(self.title, column, column![].push(footer))
+        footed_panel_edge_to_edge(self.title, content, column![].push(footer))
             .style(panel_translucent_style)
             .width(width)
             .into()
@@ -276,7 +297,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             4.0,
             on_measure,
         );
-        let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
+        let inputs = container(scrollable(body).id(DIALOG_INPUTS).width(Length::Fill))
+            .max_height(height.inputs);
         container(
             column![
                 crate::drag_bar::drag_bar(on_drag, on_release),
@@ -360,6 +382,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 head,
                 hairline(OUTLINE),
                 scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                    .id(DIALOG_INPUTS)
                     .height(Length::Fill),
             ]
             .push(self.hint.map(sheet_hint))

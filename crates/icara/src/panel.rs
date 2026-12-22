@@ -43,11 +43,28 @@ pub fn panel<'a, Message: 'a>(
 }
 
 /// Space between a [`footed_panel`]'s outline and its content.
-const CONTENT_INSET: f32 = 4.0 - PANEL_OUTLINE + 8.0;
+pub(crate) const CONTENT_INSET: f32 = 4.0 - PANEL_OUTLINE + 8.0;
+pub(crate) const CONTENT_TOP: f32 = 10.0;
+pub(crate) const CONTENT_BOTTOM: f32 = 8.0;
 
 /// A [`panel`] with `footer` across its bottom from edge to edge, such as a [`dialog_footer`],
 /// whose `content` gives up height first so the footer stays in a short window.
 pub fn footed_panel<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let content = container::Container::new(content).padding(Padding {
+        top: CONTENT_TOP,
+        right: CONTENT_INSET,
+        bottom: CONTENT_BOTTOM,
+        left: CONTENT_INSET,
+    });
+    footed_panel_edge_to_edge(title, content, footer)
+}
+
+/// A [`footed_panel`] whose `content` brings its own space to the outline.
+pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     title: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
@@ -62,12 +79,6 @@ pub fn footed_panel<'a, Message: 'a>(
         rule::horizontal(1).style(heading_rule),
     ]
     .spacing(2);
-    let content = container::Container::new(content).padding(Padding {
-        top: 10.0,
-        right: CONTENT_INSET,
-        bottom: 8.0,
-        left: CONTENT_INSET,
-    });
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
