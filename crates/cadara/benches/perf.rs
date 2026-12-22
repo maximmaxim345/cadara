@@ -21,6 +21,7 @@ use iced::{keyboard, mouse, Point, Rectangle};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
+use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::WorldAxis;
@@ -35,8 +36,9 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentDa
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::snap::SnapGeometry;
+use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
-use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use module::DataSection;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
@@ -120,6 +122,14 @@ fn main() {
     }
     if wanted(&filter, "assembly twenty parts") {
         assembly_drags(&mut table, "assembly twenty parts", &twenty_parts());
+    }
+    for (name, held) in [
+        ("assembly 200 parts", Held::Singly),
+        ("assembly 200 parts in one group", Held::Together),
+    ] {
+        if wanted(&filter, name) {
+            assembly_drags(&mut table, name, &two_hundred_parts(held));
+        }
     }
     for file in &files {
         let path = PathBuf::from(file);
@@ -1304,6 +1314,8 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
 enum Motion {
     /// A free part moved in the view plane.
     Free,
+    /// Like [`Self::Free`] with a face of the part selected, which the overlays look up again.
+    Picked,
     /// A part turning on its Revolute or Cylindrical joint.
     Turn,
     /// A part sliding on its Slider or Cylindrical joint.
@@ -1316,6 +1328,7 @@ impl Motion {
     const fn name(self) -> &'static str {
         match self {
             Self::Free => "free drag",
+            Self::Picked => "free drag with a selected face",
             Self::Turn => "joint turn",
             Self::Slide => "joint slide",
             Self::Move => "move draft",
@@ -1324,7 +1337,13 @@ impl Motion {
 }
 
 fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
-    for motion in [Motion::Free, Motion::Turn, Motion::Slide, Motion::Move] {
+    for motion in [
+        Motion::Free,
+        Motion::Picked,
+        Motion::Turn,
+        Motion::Slide,
+        Motion::Move,
+    ] {
         assembly_drag(table, name, loaded, motion);
     }
 }
@@ -1333,12 +1352,27 @@ fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
 /// second turning on a Revolute joint, the third sliding on a Slider joint, the rest free.
 fn twenty_instances(drybox: Loaded) -> Loaded {
     let part = first_part(&drybox.view).expect("the Drybox holds a part");
-    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0)
+    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0, Held::Singly)
 }
 
 /// Twenty parts, each a plate of its own size with its own count of holes, in an
 /// assembly placing each once, jointed like [`twenty_instances`].
 fn twenty_parts() -> Loaded {
+    let (plates, parts) = twenty_plates();
+    with_assembly(plates, "twenty-parts", &parts, 90.0, Held::Singly)
+}
+
+/// The plates of [`twenty_parts`], each placed ten times.
+fn two_hundred_parts(held: Held) -> Loaded {
+    let (plates, parts) = twenty_plates();
+    let name = match held {
+        Held::Singly => "200-parts",
+        Held::Together => "200-parts-in-one-group",
+    };
+    with_assembly(plates, name, &parts.repeat(10), 90.0, held)
+}
+
+fn twenty_plates() -> (Loaded, Vec<DataId>) {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
@@ -1391,12 +1425,26 @@ fn twenty_parts() -> Loaded {
     }
     project.apply_changes(cb, &reg).expect("the plates apply");
     let view = Arc::new(project.create_view(&reg).expect("the plates replay"));
-    with_assembly(Loaded { project, view }, "twenty-parts", &parts, 90.0)
+    (Loaded { project, view }, parts)
 }
 
-/// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
-/// grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
-fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -> Loaded {
+/// How the parts of [`with_assembly`] are held.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The first grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
+    Singly,
+    /// All on Rigid joints to the first, none grounded, so a free drag moves every part.
+    Together,
+}
+
+/// `loaded` with an assembly placing `sources` in a row `spacing` apart.
+fn with_assembly(
+    loaded: Loaded,
+    name: &str,
+    sources: &[DataId],
+    spacing: f64,
+    held: Held,
+) -> Loaded {
     let reg = modules::registry();
     let Loaded { mut project, view } = loaded;
     let mut cb = ChangeBuilder::from(view.as_ref());
@@ -1415,7 +1463,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
                 translation: [f64::from(k) * spacing, 0.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
-            grounded: k == 0,
+            grounded: k == 0 && held == Held::Singly,
             expressions: Default::default(),
             overrides: Default::default(),
         }));
@@ -1427,13 +1475,18 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             None,
         )))
     };
-    for (id, kind, first, offset) in [
-        (101, JointKind::Revolute, 2, spacing),
-        (102, JointKind::Slider, 3, 2.0 * spacing),
-    ] {
+    let joints: Vec<(JointKind, u32)> = match held {
+        Held::Singly => vec![(JointKind::Revolute, 1), (JointKind::Slider, 2)],
+        Held::Together => (1u32..)
+            .take(sources.len() - 1)
+            .map(|k| (JointKind::Rigid, k))
+            .collect(),
+    };
+    for (kind, k) in joints {
+        let (first, offset) = (u128::from(k) + 1, f64::from(k) * spacing);
         data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
-            id: Uuid::from_u128(id),
-            name: format!("Joint {}", id - 100),
+            id: Uuid::from_u128(1000 + u128::from(k)),
+            name: format!("Joint {k}"),
             kind,
             first: origin(first),
             second: origin(1),
@@ -1488,7 +1541,7 @@ fn drag_frame(
         moved
     };
     match motion {
-        Motion::Free => {
+        Motion::Free | Motion::Picked => {
             let instance = free()?;
             Some(Box::new(move |step| {
                 AssemblySessionChange::Drag(Some(DraftItem::Instance(shifted(&instance, step))))
@@ -1527,6 +1580,41 @@ fn drag_frame(
             }))
         }
     }
+}
+
+/// Selects a face `instance` placed.
+fn pick_face(scene: &Scene, mesh: &RichMesh, instance: Uuid) {
+    let face = mesh
+        .faces
+        .iter()
+        .find(|face| face.name.step == instance)
+        .expect("the dragged part has faces");
+    let pick = SelectedPick {
+        name: face.name.clone(),
+        kind: SubshapeKind::Face,
+        fingerprint: face.fingerprint,
+        planar: face.planar,
+        adjacency: face.adjacency.clone(),
+    };
+    scene.with_state(|s| {
+        s.view.selected.insert(pick);
+    });
+}
+
+/// How long the overlay layer looks for the selected faces and edges, which only drawing on the
+/// GPU makes it do.
+fn highlight(scene: &Scene, mesh: &RichMesh) -> Duration {
+    let state = scene.state();
+    let faces = mesh.faces.iter().map(|f| (&f.name, &f.fingerprint));
+    let edges = mesh.edges.iter().map(|e| (&e.name, &e.fingerprint));
+    let (found, took) = time(|| {
+        faces
+            .chain(edges)
+            .filter(|(name, fingerprint)| state.is_selected(name, fingerprint))
+            .count()
+    });
+    assert!(found > 0, "the dragged part keeps its selected face");
+    took
 }
 
 /// Frames of a drag of `motion`, as the app commits them, and where the time of each goes.
@@ -1584,7 +1672,15 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
         }
     }
     let split = ModelCache::new(modules::kinds());
-    let _ = split.shown(&scene.viewport.project_view, data);
+    let shown = split.shown(&scene.viewport.project_view, data);
+    if let (Motion::Picked, Some(shown), AssemblySessionChange::Drag(Some(item))) =
+        (motion, shown, frame(0))
+    {
+        let mesh = split
+            .attached::<MeshCache>()
+            .mesh(&SharedModel(Arc::clone(shown.model()), true));
+        pick_face(&scene, &mesh, item.id());
+    }
     let (mut commits, mut frames, mut builds, mut meshes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for step in 1..=30u32 {
@@ -1596,15 +1692,19 @@ fn assembly_drag(table: &mut Table, name: &str, loaded: &Loaded, motion: Motion)
             assembly.apply_session(change, cb);
         });
         let redraw = scene.redraw();
-        commits.push(commit);
-        frames.push(commit + redraw);
         let view = Arc::clone(&scene.viewport.project_view);
         let (shown, build) = time(|| split.shown(&view, data).expect("the assembly shows"));
-        let (_, mesh) = time(|| {
+        let (made, mesh) = time(|| {
             split
                 .attached::<MeshCache>()
                 .mesh(&SharedModel(Arc::clone(shown.model()), true))
         });
+        let highlighted = match motion {
+            Motion::Picked => highlight(&scene, &made),
+            _ => Duration::ZERO,
+        };
+        commits.push(commit);
+        frames.push(commit + redraw + highlighted);
         builds.push(build);
         meshes.push(mesh);
     }
