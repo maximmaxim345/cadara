@@ -442,7 +442,7 @@ impl<'a> Names<'a> {
         views: &[&Arc<ProjectView>],
         numbers: Option<NumbersSet>,
     ) -> Words {
-        let lead = lead(entry, kind, views);
+        let lead = lead(entry, changed_by(entries, entry), kind, views);
         let mut what = describe(entries, entry, &|changes| {
             let data = changed_data(changes).unwrap_or(self.show.data);
             let at = views.iter().position(|view| holds(view, data))?;
@@ -509,17 +509,37 @@ fn describe(
     )
 }
 
-/// The name of the used part `entry` changed that leads its label, nothing for a change of the
-/// document's own.
-fn lead(entry: &EntryDescription, kind: timeline::Kind, views: &[&Arc<ProjectView>]) -> String {
+/// The name of the used part `changed` or `entry` changed that leads its label, nothing for a
+/// change of the document's own.
+fn lead(
+    entry: &EntryDescription,
+    changed: Option<DataId>,
+    kind: timeline::Kind,
+    views: &[&Arc<ProjectView>],
+) -> String {
     if kind != timeline::Kind::Used {
         return String::new();
     }
-    views
-        .iter()
-        .flat_map(|view| entry.documents.iter().map(|id| view.open_document(*id)))
-        .find_map(|document| document)
-        .map_or_else(String::new, |document| format!("{} · ", document.name()))
+    let documents = || {
+        views
+            .iter()
+            .flat_map(|view| entry.documents.iter().map(|id| view.open_document(*id)))
+    };
+    changed
+        .and_then(|data| views.iter().find_map(|view| inline_part_name(data, view)))
+        .or_else(|| {
+            let document = documents().find_map(|document| document)?;
+            Some(document.name().into_owned())
+        })
+        .map_or_else(String::new, |name| format!("{name} · "))
+}
+
+/// The name of the inline part `data`, whose document is the assembly holding it.
+fn inline_part_name(data: DataId, view: &ProjectView) -> Option<String> {
+    let holder = view.open_document(view.owner_of(data)?)?.primary();
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(holder)?;
+    let part = assembly.persistent.parts().iter().find(|p| p.data == data);
+    part.map(|part| part.name.clone())
 }
 
 /// Whether `entry` took back or brought back what another one did.

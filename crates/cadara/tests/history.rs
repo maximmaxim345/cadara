@@ -243,6 +243,25 @@ fn history_and_editing_in_place_keep_each_other_out() {
     assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
 }
 
+#[test]
+fn a_change_of_an_inline_part_carries_the_name_of_the_part() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    add_datum(&mut shell);
+    shell.msg("undo");
+    shell.msg("tab:1");
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "Part 1 · Added Datum 1"), "{dump:?}");
+    assert!(has(&dump, "Part 1 · Undo Datum 1"), "{dump:?}");
+}
+
 /// History on `part_with_a_draft` with the side panels shown.
 fn history_with_panels() -> ShellHarness {
     let mut shell = part_with_a_draft();
