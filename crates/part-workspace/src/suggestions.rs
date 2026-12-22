@@ -912,7 +912,7 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
         .map(|(sketch, _)| Some(*sketch))
         .chain(state.view.picked_points.iter().map(|p| match p {
             PointPick::Sketch { sketch, .. } => Some(*sketch),
-            PointPick::Face { .. } => None,
+            PointPick::Face { .. } | PointPick::Model { .. } => None,
         }));
     let first = sketches.next().flatten();
     let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];

@@ -111,6 +111,7 @@ impl BoxMode {
             | PickMode::Curves
             | PickMode::Points) => Some(Self::Field(mode)),
             PickMode::Off
+            | PickMode::ExactPoints
             | PickMode::Plane
             | PickMode::Axis
             | PickMode::Snaps

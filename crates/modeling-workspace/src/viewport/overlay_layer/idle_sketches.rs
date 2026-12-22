@@ -113,7 +113,10 @@ fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) 
         Some(Stroke::Selected)
     } else if boxed {
         Some(Stroke::Hovered)
-    } else if state.inbox.pick_mode == PickMode::Points {
+    } else if matches!(
+        state.inbox.pick_mode,
+        PickMode::Points | PickMode::ExactPoints
+    ) {
         // A field picking sketch points shows every point it can take.
         Some(Stroke::Sketch)
     } else {

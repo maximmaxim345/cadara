@@ -1952,11 +1952,13 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                     .iter()
                     .filter_map(|p| match p {
                         PointPick::Sketch { point, .. } => Some(*point),
-                        PointPick::Face { .. } => None,
+                        PointPick::Face { .. } | PointPick::Model { .. } => None,
                     })
                     .collect(),
             });
         }
+        // Only the point fields of a Datum pick corners.
+        PointPick::Model { .. } => state.view.picked_points.clear(),
         PointPick::Face { face, at } => {
             state.view.picked_points = vec![PointPick::Face {
                 face: face.clone(),
