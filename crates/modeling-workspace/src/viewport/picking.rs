@@ -43,6 +43,9 @@ pub fn screen_ray(camera: &Camera, cursor: iced::Point, bounds: iced::Rectangle)
 
 /// Möller-Trumbore. Distance `t` along the ray to the triangle, `None` when
 /// missed. Backface culling is off.
+///
+/// `f32` can place a hit on a triangle seen edge-on centimeters or more away from it. Such a hit
+/// is a miss.
 #[must_use]
 pub fn ray_triangle(ray: &Ray, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
     let e1 = v1 - v0;
@@ -64,8 +67,16 @@ pub fn ray_triangle(ray: &Ray, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
         return None;
     }
     let t = e2.dot(qvec) * inv_det;
-    (t > 1e-6).then_some(t)
+    if t <= 1e-6 {
+        return None;
+    }
+    let at = ray.origin + ray.dir * t;
+    let beside = (v0.min(v1).min(v2) - at).max(at - v0.max(v1).max(v2));
+    (beside.max_element() <= t * HIT_ROUNDING).then_some(t)
 }
+
+/// How far beside its triangle's box a hit may lie, as a share of its distance.
+const HIT_ROUNDING: f32 = 2e-4;
 
 /// One picked subshape.
 #[derive(Debug, Clone, PartialEq)]
