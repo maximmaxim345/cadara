@@ -4,9 +4,11 @@
 use super::picking::{face_hit, pick_within, point_segment_distance, ray_triangle, screen_ray};
 use super::plane_pick::{datum_half, origin_half, quad};
 use super::sketch_picks::{line_hit, to_screen, VisibleSketch, CURVE_PICK_PX};
-use super::state::{ModelingViewportState, SceneBounds, SelectedPick};
+use super::state::{part_reference, ModelingViewportState, SceneBounds, SelectedPick};
+use assembly_module::pattern::PatternAxis;
 use model_mesh::rich_mesh::RichMesh;
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use uuid::Uuid;
 
@@ -41,6 +43,33 @@ impl AxisCandidate {
             Self::Edge(pick) => AxisRef::Edge(Box::new(pick.reference())),
             Self::Face(pick) => AxisRef::Face(Box::new(pick.reference())),
         }
+    }
+
+    /// The axis a pattern of placed parts stores for this candidate, in the names of the part it
+    /// lies on. `None` when `built` lacks the part or it lies on none.
+    #[must_use]
+    pub fn pattern_axis(&self, built: &BuiltModel) -> Option<PatternAxis> {
+        let on_part = |pick: &SelectedPick| {
+            let (on, reference) = part_reference(pick, built)?;
+            Some((on?, Box::new(reference)))
+        };
+        let (on, reference) = match self {
+            Self::World(axis) => return Some(PatternAxis::world(*axis)),
+            Self::Edge(pick) => {
+                let (on, edge) = on_part(pick)?;
+                (on, AxisRef::Edge(edge))
+            }
+            Self::Face(pick) => {
+                let (on, face) = on_part(pick)?;
+                (on, AxisRef::Face(face))
+            }
+            Self::Datum(_) | Self::SketchLine { .. } => return None,
+        };
+        Some(PatternAxis {
+            on: Some(on),
+            reference,
+            flip: false,
+        })
     }
 }
 

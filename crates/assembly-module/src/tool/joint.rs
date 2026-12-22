@@ -22,6 +22,8 @@ pub struct JointDialog {
 pub enum SnapRefusal {
     /// The other snap is on the instance `instance` too.
     SamePart { instance: Uuid },
+    /// The snap is on the copy `copy`.
+    Copy { copy: Uuid },
 }
 
 impl SnapRefusal {
@@ -31,6 +33,9 @@ impl SnapRefusal {
         match self {
             Self::SamePart { .. } => {
                 format!("Both snaps would be on {name}. Pick this one on another part.")
+            }
+            Self::Copy { .. } => {
+                format!("{name} is a copy, which can't be joined. Pick this one on another part.")
             }
         }
     }
@@ -250,7 +255,7 @@ impl ItemTool<'_> {
     ///
     /// # Errors
     ///
-    /// Refuses a snap on the part of the other snap.
+    /// Refuses a snap on the part of the other snap and one on a copy.
     pub fn pick_snap(
         &self,
         dialog: &JointDialog,
@@ -263,6 +268,11 @@ impl ItemTool<'_> {
         if field.other().snap(joint).map(|s| s.instance) == Some(snap.instance) {
             return Err(SnapRefusal::SamePart {
                 instance: snap.instance,
+            });
+        }
+        if self.assembly.instance(snap.instance).is_none() {
+            return Err(SnapRefusal::Copy {
+                copy: snap.instance,
             });
         }
         let axis = default_axis(&snap);

@@ -77,13 +77,17 @@ impl AssemblyWorkspace {
             return Some("Insert a part first");
         }
         let hidden = &Self::session(cx).hidden;
+        let built = self.built(cx);
+        let copies = built.iter().flat_map(|b| b.copies.iter().map(|c| c.id));
         if instances
             .iter()
-            .all(|instance| hidden.contains(&instance.id))
+            .map(|instance| instance.id)
+            .chain(copies)
+            .all(|part| hidden.contains(&part))
         {
             return Some("Show a part first");
         }
-        let modeled = self.built(cx).is_none_or(|built| {
+        let modeled = built.is_none_or(|built| {
             built
                 .model
                 .occurrences

@@ -3,6 +3,7 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
+use crate::pattern::{InstancePattern, InstancePatternChange};
 use modeling_module::expression::ParameterOverrides;
 use module::draft::Drafted;
 use module::DataSection;
@@ -13,13 +14,13 @@ use uuid::Uuid;
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssemblySession {
-    /// Instance or joint open in its dialog, `None` when no dialog is open.
+    /// Instance, joint or pattern open in its dialog, `None` when no dialog is open.
     pub draft: Option<AssemblyDraft>,
     /// Instances hidden in the 3D view and left out of picking.
     pub hidden: BTreeSet<Uuid>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
-    /// The instance or joint a part drag in the view changes, as the drag leaves it so far.
+    /// The instance, joint or pattern a drag in the view changes, as the drag leaves it so far.
     pub drag: Option<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
     pub animated: Vec<Joint>,
@@ -51,7 +52,7 @@ pub struct ShownSession<'a> {
     pub hidden: &'a BTreeSet<Uuid>,
 }
 
-/// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
+/// An instance, joint or pattern open in its dialog, previewed by the build but not in the assembly until accepted.
 ///
 /// Serialized in the shape recovery files keep (`saved_draft.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -72,6 +73,7 @@ pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 pub enum DraftItem {
     Instance(Instance),
     Joint(Joint),
+    Pattern(InstancePattern),
 }
 
 impl Drafted for DraftItem {
@@ -106,14 +108,21 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => instance.id,
             Self::Joint(joint) => joint.id,
+            Self::Pattern(pattern) => pattern.id,
         }
     }
 
     /// Puts the item into the lists, replacing the item with its id or appended.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(
+        &self,
+        instances: &mut Vec<Instance>,
+        joints: &mut Vec<Joint>,
+        patterns: &mut Vec<InstancePattern>,
+    ) {
         match self {
             Self::Instance(instance) => splice(instances, instance, |i| i.id),
             Self::Joint(joint) => splice(joints, joint, |j| j.id),
+            Self::Pattern(pattern) => splice(patterns, pattern, |p| p.id),
         }
     }
 
@@ -122,6 +131,7 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => assembly.instance(instance.id).cloned().map(Self::Instance),
             Self::Joint(joint) => assembly.joint(joint.id).cloned().map(Self::Joint),
+            Self::Pattern(pattern) => assembly.pattern(pattern.id).cloned().map(Self::Pattern),
         }
     }
 
@@ -137,6 +147,11 @@ impl DraftItem {
                 if id == joint.id =>
             {
                 joint.apply_change(change);
+            }
+            (Self::Pattern(pattern), AssemblyTransaction::EditPattern { id, change })
+                if id == pattern.id =>
+            {
+                pattern.apply_change(change);
             }
             _ => {}
         }
@@ -155,17 +170,26 @@ impl DraftItem {
                 joint.expressions.replace_name(from, to);
                 joint.settle();
             }
+            Self::Pattern(pattern) => {
+                pattern.expressions.replace_name(from, to);
+                pattern.settle();
+            }
         }
     }
 }
 
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(
+        &self,
+        instances: &mut Vec<Instance>,
+        joints: &mut Vec<Joint>,
+        patterns: &mut Vec<InstancePattern>,
+    ) {
         if !self.draft.preview {
             return;
         }
-        self.draft.item.splice_into(instances, joints);
+        self.draft.item.splice_into(instances, joints, patterns);
     }
 
     /// The transactions that accept this draft into `assembly` as one entry.
@@ -177,6 +201,9 @@ impl AssemblyDraft {
             }
             (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
                 vec![AssemblyTransaction::AddJoint(joint.clone())]
+            }
+            (DraftOrigin::New(()), DraftItem::Pattern(pattern)) => {
+                vec![AssemblyTransaction::AddPattern(pattern.clone())]
             }
             (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
                 Some(committed) if committed != *item => edits.clone(),
@@ -240,6 +267,10 @@ impl AssemblyDraft {
             }
             | AssemblyTransaction::EditJoint {
                 change: JointChange::SetExpression(_, Some(expression)),
+                ..
+            }
+            | AssemblyTransaction::EditPattern {
+                change: InstancePatternChange::SetExpression(_, Some(expression)),
                 ..
             }) = edit
             else {

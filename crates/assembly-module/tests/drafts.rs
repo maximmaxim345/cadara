@@ -136,7 +136,7 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         parameters_only: false,
     };
     let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
-    draft.splice_into(&mut instances, &mut joints);
+    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
     assert_eq!(instances, [edited, assembly.instances()[1].clone()]);
 }
 
@@ -153,7 +153,7 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         parameters_only: false,
     };
     let (mut instances, mut joints) = (vec![], vec![]);
-    draft.splice_into(&mut instances, &mut joints);
+    draft.splice_into(&mut instances, &mut joints, &mut Vec::new());
     assert!(instances.is_empty());
 }
 

@@ -446,7 +446,7 @@ impl AssemblyWorkspace {
     /// The selected part while it shows a lock mark, and what holds it. A part a joint turns or
     /// slides, or whose group a drag moves, shows none.
     pub(crate) fn held_selection(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
-        let id = Self::selected_instance(cx)?;
+        let id = Self::selected_part(cx)?;
         let built = self.built(cx)?;
         let moves = match built.freedom(id) {
             Freedom::Joint { .. } => true,

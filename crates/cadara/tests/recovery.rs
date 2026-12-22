@@ -459,11 +459,12 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .unwrap()
         .values()
         .all(|v| v == 1));
+    let assembly = <assembly_module::AssemblyModule as module::Module>::uuid().to_string();
     assert!(modules(&again_written)
         .as_object()
         .unwrap()
-        .values()
-        .all(|v| v == 2));
+        .iter()
+        .all(|(id, v)| *v == if *id == assembly { 3 } else { 2 }));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
