@@ -114,7 +114,7 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             let mut operation = ModelingOperation::Extrude(extrude);
             tool.seed_only_region(&mut operation);
             let part = tool.part_number(&operation, None, []);
