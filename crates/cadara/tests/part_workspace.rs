@@ -914,6 +914,20 @@ fn coil_from_a_selected_datum_winds_about_its_normal() {
 }
 
 #[test]
+fn a_part_whose_only_body_is_a_coil_offers_the_tools_that_need_a_body() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:coil");
+    part.msg("axis:z");
+    part.msg("accept");
+    let tools = dump_line(&part, "debug dump tools:");
+    for tool in [
+        "Extrude", "Hole", "Fillet", "Chamfer", "Shell", "Pattern", "Move",
+    ] {
+        assert!(!tools.contains(&format!("{tool}=Invalid")), "{tools}");
+    }
+}
+
+#[test]
 fn mirror_from_the_suggestion_bar_mirrors_the_selected_face_about_the_datum() {
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);
