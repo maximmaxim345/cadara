@@ -244,23 +244,27 @@ fn region_at(pd: &PersistentData, at: (f64, f64)) -> RegionSelection {
     }])
 }
 
-/// A plate with a circle of `radius` around (5, 3) as its outline.
-fn disc(radius: f64) -> PersistentData {
-    let mut base = Sketch::default();
-    base.apply_change(SketchChange::AddPoint {
-        id: id(1),
+/// Adds a circle of `radius` around (5, 3).
+fn add_circle(sketch: &mut Sketch, radius: f64) -> Uuid {
+    let (center, circle) = (id(60), id(61));
+    sketch.apply_change(SketchChange::AddPoint {
+        id: center,
         point: SketchPoint {
             pos: Point2D::new(5.0, 3.0),
             fixed: false,
         },
     });
-    base.apply_change(SketchChange::AddEntity {
-        id: id(11),
-        entity: SketchEntity::Circle {
-            center: id(1),
-            radius,
-        },
+    sketch.apply_change(SketchChange::AddEntity {
+        id: circle,
+        entity: SketchEntity::Circle { center, radius },
     });
+    circle
+}
+
+/// A plate with a circle of `radius` around (5, 3) as its outline.
+fn disc(radius: f64) -> PersistentData {
+    let mut base = Sketch::default();
+    add_circle(&mut base, radius);
     with_base(base)
 }
 
@@ -327,7 +331,7 @@ fn the_offset_of_a_projected_circle_follows_its_radius_on_its_side() {
             &mut pd,
             BASE_SKETCH,
             SketchChange::SetCircleRadius {
-                id: id(11),
+                id: id(61),
                 radius: 4.0,
             },
         );
@@ -1212,6 +1216,109 @@ fn the_wall_an_offset_draws_beside_a_projected_outline_fills_by_default() {
         };
         assert!(holds(probe.0, probe.1), "the wall at {distance}");
         assert!(holds(30.0, 3.0), "the drawn circle beside it");
+    }
+}
+
+/// Asserts that Finish and extrude picks exactly the regions at `points`.
+fn assert_picks(pd: &PersistentData, points: &[(f64, f64)], case: &str) {
+    let built = pd.build();
+    let sketch = walked(&built);
+    let profile = build_profile(id(SKETCH), sketch);
+    let picked: Vec<_> = profile
+        .drawn_filled_regions(sketch)
+        .into_iter()
+        .map(|region| &region.key)
+        .collect();
+    assert_eq!(picked.len(), points.len(), "{case}");
+    for (x, y) in points {
+        let region = profile.region_containing(Point2D::new(*x, *y));
+        let region = region.expect("the point lies in a region");
+        assert!(picked.contains(&&region.key), "{case}: ({x}, {y})");
+    }
+}
+
+#[test]
+fn an_offset_circle_or_rectangle_fills_alike_drawn_or_projected() {
+    // Inside the source around (5, 3), and in the walls at 2 to 3 and 3 to 4 from it.
+    let (inside, inner, outer) = ((5.0, 3.0), (7.5, 3.0), (8.5, 3.0));
+
+    let plane = SketchPlane::World(Plane::XY);
+    let mut round = Sketch::default();
+    add_circle(&mut round, 2.0);
+    let mut hole = PersistentData::default();
+    for (sketch, step, outline, mode) in [
+        (
+            BASE_SKETCH,
+            BASE_EXTRUDE,
+            rect_sketch(plane, 1, CORNERS[0], CORNERS[2]),
+            ExtrudeMode::NewBody,
+        ),
+        (NOTCH_SKETCH, NOTCH_EXTRUDE, round, ExtrudeMode::Subtract),
+    ] {
+        add(&mut hole, sketch, ModelingOperation::Sketch(outline));
+        let ModelingOperation::Extrude(mut cut) = extrude(sketch, 1.0, RegionSelection::All) else {
+            panic!("the helper makes an extrude");
+        };
+        cut.picked_mode = Some(mode);
+        add(&mut hole, step, ModelingOperation::Extrude(cut));
+    }
+    add(
+        &mut hole,
+        SKETCH,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    let edge = project(&mut hole, |points| points.len() == 1);
+    assert_eq!(edge.len(), 1, "the edge of the hole");
+    offset(&mut hole, edge, 1.0);
+    assert_picks(&hole, &[inside, inner], "the edge of a hole, outward");
+
+    let mut drawn = PersistentData::default();
+    let mut circle = Sketch::default();
+    let source = add_circle(&mut circle, 3.0);
+    add(&mut drawn, SKETCH, ModelingOperation::Sketch(circle));
+    offset(&mut drawn, vec![source], 1.0);
+    assert_picks(&drawn, &[inside, outer], "a drawn circle, outward");
+
+    let mut rectangle = plate();
+    let sides = project_outline(&mut rectangle);
+    offset(&mut rectangle, sides, 3.0);
+    assert_picks(&rectangle, &[inside, (-1.5, 3.0)], "a rectangle, outward");
+
+    for (distance, picks) in [(1.0, &[inside, outer][..]), (-1.0, &[inner][..])] {
+        let mut round = disc(3.0);
+        let edge = project(&mut round, |_| true);
+        offset(&mut round, edge, distance);
+        assert_picks(&round, picks, &format!("a round plate, {distance} mm"));
+    }
+}
+
+#[test]
+fn a_copy_of_a_projected_curve_is_not_projected() {
+    let kinds = [
+        PatternKind::Offset {
+            distance: 1.0,
+            right: Vec::new(),
+        },
+        PatternKind::Mirror { axis: Y_AXIS },
+        PatternKind::Linear {
+            first: row(X_AXIS, 2, 20.0),
+            second: None,
+        },
+    ];
+    for base in [plate(), disc(3.0)] {
+        for kind in &kinds {
+            let mut pd = base.clone();
+            let sources = project(&mut pd, |_| true);
+            pattern(&mut pd, sources.clone(), kind.clone());
+            let built = pd.build();
+            let sketch = walked(&built);
+            for source in sources {
+                let copy = copy_id(id(PATTERN), source, 1);
+                assert!(sketch.entity(copy).is_some(), "{kind:?}");
+                assert!(sketch.is_projected(source), "{kind:?}");
+                assert!(!sketch.is_projected(copy), "{kind:?}");
+            }
+        }
     }
 }
 
