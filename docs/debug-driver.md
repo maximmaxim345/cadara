@@ -67,7 +67,7 @@ those lines drawn):
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
   `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
-  `ArrowRight`, `Home`, `End`, `Space` (which types a space into a focused
+  `ArrowRight`, `Home`, `End`, `F2`, `F6`, `Space` (which types a space into a focused
   field), or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
