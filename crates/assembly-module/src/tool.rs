@@ -28,6 +28,7 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod copies;
 pub mod joint;
 pub mod pattern;
 

@@ -157,7 +157,7 @@ impl AssemblyWorkspace {
         vec![joint, moves, pattern, open, hide, ground, in_place]
     }
 
-    /// Edit pattern, Move with what holds the copy, Open and Hide or Show.
+    /// Edit pattern, Move with what holds the copy, Leave out, Take out, Open and Hide or Show.
     fn copy_suggestions(&self, cx: &ViewCx<'_>, copy: &PlacedCopy) -> Vec<Suggestion<Message>> {
         let hidden = Self::session(cx).hidden.contains(&copy.id);
         vec![
@@ -170,6 +170,16 @@ impl AssemblyWorkspace {
                 reason: self.move_blocker(cx, copy.id),
                 ..greyed("Move", Icon::Move)
             },
+            tile(
+                "Leave out",
+                Icon::Delete,
+                Message::Row(RowMessage::LeaveOut(copy.id)),
+            ),
+            tile(
+                "Take out",
+                Icon::NewPart,
+                Message::Row(RowMessage::TakeOut(copy.id)),
+            ),
             tile("Open", Icon::Part, Message::Row(RowMessage::Open(copy.of))),
             hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(copy.id)),
         ]

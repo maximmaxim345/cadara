@@ -593,6 +593,21 @@ impl AssemblyWorkspace {
             _ => None,
         })
         .or_else(|| {
+            // Copies becoming parts of their own.
+            let own = named(&|t| match t {
+                T::AddInstance(instance) => Some(part(instance.id)),
+                _ => None,
+            })?;
+            named(&|t| match t {
+                T::RemovePattern(id) => Some(format!("breaking up {}", pattern(*id))),
+                T::EditPattern {
+                    change: InstancePatternChange::SetSkipped(..),
+                    ..
+                } => Some(format!("taking out {own}")),
+                _ => None,
+            })
+        })
+        .or_else(|| {
             named(&|t| match t {
                 T::AddInlinePart(added) => Some(added.name.clone()),
                 T::RemoveInlinePart(data) if moved_out(*data) => Some(format!(

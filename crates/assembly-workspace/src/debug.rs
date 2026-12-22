@@ -146,6 +146,10 @@ impl AssemblyWorkspace {
             ),
             "copy" => Message::Row(RowMessage::Select(nth_copy(arg)?)),
             "copyhide" => Message::Row(RowMessage::ToggleHidden(nth_copy(arg)?)),
+            "copyout" => Message::Row(RowMessage::LeaveOut(nth_copy(arg)?)),
+            "copytake" => Message::Row(RowMessage::TakeOut(nth_copy(arg)?)),
+            "patternbreak" => Message::Row(RowMessage::BreakUp(nth_pattern(arg)?)),
+            "restoreplaces" => Message::Draft(DraftMessage::RestorePlaces),
             "copymenu" => Message::OpenMenu(
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),

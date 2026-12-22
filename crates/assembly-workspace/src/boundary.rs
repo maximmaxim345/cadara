@@ -129,6 +129,8 @@ pub enum DraftMessage {
     SetPatternAxis(WorldAxis),
     /// Fills the holes like the one this joint is in.
     SetPatternJoint(Uuid),
+    /// Fills the places the drafted pattern leaves out again.
+    RestorePlaces,
     /// Leaves the drafted pattern to join its part to a hole.
     JoinPatternPart,
     ActivatePattern(PatternField),
@@ -179,6 +181,14 @@ pub enum RowMessage {
     ToggleCopies(Uuid),
     EditPattern(Uuid),
     DeletePattern(Uuid),
+    /// Leaves out the place of a copy, with everything its pattern copies there.
+    LeaveOut(Uuid),
+    /// Leaves out the places of the selected copies.
+    LeaveOutSelected,
+    /// Makes a copy, and what its pattern copies with it, parts of their own.
+    TakeOut(Uuid),
+    /// Makes every copy of a pattern a part of its own.
+    BreakUp(Uuid),
     StartRename(RowTarget),
     RenameInput(String),
     CommitRename,
@@ -522,6 +532,7 @@ impl AssemblyWorkspace {
             DraftMessage::SetPatternAxis(axis) => self.set_pattern_world_axis(cx, axis),
             DraftMessage::SetPatternJoint(joint) => self.set_pattern_joint(cx, joint),
             DraftMessage::JoinPatternPart => self.join_pattern_part(cx),
+            DraftMessage::RestorePlaces => self.restore_places(cx),
             DraftMessage::ActivatePattern(field) => self.toggle_pattern_field(&cx.read(), field),
             DraftMessage::ClearPattern(field) => self.clear_pattern_field(cx, field),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
@@ -1443,7 +1454,13 @@ impl Workspace for AssemblyWorkspace {
             }
             Key::Named(Named::Delete | Named::Backspace) if plain => self
                 .selected_joint(cx)
-                .map(|id| Message::Row(RowMessage::DeleteJoint(id))),
+                .map(RowMessage::DeleteJoint)
+                .or_else(|| self.selected_pattern(cx).map(RowMessage::DeletePattern))
+                .or_else(|| {
+                    self.only_copies_selected(cx)
+                        .then_some(RowMessage::LeaveOutSelected)
+                })
+                .map(Message::Row),
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

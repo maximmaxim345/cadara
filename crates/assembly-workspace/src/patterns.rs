@@ -12,7 +12,6 @@ use workspace_kit::kinds::Kind;
 use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::Joint;
-use assembly_module::number::Numbered;
 use assembly_module::pattern::{
     CopyKey, InstancePattern, InstancePatternKind, PatternAxis, PatternError, PlacedCopy,
 };
@@ -39,11 +38,14 @@ const fn icon(ty: PatternType) -> icara::Icon {
     }
 }
 
-/// The joints `parts` can fill holes by in `built`.
+/// The joints `parts` can fill holes by in `built`, and of the drafted pattern of them how many
+/// places it leaves out that can be filled again and the parts taken out that keep theirs.
 pub struct SeenHoles {
     parts: Vec<Uuid>,
     built: Arc<BuiltAssembly>,
     joints: Vec<HoleJoint>,
+    left_out: usize,
+    taken_out: Vec<Uuid>,
 }
 
 /// The dialog's button of an origin axis.
@@ -156,16 +158,7 @@ impl AssemblyWorkspace {
     /// else for its direction.
     pub(crate) fn add_pattern(&mut self, cx: &mut Cx<'_>) {
         let read = cx.read();
-        let selected = cx
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .map_or_default(|s| s.view.selected_parts.clone());
-        let selected = if selected.is_empty() {
-            Self::selected_part(&read).into_iter().collect()
-        } else {
-            selected
-        };
+        let selected = Self::selected_parts(&read);
         let Some(pattern) = self
             .built(&read)
             .and_then(|built| Self::tool(&read).new_pattern(&selected, &built))
@@ -194,16 +187,15 @@ impl AssemblyWorkspace {
         if state.tools.part_drag.is_some() || state.tools.manipulator_drag.is_some() {
             return;
         }
-        let parts = match Self::draft_pattern(cx) {
-            Some(pattern) if matches!(pattern.kind, InstancePatternKind::Holes { .. }) => {
-                pattern.parts.clone()
-            }
+        let pattern = Self::draft_pattern(cx);
+        let parts = match pattern {
+            Some(pattern) => pattern.parts.clone(),
             None if self.bar_shown(cx) => Self::selected_part(cx)
                 .filter(|id| Self::assembly(cx).instance(*id).is_some())
                 .filter(|id| Self::pattern_of(cx, *id).is_none())
                 .into_iter()
                 .collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         let Some(built) = self.built(cx).filter(|_| !parts.is_empty()) else {
             self.holes = None;
@@ -213,11 +205,20 @@ impl AssemblyWorkspace {
         if self.holes.as_ref().is_some_and(known) {
             return;
         }
-        let joints = Self::tool(cx).hole_joints(&parts, &built);
+        let tool = Self::tool(cx);
+        let fills = pattern.is_none_or(|p| matches!(p.kind, InstancePatternKind::Holes { .. }));
         self.holes = Some(SeenHoles {
+            joints: if fills {
+                tool.hole_joints(&parts, &built)
+            } else {
+                Vec::new()
+            },
+            left_out: pattern
+                .filter(|p| !p.skipped.is_empty())
+                .map_or(0, |p| tool.left_out(p, &built).len()),
+            taken_out: pattern.map_or_default(|p| tool.taken_out(p, &built)),
             parts,
             built,
-            joints,
         });
     }
 
@@ -405,6 +406,7 @@ impl AssemblyWorkspace {
     /// Takes what was clicked in the view into the active field of the Pattern dialog.
     pub(crate) fn sync_pattern_field(&mut self, cx: &mut Cx<'_>) {
         let Some(field) = self.pattern_field else {
+            self.sync_left_out(cx);
             return;
         };
         if Self::draft_pattern(&cx.read()).is_none() {
@@ -414,6 +416,111 @@ impl AssemblyWorkspace {
         match field {
             PatternField::Parts => self.sync_pattern_parts(cx),
             PatternField::Axis => self.sync_pattern_axis(cx),
+        }
+    }
+
+    /// Leaves out the copy of the drafted pattern clicked while no field picks.
+    fn sync_left_out(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let Some((pattern, built)) = Self::draft_pattern(&read).zip(self.built(&read)) else {
+            return;
+        };
+        let Some(part) = Self::selected_part(&read) else {
+            return;
+        };
+        let own = built
+            .copies
+            .iter()
+            .any(|c| c.id == part && c.pattern == pattern.id);
+        let edits = if own {
+            Self::tool(&read).leave_out(&[part], &built)
+        } else {
+            Vec::new()
+        };
+        Self::select_instance(&read, None);
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Fills the places the drafted pattern leaves out again.
+    pub(crate) fn restore_places(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let edits = Self::draft_pattern(&read)
+            .zip(self.built(&read))
+            .map_or_default(|(pattern, built)| Self::tool(&read).restore_places(pattern, &built));
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Whether copies are selected and nothing else.
+    pub(crate) fn only_copies_selected(&self, cx: &ViewCx<'_>) -> bool {
+        let selected = Self::selected_parts(cx);
+        self.built(cx).is_some_and(|built| {
+            let copy = |id: &Uuid| built.copies.iter().any(|c| c.id == *id);
+            !selected.is_empty() && selected.iter().all(copy)
+        })
+    }
+
+    /// The parts selected as a whole, or the one part a face or edge is selected on.
+    fn selected_parts(cx: &ViewCx<'_>) -> Vec<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let selected = state.map_or_default(|s| s.view.selected_parts.clone());
+        if selected.is_empty() {
+            Self::selected_part(cx).into_iter().collect()
+        } else {
+            selected
+        }
+    }
+
+    /// Records `edits` as one undo step, keeping the names of what they delete.
+    fn commit_copies(cx: &mut Cx<'_>, edits: Vec<AssemblyTransaction>) {
+        if edits.is_empty() {
+            return;
+        }
+        Self::remember_names(cx);
+        Self::commit(cx, |data, cb| {
+            for edit in edits {
+                data.apply_persistent(edit, cb);
+            }
+        });
+    }
+
+    /// Makes copies parts of their own by `edits`, saying of `name`, the copy or the pattern, when
+    /// no joint holds them to the parts there were.
+    fn commit_own_parts(cx: &mut Cx<'_>, name: &str, edits: Vec<AssemblyTransaction>) {
+        let mut free: HashSet<Uuid> = HashSet::new();
+        let mut joints = Vec::new();
+        for edit in &edits {
+            match edit {
+                AssemblyTransaction::AddInstance(instance) => {
+                    free.insert(instance.id);
+                }
+                AssemblyTransaction::AddJoint(joint) => {
+                    joints.extend(joint.first.iter().zip(&joint.second));
+                }
+                _ => {}
+            }
+        }
+        let mut held = true;
+        while held {
+            held = false;
+            for (first, second) in &joints {
+                let (first, second) = (first.instance, second.instance);
+                if free.contains(&first) != free.contains(&second) {
+                    held |= free.remove(&first) || free.remove(&second);
+                }
+            }
+        }
+        let notice = match free.len() {
+            0 => None,
+            1 => Some(format!(
+                "{name} is a part of its own now. No joint holds it."
+            )),
+            n => Some(format!(
+                "{name}: {n} parts of their own now. No joint holds them to other parts."
+            )),
+        };
+        Self::commit_copies(cx, edits);
+        if let Some(notice) = notice {
+            cx.request(workspace::Request::Notice(notice));
         }
     }
 
@@ -619,7 +726,11 @@ impl AssemblyWorkspace {
     /// The line under the dialog naming what the active field waits for.
     pub(crate) fn pattern_prompt(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let pattern = Self::draft_pattern(cx)?;
-        match (self.pattern_field?, PatternType::of(&pattern.kind)) {
+        let Some(field) = self.pattern_field else {
+            return (!self.copies_of(cx, pattern.id).is_empty())
+                .then_some("Click a copy to leave it out.");
+        };
+        match (field, PatternType::of(&pattern.kind)) {
             (PatternField::Parts, _) => Some("Click the parts to copy."),
             (PatternField::Axis, PatternType::Linear) => {
                 Some("Click a straight edge, a flat face or an origin axis.")
@@ -704,7 +815,49 @@ impl AssemblyWorkspace {
                 input
             });
         }
+        if let Some(left_out) = self.left_out_field(pattern) {
+            fields = fields.push(left_out);
+        }
+        if let Some(line) = self.taken_out_line(cx) {
+            fields = fields.push(iced::widget::text(line).size(icara::theme::TEXT_SMALL));
+        }
         fields.into()
+    }
+
+    /// Which parts taken out of the drafted pattern keep a place it would fill.
+    fn taken_out_line(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let parts = &self.holes.as_ref()?.taken_out;
+        let names = || parts.iter().map(|part| Self::instance_name(cx, *part));
+        match parts.len() {
+            0 => None,
+            1 => names()
+                .next()
+                .map(|name| format!("{name} was taken out and keeps its place.")),
+            2 | 3 => {
+                let names = and_list(&names().collect::<Vec<_>>());
+                Some(format!("{names} were taken out and keep their places."))
+            }
+            n => Some(format!("{n} parts were taken out and keep their places.")),
+        }
+    }
+
+    /// How many places `pattern` leaves out, with a button filling them again.
+    fn left_out_field<'a>(&self, pattern: &InstancePattern) -> Option<iced::Element<'a, Message>> {
+        use iced::widget::{row, text};
+        let left_out = self.holes.as_ref()?.left_out;
+        (left_out > 0 && !pattern.skipped.is_empty()).then(|| {
+            row![
+                text(format!("{left_out} left out")).size(icara::theme::TEXT_SMALL),
+                icara::segment_button(
+                    "Restore",
+                    false,
+                    Some(Message::Draft(DraftMessage::RestorePlaces)),
+                ),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into()
+        })
     }
 
     /// The joints the drafted pattern can fill holes by, `joint` pressed, and how many holes and
@@ -745,8 +898,10 @@ impl AssemblyWorkspace {
                     let copies = by.others.len() - left;
                     line = format!("{line}, {}", count(copies, "copy", "copies"));
                 }
-                if by.fits() && left > 0 {
-                    line = format!("{line}, {left} filled already");
+                let left_out = self.holes.as_ref().map_or(0, |h| h.left_out);
+                let filled = left.saturating_sub(left_out);
+                if by.fits() && filled > 0 {
+                    line = format!("{line}, {filled} filled already");
                 }
                 text(line).size(icara::theme::TEXT_SMALL).into()
             });
@@ -783,21 +938,15 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'_>,
         pattern: &InstancePattern,
     ) -> Option<String> {
-        let (counted, _) = pattern.resolved(Self::assembly(cx).parameters());
-        let places = counted.kind.count().map_or_else(
-            || {
-                let built = self.built(cx);
-                let copies = built.iter().flat_map(|b| b.copies.iter());
-                let mut places: Vec<&CopyKey> = Vec::new();
-                for copy in copies.filter(|c| c.pattern == pattern.id) {
-                    if !places.contains(&&copy.key) {
-                        places.push(&copy.key);
-                    }
-                }
-                places.len() + 1
-            },
-            |count| count as usize,
-        );
+        let built = self.built(cx);
+        let copies = built.iter().flat_map(|b| b.copies.iter());
+        let mut places: Vec<&CopyKey> = Vec::new();
+        for copy in copies.filter(|c| c.pattern == pattern.id) {
+            if places.last() != Some(&&copy.key) {
+                places.push(&copy.key);
+            }
+        }
+        let places = places.len() + 1;
         let names = and_list(&Self::copied_names(cx, pattern));
         (!pattern.parts.is_empty()).then(|| match places {
             1 => format!("{names}, no copies"),
@@ -1006,6 +1155,31 @@ impl AssemblyWorkspace {
                 Self::set_hidden(cx, &copies, hidden);
             }
             RowMessage::EditPattern(id) => self.edit_pattern(cx, id),
+            RowMessage::LeaveOut(_) | RowMessage::LeaveOutSelected if editable => {
+                let read = cx.read();
+                let copies = match *message {
+                    RowMessage::LeaveOut(id) => vec![id],
+                    _ => Self::selected_parts(&read),
+                };
+                let edits = self.built(&read);
+                let edits =
+                    edits.map_or_default(|built| Self::tool(&read).leave_out(&copies, &built));
+                Self::commit_copies(cx, edits);
+            }
+            RowMessage::TakeOut(id) if editable => {
+                let read = cx.read();
+                let edits = self.built(&read);
+                let edits = edits.map_or_default(|built| Self::tool(&read).take_out(&[id], &built));
+                let name = Self::instance_name(&read, id);
+                Self::commit_own_parts(cx, &name, edits);
+            }
+            RowMessage::BreakUp(id) if editable => {
+                let read = cx.read();
+                let edits = self.built(&read);
+                let edits = edits.map_or_default(|built| Self::tool(&read).break_up(id, &built));
+                let name = Self::pattern_name(&read, id);
+                Self::commit_own_parts(cx, &name, edits);
+            }
             RowMessage::DeletePattern(id) if editable => {
                 if Self::going_patterns(&cx.read(), id).is_empty() {
                     Self::commit_delete(cx, AssemblyTransaction::RemovePattern(id));
@@ -1052,6 +1226,12 @@ impl AssemblyWorkspace {
                 (!self.copies_of(cx, id).is_empty())
                     .then_some(Message::Row(RowMessage::ToggleCopies(id))),
             ),
+            menu_item(
+                "Break up",
+                (!self.copies_of(cx, id).is_empty())
+                    .then(|| when(RowMessage::BreakUp(id)))
+                    .flatten(),
+            ),
             menu_item("Delete", when(RowMessage::DeletePattern(id))),
         ]
     }
@@ -1066,16 +1246,16 @@ impl AssemblyWorkspace {
             return Vec::new();
         };
         let free = Self::draft(cx).is_none();
+        let when = |message| free.then_some(Message::Row(message));
         let hidden = Self::session(cx).hidden.contains(&id);
         vec![
             menu_item(
                 if hidden { "Show" } else { "Hide" },
                 Some(Message::Row(RowMessage::ToggleHidden(id))),
             ),
-            menu_item(
-                "Edit pattern",
-                free.then_some(Message::Row(RowMessage::EditPattern(copy.pattern))),
-            ),
+            menu_item("Leave out", when(RowMessage::LeaveOut(id))),
+            menu_item("Take out of pattern", when(RowMessage::TakeOut(id))),
+            menu_item("Edit pattern", when(RowMessage::EditPattern(copy.pattern))),
             menu_item("Open", Some(Message::Row(RowMessage::Open(copy.of)))),
         ]
     }

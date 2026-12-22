@@ -708,7 +708,11 @@ impl AssemblyWorkspace {
             | RowMessage::TogglePattern(_)
             | RowMessage::ToggleCopies(_)
             | RowMessage::EditPattern(_)
-            | RowMessage::DeletePattern(_) => self.update_pattern_row(cx, &message),
+            | RowMessage::DeletePattern(_)
+            | RowMessage::LeaveOut(_)
+            | RowMessage::LeaveOutSelected
+            | RowMessage::TakeOut(_)
+            | RowMessage::BreakUp(_) => self.update_pattern_row(cx, &message),
             RowMessage::Move(_)
             | RowMessage::EditInPlace(_)
             | RowMessage::Parameters(_)
