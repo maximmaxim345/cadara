@@ -1,4 +1,4 @@
-//! The Export dialog: STEP, STL and 3MF of the document's parts.
+//! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;

@@ -1,11 +1,12 @@
-//! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
+//! STEP, STL, 3MF and OBJ files of solids, and the Export dialog of the Part and Assembly workspaces.
 
 mod dialog;
 pub mod files;
 
 pub use dialog::{DialogMessage, ExportDialog, Listed, Output};
 
-use model_io::mesh_export::{Refinement, Triangles};
+use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
+use occara::shape::Shape;
 use occara::step::{Content, Location, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -14,6 +15,7 @@ pub enum Format {
     Step,
     Stl,
     ThreeMf,
+    Obj,
 }
 
 impl Format {
@@ -21,7 +23,7 @@ impl Format {
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn from_extension(extension: &str) -> Option<Self> {
-        [Self::Step, Self::Stl, Self::ThreeMf]
+        [Self::Step, Self::Stl, Self::ThreeMf, Self::Obj]
             .into_iter()
             .find(|f| f.extension() == extension)
     }
@@ -31,6 +33,7 @@ impl Format {
             Self::Step => "step",
             Self::Stl => "stl",
             Self::ThreeMf => "3mf",
+            Self::Obj => "obj",
         }
     }
 
@@ -39,6 +42,7 @@ impl Format {
             Self::Step => "STEP",
             Self::Stl => "STL",
             Self::ThreeMf => "3MF",
+            Self::Obj => "OBJ",
         }
     }
 }
@@ -68,7 +72,7 @@ pub enum ExportError {
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]
-    Mesh(#[from] model_io::mesh_export::TrianglesError),
+    Mesh(#[from] TrianglesError),
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -270,25 +274,33 @@ pub fn write(
 
 /// The file of `product` in the format `choices` names.
 fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
-    let meshes = || {
-        product
-            .parts()
-            .into_iter()
-            .map(|(location, name, shape)| {
-                Ok((
-                    name.to_owned(),
-                    Triangles::of(shape, choices.refinement)?.placed(&location),
-                ))
-            })
-            .collect::<Result<Vec<_>, ExportError>>()
+    let triangles = |shape: &Shape, location: &Location| {
+        Triangles::of(shape, choices.refinement).map(|mesh| mesh.placed(location))
+    };
+    let shaded = |shape: &Shape, location: &Location| {
+        ShadedTriangles::of(shape, choices.refinement).map(|mesh| mesh.placed(location))
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => {
-            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+            let parts = named_meshes(product, triangles)?;
+            mesh_export::stl(&parts.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         }
-        Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
+        Format::ThreeMf => mesh_export::three_mf(&named_meshes(product, triangles)?),
+        Format::Obj => mesh_export::obj(&named_meshes(product, shaded)?),
     })
+}
+
+/// Every solid of `product` by name, as `mesh` meshes it at its place.
+fn named_meshes<T>(
+    product: &Product,
+    mesh: impl Fn(&Shape, &Location) -> Result<T, TrianglesError>,
+) -> Result<Vec<(String, T)>, ExportError> {
+    product
+        .parts()
+        .into_iter()
+        .map(|(location, name, shape)| Ok((name.to_owned(), mesh(shape, &location)?)))
+        .collect()
 }
 
 /// Asks where to save the file `stem` and writes `product` there, or downloads it in the browser, naming the file made.

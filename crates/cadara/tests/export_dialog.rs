@@ -150,6 +150,34 @@ fn every_shown_part_goes_into_one_file_or_into_a_file_each() {
 }
 
 #[test]
+fn obj_says_its_unit_and_keeps_the_parts_apart_in_one_file_or_a_file_each() {
+    let folder = Folder::new();
+    let objects = |name: &str| -> Vec<String> {
+        let text = std::fs::read_to_string(folder.file(name)).unwrap();
+        let names = text.lines().filter_map(|line| line.strip_prefix("o "));
+        names.map(str::to_owned).collect()
+    };
+    let note = "OBJ has no unit. The numbers are millimeters, with Z up.";
+    let mut part = boxes(3);
+    part.msg("export");
+    assert!(part.ui_text(note).is_none());
+    click(&mut part, "OBJ");
+    assert!(part.ui_text(note).is_some());
+    click(&mut part, "Part 2");
+    part.msg(&format!("export:obj:{}", folder.file("two.obj").display()));
+    assert_eq!(objects("two.obj"), ["Part_1", "Part_3"]);
+
+    part.msg("export");
+    part.msg("exportfiles:each");
+    part.msg(&format!("export:obj:{}", folder.0.display()));
+    assert_eq!(
+        folder.names(),
+        ["Part 1.obj", "Part 2.obj", "Part 3.obj", "two.obj"]
+    );
+    assert_eq!(objects("Part 3.obj"), ["Part_3"]);
+}
+
+#[test]
 fn the_selected_part_starts_checked_and_a_press_on_a_row_checks_another() {
     let folder = Folder::new();
     let mut part = boxes(3);
@@ -438,7 +466,7 @@ fn a_low_window_keeps_what_export_writes_over_the_footer() {
         shell.workspace_msg("export");
     }
 
-    for format in ["step", "stl"] {
+    for format in ["step", "stl", "obj"] {
         shell.workspace_msg(&format!("exportformat:{format}"));
         shell.workspace_msg("exportfiles:each");
         let writes = shell

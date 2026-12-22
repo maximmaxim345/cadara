@@ -131,7 +131,7 @@ impl App {
                         .is_none()
                         .then_some(Message::Workspace(export)),
                 )
-                .search_names(&["step", "stl", "3mf", "save as", "download"])
+                .search_names(&["step", "stl", "3mf", "obj", "save as", "download"])
                 .tip(history.export_tip),
             );
         }

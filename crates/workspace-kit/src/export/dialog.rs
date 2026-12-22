@@ -55,6 +55,8 @@ pub enum Output {
 const MOST_ROWS: f32 = 10.0;
 /// Fewest rows a part list scrolls in, below which all inputs of a floating dialog scroll.
 const FEWEST_ROWS: f32 = 3.0;
+/// What a program opening an OBJ file has to be told, since the file cannot say it.
+const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// Files a line names before it counts the rest.
 const NAMED_FILES: usize = 3;
 
@@ -347,6 +349,11 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             3.0
         };
         let controls = controls * (icara::density::height(25.0) + 28.0);
+        let note = if self.choices.format == Format::Obj {
+            icara::density::line(icara::theme::TEXT_SMALL) + 10.0
+        } else {
+            0.0
+        };
         let caption = icara::density::height(24.0) + 2.0;
         let hint = if self.replace.is_some() || self.failed.is_some() {
             42.0
@@ -355,7 +362,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         };
         // The title, the footer and the margins.
         let frame = icara::density::height(32.0) + 71.0;
-        let rows = ((room - controls - caption - hint - frame) / row).floor();
+        let rows = ((room - controls - note - caption - hint - frame) / row).floor();
         let needed = f32::from(u16::try_from(parts).unwrap_or(u16::MAX)).min(FEWEST_ROWS);
         (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
     }
@@ -562,7 +569,8 @@ fn format_rows<'a, M: Clone + 'a>(
         row![
             format(Format::Step),
             format(Format::Stl),
-            format(Format::ThreeMf)
+            format(Format::ThreeMf),
+            format(Format::Obj)
         ]
     )]
     .spacing(10);
@@ -585,6 +593,13 @@ fn format_rows<'a, M: Clone + 'a>(
                 refinement("High", Refinement::High),
             ],
         ));
+    }
+    if choices.format == Format::Obj {
+        body = body.push(
+            iced::widget::text(OBJ_NOTE)
+                .size(icara::theme::TEXT_SMALL)
+                .width(iced::Length::Fill),
+        );
     }
     body
 }

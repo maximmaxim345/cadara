@@ -251,6 +251,26 @@ fn a_three_mf_export_names_each_instance_where_it_is_placed() {
     );
 }
 
+#[test]
+fn an_obj_export_names_each_instance_where_it_is_placed() {
+    let file = String::from_utf8(export(Format::Obj)).unwrap();
+    let objects: Vec<(String, [f64; 3])> = file
+        .split("\no ")
+        .skip(1)
+        .map(|object| {
+            let min = object
+                .lines()
+                .filter_map(|line| line.strip_prefix("v "))
+                .fold([f64::MAX; 3], |min, vertex| {
+                    let mut at = vertex.split(' ').map(|v| v.parse::<f64>().unwrap());
+                    min.map(|least| least.min(at.next().unwrap()))
+                });
+            (object.lines().next().unwrap().replace('_', " "), min)
+        })
+        .collect();
+    assert_placed(objects);
+}
+
 /// Solids named `names`, side by side.
 fn parts(names: &[&str]) -> Vec<occara::step::Product> {
     use occara::geom::{Direction, Point};
