@@ -139,6 +139,17 @@ impl Step {
                         extrude.pin_mode();
                     }
                 }
+                // A diameter read from an expression is no screw's any more, whatever it is now.
+                if let (
+                    Input::Number(Number::Diameter),
+                    ModelingOperation::Hole(hole),
+                    Some(typed),
+                ) = (input, &mut self.operation, &expression)
+                {
+                    if !typed.is_plain() {
+                        hole.size = None;
+                    }
+                }
                 if let Some(expression) = expression {
                     self.expressions.push((input, expression));
                     return self.settle_plain_expressions_to(settled.as_ref());
