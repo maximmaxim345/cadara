@@ -108,6 +108,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     Explode dialog, `assembly.md` section 12). Version 2 reads unchanged.
   - 4, the assembly module only: `exploded` in the state of a named view
     (`named-views.md` section 2). Version 3 reads unchanged.
+  - 5, the assembly module only: `evenly` of an exploded view's step
+    (`ExplodeStep`, `assembly.md` section 12), left out while false. Version
+    4 reads unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

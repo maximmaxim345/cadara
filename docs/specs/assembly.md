@@ -798,6 +798,23 @@ Making one:
 - `Distance` is typed, or shown and typed at the tip of the arrow, clear of
   the other arrows where there is room. It takes plain arithmetic (`2*40`)
   and no parameter names. A negative distance runs against the direction.
+- `Space evenly`, shown for a step of two or more parts, moves the part
+  nearest along the line by the distance, the next by twice that, the one
+  after by three times, so a stack of washers is one step. Parts whose
+  middles lie at one height, less than 0.05 mm from the next, move alike.
+  A negative distance or `Flip` counts from the other end. The arrows stand
+  one distance from the middle of the parts, whatever the parts farther out
+  move, so a pull sets the distance between them.
+- `Suggest steps`, shown while no step has parts, fills the list with
+  ordinary steps to change or delete, as one Undo in the dialog. Grounded
+  parts stay, or the largest part when none or all are grounded. A part held
+  by a joint leaves along it with the parts joined onto it, another one
+  along the axis of the assembly it lies farthest off the parts that stay.
+  Copies of one part leaving the same way share a step, spaced evenly when
+  they lie in line. Each goes as far as its box needs to clear the ones it
+  passes, plus a tenth of the assembly's size, and the outermost parts come
+  off first. It checks no collisions on the way, so a hinge in a housing
+  needs a hand.
 - `+ Next step` starts a step with nothing picked, greyed while a step
   moves nothing. Pulling another arrow of a step that has a distance starts
   one with the same parts, so an L shaped way out is two pulls.
@@ -874,9 +891,12 @@ When parts change:
   whole. When another person deletes the view shown here, the parts go
   together and a notice says so. When its dialog is open, Accept adds it
   again as the dialog has it.
+- An evenly spaced step counts the parts that are there. When one of them is
+  deleted, those behind it move up a place and show one distance closer,
+  also in a named view, and Undo of the delete puts them back.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: suggested steps, exploded views on drawings.
+Not built: exploded views on drawings.
 
 ## icara mapping
 
