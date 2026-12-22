@@ -22,6 +22,12 @@ with a drag handle). Title box, then Design, then Parts, 10 px apart. The
 Parts panel takes the remaining height and scrolls. Design grows with its
 content up to 55% of the column height, then scrolls.
 
+Design scrolls to a step on its own, only as far as it takes to show the whole
+row: when the step's dialog opens, new or edited, and when a face, edge or
+other thing it made is picked in the view. It does so once per pick, not for a
+hover, and not while a finger or the mouse button is down in the tree, so the
+tree stays where the user scrolls it. The opened drawer starts at that step.
+
 ```
  ┌──────────────────────────────┐
  │ 6 cylinder inline engine     │  title box: plain text, wraps to 2 lines
