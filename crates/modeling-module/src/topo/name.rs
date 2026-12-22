@@ -262,6 +262,15 @@ impl TopoName {
         matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
     }
 
+    /// The name the subshape had before a split left pieces of it on several solids.
+    #[must_use]
+    pub fn uncut(&self) -> &Self {
+        match (&self.tag, self.parents.first()) {
+            (NameTag::SplitPiece { .. }, Some(whole)) => whole.uncut(),
+            _ => self,
+        }
+    }
+
     /// This name with every [`NameTag::Twin`] replaced by its first parent and
     /// the parents sorted, equal for every name that untwins to one shared name.
     #[must_use]

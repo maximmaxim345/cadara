@@ -1,5 +1,8 @@
+use super::split_face::SplitWords;
 use super::{body_is_empty, WalkState};
-use crate::operation::shell::Shell;
+use crate::operation::shell::{Shell, ShellChange};
+use crate::operation::ModelingChange;
+use crate::persistent_data::ModelingTransaction;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
@@ -14,10 +17,22 @@ impl WalkState<'_> {
             self.fail(step, ShellError::NoBody);
             return;
         }
-        let (chosen, unresolved) = self.names.resolve_each(&shell.faces, Shape::as_face);
-        if unresolved {
+        let picked = self.picked_faces(&shell.faces);
+        if picked.unresolved {
             self.fail(step, ShellError::MissingFace);
         }
+        let words = SplitWords {
+            taken: "open",
+            spared: "closed",
+            pick_again: ShellError::MissingFace.into(),
+        };
+        let split = self.split_warnings(step, &shell.faces, &picked, &words, |faces| {
+            ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Shell(ShellChange::SetFaces(faces)),
+            }
+        });
+        let chosen = picked.faces;
         if chosen.is_empty() {
             return;
         }
@@ -99,6 +114,7 @@ impl WalkState<'_> {
             }
             self.body = result;
         }
+        self.warnings.extend(split);
         self.preview_offset(step, &offsets, shell.thickness.abs());
     }
 }

@@ -2,6 +2,7 @@
 
 use super::overlaps::Overlaps;
 use super::{Role, SketchOutput, WalkState};
+use crate::body::BodyId;
 use crate::built_model::{PlacedImage, ToolPreview};
 use crate::inputs::ProjectInputs;
 use crate::persistent_data::{Step, StepError, StepNote, StepWarning};
@@ -44,6 +45,8 @@ struct Chain {
     suppressed: HashMap<Uuid, String>,
     /// The part numbers of the walk's steps, which bodies the walk numbers itself skip.
     reserved: BTreeSet<u32>,
+    /// The names of the walk's parts, which some warnings name.
+    part_names: Vec<(BodyId, String)>,
     links: Vec<Link>,
     /// The solid pairs the walk tested for overlap, which the next walk reuses for the solids it shares.
     overlaps: Overlaps,
@@ -77,6 +80,7 @@ pub(super) struct Saved {
     preview: ToolPreview,
     preview_model: super::PreviewModel,
     preview_bodies: Option<Vec<crate::body::Body>>,
+    read_part_names: bool,
 }
 
 /// Passes the attachment reads of a walk on, noting each with whether the project held it.
@@ -140,6 +144,7 @@ impl WalkCache {
             return Vec::new();
         }
         let same_reserved = chain.reserved == *state.bodies.reserved();
+        let same_part_names = chain.part_names == state.part_names;
         let shared = chain
             .links
             .iter()
@@ -151,6 +156,7 @@ impl WalkCache {
                     && link.error == *error
                     && link.previewed == planned.previewed
                     && (same_reserved || !link.after.bodies.read_reserved())
+                    && (same_part_names || !link.after.read_part_names)
                     && link
                         .attachments
                         .iter()
@@ -179,6 +185,7 @@ impl WalkCache {
         *self.lock() = Chain {
             suppressed: state.suppressed.clone(),
             reserved: state.bodies.reserved().clone(),
+            part_names: state.part_names.clone(),
             links,
             overlaps: state.overlaps.clone(),
         };
@@ -263,6 +270,7 @@ impl WalkState<'_> {
             preview: self.preview.clone(),
             preview_model: self.preview_model.clone(),
             preview_bodies: self.preview_bodies.clone(),
+            read_part_names: self.read_part_names,
         }
     }
 
@@ -337,5 +345,6 @@ impl WalkState<'_> {
         self.preview.clone_from(&saved.preview);
         self.preview_model.clone_from(&saved.preview_model);
         self.preview_bodies.clone_from(&saved.preview_bodies);
+        self.read_part_names = saved.read_part_names;
     }
 }
