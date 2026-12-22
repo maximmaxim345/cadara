@@ -4633,6 +4633,80 @@
                 },
                 "part_number": 2,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "ad5f555e-9fd5-fca1-9829-bfabd6315f18",
+                "name": "55bcf7d7b0c2ffd64dc9f0044e03ec67d3e1ff63232c7f1597228c3d24c4176d",
+                "operation": {
+                  "Thicken": {
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "3937b2fd-ee85-b548-7090-da0adad8ec22",
+                            "tag": {
+                              "VertexOf": {
+                                "index": 3
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            8.75,
+                            7.75,
+                            6.5
+                          ],
+                          "geometry": {
+                            "Cone": {
+                              "axis": [
+                                8.5,
+                                1.5,
+                                9.25
+                              ],
+                              "half_angle": 8.75
+                            }
+                          },
+                          "size": 3.5
+                        },
+                        "name": {
+                          "kind": "Face",
+                          "parents": [
+                            {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "9015d109-abaf-1b85-3109-ed28b9aa04f2",
+                              "tag": {
+                                "LoftSide": {
+                                  "boundary": {
+                                    "entity": "5f2874a5-a64f-f70a-22c6-b9d354d7ea64",
+                                    "start": "Own"
+                                  },
+                                  "section": 2
+                                }
+                              }
+                            }
+                          ],
+                          "step": "eecd92c0-c0b8-8705-1fa8-5e33516e974b",
+                          "tag": {
+                            "HoleFloor": {
+                              "center": 3,
+                              "section": 1
+                            }
+                          }
+                        },
+                        "selector": "All"
+                      }
+                    ],
+                    "mode": "Add",
+                    "thickness": 8.25
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
               }
             ],
             "units": {
@@ -4863,6 +4937,71 @@
                 },
                 "source": "da7a0000-0000-4000-8000-000000000001",
                 "target": "Whole"
+              },
+              {
+                "expressions": [
+                  [
+                    {
+                      "Position": 1
+                    },
+                    {
+                      "text": "f968ddb1da8ed795e7838d8c2a386b5f2a2b1aec2fd7f93387741391c0f2bf89",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ]
+                ],
+                "grounded": true,
+                "id": "4acda3c1-0946-864a-2c90-fd95b9b0d9c6",
+                "name": "bdda47e8da95fedb875cfe3cd366b0653cbd133845739c176ac22ecb15d4afa0",
+                "number": 3,
+                "overrides": {
+                  "25243b6b-1fad-89ca-3752-edbc537be059": {
+                    "text": "9a5e8d2ead561cddeb3d4934dd7148332f9554a9de441a5ab782e71d24038d07",
+                    "units": {
+                      "angle": "Degree",
+                      "length": "Centimeter"
+                    }
+                  }
+                },
+                "placement": {
+                  "rotation_deg": [
+                    8.0,
+                    6.0,
+                    2.75
+                  ],
+                  "translation": [
+                    2.5,
+                    5.75,
+                    1.25
+                  ]
+                },
+                "source": "da7a0000-0000-4000-8000-000000000001",
+                "target": {
+                  "Body": {
+                    "index": 1,
+                    "seed": {
+                      "kind": "Vertex",
+                      "parents": [
+                        {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "154d2b13-1371-46b4-9e90-944ed3a28939",
+                          "tag": {
+                            "SplitPiece": {
+                              "index": 1
+                            }
+                          }
+                        }
+                      ],
+                      "step": "cde7b5fb-6bb8-ac57-e954-a4a1375028cf",
+                      "tag": "ThickenOffset"
+                    },
+                    "step": "4f43b7ab-fd16-76db-72f7-e6cc38468cf6"
+                  }
+                }
               }
             ],
             "joints": [
