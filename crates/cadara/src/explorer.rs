@@ -618,10 +618,6 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
-        let root = storage::layout::projects_root();
-        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
-            self.report_file_error(format!("Updating the recents failed. {e}"));
-        }
         self.home.selected = None;
     }
 

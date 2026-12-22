@@ -69,3 +69,26 @@ fn the_card_has_its_pencil_as_soon_as_the_tab_with_an_open_dialog_closed() {
         "the pencil moves the name of the card to the right"
     );
 }
+
+#[test]
+fn a_document_brought_back_by_undo_is_among_the_recent_ones_again() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    shell.msg("tab:0");
+    let listed = |shell: &mut ShellHarness| {
+        shell.msg("recent");
+        let listed = shell.shows_text("Recent documents");
+        shell.msg("recent");
+        listed
+    };
+    assert!(listed(&mut shell));
+    shell.msg("deldoc:0");
+    shell.msg("confirmdel");
+    assert!(!listed(&mut shell), "a deleted document is no recent one");
+    shell.msg("undo");
+    assert!(listed(&mut shell), "the document is back where it was");
+}
