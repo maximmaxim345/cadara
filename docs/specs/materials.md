@@ -6,8 +6,9 @@ of section 2 and the built in list of section 4 are built (step 38,
 `crates/materials`), and so are the assignment in the Part and the rules of
 section 3 (step 39, `crates/modeling-module`). The view and the thumbnails draw the
 materials (step 40). The Parts panel's `Material…`, the Material dialog and
-the mass in Measure are built (step 41). Export colors are not built yet:
-each open question left in section 8 names the step that builds it.
+the mass in Measure are built (step 41), and so are the colors in 3MF and
+STEP files (step 42). Each open question left in section 8 names the step
+that builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
 project, the built in materials, assigning a material to a body of a Part,
@@ -287,15 +288,18 @@ nothing is selected, once the part has a body.
 ### Exports
 
 - 3MF: one `basematerials` group in the core namespace holds one `base`
-  per material used, named after it, with `displaycolor` the base color
-  turned to 8 bit sRGB (`#RRGGBB`, rounded). Each object of a body with a
-  material carries `pid` and `pindex` of its base. A body without a
+  per material used (two of the same name and color share one), under the
+  name the user gave it, without the "(2)" or "(deleted)" a list adds.
+  Its `displaycolor` is the base color turned to 8 bit sRGB (`#RRGGBB`,
+  rounded). Each object of a body with a material carries `pid` and `pindex` of its base. A body without a
   material has neither. Metalness, roughness and density are not written
   (open question 10).
 - STEP: each body's solid carries its base color as a surface color
   through XCAF. OCCT writes `colour_rgb` sRGB encoded from a linear color
   (`STEPConstruct_Styles.cxx` uses `Quantity_TOC_sRGB`). Material name and
   density are not written in this version (open question 9).
+- A file holds the materials last accepted. What an open Material dialog
+  previews is not in it, like the inputs of an open step.
 - STL carries no color or material.
 - An Assembly's exports carry each instance's colors as the view shows
   them.
@@ -791,6 +795,13 @@ the mass of a mirrored, a placed and an open body and of two densities
 it was made for alone (`crates/modeling-workspace/tests/slow_build.rs`).
 STEP import leaves open shells out, so no imported body shows the sentence
 of an open shell yet.
+
+Built with the export colors (step 42): tests read the written files back,
+the colors of STEP solids through XCAF natively and on the web
+(`crates/occara/tests/step.rs`), the 3MF group and its references
+(`crates/model-io/tests/mesh_export.rs`), a Part's bodies
+(`crates/cadara/tests/material_dialog.rs`) and an Assembly with a placed
+assembly (`crates/cadara/tests/export.rs`).
 
 Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a

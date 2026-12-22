@@ -33,6 +33,14 @@ export in `attachments-and-step-import.md`.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 
+## Materials
+
+- STEP and 3MF files carry the color of each body's material
+  (`materials.md`, "Exports"). 3MF also names the material of each object.
+- A body without a material has no color in the file, and the program
+  opening it picks one. Metalness, roughness and density are in no file.
+- STL has no color.
+
 ## Assemblies
 
 - An Assembly exports its shown instances where they are placed, each

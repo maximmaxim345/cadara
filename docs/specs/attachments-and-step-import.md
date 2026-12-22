@@ -239,8 +239,8 @@ joint on an imported body.
   a Mac). Like STL and 3MF it refuses a model still building.
 - Nothing new is stored.
 - The file ends in `.step`, as on the desktop.
-- Left out: writing in a web worker and a progress indicator. Colors and
-  other STEP options are left out on the desktop too.
+- Left out: writing in a web worker and a progress indicator. STEP
+  options are left out on the desktop too.
 
 ## Out of scope
 
