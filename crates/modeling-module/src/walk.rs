@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 mod cache;
 mod chain_ends;
+mod chamfer_sides;
 mod coil;
 mod combine;
 mod drill;

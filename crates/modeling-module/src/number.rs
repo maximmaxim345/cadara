@@ -3,6 +3,7 @@
 use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
+    chamfer::{ChamferChange, SecondSize},
     coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
     extrude::ExtrudeExtent,
@@ -12,7 +13,7 @@ use crate::operation::{
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::SweepOrientation,
-    ModelingOperation,
+    ModelingOperation, Operation,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -73,6 +74,10 @@ pub enum Number {
     EndRadius,
     /// The radius at the far end of the edge of the fillet's further set with this id.
     EndRadiusOf(Uuid),
+    /// The distance of a chamfer along the other face of its edges.
+    SecondDistance,
+    /// The angle of a chamfer to the face its distance lies on.
+    ChamferAngle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,9 +100,10 @@ impl Number {
             Self::Radius | Self::RadiusOf(_) => "Radius",
             Self::EndRadius | Self::EndRadiusOf(_) => "End radius",
             Self::Distance => "Distance",
+            Self::SecondDistance => "Distance 2",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle => "Angle",
+            Self::Angle | Self::DatumAngle | Self::ChamferAngle => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -187,6 +193,16 @@ impl Number {
         }
     }
 
+    /// Whether the number has a handle no other number of its step stands in for: the radii of a fillet and the sizes of a chamfer.
+    #[must_use]
+    pub const fn has_own_handle(self) -> bool {
+        self.fillet_set().is_some()
+            || matches!(
+                self,
+                Self::Distance | Self::SecondDistance | Self::ChamferAngle
+            )
+    }
+
     /// The label in the value box beside the number's handle, shorter where the box has no room.
     #[must_use]
     pub const fn box_label(self) -> &'static str {
@@ -211,7 +227,8 @@ impl Number {
             | Self::TipAngle
             | Self::Taper
             | Self::Twist
-            | Self::DatumAngle => Unit::Degree,
+            | Self::DatumAngle
+            | Self::ChamferAngle => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
@@ -222,6 +239,7 @@ impl Number {
             | Self::EndRadius
             | Self::EndRadiusOf(_)
             | Self::Distance
+            | Self::SecondDistance
             | Self::Thickness
             | Self::Diameter
             | Self::Offset
@@ -254,13 +272,17 @@ impl Number {
     }
 
     /// The inputs every operation of this kind and extent has.
-    const fn fixed(operation: &ModelingOperation) -> &'static [Self] {
+    fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
                 ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
                 _ => &[],
             },
-            ModelingOperation::Chamfer(_) => &[Self::Distance],
+            ModelingOperation::Chamfer(c) => match c.uneven.as_ref().map(|u| u.size) {
+                None => &[Self::Distance],
+                Some(SecondSize::Distance(_)) => &[Self::Distance, Self::SecondDistance],
+                Some(SecondSize::Angle(_)) => &[Self::Distance, Self::ChamferAngle],
+            },
             ModelingOperation::Shell(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
             ModelingOperation::Revolve(Revolve {
@@ -334,6 +356,8 @@ impl Number {
                 f.end_of(Some(id)).map(|e| e.radius)
             }
             (Self::Distance, ModelingOperation::Chamfer(c)) => Some(c.distance),
+            (Self::SecondDistance, ModelingOperation::Chamfer(c)) => c.second_distance(),
+            (Self::ChamferAngle, ModelingOperation::Chamfer(c)) => c.angle().map(f64::to_degrees),
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
@@ -417,6 +441,14 @@ impl Number {
                 }
             }
             (Self::Distance, ModelingOperation::Chamfer(c)) => c.distance = value,
+            (Self::SecondDistance, ModelingOperation::Chamfer(c)) => {
+                c.apply_change(ChamferChange::SetSecondSize(SecondSize::Distance(value)));
+            }
+            (Self::ChamferAngle, ModelingOperation::Chamfer(c)) => {
+                c.apply_change(ChamferChange::SetSecondSize(SecondSize::Angle(
+                    value.to_radians(),
+                )));
+            }
             // The field shows the wall size, the sign keeps the direction.
             (Self::Thickness, ModelingOperation::Shell(s)) => {
                 s.thickness = value.copysign(s.thickness);
@@ -685,6 +717,7 @@ impl Number {
             | Self::EndRadius
             | Self::EndRadiusOf(_)
             | Self::Distance
+            | Self::SecondDistance
             | Self::Thickness
             | Self::Diameter
             | Self::Width
@@ -699,6 +732,7 @@ impl Number {
             | Self::SectionSize => value > 1e-12,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
+            Self::ChamferAngle => (1.0..180.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
             Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
@@ -743,6 +777,7 @@ impl Number {
             | Self::EndRadius
             | Self::EndRadiusOf(_)
             | Self::Distance
+            | Self::SecondDistance
             | Self::Thickness
             | Self::Diameter
             | Self::Width
@@ -759,6 +794,7 @@ impl Number {
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
             }
+            Self::ChamferAngle => "Enter an angle from 1 to under 180, like 45 or 30 deg.",
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",

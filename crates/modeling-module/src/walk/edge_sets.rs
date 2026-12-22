@@ -19,12 +19,12 @@ use occara::shape::{Edge, Face, Shape};
 use uuid::Uuid;
 
 /// Edges of a step taking a feature of one size.
-pub(super) struct EdgeSet {
+pub(super) struct EdgeSet<'a> {
     /// The place among the sets of a step that has several.
     pub place: Option<usize>,
     /// The number holding the size.
     pub number: Number,
-    pub feature: EdgeFeature,
+    pub feature: EdgeFeature<'a>,
     pub edges: Vec<Edge>,
     /// The place in the pick list of each edge.
     pub picks: Vec<Option<usize>>,
@@ -49,7 +49,7 @@ pub(super) struct SetTarget<'a> {
     pub radius: f64,
 }
 
-impl EdgeSet {
+impl EdgeSet<'_> {
     pub(super) fn part(&self) -> Part<'_> {
         (self.feature, self.edges.iter().collect())
     }
@@ -85,7 +85,7 @@ pub(super) fn in_set(place: Option<usize>, error: WalkError) -> WalkError {
 }
 
 /// The failure of `sets` without a cause.
-pub(super) fn plain_error(sets: &[EdgeSet]) -> WalkError {
+pub(super) fn plain_error(sets: &[EdgeSet<'_>]) -> WalkError {
     match sets {
         [set] => in_set(set.place, set.feature.kernel_error(&set.picks)),
         _ => FilletError::Kernel.into(),
@@ -132,7 +132,7 @@ impl WalkState<'_> {
         step: Uuid,
         fillet: &Fillet,
         at: &SetTarget<'_>,
-    ) -> Option<EdgeSet> {
+    ) -> Option<EdgeSet<'static>> {
         let (edges, picks) = self.fillet_target(step, at.target, at.place)?;
         let number = at.id.map_or(Number::Radius, Number::RadiusOf);
         let mut set = EdgeSet {
@@ -258,7 +258,7 @@ impl WalkState<'_> {
 
     /// Takes the edges out of later sets whose chain of tangent edges an earlier set rounds, with a warning.
     /// The kernel would vary the radius along such a chain, depending on the order of the picks.
-    fn drop_covered_edges(&mut self, step: Uuid, sets: &mut Vec<EdgeSet>) {
+    fn drop_covered_edges(&mut self, step: Uuid, sets: &mut Vec<EdgeSet<'_>>) {
         // The chains so far, each with the place of the set rounding it.
         let mut covered: Vec<(usize, Vec<Shape>)> = Vec::new();
         for set in &mut *sets {
@@ -330,7 +330,7 @@ impl BuiltModel {
 /// Why `sets` do not build together, naming the set to change where building the advice confirms it.
 pub(super) fn sets_error(
     body: &Shape,
-    sets: &[EdgeSet],
+    sets: &[EdgeSet<'_>],
     contours: &[Vec<Shape>],
     failed: &EdgeBuilder,
     time_left: &dyn Fn() -> bool,
@@ -368,7 +368,7 @@ pub(super) fn sets_error(
 /// `None` when it does or when the cause may lie with the others.
 fn error_alone(
     body: &Shape,
-    set: &EdgeSet,
+    set: &EdgeSet<'_>,
     parts: &[Part<'_>],
     index: usize,
     time_left: &dyn Fn() -> bool,
@@ -413,7 +413,7 @@ fn error_alone(
 /// Why sets that build alone don't build together: the largest radius is the one to lower.
 fn error_together(
     body: &Shape,
-    sets: &[EdgeSet],
+    sets: &[EdgeSet<'_>],
     parts: &[Part<'_>],
     contours: &[Vec<Shape>],
     time_left: &dyn Fn() -> bool,
@@ -458,7 +458,7 @@ struct Meeting {
 /// The tightest place where the fillets of `sets[of]` overlap those of another set on the face between them, as far as the time reaches.
 fn narrowest_between(
     body: &Shape,
-    sets: &[EdgeSet],
+    sets: &[EdgeSet<'_>],
     of: usize,
     contours: &[Vec<Shape>],
     time_left: &dyn Fn() -> bool,
@@ -480,7 +480,7 @@ fn narrowest_between(
             Some((edge, normal_angle(edge, first, second)?))
         })
         .collect();
-    let reach = |set: &EdgeSet, angle: f64| set.feature.reach(angle).max(1e-3);
+    let reach = |set: &EdgeSet<'_>, angle: f64| set.feature.reach(angle).max(1e-3);
     let mut tightest: Option<Meeting> = None;
     for (_, edges) in &faces {
         let around = || rounded.iter().filter(|(edge, _)| holds(edges, edge));

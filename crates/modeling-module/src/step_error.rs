@@ -96,6 +96,8 @@ impl WalkError {
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::MissingSide { edge }
+                | ChamferError::AngleTooWide { edge, .. }
                 | ChamferError::Corner(Corner { edge, .. }),
             ) => edge.0,
             _ => None,
@@ -535,6 +537,19 @@ pub enum ChamferError {
         "The chamfer could not be built with this distance. Try a distance of {builds} or less."
     )]
     Smaller { builds: Length },
+    /// The face the distance lies on is gone, no longer beside the edge or named like the other face there.
+    #[error(
+        "It is no longer clear which face beside {edge} the distance lies on. Pick that edge again."
+    )]
+    MissingSide { edge: PickedEdge },
+    #[error(
+        "At this angle the cut never reaches the other face beside {edge}. Try an angle below {below} deg."
+    )]
+    AngleTooWide {
+        edge: PickedEdge,
+        /// The angle in whole degrees at which the cut runs along the other face.
+        below: u32,
+    },
     #[error(
         "The chamfer could not be built on these edges. Try a smaller distance, or fewer edges at once."
     )]

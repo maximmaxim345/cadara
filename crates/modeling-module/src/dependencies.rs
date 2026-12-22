@@ -13,7 +13,7 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    PatternError, PickedEdge, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -104,8 +104,8 @@ impl ModelingOperation {
             }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
-                for edge in edges {
-                    topo_refs(edge, &mut refs);
+                for reference in edges.iter().chain(chamfer.sides().iter().map(|s| &s.face)) {
+                    topo_refs(reference, &mut refs);
                 }
             }
             Self::Datum(datum) => {
@@ -222,7 +222,17 @@ impl ModelingOperation {
                         error: FilletError::MissingTarget,
                     },
                 ),
-            Self::Chamfer(_) => ChamferError::MissingTarget.into(),
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &chamfer.target;
+                let side = chamfer.sides().iter().find(|s| s.face == *reference);
+                side.and_then(|side| edges.iter().position(|e| *e == side.edge))
+                    .map_or(ChamferError::MissingTarget, |edge| {
+                        ChamferError::MissingSide {
+                            edge: PickedEdge(Some(edge)),
+                        }
+                    })
+                    .into()
+            }
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
                 ProfileError::MissingFace.into()
@@ -295,6 +305,9 @@ impl ModelingOperation {
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &mut chamfer.target;
                 refs.extend(edges);
+                for side in chamfer.uneven.iter_mut().flat_map(|u| &mut u.sides) {
+                    refs.extend([&mut side.edge, &mut side.face]);
+                }
             }
             Self::Datum(datum) => {
                 plane_refs_mut(&mut datum.base, &mut refs);
