@@ -43,15 +43,15 @@ fn chamfered_cube() -> PersistentData {
     add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            0.1,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: spine,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     pd
 }

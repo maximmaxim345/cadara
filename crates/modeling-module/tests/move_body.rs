@@ -150,10 +150,7 @@ fn a_move_of_a_mirrored_body_follows_it_when_a_chamfer_of_its_source_moves_up() 
     common::add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![reference]))),
     );
     common::add(
         &mut pd,

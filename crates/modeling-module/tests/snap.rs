@@ -367,10 +367,7 @@ fn a_cylinder_end_points_out_of_the_material_or_along_the_axis() {
     add(
         &mut pin,
         3,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![bottom]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![bottom]))),
     );
     let pin = pin.build();
     for (model, radius, z, origin, out) in [

@@ -965,10 +965,7 @@ fn a_chamfered_pin_seats_where_its_cylinder_ends() {
     add(
         &mut pin,
         3,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![bottom]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![bottom]))),
     );
     let pin = Arc::new(pin.build());
     let built = joined(

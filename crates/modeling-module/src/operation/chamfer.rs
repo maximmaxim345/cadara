@@ -20,6 +20,12 @@ impl Hash for Chamfer {
 }
 
 impl Chamfer {
+    /// A chamfer cutting both faces beside its edges by `distance`.
+    #[must_use]
+    pub const fn new(distance: f64, target: ChamferTarget) -> Self {
+        Self { distance, target }
+    }
+
     /// A fillet of the same edges with the distance as its radius.
     #[must_use]
     pub fn to_fillet(&self) -> crate::operation::fillet::Fillet {
@@ -33,10 +39,7 @@ impl Chamfer {
 
 impl Default for Chamfer {
     fn default() -> Self {
-        Self {
-            distance: 0.1,
-            target: ChamferTarget::Edges(Vec::new()),
-        }
+        Self::new(0.1, ChamferTarget::Edges(Vec::new()))
     }
 }
 

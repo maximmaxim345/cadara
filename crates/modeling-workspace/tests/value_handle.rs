@@ -232,15 +232,15 @@ fn a_chamfer_arrow_of_a_circular_edge_starts_on_the_edge() {
         .into_iter()
         .find(|e| e.polyline.iter().all(|p| (p.z - 20.0).abs() < 1e-3))
         .expect("the cylinder has a top rim");
-    let operation = ModelingOperation::Chamfer(Chamfer {
-        distance: 5.0,
-        target: ChamferTarget::Edges(vec![TopoRef {
+    let operation = ModelingOperation::Chamfer(Chamfer::new(
+        5.0,
+        ChamferTarget::Edges(vec![TopoRef {
             name: rim.name,
             selector: RefSelector::Single,
             fingerprint: rim.fingerprint,
             adjacency: vec![],
         }]),
-    });
+    ));
     let handle = handle_of(&pd, &operation);
     let start = handle.at(0.0);
     assert!((start.truncate().length() - 15.0).abs() < 1e-3, "{start}");

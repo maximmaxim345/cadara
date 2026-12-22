@@ -914,10 +914,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         history: vec![],
         redo: vec![],
     }));
-    let chamfer = ModelingOperation::Chamfer(Chamfer {
-        distance: 2.0,
-        target: ChamferTarget::Edges(vec![edge]),
-    });
+    let chamfer = ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge])));
     for change in committed.operation.changes_to(&chamfer) {
         f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
