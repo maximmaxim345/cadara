@@ -120,6 +120,8 @@ pub enum Icon {
     Horizontal,
     Vertical,
     Parallel,
+    /// Two bars on one line.
+    Collinear,
     Perpendicular,
     Tangent,
     Equal,
@@ -235,6 +237,7 @@ impl Icon {
             Self::Horizontal => outlines::HORIZONTAL,
             Self::Vertical => outlines::VERTICAL,
             Self::Parallel => outlines::PARALLEL,
+            Self::Collinear => outlines::COLLINEAR,
             Self::Perpendicular => outlines::PERPENDICULAR,
             Self::Tangent => outlines::TANGENT,
             Self::Equal => outlines::EQUAL,
