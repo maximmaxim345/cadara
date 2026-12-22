@@ -230,3 +230,25 @@ fn a_deleted_joint_fails_the_pattern_until_another_one_is_picked() {
     assert!(next.is_some() && next != Some(joint));
     assert_eq!(dumped(&harness, "copy").len(), 3);
 }
+
+/// The joint between two parts taken out together holds them to nothing else.
+#[test]
+fn parts_taken_out_with_the_joint_between_them_are_free() {
+    let mut harness = unjoined(2);
+    harness.msg("add:joint");
+    harness.click_world([3.0, 60.0, 5.0]);
+    harness.click_world([3.0, 80.0, 5.0]);
+    harness.msg("accept");
+    let bolts = assembly(&harness).instances()[1..].to_vec();
+    let bolts: Vec<Uuid> = bolts.iter().map(|bolt| bolt.id).collect();
+    harness.select_parts(&bolts);
+    harness.msg("pattern");
+    harness.msg("accept");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    harness.take_notices();
+    harness.msg("copytake:0");
+    assert_eq!(assembly(&harness).joints().len(), 2);
+    let notices = harness.take_notices();
+    let free = "2 parts of their own now. No joint holds them to other parts.";
+    assert!(notices.iter().any(|n| n.contains(free)), "{notices:?}");
+}

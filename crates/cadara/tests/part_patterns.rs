@@ -56,13 +56,19 @@ fn stool() -> WorkspaceHarness {
 
 /// The stool with its leg copied to six places around its origin.
 fn six_legs() -> WorkspaceHarness {
+    let mut harness = ring_of_legs();
+    harness.msg("accept");
+    harness
+}
+
+/// The same with the dialog of the new pattern still open.
+fn ring_of_legs() -> WorkspaceHarness {
     let mut harness = stool();
     harness.msg("part:0");
     harness.msg("pattern");
     harness.msg("ptype:circular");
     harness.msg("paxis:z");
     harness.msg("value:count=6");
-    harness.msg("accept");
     harness
 }
 
@@ -457,4 +463,108 @@ fn a_selected_copy_the_count_drops_is_no_longer_selected() {
     assert_eq!(selected(&harness).len(), 1);
     harness.msg("undo");
     assert!(selected(&harness).is_empty());
+}
+
+#[test]
+fn a_click_in_the_dialog_leaves_a_copy_out_and_restore_brings_it_back() {
+    let mut harness = six_legs();
+    harness.msg("editpattern:0");
+    assert!(harness.ui_text("Click a copy to leave it out.").is_some());
+    // The copy opposite the leg.
+    harness.click_world([-50.0, 0.0, 5.0]);
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert!(harness.ui_text("1 left out").is_some());
+    harness.msg("undo");
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+    // Later than a double click.
+    harness.wait(1000);
+    harness.click_world([-50.0, 0.0, 5.0]);
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).patterns()[0].skipped.len(), 1);
+    let names = dumped(&harness, "copy");
+    assert!(names[3].contains("Leg #6"), "keeps its number: {names:#?}");
+
+    harness.msg("editpattern:0");
+    harness.msg("restoreplaces");
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+    assert!(harness.ui_text("1 left out").is_none());
+}
+
+#[test]
+fn a_click_leaves_a_copy_of_a_new_pattern_out() {
+    let mut harness = ring_of_legs();
+    assert!(harness.ui_text("Click a copy to leave it out.").is_some());
+    harness.click_world([-50.0, 0.0, 5.0]);
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert!(harness.ui_text("1 left out").is_some());
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).patterns()[0].skipped.len(), 1);
+}
+
+/// Leg #3 keeps the place it had, which a pattern of another type then doesn't fill.
+#[test]
+fn a_part_taken_out_is_named_while_it_keeps_a_place() {
+    let mut harness = six_legs();
+    harness.msg("copytake:1");
+    harness.msg("editpattern:0");
+    let line = "Leg 2 was taken out and keeps its place.";
+    assert!(harness.ui_text(line).is_some());
+    harness.msg("ptype:linear");
+    assert!(harness.ui_text(line).is_some());
+    let copies = dumped(&harness, "copy");
+    assert_eq!(copies.len(), 1, "of a row of 3: {copies:#?}");
+    harness.msg("cancel");
+    harness.msg("partdelete:2");
+    harness.msg("editpattern:0");
+    assert!(harness.ui_text(line).is_none());
+    harness.msg("restoreplaces");
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+}
+
+#[test]
+fn delete_leaves_the_selected_copies_out() {
+    let mut harness = six_legs();
+    harness.msg("copy:1");
+    harness.ui_key("Delete");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert!(harness.view_state().view.selected_parts.is_empty());
+    harness.msg("undo");
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+}
+
+#[test]
+fn a_copy_taken_out_can_be_moved_and_stays_hidden() {
+    let mut harness = six_legs();
+    harness.msg("copyhide:2");
+    harness.take_notices();
+    harness.msg("copytake:2");
+    let notices = harness.take_notices();
+    assert!(
+        notices[0].contains("Leg #4 is a part of its own now"),
+        "{notices:?}"
+    );
+    assert_eq!(assembly(&harness).instances().len(), 3);
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert_eq!(hidden_count(&harness), 1);
+    let undo = harness.history_names().0;
+    assert_eq!(undo.as_deref(), Some("taking out Leg 2"));
+    harness.msg("move:2");
+    assert!(has_draft(&harness), "it has a place of its own");
+    harness.msg("cancel");
+    harness.msg("undo");
+    assert_eq!(assembly(&harness).instances().len(), 2);
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+}
+
+#[test]
+fn a_pattern_breaks_up_in_one_undo_step() {
+    let mut harness = six_legs();
+    let before = assembly(&harness);
+    harness.msg("patternbreak:0");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert_eq!(assembly(&harness).instances().len(), 7);
+    let undo = harness.history_names().0;
+    assert_eq!(undo.as_deref(), Some("breaking up Pattern 1"));
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), before);
 }
