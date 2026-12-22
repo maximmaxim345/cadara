@@ -146,6 +146,12 @@ deleted with their names.
 - User sees: extruding a whole top face gives 6 faces, not 10, and no seam
   ring to pick or to fail a fillet on.
 
+A boolean compares its arguments with each other, not the solids inside one
+argument, so bodies that touch keep the faces they meet by inside the solid
+an Add joins them into. Where one of them is a New body with `owns_faces`
+(section 15), `without_seams` makes that solid again from each body apart,
+and those faces go.
+
 ## 5. Two-sided and symmetric extrudes as one prism
 
 The region face is moved by `-start` along the normal (a transform whose
@@ -414,6 +420,31 @@ target gives the names and volume of a Distance extrude to it.
 - User sees: the end of such an extrude and its rim edges are named like
   the end of a Distance extrude, so picks on them work the same.
 - Tests: `tests/extrude_up_to_surface.rs`.
+
+## 15. A New body next to the body it was made from
+
+A New body made from a face of another body, up to one, or from a sketch
+region another body was made from holds the same kernel face, edges and
+corners as that body. One subshape has one name, the older one, so the new
+body had no name of its own there and the older body claimed it. With
+`owns_faces` (`Extrude`, `Revolve`, `Loft`) `owned_parts` copies such a
+solid, and the copy carries only the names its own step gives it:
+
+- The face it was extruded from is `FaceExtrudeCap { Start }` with that
+  face's name as its parent, its edges are `FaceExtrudeCapEdge { Start,
+  index }` with the face and the neighbor face as parents.
+- From a region, the caps and their edges are named as for every Extrude and
+  Revolve (section 6), by the step that made them, and a Loft's caps by
+  their sections.
+- What stays unnamed takes a fallback name (section 2).
+
+The older body keeps its shapes and names, and so do the picks on them.
+Sweep and Coil build their own caps and share nothing.
+
+- Saved format: `owns_faces` (`saved-format.md` section 11).
+- User sees: a new body stays the same part after later steps, and the
+  edges where the two bodies meet can be rounded on either.
+- Tests: `tests/new_body_identity.rs`.
 
 ## Tests
 

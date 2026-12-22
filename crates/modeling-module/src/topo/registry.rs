@@ -986,11 +986,11 @@ impl Indexed {
 }
 
 /// Faces, edges and vertices looked up by identity, each with a value.
-struct ShapeMap<T>(HashMap<u64, Vec<(Shape, T)>>);
+pub(crate) struct ShapeMap<T>(HashMap<u64, Vec<(Shape, T)>>);
 
 impl<T: Copy> ShapeMap<T> {
     /// The faces, edges and vertices of every shape, valued by its own value.
-    fn of(shapes: impl IntoIterator<Item = (T, Shape)>) -> Self {
+    pub(crate) fn of(shapes: impl IntoIterator<Item = (T, Shape)>) -> Self {
         let mut map: HashMap<u64, Vec<(Shape, T)>> = HashMap::new();
         for (value, shape) in shapes {
             for kind in [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex] {
@@ -1004,12 +1004,20 @@ impl<T: Copy> ShapeMap<T> {
         Self(map)
     }
 
-    fn get(&self, sub: &Shape) -> Option<T> {
+    pub(crate) fn get(&self, sub: &Shape) -> Option<T> {
         self.0
             .get(&sub.identity_hash())?
             .iter()
             .find(|(s, _)| s.is_same(sub))
             .map(|(_, value)| *value)
+    }
+
+    /// Whether a face, edge or vertex of `shape` is one of these.
+    pub(crate) fn shares_with(&self, shape: &Shape) -> bool {
+        [SubshapeKind::Face, SubshapeKind::Edge, SubshapeKind::Vertex]
+            .into_iter()
+            .flat_map(|kind| subshapes_of_kind(shape, kind))
+            .any(|sub| self.get(&sub).is_some())
     }
 }
 

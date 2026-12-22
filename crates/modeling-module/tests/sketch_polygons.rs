@@ -327,6 +327,7 @@ fn model(sketch: Sketch) -> PersistentData {
                 sketch_id: SKETCH,
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::Regions(refs),
                 faces: Vec::new(),
                 faces_oriented: true,

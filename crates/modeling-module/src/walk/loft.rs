@@ -125,14 +125,11 @@ impl WalkState<'_> {
             sides = centerline_sides(step, &sections[0], &swept);
         }
         insert_told_apart(&mut names, &sides);
-        self.merge_feature_tool(
-            step,
-            vec![(solid, names)],
-            l.mode,
-            ProfileFeature::Loft,
-            None,
-            None,
-        );
+        let Ok(parts) = self.owned_parts(step, vec![(solid, names)]) else {
+            self.fail(step, ProfileError::LoftSections);
+            return;
+        };
+        self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
     }
 }
 

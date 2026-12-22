@@ -398,6 +398,7 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,

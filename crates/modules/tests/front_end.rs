@@ -233,6 +233,7 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         sketch_id,
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,

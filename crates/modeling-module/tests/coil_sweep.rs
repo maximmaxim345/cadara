@@ -85,6 +85,7 @@ fn extrude(
                 depth,
             }),
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,

@@ -265,7 +265,11 @@ every part that exists at the cursor position.
   disconnected lump.
 - A later Add feature that joins two parts merges them into one. The merged
   part keeps the name of the part created first. The other name disappears.
-- `New body` always creates a new part even when touching others.
+- `New body` always creates a new part even when touching others. It stays
+  that part, with its name, whatever later steps do to it, also
+  when it was made from or up to a face of another part or from the same
+  sketch region (projects saved before module version 3:
+  `saved-format.md` section 11).
 - Subtract that splits a part into disjoint pieces yields the original name
   for the largest piece and new default names for the rest.
 - Names persist across rebuilds as long as the part traces back to the same

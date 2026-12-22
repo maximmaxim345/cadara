@@ -500,6 +500,7 @@ fn l_body() -> PersistentData {
             sketch_id: Uuid::from_u128(step),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,

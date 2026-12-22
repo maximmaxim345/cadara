@@ -1,12 +1,12 @@
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::build::{BuiltAssembly, JointError};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
+use assembly_module::build::{BuiltAssembly, JointError, SourceError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
@@ -1502,4 +1502,55 @@ fn an_animated_joint_shows_the_played_offset_over_its_expression() {
         [0.0, 0.0, 0.0],
     );
     assert!((shown - before).norm() > 2.9, "{before:?} {shown:?}");
+}
+
+#[test]
+fn a_joint_on_a_new_body_holds_once_a_later_step_rounds_it_except_in_a_saved_part() {
+    for owns_faces in [true, false] {
+        let mut part = PersistentData::default();
+        cube(&mut part, 0.0, 1);
+        let on_top = Extrude {
+            faces: vec![face_at(&part.build(), TOP)],
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: Some(ExtrudeMode::NewBody),
+            owns_faces,
+            ..Extrude::default()
+        };
+        add(&mut part, 5, ModelingOperation::Extrude(on_top));
+        let source = part.build();
+        let mut f = Fixture::new(Arc::new(part.build()), &[(A, 0.0, true)]);
+        f.assembly.apply(AssemblyTransaction::AddInstance(Instance {
+            target: InstanceTarget::Body(source.bodies[1].id.clone()),
+            ..instance(B, f.data, 5.0, false)
+        }));
+        let joint = Joint {
+            first: snap(B, face_at(&source, [0.0, 0.5, 1.5])),
+            second: snap(A, face_at(&source, SIDE)),
+            ..Joint::default()
+        };
+        f.join(JOINT, joint);
+        let before = f.build();
+        assert!(before.joint_errors.is_empty(), "{:?}", before.joint_errors);
+
+        let rounded = Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![edge_at(&source, [1.0, 0.5, 2.0])]),
+        };
+        add(&mut part, 6, ModelingOperation::Fillet(rounded));
+        f.sources = Fixed::of(&[(f.data, Arc::new(part.build()))]);
+        let after = f.build();
+        if owns_faces {
+            assert!(after.instance_errors.is_empty());
+            assert!(after.joint_errors.is_empty(), "{:?}", after.joint_errors);
+            assert_near(
+                placed(&after, B, [0.0, 0.5, 1.5]),
+                placed(&before, B, [0.0, 0.5, 1.5]).into(),
+            );
+        } else {
+            let gone = (Uuid::from_u128(B), SourceError::MissingBody);
+            assert_eq!(after.instance_errors, [gone]);
+            let failed = (Uuid::from_u128(JOINT), JointError::MissingPart);
+            assert_eq!(after.joint_errors, [failed]);
+        }
+    }
 }
