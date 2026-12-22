@@ -697,7 +697,7 @@ then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
-`msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
+`msg nav:<breadcrumb index>`, `msg home`, `msg recent` (opens or closes the recent documents), `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
