@@ -7,7 +7,8 @@
 //! the shell lends their workspaces, the settings of the projects folder and
 //! the drafts its recovery file reopens, background work, Section, Measure and
 //! Interference, export, the free part of the view, value boxes, the
-//! Parameters panel, the notes of a part edited in place on its placements and undo notices.
+//! Parameters panel, the notes of a part edited in place on its placements, undo notices and
+//! how materials read.
 
 pub mod analysis;
 pub mod background;
@@ -16,6 +17,7 @@ pub mod documents;
 pub mod export;
 pub mod history;
 pub mod kinds;
+pub mod materials;
 pub mod modifiers;
 pub mod parameters;
 pub mod placements;
