@@ -1,0 +1,316 @@
+//! The Design tree and the side panels with the keyboard (`docs/specs/design-panel.md`, Keyboard).
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Keeps the tests of this file from running at the same time in one process.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A new Part with three datums and no row selected.
+fn part() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1400.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    for _ in 0..3 {
+        shell.workspace_msg("add:datum");
+        shell.workspace_msg("plane:xy");
+        shell.workspace_msg("accept");
+    }
+    shell
+}
+
+/// The Assembly of `tests/data/edit-in-place`, a part placed twice and joined, or that part.
+fn saved(document: usize) -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg(&format!("opendoc:{document}"));
+    shell.settle();
+    shell
+}
+
+/// Presses `key` until the ring is on `name`.
+fn until(shell: &mut ShellHarness, key: &str, name: &str) {
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        shell.ui_key(key);
+        let ring = shell.ui_ring();
+        if ring.as_deref() == Some(name) {
+            return;
+        }
+        seen.push(ring);
+    }
+    panic!("{key} never reaches {name}, only {seen:?}");
+}
+
+/// The line of `dump` starting with `debug dump {start}`.
+fn line(shell: &ShellHarness, start: &str) -> String {
+    let dump = shell.dump();
+    let start = format!("debug dump {start}");
+    let line = dump.iter().find(|line| line.starts_with(&start));
+    line.unwrap_or_else(|| panic!("no {start} in {dump:#?}"))
+        .clone()
+}
+
+/// The names of the datums the Design tree lists.
+fn datums(shell: &ShellHarness) -> Vec<String> {
+    let texts = shell.texts();
+    let datum = |text: &String| text.starts_with("Datum ");
+    texts.into_iter().filter(datum).collect()
+}
+
+#[test]
+fn arrows_move_the_ring_through_the_tree_and_enter_edits_the_step() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 2"));
+    shell.ui_key("End");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 3"));
+    shell.ui_key("ArrowUp");
+    shell.ui_key("Enter");
+    assert!(line(&shell, "draft:").contains("Datum 2"));
+    assert_eq!(shell.ui_ring(), None, "letters and digits go to the dialog");
+    shell.ui_key("Escape");
+    shell.ui_key("Escape");
+    shell.ui_key("F6");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 2"));
+}
+
+#[test]
+fn space_opens_the_menu_of_the_row_and_its_entry_gives_the_ring_back() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("ArrowDown");
+    shell.ui_key("Space");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Edit"));
+    until(&mut shell, "ArrowDown", "Suppress");
+    shell.ui_key("Enter");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 2"));
+    assert!(line(&shell, "suppressed:").contains("Datum 2"));
+    shell.ui_key_with("F10", &["shift"]);
+    until(&mut shell, "ArrowDown", "Unsuppress");
+    shell.ui_key("Escape");
+    shell.ui_key("Menu");
+    until(&mut shell, "ArrowDown", "Roll back to here");
+    shell.ui_key("Enter");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 2"));
+}
+
+#[test]
+fn delete_takes_the_step_and_the_ring_and_tab_goes_on_from_there() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("ArrowDown");
+    shell.ui_key("Delete");
+    assert_eq!(datums(&shell), ["Datum 1", "Datum 3"]);
+    assert_eq!(shell.ui_ring(), None, "never on another row");
+    shell.ui_key("Delete");
+    assert_eq!(datums(&shell).len(), 2, "and nothing more goes");
+    shell.ui_key("Tab");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Datum 3"));
+}
+
+#[test]
+fn f2_renames_the_row_and_h_hides_it() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("h");
+    assert!(line(&shell, "hidden:").contains("steps=[\"Datum 1\"]"));
+    let fields = shell.field_count();
+    shell.ui_key("F2");
+    assert_eq!(shell.field_count(), fields + 1);
+    shell.ui_key("B");
+    shell.ui_key("Enter");
+    assert!(shell.shows_text("B"), "{:?}", shell.texts());
+    shell.ui_key("F6");
+    assert_eq!(shell.ui_ring().as_deref(), Some("B"));
+}
+
+#[test]
+fn a_click_in_the_tree_keeps_its_keys_without_a_ring_and_space_searches() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.click_text("Datum 1");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring(), None);
+    let fields = shell.field_count();
+    shell.ui_key("Space");
+    assert_eq!(shell.field_count(), fields + 1, "Space opens the search");
+    shell.ui_key("Escape");
+    shell.ui_key("Delete");
+    assert_eq!(datums(&shell), ["Datum 1", "Datum 3"]);
+}
+
+#[test]
+fn esc_takes_only_the_ring_and_leaves_the_row_selected() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("Escape");
+    assert_eq!(shell.ui_ring(), None);
+    shell.ui_key("Delete");
+    assert_eq!(datums(&shell), ["Datum 2", "Datum 3"]);
+}
+
+#[test]
+fn a_panel_folds_and_opens_with_the_ring_on_its_title() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("ArrowUp");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Design"));
+    // The suggestion bar names the selected step too.
+    let open = datums(&shell).len();
+    shell.ui_key("Space");
+    assert_eq!(datums(&shell).len(), open - 3);
+    assert_eq!(shell.ui_ring().as_deref(), Some("Design"));
+    shell.ui_key("Enter");
+    assert_eq!(datums(&shell).len(), open);
+}
+
+#[test]
+fn a_body_is_renamed_and_hidden_with_the_ring_and_after_a_click() {
+    let _serial = serial();
+    let mut shell = saved(0);
+    until(&mut shell, "Tab", "Part 1");
+    shell.ui_key("h");
+    assert!(line(&shell, "hidden:").contains("parts=[\"Part 1\"]"));
+    shell.ui_key("Escape");
+    shell.click_text("Part 1");
+    shell.ui_key("h");
+    assert!(line(&shell, "hidden:").contains("parts=[]"));
+    let fields = shell.field_count();
+    shell.ui_key("F2");
+    assert_eq!(shell.field_count(), fields + 1);
+}
+
+#[test]
+fn a_row_keeps_the_keys_it_has_no_use_for_from_the_selected_step() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.workspace_msg("section");
+    shell.workspace_msg("section:xy");
+    shell.workspace_msg("section:ok");
+    until(&mut shell, "Tab", "Datum 1");
+    until(&mut shell, "Tab", "Section 1");
+    let fields = shell.field_count();
+    shell.ui_key("F2");
+    assert_eq!(shell.field_count(), fields, "no name of a step opens");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Section 1"));
+}
+
+#[test]
+fn h_on_a_body_hides_it_while_measure_is_open() {
+    let _serial = serial();
+    let mut shell = saved(0);
+    shell.workspace_msg("measure");
+    until(&mut shell, "F6", "Sketch 1");
+    let steps = line(&shell, "hidden:").replace("parts=[]", "");
+    until(&mut shell, "F6", "Part 1");
+    shell.ui_key("h");
+    let hidden = line(&shell, "hidden:");
+    assert_eq!(hidden.replace("parts=[\"Part 1\"]", ""), steps);
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text("Cancel"), "nothing asks about the step");
+    assert!(shell.shows_text("Sketch 1"));
+}
+
+#[test]
+fn the_keys_named_in_the_menu_of_a_body_act_on_that_body() {
+    let _serial = serial();
+    let mut part = WorkspaceHarness::part();
+    for x in [0.0, 40.0] {
+        for name in ["add:sketch", "plane:xy", "tool:rect"] {
+            part.msg(name);
+        }
+        part.click_sketch(x, 0.0);
+        part.click_sketch(x + 20.0, 20.0);
+        for name in ["finish", "add:extrude", "value:10", "accept"] {
+            part.msg(name);
+        }
+    }
+    part.msg("part:0");
+    part.ui_msg("partmenu:1");
+    part.key("h");
+    let dump = part.dump();
+    let hidden = dump.iter().find(|line| line.contains("dump hidden:"));
+    let hidden = hidden.expect("the hidden parts");
+    assert!(hidden.contains("parts=[\"Part 2\"]"), "{hidden}");
+}
+
+#[test]
+fn a_parameter_is_edited_and_deleted_with_the_ring() {
+    let _serial = serial();
+    let mut shell = saved(0);
+    until(&mut shell, "Tab", "thickness");
+    assert!(line(&shell, "parameters:").contains("thickness"));
+    let fields = shell.field_count();
+    shell.ui_key("Enter");
+    assert_eq!(shell.field_count(), fields + 2);
+    shell.ui_key("Escape");
+    until(&mut shell, "F6", "thickness");
+    shell.ui_key("Delete");
+    assert!(shell.shows_text("Cancel"), "a step uses it");
+    assert_eq!(shell.ui_ring(), None);
+    shell.ui_key("Escape");
+    assert_eq!(shell.ui_ring().as_deref(), Some("thickness"));
+}
+
+#[test]
+fn an_assembly_reaches_its_parts_and_joints() {
+    let _serial = serial();
+    let mut shell = saved(1);
+    until(&mut shell, "Tab", "Untitled 1");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Untitled 1 (2)"));
+    shell.ui_key("h");
+    assert!(!line(&shell, "assembly:").contains("hidden={}"));
+    shell.ui_key("Space");
+    until(&mut shell, "ArrowDown", "Edit in place");
+}
+
+#[test]
+fn a_joint_is_edited_with_enter_and_deleted_with_delete() {
+    let _serial = serial();
+    let mut shell = saved(1);
+    until(&mut shell, "Tab", "Revolute 1");
+    shell.ui_key("Enter");
+    assert!(shell.shows_text("Accept"));
+    shell.ui_key("Escape");
+    shell.ui_key("Escape");
+    shell.ui_key("F6");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Revolute 1"));
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text("Revolute 1"));
+    assert_eq!(shell.ui_ring(), None);
+}
+
+#[test]
+fn f2_in_an_assembly_leaves_a_parameter_selected_before_a_part_or_joint() {
+    let _serial = serial();
+    let mut shell = saved(1);
+    shell.workspace_msg("addparam:width=20");
+    let fields = shell.field_count();
+    for row in ["part:0", "selectjoint:0"] {
+        shell.workspace_msg("showuses:width");
+        shell.workspace_msg(row);
+        shell.ui_key("F2");
+        assert_eq!(shell.field_count(), fields, "after {row}");
+    }
+    shell.workspace_msg("showuses:width");
+    shell.ui_key("F2");
+    assert_eq!(shell.field_count(), fields + 2);
+}
