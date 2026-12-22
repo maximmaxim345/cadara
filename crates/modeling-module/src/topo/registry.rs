@@ -6,6 +6,7 @@ use super::name::{
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -315,21 +316,14 @@ impl NameRegistry {
     /// The named faces around each subshape of `model`.
     #[must_use]
     pub fn neighbors(&self, model: &Shape) -> Neighbors<'_> {
-        let faces = Indexed::of(model, SubshapeKind::Face);
-        let vertices = Indexed::of(model, SubshapeKind::Vertex);
-        let mut vertex_faces: Vec<Vec<usize>> = vec![Vec::new(); vertices.shapes.len()];
-        for (face, shape) in faces.shapes.iter().enumerate() {
-            for vertex in shape.vertices() {
-                if let Some(v) = vertices.find(&Shape::from_vertex(&vertex)) {
-                    vertex_faces[v].push(face);
-                }
-            }
-        }
+        self.around(Arc::new(Surroundings::of(model)))
+    }
+
+    /// The named faces around each subshape of the model `surroundings` was made of.
+    pub(crate) const fn around(&self, surroundings: Arc<Surroundings>) -> Neighbors<'_> {
         Neighbors {
             names: self,
-            faces,
-            vertices,
-            vertex_faces,
+            surroundings,
         }
     }
 
@@ -907,24 +901,54 @@ fn touches(a: &Shape, b: &Shape) -> bool {
     })
 }
 
-/// The named faces around the subshapes of one model, see [`NameRegistry::neighbors`].
-pub struct Neighbors<'a> {
-    names: &'a NameRegistry,
+/// The faces at each vertex of one model.
+pub(crate) struct Surroundings {
     faces: Indexed,
     vertices: Indexed,
     /// The faces of `faces` at each vertex of `vertices`.
     vertex_faces: Vec<Vec<usize>>,
 }
 
+impl Surroundings {
+    pub fn of(model: &Shape) -> Self {
+        let faces = Indexed::of(model, SubshapeKind::Face);
+        let vertices = Indexed::of(model, SubshapeKind::Vertex);
+        let mut vertex_faces: Vec<Vec<usize>> = vec![Vec::new(); vertices.shapes.len()];
+        for (face, shape) in faces.shapes.iter().enumerate() {
+            for vertex in shape.vertices() {
+                if let Some(v) = vertices.find(&Shape::from_vertex(&vertex)) {
+                    vertex_faces[v].push(face);
+                }
+            }
+        }
+        Self {
+            faces,
+            vertices,
+            vertex_faces,
+        }
+    }
+}
+
+/// The named faces around the subshapes of one model, see [`NameRegistry::neighbors`].
+pub struct Neighbors<'a> {
+    names: &'a NameRegistry,
+    surroundings: Arc<Surroundings>,
+}
+
 impl Neighbors<'_> {
     /// The sorted names of the faces sharing a vertex with `sub`, `sub` itself left out.
     #[must_use]
     pub fn of(&self, sub: &Shape) -> Vec<TopoName> {
+        let Surroundings {
+            faces,
+            vertices,
+            vertex_faces,
+        } = &*self.surroundings;
         let mut names: Vec<TopoName> = sub
             .vertices()
-            .filter_map(|v| self.vertices.find(&Shape::from_vertex(&v)))
-            .flat_map(|v| &self.vertex_faces[v])
-            .map(|&f| &self.faces.shapes[f])
+            .filter_map(|v| vertices.find(&Shape::from_vertex(&v)))
+            .flat_map(|v| &vertex_faces[v])
+            .map(|&f| &faces.shapes[f])
             .filter(|face| !face.is_same(sub))
             .filter_map(|face| self.names.name_of(face).cloned())
             .collect();

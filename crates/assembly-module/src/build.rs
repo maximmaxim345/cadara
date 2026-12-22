@@ -8,7 +8,7 @@ use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
-use modeling_module::persistent_data::{BuiltModel, Derived};
+use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::InputError;
@@ -572,6 +572,7 @@ impl BuildState {
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
                 derived: Derived::default(),
+                lookups: Lookups::default(),
             }),
             instance_errors: self.instance_errors,
             override_failures: self.override_failures,

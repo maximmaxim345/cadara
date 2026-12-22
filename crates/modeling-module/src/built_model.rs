@@ -6,7 +6,7 @@ use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, Sketc
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, Neighbors, Surroundings};
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
@@ -44,6 +44,8 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+    /// What picks look up in `shape`, made on first use.
+    pub lookups: Lookups,
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -112,6 +114,26 @@ impl std::fmt::Debug for Derived {
             Some(Kept::Made(_)) => "Derived(made)",
             Some(Kept::Read(_)) => "Derived(read)",
         })
+    }
+}
+
+/// Tables of a model's faces and corners, which picks read, made once.
+///
+/// A clone starts empty, since a model copied to change it has another shape.
+#[derive(Default)]
+pub struct Lookups {
+    surroundings: OnceLock<Arc<Surroundings>>,
+}
+
+impl Clone for Lookups {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Lookups {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lookups").finish_non_exhaustive()
     }
 }
 
@@ -338,6 +360,14 @@ impl BuiltModel {
             })
     }
 
+    /// The named faces around each subshape of the model.
+    #[must_use]
+    pub fn neighbors(&self) -> Neighbors<'_> {
+        let surroundings =
+            (self.lookups.surroundings).get_or_init(|| Arc::new(Surroundings::of(&self.shape)));
+        self.names.around(Arc::clone(surroundings))
+    }
+
     /// References to the named edges bounding a face, outer and inner loops.
     #[must_use]
     pub fn face_edge_refs(&self, face: &TopoRef) -> Vec<TopoRef> {
@@ -349,7 +379,7 @@ impl BuiltModel {
         else {
             return Vec::new();
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         face.edges()
             .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
@@ -364,7 +394,7 @@ impl BuiltModel {
         let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
             return vec![];
         };
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let depth = |p: occara::geom::Point| {
             (Point3::new(p.x(), p.y(), p.z()) - frame.origin)
                 .dot(&frame.normal)
@@ -482,7 +512,7 @@ impl BuiltModel {
         let edge = self.names.resolve_single(edge)?;
         let center = edge.as_edge()?.circle_axis()?.location();
         let id = edge.identity_hash();
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let face = self.shape.faces().find(|face| {
             face.surface().as_plane().is_some()
                 && face
@@ -502,7 +532,7 @@ impl BuiltModel {
     /// Semantic references to the boundary edges of the given faces, without the smooth ones of a face that has sharp ones.
     #[must_use]
     pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
-        let around = self.names.neighbors(&self.shape);
+        let around = self.neighbors();
         let smooth: std::collections::HashSet<u64> = self
             .shape
             .smooth_edges()

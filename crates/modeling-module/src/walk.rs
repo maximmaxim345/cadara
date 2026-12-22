@@ -500,6 +500,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,

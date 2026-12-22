@@ -364,7 +364,8 @@ Step by step, with the code that does it:
    model cache already triangulated on the build thread before publishing it
    (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
    cache triangulates a part the same way, meshes it and sends the mesh with the model as
-   bytes (`Derived`, `rich_mesh::mesh_with`), and the page only decodes it (`rich_mesh::mesh_of`). `RenderNode` wraps
+   bytes (`Derived`, `rich_mesh::mesh_with`), and the page only decodes it (`rich_mesh::mesh_of`). A model also
+   keeps the tables picks look its faces and edges up in (`Lookups` in `modeling-module`), made on first use. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
