@@ -466,10 +466,21 @@ the file format.
   imports it routes and the entries in effect, and `review.rs` lists the
   writes that compete (`Project::review_items`, `choose`).
 - `graph.rs` reads what the entries name: the heads of a log, what a list
-  of keys reaches and the root it records. `branches.rs` is the module of
-  the project wide branch list and writes forks (`create_branch`),
-  `duplicate.rs` writes the copy of a document, and `hooks.rs` holds the
-  optional module hooks a review and a copy use.
+  of keys reaches and the root it records.
+- `receive.rs` takes entries of another peer (`Project::receive`): it
+  refuses what the stored form makes invalid and other content at a held
+  key, holds an entry aside until the entries it names are in the log,
+  and reports what a loaded file breaks (`load_reports`). An entry's clock
+  has to be one above what it names, so none can use up the clocks.
+- `private.rs` says what a project may write now (`Access`,
+  `write_refusal`) and keeps the user state of a viewer beside the log,
+  applied to the latest view and written as one entry once the
+  viewer may write. `renumber.rs` makes the copy of `Save a copy`, with
+  the clocks numbered anew where the log has no next one. The shell shows
+  a refusal in the file banner (`edit_project`, `Context::commit`).
+- `branches.rs` is the module of the project wide branch list and writes
+  forks (`create_branch`), `duplicate.rs` writes the copy of a document,
+  and `hooks.rs` holds the optional module hooks a review and a copy use.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -523,11 +534,13 @@ the file format.
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
-  logs by key, no transport, called only to join a log another window
-  saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
-  outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
-  calls for the example project. The format carries branches
-  (`NewSession` holds a `BranchId`, `Replay` filters by branch).
+  logs by key through `receive`, no transport, called only to join a log
+  another window saved, tried on a `fork_replica` first since `receive` may
+  leave entries out), `merge_branch`, `switch_branch` and `resume_branch`
+  (no caller outside `project`). `fork_replica` is also reached through
+  `Project::as_new_project`, which `crates/cadara/src/example.rs` calls for
+  the example project. The format carries branches (`NewSession` holds a
+  `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
   real but is not the multi-user replica its name suggests: it serializes
   view deltas for the web worker (`ViewChanges`), sending every data some
