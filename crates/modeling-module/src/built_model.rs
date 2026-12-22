@@ -77,6 +77,11 @@ impl Derived {
         Self(Mutex::new(Some(Kept::Read(bytes.into()))))
     }
 
+    /// Keeps the bytes of a derived value sent, unless the model holds one already.
+    pub(crate) fn fill(&self, bytes: &[u8]) {
+        self.lock().get_or_insert_with(|| Kept::Read(bytes.into()));
+    }
+
     /// Keeps `value`, unless the model holds a derived value already.
     pub fn set(&self, value: impl Derive) {
         self.lock()

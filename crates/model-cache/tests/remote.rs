@@ -5,6 +5,8 @@ use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::step_error::WalkError;
@@ -318,6 +320,82 @@ fn an_older_assembly_whose_sent_mesh_is_gone_draws_as_it_was_sent() {
     assert_eq!(placed.faces, sent.faces);
     assert_eq!(placed.edges, sent.edges);
     assert_eq!(placed.unnamed_edges, sent.unnamed_edges);
+}
+
+#[test]
+fn a_landed_assembly_places_the_parts_the_page_keeps() {
+    let mut f = Fixture::new();
+    let (part, failing) = (f.part(0.0).1, f.part(4.0).1);
+    f.step(
+        failing,
+        9,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: uuid::Uuid::from_u128(8),
+            extent: ExtrudeExtent::Blind { depth: 1.0 },
+            picked_mode: None,
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+        }),
+    );
+    let nested = f.assembly();
+    f.place(nested, 1, failing, 0.0);
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    f.place(assembly, 2, nested, 20.0);
+    let page = page(1 << 20);
+    let mut replica = Replica::new(modules::kinds());
+    let first = landed(&f, &f.view(), assembly, &mut replica, &page);
+    f.place(assembly, 3, part, 40.0);
+    let second = landed(&f, &f.view(), assembly, &mut replica, &page);
+
+    let source = |model: &BuiltModel, at: usize| Arc::clone(&model.occurrences[at].source);
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert!(!source(&first, 1).occurrences[0].source.errors.is_empty());
+    for (at, before) in [(0, 0), (1, 1), (2, 0)] {
+        assert!(
+            Arc::ptr_eq(&source(&second, at), &source(&first, before)),
+            "{at}"
+        );
+    }
+
+    f.cube(part, 3.0, 3);
+    let changed = landed(&f, &f.view(), assembly, &mut replica, &page);
+    assert!(!Arc::ptr_eq(&source(&changed, 0), &source(&first, 0)));
+    assert!(Arc::ptr_eq(&source(&changed, 1), &source(&first, 1)));
+}
+
+#[test]
+fn a_part_the_replica_built_without_a_crashing_step_is_not_the_one_the_page_keeps() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (nested, assembly) = (f.assembly(), f.assembly());
+    f.place(nested, 1, part, 0.0);
+    f.place(assembly, 1, part, 0.0);
+    f.place(assembly, 2, nested, 20.0);
+    let (wire, cache) = remote();
+    let own = Arc::clone(cache.shown_ready(&f.view(), part).unwrap().model());
+    let own_nested = Arc::clone(cache.shown_ready(&f.view(), nested).unwrap().model());
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    f.place(assembly, 3, part, 5.0);
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    let crashing = walked(&f, part, 4);
+    for _ in 0..2 {
+        let id = waiting(&wire);
+        wire.sent.lock().unwrap().clear();
+        cache.walking(id, Some(crashing));
+        assert!(cache.land(id, None));
+    }
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+
+    let placed = cache.shown_ready(&f.view(), assembly).unwrap();
+    let source = |at: usize| &placed.model().occurrences[at].source;
+    assert!(own.errors.is_empty() && !source(2).errors.is_empty());
+    assert!(!Arc::ptr_eq(source(2), &own));
+    assert!(!source(1).occurrences[0].source.errors.is_empty());
+    assert!(!Arc::ptr_eq(source(1), &own_nested));
 }
 
 #[test]

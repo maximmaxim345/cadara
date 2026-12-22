@@ -179,6 +179,18 @@ impl Reader {
     /// Returns [`ReadError`] when the message is cut short, its JSON is not one
     /// `Writer` writes or the kernel can't read its shapes.
     pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+        Self::read_sharing(bytes, |_| HashMap::new())
+    }
+
+    /// Like [`Self::read`], but a written model `kept` gives one alike for is that one, also where
+    /// other models of the message place it, so models of several messages share their sources.
+    ///
+    /// # Errors
+    /// As [`Self::read`].
+    pub fn read_sharing<T: DeserializeOwned>(
+        bytes: &[u8],
+        kept: impl FnOnce(&T) -> HashMap<ModelIndex, Arc<BuiltModel>>,
+    ) -> Result<(Self, T), ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -195,8 +207,19 @@ impl Reader {
             rest = after;
         }
         let shapes = Shape::read_binary(rest)?.children();
+        let mut compared = HashMap::new();
+        let mut kept = kept(&message.content);
+        kept.retain(|index, kept| is_alike(&message.models, index.0, kept, &mut compared));
         let mut reader = Self { models: Vec::new() };
-        for (model, derived) in message.models.into_iter().zip(derived) {
+        for (index, (model, derived)) in message.models.into_iter().zip(derived).enumerate() {
+            if let Some(alike) = kept.remove(&ModelIndex(index)) {
+                // The mesh of a part is read again by every assembly placing it.
+                if let Some(bytes) = derived.filter(|_| alike.occurrences.is_empty()) {
+                    alike.derived.fill(bytes);
+                }
+                reader.models.push(alike);
+                continue;
+            }
             let mut model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
             if let Some(bytes) = derived {
                 model.derived = Derived::read(bytes.to_vec());
@@ -323,6 +346,87 @@ struct Model {
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
     preview: Option<Preview>,
+}
+
+/// Whether `built` holds the same as the written model at `index`, also in the models it places.
+/// `compared` holds the answers so far, by index and address.
+fn is_alike(
+    models: &[Model],
+    index: usize,
+    built: &Arc<BuiltModel>,
+    compared: &mut HashMap<(usize, *const BuiltModel), bool>,
+) -> bool {
+    let pair = (index, Arc::as_ptr(built));
+    if let Some(alike) = compared.get(&pair) {
+        return *alike;
+    }
+    let alike = models.get(index).is_some_and(|model| {
+        model.holds_as(built)
+            && model
+                .occurrences
+                .iter()
+                .zip(&built.occurrences)
+                // Sources are written before what places them.
+                .all(|(a, b)| {
+                    a.source.0 < index && is_alike(models, a.source.0, &b.source, compared)
+                })
+    });
+    compared.insert(pair, alike);
+    alike
+}
+
+impl Model {
+    /// Whether `built` holds the same, the models placed left out and its subshapes compared by
+    /// name and fingerprint. Never for a model with a preview.
+    fn holds_as(&self, built: &BuiltModel) -> bool {
+        let bodies = |written: &[WrittenBody], bodies: &[Body]| {
+            written.len() == bodies.len()
+                && written.iter().zip(bodies).all(|(a, b)| {
+                    a.id == b.id && a.number == b.number && a.label == b.label && a.faces == b.faces
+                })
+        };
+        let names = built.names.entries();
+        self.preview.is_none()
+            && built.preview.is_none()
+            && self.errors == built.errors
+            && self.warnings == built.warnings
+            && self.notes == built.notes
+            && bodies(&self.bodies, &built.bodies)
+            && match (&self.unpreviewed_bodies, &built.unpreviewed_bodies) {
+                (None, None) => true,
+                (Some(a), Some(b)) => bodies(a, b),
+                _ => false,
+            }
+            && self.origins == built.origins
+            && self.sketch_frames == built.sketch_frames
+            && self.sketches == built.sketches
+            && self.datum_frames == built.datum_frames
+            && self.images == built.images
+            && self.occurrences.len() == built.occurrences.len()
+            && self
+                .occurrences
+                .iter()
+                .zip(&built.occurrences)
+                .all(|(a, b)| {
+                    a.id == b.id
+                        && a.placement == b.placement
+                        && a.grounded == b.grounded
+                        && a.shown == b.shown
+                })
+            && self.names.len() == names.len()
+            && self
+                .names
+                .iter()
+                .zip(names)
+                .all(|((name, live), (own, own_live))| {
+                    name == own
+                        && live.len() == own_live.len()
+                        && live
+                            .iter()
+                            .zip(own_live)
+                            .all(|((_, fingerprint), own)| *fingerprint == own.fingerprint)
+                })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

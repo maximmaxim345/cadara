@@ -9,7 +9,9 @@ use modeling_module::step_error::{FilletError, WalkError};
 use modeling_module::topo::name::{
     CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
+use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
@@ -247,4 +249,59 @@ fn a_pick_whose_name_is_gone_warns_when_its_position_alone_finds_it() {
         warning.message,
         "A pick was repaired from its position, check it."
     );
+}
+
+#[test]
+fn a_kept_model_stands_for_a_sent_one_only_while_both_hold_the_same() {
+    let edit = |step: u128, change: ModelingChange| ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(step),
+        change,
+    };
+    let healthy = filleted_box();
+    let mut failed = healthy.clone();
+    break_referenced_corner(&mut failed);
+    let mut repaired = healthy.clone();
+    for change in [
+        SketchChange::DeleteEntity {
+            id: Uuid::from_u128(20),
+        },
+        SketchChange::AddEntity {
+            id: Uuid::from_u128(25),
+            entity: SketchEntity::Line {
+                start: Uuid::from_u128(10),
+                end: Uuid::from_u128(11),
+            },
+        },
+    ] {
+        repaired.apply(edit(SKETCH, ModelingChange::Sketch(change)));
+    }
+    let mut rounder = healthy.clone();
+    rounder.apply(edit(
+        FILLET,
+        ModelingChange::Fillet(FilletChange::SetRadius(0.2)),
+    ));
+    let parts = [healthy, failed, repaired, rounder];
+    let sent = parts.map(|part| Arc::new(part.build()));
+    let kept = sent.each_ref().map(|model| {
+        let mut writer = Writer::new();
+        let index = writer.model(model);
+        let (reader, index): (Reader, ModelIndex) =
+            Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Arc::clone(reader.model(index).unwrap())
+    });
+    assert!(!sent[1].errors.is_empty() && !sent[2].warnings.is_empty());
+
+    for (i, sent) in sent.iter().enumerate() {
+        let mut writer = Writer::new();
+        let index = writer.model(sent);
+        let message = writer.finish(&index).unwrap();
+        for (j, kept) in kept.iter().enumerate() {
+            let (reader, _) = Reader::read_sharing(&message, |index: &ModelIndex| {
+                [(*index, Arc::clone(kept))].into()
+            })
+            .unwrap();
+            let taken = Arc::ptr_eq(reader.model(index).unwrap(), kept);
+            assert_eq!(taken, i == j, "{i} {j}");
+        }
+    }
 }

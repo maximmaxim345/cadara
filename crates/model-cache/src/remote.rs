@@ -15,7 +15,7 @@ use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::transfer::{ReadError, Reader, Writer};
+use modeling_module::transfer::{ModelIndex, ReadError, Reader, Writer};
 use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -71,6 +71,8 @@ struct Landed {
     looped: bool,
     /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
     sources: Vec<(DataId, Build)>,
+    /// Its model in the message, `None` when the build failed.
+    model: Option<ModelIndex>,
     /// What [`crate::Kind::write`] of the data's kind wrote.
     value: Result<serde_json::Value, SourceError>,
 }
@@ -335,7 +337,20 @@ impl ModelCache {
         requested: (DataId, Build),
         reply: &[u8],
     ) -> Result<(), ReadError> {
-        let (reader, landed): (Reader, Vec<Landed>) = Reader::read(reply)?;
+        // The builds kept here for the same project stand for the ones sent, so an assembly
+        // places the models the page keeps instead of a copy with each reply.
+        let (reader, landed) = Reader::read_sharing(reply, |landed: &Vec<Landed>| {
+            let entries = self.lock();
+            let mut checked = HashMap::new();
+            landed
+                .iter()
+                .filter_map(|landed| {
+                    let (_, own) =
+                        crate::valid(&self.kinds, &entries, landed.key, view, &mut checked)?;
+                    Some((landed.model?, Arc::clone(own.ok()?.model())))
+                })
+                .collect()
+        })?;
         let mut resolved: HashMap<(DataId, Build), Built> = HashMap::new();
         let mut entries = self.lock();
         for landed in landed {
@@ -499,16 +514,17 @@ impl Replica {
         for source in &sources {
             self.collect(*source, view, writer, landed);
         }
-        let value = match value {
+        let (model, value) = match value {
             Ok(shown) => {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
                 // An older build found again let go of its mesh.
                 model_mesh::rich_mesh::mesh_with(shown.model());
-                Ok(kind.write(&shown, writer))
+                let model = writer.model(shown.model());
+                (Some(model), Ok(kind.write(&shown, writer)))
             }
-            Err(error) => Err(error),
+            Err(error) => (None, Err(error)),
         };
         landed.push(Landed {
             key,
@@ -517,6 +533,7 @@ impl Replica {
             outer,
             looped,
             sources,
+            model,
             value,
         });
     }
