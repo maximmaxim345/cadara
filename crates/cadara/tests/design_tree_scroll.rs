@@ -1,5 +1,5 @@
-//! The Design tree scrolls to the step a dialog opens for and to the one selected in the view,
-//! once and only as far as it takes.
+//! The Design tree scrolls to the step a dialog opens for and to the one selected in the view or
+//! with the arrow keys, once and only as far as it takes.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
@@ -56,6 +56,24 @@ fn the_tree_scrolls_to_the_step_picked_in_the_view() {
         !part.ui_shows("Sketch 1"),
         "it scrolls no further than Extrude 1"
     );
+}
+
+#[test]
+fn the_tree_scrolls_to_the_row_the_arrow_keys_select() {
+    let mut part = long_part();
+    let row = part.ui_text("Sketch 1").expect("the tree shows Sketch 1");
+    part.ui_click(row.center());
+
+    for _ in 0..20 {
+        part.ui_key("ArrowDown");
+    }
+    assert!(part.ui_shows("Sketch 20"));
+
+    for _ in 0..19 {
+        part.ui_key("ArrowUp");
+    }
+    assert!(part.ui_shows("Extrude 1"));
+    assert!(!part.ui_shows("Sketch 1"), "it scrolls no further");
 }
 
 #[test]

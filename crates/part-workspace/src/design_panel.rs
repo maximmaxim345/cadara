@@ -460,6 +460,9 @@ impl PartWorkspace {
                 };
                 self.tree_selected = next.map(|i| steps[i].id);
                 self.select_row_sketch(&cx.read());
+                if let Some(id) = self.tree_selected {
+                    return icara::show_row(DESIGN_SCROLL, row_id(id));
+                }
             }
             TreeKey::Edit => {
                 if let Some(id) = selected {
