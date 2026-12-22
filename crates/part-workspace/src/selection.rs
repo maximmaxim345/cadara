@@ -1,7 +1,7 @@
 //! Dialog inputs filled by picking in the viewport.
 
 use crate::{Cx, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
+use modeling_module::session_data::{Draft, StepDraft};
 use workspace::Read;
 
 use modeling_module::body::{Body, BodyId};
@@ -3032,7 +3032,8 @@ impl PartWorkspace {
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
             ))
-            || self.wraps_coil(&cx.read());
+            || self.wraps_coil(&cx.read())
+            || (field == PickField::Path && self.fits_round_profile(&draft));
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -3045,6 +3046,13 @@ impl PartWorkspace {
         } else if ends {
             self.deactivate_field(cx);
         }
+    }
+
+    /// Whether `draft` is a new rod or tube whose sizes nobody typed, which follow the picked path.
+    const fn fits_round_profile(&self, draft: &Draft) -> bool {
+        matches!(draft.origin, DraftOrigin::New(_))
+            && !self.numbers_edited
+            && matches!(&draft.item.operation, ModelingOperation::Sweep(s) if s.round.is_some())
     }
 
     /// Scales a new draft's default size to what was picked first.
@@ -3062,6 +3070,13 @@ impl PartWorkspace {
                     .and_then(|axis| Self::round_diameter(cx, &axis.reference))
                 {
                     coil.wrap(diameter);
+                }
+            }
+            ModelingOperation::Sweep(sweep) => {
+                if let Some(round) = sweep.round {
+                    let mut fitted = Self::new_round_profile(cx, sweep);
+                    fitted.wall = round.wall.map(|wall| wall.min(fitted.default_wall()));
+                    sweep.round = Some(fitted);
                 }
             }
             ModelingOperation::Extrude(e) => {

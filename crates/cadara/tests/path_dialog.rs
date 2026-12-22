@@ -296,6 +296,50 @@ fn a_path_selected_first_becomes_the_path_of_a_pipe() {
     assert!(hidden.contains(&id), "a swept path hides like a sketch");
 }
 
+/// A tenth of a handrail's shortest side is far wider than its bends.
+#[test]
+fn a_new_pipe_is_no_wider_than_the_tightest_bend() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("view:iso");
+    part.msg("add:path");
+    part.msg("value:z=900");
+    part.msg("pathpoint:add");
+    part.msg("value:z=0");
+    part.msg("value:y=1000");
+    part.msg("pathpoint:add");
+    part.msg("value:y=0");
+    part.msg("value:x=800");
+    part.msg("value:bend_radius=20");
+    part.msg("accept");
+    part.msg("escape");
+    part.msg("fit");
+    let diameter = |part: &WorkspaceHarness| sweep(part).round.expect("a pipe is round").diameter;
+
+    part.click_world([0.0, 500.0, 900.0]);
+    part.msg("suggest:1");
+    assert_eq!(diameter(&part), 20.0);
+    let (_, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    part.msg("cancel");
+
+    // Picked into the open dialog, and by turning a drawn profile round.
+    part.msg("escape");
+    part.msg("add:sweep");
+    assert!(diameter(&part) > 20.0);
+    part.click_world([0.0, 500.0, 900.0]);
+    assert_eq!(diameter(&part), 20.0);
+    part.msg("sweepprofile:sketch");
+    part.msg("sweepprofile:round");
+    assert_eq!(diameter(&part), 20.0);
+    let (_, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+
+    part.msg("value:diameter=30");
+    part.click_world([0.0, 500.0, 900.0]);
+    part.click_world([0.0, 500.0, 900.0]);
+    assert_eq!(diameter(&part), 30.0, "a typed size stays");
+}
+
 #[test]
 fn a_part_with_only_a_path_opens_sweep_on_a_round_profile() {
     let empty = WorkspaceHarness::part();

@@ -104,6 +104,19 @@ pub struct PathSegment {
     pub curve: SegmentCurve,
 }
 
+impl PathSegment {
+    /// The radius of a bend, `None` for a leg.
+    #[must_use]
+    pub fn radius(&self) -> Option<f64> {
+        let SegmentCurve::Arc { start, middle, end } = self.curve else {
+            return None;
+        };
+        let [a, b, c] = [start, middle, end].map(Vector3::from);
+        let doubled_area = (b - a).cross(&(c - a)).norm();
+        Some((b - a).norm() * (c - b).norm() * (a - c).norm() / (2.0 * doubled_area))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SegmentCurve {
     Line {

@@ -212,11 +212,8 @@ impl PartWorkspace {
         if let Some(preset) = preset {
             preset.apply(operation);
         }
-        if let ModelingOperation::Sweep(Sweep {
-            round: Some(round), ..
-        }) = operation
-        {
-            *round = Self::new_round_profile(cx);
+        if let ModelingOperation::Sweep(sweep) = operation {
+            sweep.round = sweep.round.map(|_| Self::new_round_profile(cx, sweep));
         }
         let filled = Self::preselect(cx, preselection, operation, id);
         // A datum type chosen by name wins over the type its picks asked for.
@@ -255,7 +252,7 @@ impl PartWorkspace {
                 sweep.regions = RegionSelection::Regions(vec![]);
                 // A part without a sketch has no regions to sweep.
                 if last_sketch.is_none() {
-                    sweep.round = Some(Self::new_round_profile(cx));
+                    sweep.round = Some(Self::new_round_profile(cx, sweep));
                 }
             }
             ModelingOperation::Fillet(fillet) => {
@@ -306,11 +303,14 @@ impl PartWorkspace {
         Some(round_nice(side * fraction))
     }
 
-    /// The round profile a sweep starts with, as wide as suits the scene.
-    pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
+    /// The round profile a sweep along the path of `sweep` starts with, as wide as suits the
+    /// scene and no wider than the tightest bend's radius.
+    pub(crate) fn new_round_profile(cx: &ViewCx<'_>, sweep: &Sweep) -> RoundProfile {
         let default = RoundProfile::default();
+        let suits = Self::body_fraction(cx, 0.1).unwrap_or(default.diameter);
+        let bend = Self::model_in_view(cx).tightest_bend(sweep);
         RoundProfile {
-            diameter: Self::body_fraction(cx, 0.1).unwrap_or(default.diameter),
+            diameter: bend.map_or(suits, |radius| suits.min(round_nice(radius))),
             ..default
         }
     }

@@ -447,6 +447,58 @@ fn a_rod_along_an_open_path_back_to_its_start_asks_to_close_it() {
 }
 
 #[test]
+fn the_tightest_bend_of_a_path_counts_every_kind_of_curve() {
+    let mut bends = space_path(12.0);
+    bends.points[2].radius = Some(3.0);
+    let pd = rod_along(&bends, 4.0);
+    let built = pd.build();
+    let along = |along: Vec<PathCurve>| Sweep {
+        along,
+        ..Sweep::default()
+    };
+    let on_path = along(vec![PathCurve::Path { step: id(PATH) }]);
+    let near = |bend: Option<f64>, radius: f64| bend.is_some_and(|b| (b - radius).abs() < 1e-9);
+    assert!(near(built.tightest_bend(&on_path), 3.0));
+    let straight = rod_along(&path(&[[0.0; 3], [9.0, 0.0, 0.0]], 5.0), 4.0).build();
+    assert_eq!(straight.tightest_bend(&on_path), None);
+    let circle = (built.shape.edges())
+        .map(|edge| Shape::from_edge(&edge))
+        .find(|edge| {
+            (edge.as_edge().and_then(|e| e.circle_radius()))
+                .is_some_and(|radius| (radius - 2.0).abs() < 1e-9)
+        })
+        .and_then(|edge| built.names.reference(&edge, &built.shape))
+        .expect("the rod ends in a circle of its radius");
+    let on_edge = along(vec![PathCurve::Edge {
+        id: id(1),
+        reference: Box::new(circle),
+    }]);
+    assert!(near(built.tightest_bend(&on_edge), 2.0));
+    let mut pd = PersistentData::default();
+    let mut drawn = rect_sketch(SketchPlane::World(Plane::XZ), 1, (0.0, 0.0), (1.0, 1.0));
+    drawn.points = [(1, (0.0, 0.0)), (2, (7.0, 0.0)), (3, (0.0, 7.0))]
+        .map(|(point, (x, y))| {
+            let pos = Point2D::new(x, y);
+            (id(point), SketchPoint { pos, fixed: false })
+        })
+        .into_iter()
+        .collect();
+    let arc = SketchEntity::Arc {
+        center: id(1),
+        start: id(2),
+        end: id(3),
+    };
+    drawn.entities = vec![(id(10), arc)];
+    add(&mut pd, PATH, ModelingOperation::Sketch(drawn));
+    let in_sketch = Sweep {
+        path_sketch: id(PATH),
+        path: vec![id(10)],
+        ..Sweep::default()
+    };
+    assert!(near(pd.build().tightest_bend(&in_sketch), 7.0));
+}
+
+#[test]
 fn a_closed_path_rounds_every_point_and_a_rod_closes_around_it() {
     let mut frame = path(
         &[
