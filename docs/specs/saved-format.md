@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules unless a line names one:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, modeling only: `RegionRef::must_keep_half` (section 11). Older args
+    and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -499,6 +501,13 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Region picks: a pick saved without `RegionRef::must_keep_half` takes the
+  region at its stored point when no region keeps half of its boundary, and
+  warns. A new pick sets the flag and is lost then, failing its step with
+  Pick again (`naming.md` section 12). The flag belongs to the pick, not the
+  step: editing a step or adding a pick to it leaves the picks it holds as
+  they were saved, picking a region again sets it. A build from before the
+  flag refuses the file (modeling version 3).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -578,6 +587,11 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/cadara/tests/region_pick_saved_before.rs`: an Extrude of a circle
+  picked before `RegionRef::must_keep_half`, whose floor's corner radius
+  then changes, builds what main built at 53ca3bdc5 (the warning, solids,
+  faces, edges, vertices, volume and bounds, each number within 1e-6 of its
+  size), also after its step was edited, and beside a new pick that is lost.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one

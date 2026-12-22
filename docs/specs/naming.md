@@ -316,9 +316,9 @@ Decision, the start piece and not the longest: its fragments keep their
 ## 12. Region split keeps both halves (decided)
 
 When the exact key is gone, `Profile::covered_by` starts from the region
-holding the probe (else the region keeping at least half of the stored
-boundary fragments) and adds neighboring regions across fragments of entities that
-did not bound the picked region, never across one that did. When a stored
+holding the probe when it keeps at least half of the stored boundary
+fragments (else the region keeping the most of them, at least half) and adds
+neighboring regions across fragments of entities that did not bound the picked region, never across one that did. When a stored
 wall bounds none of them, the start region absorbed a neighbor and is chosen
 alone. All of them are chosen, `merge_regions` unions them, and the cap keeps the stored key
 (section 6), so the body does not change. The stored reference stays as it
@@ -340,13 +340,25 @@ touch the circle or a chord is drawn inside a hole. Where a curve with a lower
 id named a piece, it still warns. Looks right on
 that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
-warning until they change and renames nothing. A probe that moved geometry
-left in a neighboring region repairs onto that region, so the step builds
-wrong but warns. The dialog seeds each stored reference as the
+warning until they change and renames nothing. When no region keeps
+half of the stored fragments, the pick is lost: the step fails with "A picked
+region is no longer in its sketch. Pick the regions again." instead of taking
+the region its probe happens to lie in. The count is of stored walls that have a
+fragment standing for them. Stored pieces along lines lying on each other are
+one wall there, since rounding decides how often such lines cut each other. A
+fragment stands for a wall as in the
+stored outline above, by another curve lying on it or crossing where it
+starts, and one region with the stored outline is found without the half.
+Fragments of pattern copies count like others, so a plate around a pattern of
+six slots loses its pick when the count drops to two.
+A pick saved before `RegionRef::must_keep_half` counts its fragments by their
+exact keys and still takes the region at its probe, so the step builds wrong
+but warns. The dialog seeds each stored reference as the
 regions it covers, so both halves show selected and clicking one keeps the
 other as its own reference.
 
-- Saved format: none.
+- Saved format: `RegionRef::must_keep_half`, set on every new pick, false when
+  absent (`saved-format.md` section 11).
 - User sees: a line drawn across an extruded region no longer shrinks the
   body to one half. `tests/regions.rs`
   `region_reference_survives_added_intersection` changes to assert the full
