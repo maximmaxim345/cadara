@@ -38,6 +38,12 @@ export in `attachments-and-step-import.md`.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP.
+- A shown part that fails is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no shown part that
+  builds, Export is greyed.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
 - Exports carry the names the Parts panel shows

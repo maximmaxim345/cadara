@@ -140,7 +140,7 @@ Handles on a selected part:
 - A part placed by one joint shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
-- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet or that doesn't build), which M on such a part shows as a notice.
 - A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
@@ -246,7 +246,8 @@ Rules:
   empty field ready to repick.
 - A failed joint holds nothing: its parts stay at their Insert placement, and
   their Parts rows show the error badge with "Revolute 1 failed: " and the
-  reason as their tooltip.
+  reason as their tooltip. A joint on a part that is not placed names it
+  ("Base doesn't build, so this joint can't hold it. Open it to fix it.").
 
 ```
 ┌ Joint ────────────────────────────┐
@@ -291,8 +292,17 @@ badge, an instance not renamed showing its source's name, numbered from
 its second placement ("Bolt", "Bolt 2", "Untitled 1 (2)"), which it keeps
 when others go, like Fusion,
 secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
-`DANGER` when the part is involved in a failing joint, its tooltip naming
-each failed joint on it and why ("Revolute 1 failed: ...").
+`DANGER` when the part fails or is involved in a failing joint, its tooltip
+naming why and each failed joint on it ("Revolute 1 failed: ..."):
+- A part that builds nothing is not placed. Its row names the first step
+  that fails, that step's own error and where to fix it ("Base doesn't
+  build, Extrude 1 fails. ... Open Base to fix it.").
+- A part that builds without a failing step is placed without what the step
+  makes ("Fillet 1 of Base fails. ... Open Base to fix it.").
+- A placed assembly says the same of the parts inside it, at any depth
+  ("Base in Main doesn't build, ...").
+- A part with nothing modeled yet has not failed and shows no badge.
+- The Insert and Move dialogs show the same line in their status block.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
@@ -728,8 +738,8 @@ When the part changes:
   the dialog names the step in its status lines above the footer
   ("Fillet 1 fails with these values." and why, `steps.md`), so the line
   moves none of the fields. One that leaves the part with nothing to
-  build says "Leg builds nothing with these values." instead of the
-  instance vanishing silently.
+  build, where the part's own values build something, says "Leg builds
+  nothing with these values.".
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and

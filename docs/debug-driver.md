@@ -943,7 +943,8 @@ whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
-accept: blocked=...`, as for a step).
+accept: blocked=...`, as for a step) and, while the Export dialog is open,
+what the file will lack of failing parts (`debug dump export gap: ...`).
 It also logs each inline part with its data id and how many instances place
 it.
 
