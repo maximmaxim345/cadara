@@ -1,14 +1,15 @@
-//! The Export dialog of an assembly: its instances in place, DXF of a face of one.
+//! The Export dialog of an assembly: its instances in place, DXF of a face of one or of a view.
 
 use crate::boundary::Message;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use model_cache::{Shown, Soon};
+use model_cache::{Shown, Soon, ViewParts};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::export::{
-    DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+    DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output,
+    Picked,
 };
 
 /// The open Export dialog over the assembly's instances.
@@ -144,7 +145,7 @@ impl AssemblyWorkspace {
         dialog: ExportDialog,
         to: Option<std::path::PathBuf>,
     ) {
-        let output = self.export_output(&cx.read(), &dialog);
+        let output = self.export_output(&cx.read(), &dialog, to.is_some());
         let (dialog, request) = dialog.save(output, to);
         self.export = dialog;
         if let Some(request) = request {
@@ -152,11 +153,36 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// The checked instances of `listed` a view shows.
+    fn view_parts(dialog: &ExportDialog, listed: &[Listed<Uuid>]) -> ViewParts {
+        let checked = listed.iter().zip(dialog.checks(listed));
+        ViewParts::Instances(
+            checked
+                .filter_map(|(part, checked)| checked.then_some(part.id))
+                .collect(),
+        )
+    }
+
     /// The checked instances where the assembly places them, named as the Parts panel names them.
-    fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+    /// To `wait` is for a view whose lines are still worked out.
+    fn export_output(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+        wait: bool,
+    ) -> Result<Output, ExportError> {
         if dialog.choices.format == Format::Dxf {
+            let listed = self.listed(cx);
+            if dialog.writes_view(&listed) {
+                return dialog.view_output(
+                    (&self.cache, cx.view, self.data),
+                    Self::view_parts(dialog, &listed),
+                    (&Self::exported_document(cx), &listed),
+                    wait,
+                );
+            }
             let built = self.cache.shown_soon(cx.view, self.data);
-            return self.outline(cx, dialog, built).map(Output::Outline);
+            return self.outline(cx, dialog, built)?.try_into();
         }
         let (listed, placed): (Vec<_>, Vec<_>) =
             workspace_kit::export::assembly_instances(&self.cache, cx.view, self.data)?
@@ -234,15 +260,21 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
         let dialog = self.export.as_ref()?;
-        let dxf = dialog.choices.format == Format::Dxf;
+        let listed = self.listed(cx);
+        let dxf = (dialog.choices.format == Format::Dxf).then(|| {
+            if dialog.writes_view(&listed) {
+                let parts = Self::view_parts(dialog, &listed);
+                Dxf::View(dialog.view_drawing((&self.cache, cx.view, self.data), parts))
+            } else {
+                // Drawing never waits for a build, it draws again once that lands.
+                let built = self.cache.shown_now(cx.view, self.data);
+                Dxf::Outline(self.outline(cx, dialog, built))
+            }
+        });
         let exportable = Exportable {
             document: &Self::exported_document(cx),
-            parts: &self.listed(cx),
-            // Drawing never waits for a build, it draws again once that lands.
-            outline: dxf.then(|| {
-                let built = self.cache.shown_now(cx.view, self.data);
-                self.outline(cx, dialog, built)
-            }),
+            parts: &listed,
+            dxf,
         };
         Some(dialog.view(
             &exportable,

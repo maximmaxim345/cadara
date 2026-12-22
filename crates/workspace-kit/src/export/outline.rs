@@ -1,5 +1,6 @@
 //! What a DXF export writes: the outline of a selected flat face, or a sketch.
 
+use super::ExportError;
 use crate::ui::numbers::format_value;
 use icara::StatusLine;
 use model_io::flat::{self, Flat, FlatError, FlatNote};
@@ -141,12 +142,28 @@ fn part_face<'a>(model: &'a BuiltModel, reference: &TopoRef) -> Option<(&'a Shap
     Some((&body.shape, face.as_face()?))
 }
 
+impl TryFrom<Outline> for super::Output {
+    type Error = ExportError;
+
+    fn try_from(outline: Outline) -> Result<Self, ExportError> {
+        Ok(Self::Dxf {
+            text: outline.flat.dxf()?,
+            name: outline.file,
+        })
+    }
+}
+
+/// `120 x 80 mm`.
+pub(super) fn size_line(size: [f64; 2]) -> String {
+    let [width, height] = size.map(format_value);
+    format!("{width} x {height} mm")
+}
+
 impl Outline {
     /// The size of what the file holds and how many holes a face has, like `120 x 80 mm, 4 holes`.
     pub(super) fn summary(&self) -> String {
         let [low, high] = path2::bounds(self.flat.paths()).unwrap_or_default();
-        let [width, height] = [0, 1].map(|axis| format_value(high[axis] - low[axis]));
-        let size = format!("{width} x {height} mm");
+        let size = size_line([0, 1].map(|axis| high[axis] - low[axis]));
         if let Some(sketch) = &self.sketch {
             return format!("{sketch}, {size}");
         }

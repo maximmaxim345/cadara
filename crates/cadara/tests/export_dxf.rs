@@ -3,6 +3,7 @@
 
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
 use modeling_module::operation::sketch::Point2D;
+use modeling_workspace::viewport::camera::{Camera, StandardView};
 use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
 
@@ -84,7 +85,12 @@ fn read(text: &str) -> Drawing {
                 ends[0].extend([number(10), number(11)]);
                 ends[1].extend([number(20), number(21)]);
             }
-            "CIRCLE" => drawing.circles.push(number(40)),
+            "CIRCLE" => {
+                drawing.circles.push(number(40));
+                for (axis, center) in [number(10), number(20)].into_iter().enumerate() {
+                    ends[axis].extend([center - number(40), center + number(40)]);
+                }
+            }
             other => panic!("{other} is not expected here"),
         }
         let (_, layer) = record.iter().find(|(c, _)| *c == 8).unwrap();
@@ -187,6 +193,7 @@ fn without_one_flat_face_or_sketch_dxf_says_what_to_select() {
     let refused = |part: &mut WorkspaceHarness, why: &str| {
         part.msg("export");
         click(part, "DXF");
+        click(part, "Selection");
         assert!(part.ui_text(why).is_some(), "{why}");
         assert_eq!(export(part), None);
         assert!(part.has_dialog(), "the dialog keeps the choice");
@@ -259,6 +266,7 @@ fn a_face_of_a_placed_part_exports_as_the_part_has_it() {
     assembly.msg("escape");
     assembly.msg("export");
     click(&mut assembly, "DXF");
+    click(&mut assembly, "Selection");
     let line = "Click a part, then a flat face of it, and open Export again.";
     assert!(assembly.ui_text(line).is_some());
     assembly.msg("cancel");
@@ -436,4 +444,153 @@ fn a_sketch_says_what_its_file_has_beyond_closed_outlines() {
     let line = "This sketch is suppressed. Unsuppress it to export it.";
     assert!(part.ui_text(line).is_some());
     assert_eq!(export(&mut part), None);
+}
+
+#[test]
+fn with_nothing_selected_dxf_writes_the_part_from_the_side_chosen() {
+    let mut part = plate();
+    part.msg("export");
+    click(&mut part, "DXF");
+    let line = "Writes Untitled 1 Top.dxf, 60 x 30 mm at full size.";
+    assert!(part.ui_text(line).is_some());
+    let top = Drawing {
+        layers: vec!["VISIBLE".into()],
+        ..plate_outline()
+    };
+    let file = export(&mut part).unwrap();
+    assert_eq!(read(&file), top);
+
+    part.msg("export");
+    click(&mut part, "DXF");
+    click(&mut part, "Front");
+    let line = "Writes Untitled 1 Front.dxf, 60 x 10 mm at full size.";
+    assert!(part.ui_text(line).is_some());
+    click(&mut part, "On");
+    let front = Drawing {
+        size: [60.0, 10.0],
+        lines: 6,
+        circles: Vec::new(),
+        layers: vec!["VISIBLE".into(), "HIDDEN".into()],
+    };
+    assert_eq!(read(&export(&mut part).unwrap()), front);
+}
+
+#[test]
+fn a_view_of_a_selected_face_is_one_press_away() {
+    let mut part = plate();
+    part.click_world([50.0, 15.0, 10.0]);
+    part.msg("export");
+    click(&mut part, "DXF");
+    assert!(part.ui_text("60 x 30 mm, 1 hole").is_some());
+    click(&mut part, "View");
+    click(&mut part, "Left");
+    let line = "Writes Untitled 1 Left.dxf, 30 x 10 mm at full size.";
+    assert!(part.ui_text(line).is_some());
+}
+
+#[test]
+fn a_view_shows_the_checked_parts_where_they_are_placed() {
+    let mut assembly = WorkspaceHarness::assembly();
+    let home = assembly.data();
+    assembly.create_tab(cadara_lib::workspaces::PART, "/Plate");
+    add_plate(&mut assembly);
+    assembly.show_tab_of(home);
+    for x in [0, 100] {
+        assembly.msg("insertsrc:2");
+        assembly.msg(&format!("value:x={x}"));
+        assembly.msg("accept");
+    }
+    assembly.msg("escape");
+    assembly.msg("escape");
+    assembly.msg("export");
+    click(&mut assembly, "DXF");
+    let line = "Writes Assembly Top.dxf, 160 x 30 mm at full size.";
+    assert!(assembly.ui_text(line).is_some());
+    assert!(assembly.ui_text("Save as").is_none());
+    assembly.msg("exportpart:1");
+    let line = "Writes Plate Top.dxf, 60 x 30 mm at full size.";
+    assert!(assembly.ui_text(line).is_some());
+    assembly.msg("exportparts:none");
+    let line = "Check at least one part to export.";
+    assert!(assembly.ui_text(line).is_some());
+    assert_eq!(export(&mut assembly), None);
+}
+
+#[test]
+fn a_view_says_it_works_out_its_lines_and_another_side_starts_over() {
+    let held = Arc::new(Held::default());
+    let mut part = reopened(&plate(), &held);
+    let waiting = |held: &Held| held.0.lock().unwrap().len();
+    part.msg("export");
+    click(&mut part, "DXF");
+    held.run();
+    assert!(part
+        .ui_text("Writes Untitled 1 Top.dxf, 60 x 30 mm at full size.")
+        .is_some());
+
+    click(&mut part, "Front");
+    assert!(part.ui_text("Working out the lines…").is_some());
+    click(&mut part, "On");
+    assert!(part.ui_text("Working out the lines…").is_some());
+    click(&mut part, "On");
+    assert_eq!(waiting(&held), 1, "hidden lines come with the others");
+    click(&mut part, "Export");
+    assert!(part.has_dialog(), "Export is greyed until they are there");
+    held.run();
+    let line = "Writes Untitled 1 Front.dxf, 60 x 10 mm at full size.";
+    assert!(part.ui_text(line).is_some());
+
+    click(&mut part, "Left");
+    assert!(part.ui_text("Working out the lines…").is_some());
+    held.run();
+    let line = "Writes Untitled 1 Left.dxf, 30 x 10 mm at full size.";
+    assert!(part.ui_text(line).is_some());
+}
+
+/// The ends of the lines in the file `text`.
+fn line_ends(text: &str) -> Vec<[f64; 2]> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let (pairs, _) = lines.as_chunks::<2>();
+    let starts = pairs.iter().enumerate();
+    let lines = starts.filter(|(_, pair)| **pair == ["0", "LINE"]);
+    lines
+        .flat_map(|(at, _)| {
+            let number = |code| -> f64 {
+                let pair = pairs[at..].iter().find(|pair| pair[0] == code);
+                pair.unwrap()[1].parse().unwrap()
+            };
+            [[number("10"), number("20")], [number("11"), number("21")]]
+        })
+        .collect()
+}
+
+#[test]
+fn each_side_lies_on_the_sheet_as_the_view_cube_turns_the_part() {
+    let sides = [
+        ("Top", StandardView::Top),
+        ("Bottom", StandardView::Bottom),
+        ("Front", StandardView::Front),
+        ("Back", StandardView::Back),
+        ("Left", StandardView::Left),
+        ("Right", StandardView::Right),
+    ];
+    let mut part = plate();
+    for (name, side) in sides {
+        part.msg("export");
+        click(&mut part, "DXF");
+        click(&mut part, name);
+        let ends = line_ends(&export(&mut part).unwrap());
+
+        let mut camera = Camera::default();
+        camera.set_view(side);
+        let seen = |corner: [f32; 3]| {
+            let corner = glam::Vec3::from(corner);
+            [camera.right().dot(corner), camera.up().dot(corner)].map(f64::from)
+        };
+        // It reaches 60, 30 and 10 mm from the origin, so no turned or mirrored view has both.
+        for corner in [[60.0, 30.0, 10.0], [0.0, 0.0, 0.0]].map(seen) {
+            let near = |end: &[f64; 2]| (0..2).all(|i| (end[i] - corner[i]).abs() < 1e-3);
+            assert!(ends.iter().any(near), "{name} has no {corner:?}: {ends:?}");
+        }
+    }
 }

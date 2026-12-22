@@ -5554,6 +5554,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-normalization",
  "uuid",
+ "view-lines",
  "viewport",
  "wasm-bindgen",
  "wasm-bindgen-futures",

@@ -1,11 +1,14 @@
-//! STEP, STL, 3MF and OBJ files of solids, DXF files of a flat face or a sketch, and the Export dialog of the Part and Assembly workspaces.
+//! STEP, STL, 3MF and OBJ files of solids, DXF files of a flat face, a sketch or a view, and the Export dialog of the Part and Assembly workspaces.
 
 mod dialog;
+mod drawing;
 pub mod files;
 mod outline;
 
-pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
+pub use dialog::{DialogMessage, Dxf, ExportDialog, Exportable, Listed, Output};
+pub use drawing::{Contents, DrawingChoices};
 pub use outline::{Outline, OutlineCache, OutlineError, Picked};
+pub use view_lines::Direction;
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
@@ -18,7 +21,7 @@ pub enum Format {
     Stl,
     ThreeMf,
     Obj,
-    /// The outline of a flat face or a sketch, no solid.
+    /// The outline of a flat face, a sketch or the lines of a view, no solid.
     Dxf,
 }
 
@@ -68,6 +71,7 @@ pub struct Choices {
     pub format: Format,
     pub refinement: Refinement,
     pub files: Files,
+    pub drawing: DrawingChoices,
 }
 
 /// Why an export produced no file.
@@ -75,12 +79,16 @@ pub struct Choices {
 pub enum ExportError {
     #[error("There is no solid to export.")]
     Empty,
-    #[error("A DXF file holds a flat face or a sketch.")]
+    #[error("A DXF file holds a flat face, a sketch or a view.")]
     NoOutline,
     #[error(transparent)]
     Outline(#[from] OutlineError),
     #[error(transparent)]
+    Lines(#[from] model_cache::LinesError),
+    #[error(transparent)]
     Number(#[from] model_io::dxf::NotFinite),
+    #[error("The lines of the view are still being worked out. Export again once they are done.")]
+    Drawing,
     #[error(transparent)]
     Step(#[from] occara::step::StepWriteError),
     #[error(transparent)]

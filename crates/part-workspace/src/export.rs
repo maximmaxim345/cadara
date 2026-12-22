@@ -1,11 +1,13 @@
-//! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts, DXF of a face or sketch.
+//! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts, DXF of a face, a sketch or a view.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 use workspace_kit::export::{
-    DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+    DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output,
+    Picked,
 };
 
+use model_cache::ViewParts;
 use modeling_module::body::PartId;
 use modeling_module::operation::sketch::SketchEntity;
 use modeling_module::operation::ModelingOperation;
@@ -200,7 +202,7 @@ impl PartWorkspace {
         dialog: ExportDialog,
         to: Option<std::path::PathBuf>,
     ) {
-        let output = self.export_output(&cx.read(), &dialog);
+        let output = self.export_output(&cx.read(), &dialog, to.is_some());
         let (dialog, request) = dialog.save(output, to);
         self.export = dialog;
         if let Some(request) = request {
@@ -208,11 +210,36 @@ impl PartWorkspace {
         }
     }
 
-    /// The checked parts, named as the Parts panel names them.
-    fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+    /// The checked parts of `listed` a view shows.
+    fn view_parts(dialog: &ExportDialog, listed: &[Listed<PartId>]) -> ViewParts {
+        let checked = listed.iter().zip(dialog.checks(listed));
+        let bodies = checked.filter_map(|(part, checked)| match &part.id {
+            PartId::Body(body) if checked => Some(body.clone()),
+            PartId::Body(_) => None,
+        });
+        ViewParts::Bodies(bodies.collect())
+    }
+
+    /// The checked parts, named as the Parts panel names them. To `wait` is for a view whose
+    /// lines are still worked out.
+    fn export_output(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+        wait: bool,
+    ) -> Result<Output, ExportError> {
         if dialog.choices.format == Format::Dxf {
+            let listed = self.listed(cx);
+            if dialog.writes_view(&listed) {
+                return dialog.view_output(
+                    (&self.cache, cx.view, cx.data),
+                    Self::view_parts(dialog, &listed),
+                    (&Self::document_name(cx), &listed),
+                    wait,
+                );
+            }
             let built = self.cache.built_soon(cx.view, cx.data);
-            return self.outline(cx, dialog, built).map(Output::Outline);
+            return self.outline(cx, dialog, built)?.try_into();
         }
         let built = workspace_kit::export::landed(Some(self.cache.built_soon(cx.view, cx.data)))?;
         let listed = Self::listed_in(cx, &built);
@@ -292,15 +319,21 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
         let dialog = self.export.as_ref()?;
-        let dxf = dialog.choices.format == Format::Dxf;
+        let listed = self.listed(cx);
+        let dxf = (dialog.choices.format == Format::Dxf).then(|| {
+            if dialog.writes_view(&listed) {
+                let parts = Self::view_parts(dialog, &listed);
+                Dxf::View(dialog.view_drawing((&self.cache, cx.view, cx.data), parts))
+            } else {
+                // Drawing never waits for a build, it draws again once that lands.
+                let built = self.cache.built_now(cx.view, cx.data);
+                Dxf::Outline(self.outline(cx, dialog, built))
+            }
+        });
         let exportable = Exportable {
             document: &Self::document_name(cx),
-            parts: &self.listed(cx),
-            // Drawing never waits for a build, it draws again once that lands.
-            outline: dxf.then(|| {
-                let built = self.cache.built_now(cx.view, cx.data);
-                self.outline(cx, dialog, built)
-            }),
+            parts: &listed,
+            dxf,
         };
         Some(dialog.view(
             &exportable,
