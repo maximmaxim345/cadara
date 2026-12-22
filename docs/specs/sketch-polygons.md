@@ -70,7 +70,9 @@ Afterwards:
   on a remaining side asks for it rather than resizing it. Constraints on
   sides or corners that go away go with them, and while the dialog would
   drop some, a warning names them ("4 sides removes Horizontal 1 with the
-  sides it drops."). Switching Fit keeps the corners and moves the circle
+  sides it drops."), as it does for patterns, other polygons and drawn
+  curves. Accept and Take control show the same words as a notice.
+  Switching Fit keeps the corners and moves the circle
   in or out.
 - `Take control` (Fusion has no name for it) turns the
   polygon into plain lines, points and construction circles with Fusion's
