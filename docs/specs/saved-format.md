@@ -164,9 +164,19 @@ Builds on: the CRDT log of the `project` crate, attachments
   camera, section 6) as a new project `<name> (<YYYY-MM-DD HH-MM>)` beside
   it, like a window that can't join (section 12), and the original stays
   as it was. While such changes wait, the banner of the failed write adds
-  "Closing CADara now keeps your changes as a copy of the project beside
-  it." User state alone is dropped at close, so a project in a read only
+  "Closing CADara now tries to keep your changes as a copy of the project
+  beside it." When the copy fails too, the window stays open and the banner
+  says "Keeping your changes as a copy failed too. If neither works by then,
+  closing CADara again loses them." The next close tries both again and then
+  closes. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
+- Natively, while a save runs for more than 5 s, as when a network folder
+  no longer answers, the banner of a failed write says "Saving takes
+  unusually long, so your latest changes are not saved yet. Check that the
+  projects folder can be reached.", unless it shows why another write or
+  storing the user of the install failed. It goes once the save ends or its project is gone, and does not
+  count as the warning that a save failed. Closing the window waits for
+  that save.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced: "This project was
@@ -234,9 +244,17 @@ decompress call.
   multi-megabyte files or the network protocol, where a self-describing
   binary (CBOR) keeps the `Value` based migrations. The prefix version allows
   the switch without a break.
-- Later, not now: autosave rewrites and recompresses the whole file. Once
-  files reach several MB, an append friendly body (compressed chunks of
-  entries, new entries appended as a chunk) avoids that.
+- Autosave compresses only the entries the log gained since its last save.
+  The body stays one zlib stream over the same JSON: each save ends its
+  entries at a byte boundary (a sync flush), and `]}` with the checksum
+  follows as a last block of its own, which the next save replaces
+  (`GrowingLog`). Every build of format version 2 reads it. The first save
+  after opening compresses the whole log anew. Each new piece is read back
+  and compared with its entries before the file is written, and a piece that
+  differs is replaced by the whole log compressed anew.
+- Later, not now: autosave still writes and hashes the whole file. An append
+  friendly body (compressed chunks of entries, new entries appended as a
+  chunk) avoids that under a new format version.
 
 ## 5. One stored change per drag
 
@@ -633,9 +651,15 @@ write checks that it replaces what its window read.
   holding a lock on `project.lock` beside the log from the read to the
   rename (`File::try_lock`), so two windows writing in the same moment take
   turns and the second finds the first's log. A write waits at most 200 ms
-  for the lock, then fails like any write and autosave tries again. The new
+  for the lock, then fails like any write and autosave tries again. A window
+  that closes tries for 3 s before it keeps its changes as a copy (section 3).
+  The new
   file is written
-  under a temporary name of its own per process and write. On a file
+  under a temporary name of its own per process and write, and the rename
+  is on the disk before the lock is given up. A save runs on a thread of
+  its own, and a log it finds in place of the expected one is joined by
+  the window once the save ended. Until then the recovery file stays too, so a
+  dialog accepted into a change is kept while no log holds the change. On a file
   system without locks the write goes on unlocked and logs a warning, and
   two writes within the few milliseconds between the read and the rename
   can still lose one.
@@ -673,7 +697,10 @@ write checks that it replaces what its window read.
   project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
   that copy and says: "Another window saved this project in a way this
   CADara can't join, so your changes are kept as “<copy>”. <reason>" The
-  original stays as the other window wrote it.
+  original stays as the other window wrote it. When the copy can't be
+  written, the banner of a failed write says so, the project stays open, also
+  after its last tab closed, and autosave tries again to join the log or to
+  write the copy, at most 5 s apart.
 - A window that closes, or lets go of a project, writes the joined log
   before it goes. A browser tab learns that its write was refused only
   after the write ends, so a tab that goes away right then (a reload, a
@@ -690,7 +717,11 @@ kept drafts across an upgrade),
 also when one lets the project go, and an older window keeping its edits
 as a copy), `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
-a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
+a blocked save keeps a copy, closing while another window saves keeps
+none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
+is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
+(a dialog accepted while another writer's log waits to be joined) and
+`crates/storage/tests/browser_store.rs`
 (two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
 real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
 
