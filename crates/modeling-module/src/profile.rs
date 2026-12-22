@@ -246,6 +246,12 @@ impl Bounds {
             || self.low.y > other.high.y + margin
     }
 
+    /// At most the distance from `p` to anything in this box, negative inside it.
+    fn distance(&self, p: Point2D) -> f64 {
+        let beside = (self.low.x - p.x).max(p.x - self.high.x);
+        beside.max(self.low.y - p.y).max(p.y - self.high.y)
+    }
+
     /// A distance far above the rounding of anything computed inside the box.
     fn slack(&self) -> f64 {
         let reach = [self.low.x, self.low.y, self.high.x, self.high.y]
@@ -1913,44 +1919,63 @@ fn sample_outside(fragments: &[CurveFragment], hole: &LoopData) -> Option<Point2
 }
 
 /// Deterministic interior point of a region given its polygonized boundary,
-/// the scanline midpoint farthest from the boundary.
+/// the scanline midpoint farthest from the boundary, the first of equally far ones.
 fn representative_point(outer: &[Point2D], holes: &[Vec<Point2D>]) -> Option<Point2D> {
-    let polygons = || std::iter::once(outer).chain(holes.iter().map(Vec::as_slice));
-    let clearance = |p: Point2D| {
-        polygons()
-            .flat_map(polygon_edges)
-            .map(|(a, b)| segment_distance(p, a, b))
-            .fold(f64::INFINITY, f64::min)
-    };
-    let (min_y, max_y) = outer
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(p.y), hi.max(p.y))
-        });
-    let mut best: Option<(f64, Point2D)> = None;
-    for k in 1..64u32 {
-        let y = (max_y - min_y).mul_add(f64::from(k) / 64.0, min_y);
-        let mut crossings: Vec<f64> = Vec::new();
-        for polygon in polygons() {
+    let polygons: Vec<(&[Point2D], Bounds)> = std::iter::once(outer)
+        .chain(holes.iter().map(Vec::as_slice))
+        .map(|polygon| (polygon, Bounds::of(polygon)))
+        .collect();
+    let slack = polygons.iter().map(|(_, b)| b.slack()).fold(0.0, f64::max);
+    let Bounds { low, high } = polygons[0].1;
+    // Its distance from the boundary, its row and place in it, and the point.
+    let mut best: Option<(f64, (u32, usize), Point2D)> = None;
+    let mut crossings: Vec<(f64, (Point2D, Point2D))> = Vec::new();
+    // Rows far apart come first (32, 16, 48, 8, ...), so an early one lies far from the boundary and
+    // rules most others out at their first edges.
+    for row in (1..64u32).map(|i| i.reverse_bits() >> 26) {
+        let y = (high.y - low.y).mul_add(f64::from(row) / 64.0, low.y);
+        crossings.clear();
+        for (polygon, bounds) in &polygons {
+            if bounds.high.y <= y || bounds.low.y > y {
+                continue;
+            }
             for (a, b) in polygon_edges(polygon) {
                 if (a.y > y) != (b.y > y) {
-                    crossings.push((b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x);
+                    let x = (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x;
+                    crossings.push((x, (a, b)));
                 }
             }
         }
-        crossings.sort_by(f64::total_cmp);
-        for pair in crossings.as_chunks::<2>().0 {
-            if pair[1] - pair[0] <= 1e-9 {
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (nth, [from, to]) in crossings.as_chunks::<2>().0.iter().enumerate() {
+            if to.0 - from.0 <= 1e-9 {
                 continue;
             }
-            let p = Point2D::new(f64::midpoint(pair[0], pair[1]), y);
-            let room = clearance(p);
-            if best.is_none_or(|(r, _)| room > r) {
-                best = Some((room, p));
+            let p = Point2D::new(f64::midpoint(from.0, to.0), y);
+            let place = (row, nth);
+            // Whether `p` loses to the best point when it lies at most `room` from the boundary.
+            let loses = |room: f64| {
+                best.is_some_and(|(most, first, _)| room < most || (room <= most && place > first))
+            };
+            let distance = |(a, b): (Point2D, Point2D)| segment_distance(p, a, b);
+            let mut room = f64::INFINITY.min(distance(from.1)).min(distance(to.1));
+            for (polygon, bounds) in &polygons {
+                if bounds.distance(p) > room + slack {
+                    continue;
+                }
+                for edge in polygon_edges(polygon) {
+                    if loses(room) {
+                        break;
+                    }
+                    room = room.min(distance(edge));
+                }
+            }
+            if !loses(room) {
+                best = Some((room, place, p));
             }
         }
     }
-    best.map(|(_, p)| p)
+    best.map(|(_, _, p)| p)
 }
 
 fn segment_distance(p: Point2D, a: Point2D, b: Point2D) -> f64 {
