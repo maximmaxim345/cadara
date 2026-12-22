@@ -27,6 +27,7 @@ impl App {
             self.model_cache.retain(&self.project_view);
             return iced::Task::none();
         };
+        self.poll_history();
         self.sync_retained_images();
         task.map(Message::Workspace)
     }
@@ -36,7 +37,7 @@ impl App {
         let Some(data) = self.tab().map(|tab| tab.data) else {
             return;
         };
-        if self.model_cache.take_failure(&self.project_view, data) {
+        if self.model_cache.take_failure(self.shown_view(), data) {
             self.show_notice(
                 "Building this change failed, so the view shows the model from before it.".into(),
             );

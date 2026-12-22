@@ -400,6 +400,7 @@ impl PartWorkspace {
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
             toggle: Message::Panel(PanelMessage::ToggleParamsPanel),
             escape: Message::Escape,
+            read_only: cx.read_only,
         }
         .view()
     }

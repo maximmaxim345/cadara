@@ -135,6 +135,10 @@ impl App {
     /// closes. When that fails too, the window stays open with the error showing, and closing
     /// again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        // Every tab saves its camera from before History.
+        for index in 0..self.tabs.len() {
+            self.close_history(index);
+        }
         self.with_workspace(WorkspaceState::leave);
         let error_showing = matches!(self.file_error, Some((_, false, ErrorOn::Saving)));
         let failed = self.flush_autosave().is_err();
@@ -152,12 +156,15 @@ impl App {
         iced::window::close(window)
     }
 
-    /// Writes pending changes and the camera of the shown document right away.
-    #[cfg(target_arch = "wasm32")]
+    /// Writes pending changes and the camera of the shown document right away, in History the
+    /// camera from before it.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
     pub(crate) fn save_now(&mut self) {
-        self.with_workspace(WorkspaceState::leave);
-        let _ = self.flush_autosave();
-        self.with_workspace(WorkspaceState::enter);
+        self.in_present(|app| {
+            app.with_workspace(WorkspaceState::leave);
+            let _ = app.flush_autosave();
+            app.with_workspace(WorkspaceState::enter);
+        });
     }
 
     /// Autosaves every open project once its changes settle.

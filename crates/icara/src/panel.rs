@@ -78,12 +78,13 @@ pub fn footed_panel<'a, Message: 'a>(
     .padding(PANEL_OUTLINE)
 }
 
-/// A titled panel whose body collapses behind a chevron, with an optional heading `action`.
+/// A titled panel whose body collapses behind a chevron, with an optional heading `action`:
+/// its label, its message, and the tip it shows while greyed without one.
 pub fn collapsible_panel<'a, Message: Clone + 'a>(
     title: impl text::IntoFragment<'a>,
     collapsed: bool,
     on_toggle: Message,
-    action: Option<(&'a str, Message)>,
+    action: Option<(&'a str, Option<Message>, &'a str)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     let chevron = if collapsed {
@@ -95,7 +96,15 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
     ]
-    .push(action.map(|(label, message)| crate::button::link_button(label, Some(message))))
+    .push(action.map(|(label, message, tip)| {
+        let greyed = message.is_none();
+        let button = crate::button::link_button(label, message);
+        if greyed {
+            crate::tooltip(button, tip)
+        } else {
+            button.into()
+        }
+    }))
     .push(crate::button::icon_button(chevron, Some(on_toggle)))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
