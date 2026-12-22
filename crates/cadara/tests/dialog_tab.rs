@@ -810,6 +810,18 @@ fn a_closed_dialog_forgets_where_the_ring_was() {
 }
 
 #[test]
+fn esc_closes_the_question_before_deleting_a_parameter() {
+    let mut part = extrude();
+    part.msg("addparam:w=10 mm");
+    part.msg("value:w");
+    part.msg("accept");
+    part.ui_msg("delparam:w");
+    assert!(asks_to_delete(&mut part), "a step uses it");
+    part.ui_key("Escape");
+    assert!(!asks_to_delete(&mut part));
+}
+
+#[test]
 fn a_held_space_presses_once() {
     let mut part = extrude();
     ring_to(&mut part, "Flip");
