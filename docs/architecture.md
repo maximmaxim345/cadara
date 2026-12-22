@@ -950,9 +950,10 @@ nodes (`sketch_overlay.rs`) and reference images.
   touch density, pick mode, section planes). `outbox` (`Outbox`,
   `src/viewport/outbox.rs`) holds the `ViewRequest`s the app takes in
   `refresh` (sketch changes, a finished tool, a picked plane, a
-  manipulator move or a two-finger undo) and what the last build
-  reported (step errors and warnings, step faces, parts, sketch
-  conflicts). The app reads and writes the parts from many files of
+  manipulator move or a two-finger undo) and what the last builds
+  reported: the step errors, warnings and notes of the newest model, and
+  the step faces, parts and sketch conflicts of the drawn one. The app
+  reads and writes the parts from many files of
   `crates/cadara/src`.
 - **Sharing.** `view`, `tools` and `inbox`, and the selection, the sketch
   profiles, the walked sketches and the step faces inside them, sit behind
@@ -1293,7 +1294,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
-  "Building" notice and Stop).
+  "Building" notice and Stop, then "Drawing the new model" while the view
+  waits for a mesh, `ViewportState::pending_since`).
 - **Debug driver.** `debug_driver.rs` and `debug_commands.rs`, compiled only
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
   assertions or the `debug-driver` feature, never the web. Commands:

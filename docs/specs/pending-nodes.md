@@ -21,6 +21,14 @@ last model stands in.
   (natively on a build thread, on the web in the worker that built it), so
   the frame that shows a new model never waits for its mesh. The old mesh
   draws until the new one is ready.
+- The errors, warnings and info lines of the steps follow the model that
+  landed last, not the drawn one, so an error goes as soon as its fix is
+  built.
+- While that mesh takes longer than 0.3 s, the notice at the bottom that
+  names builds says "Drawing the new model", and counts the seconds from
+  2 s on ("Drawing the new model, 4 s"). It offers no Stop, since the
+  build is done. A build that starts meanwhile takes the notice over. On
+  the web the mesh is part of the build.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
 - A value with nothing to stand in for it computes where it is asked.
@@ -72,9 +80,11 @@ clones, mostly `Arc`s) into a closure that is `Send + 'static`.
   than the one drawn) and the waiting run starts. Work that already runs is
   not interrupted.
 - Asking: `ComputationCache::pending()` says whether any node of the graph
-  still has work under way. The viewport passes it up
-  (`ViewportState::pending`), and the debug driver waits for it like it
-  waits for model builds.
+  still has work under way, and `pending_since()` when the longest running
+  of it started, which the notice of a new model counts from. The viewport
+  passes both up (`ViewportState::pending` and `pending_since`) and tells
+  the app when the view begins or ends waiting, and the debug driver waits
+  for it like it waits for model builds.
 - Dependents that need to know whether they read a stand-in compare it with
   its source. The modeling viewport does that for framing: the drawn mesh
   is current when the model it was made from is the model node's output and
