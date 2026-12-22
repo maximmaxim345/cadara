@@ -18,6 +18,7 @@ pub enum StepKind {
     Sweep,
     Loft,
     Coil,
+    Path,
     Pattern,
     Move,
     Image,
@@ -43,6 +44,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Import(_) => StepKind::Import,
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
+        ModelingOperation::Path(_) => StepKind::Path,
     }
 }
 
@@ -55,6 +57,7 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Sweep => Icon::Sweep,
         StepKind::Loft => Icon::Loft,
         StepKind::Coil => Icon::Coil,
+        StepKind::Path => Icon::Path3d,
         StepKind::Fillet => Icon::Fillet,
         StepKind::Chamfer => Icon::Chamfer,
         StepKind::Hole => Icon::Hole,

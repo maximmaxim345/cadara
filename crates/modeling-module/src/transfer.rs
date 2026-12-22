@@ -9,6 +9,7 @@ use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, Lookups, PlacedImage, ToolPreview};
 use crate::number::Number;
 use crate::occurrence::Occurrence;
+use crate::operation::path::BuiltPath;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -88,6 +89,7 @@ impl Writer {
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
             images: model.images.clone(),
+            paths: model.paths.clone(),
             bodies: self.bodies(&model.bodies),
             unpreviewed_bodies: model
                 .unpreviewed_bodies
@@ -289,6 +291,7 @@ impl Reader {
             sketches: model.sketches,
             datum_frames: model.datum_frames,
             images: model.images,
+            paths: model.paths,
             bodies,
             unpreviewed_bodies,
             origins: model.origins,
@@ -320,6 +323,7 @@ struct Model {
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     images: Vec<(Uuid, PlacedImage)>,
+    paths: Vec<(Uuid, BuiltPath)>,
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,

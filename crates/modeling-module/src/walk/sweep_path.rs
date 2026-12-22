@@ -1,7 +1,8 @@
-//! The curves a sweep runs along: curves of one sketch or of several, and edges of the body.
+//! The curves a sweep runs along: curves of one sketch or of several, edges of the body and 3D paths.
 
 use super::sketch::ArcSpan;
-use super::{point3, WalkState};
+use super::{kernel_point, point3, WalkState};
+use crate::operation::path::SegmentCurve;
 use crate::operation::sketch::{Point2D, ResolvedFrame};
 use crate::operation::sketch_chain::{join, JoinError};
 use crate::operation::sweep::{PathCurve, Sweep};
@@ -103,6 +104,17 @@ impl WalkState<'_> {
         let mut picked: Vec<&PathCurve> = Vec::with_capacity(along.len());
         for (curve, pieces) in along.iter().zip(&pieces) {
             match curve {
+                PathCurve::Path { step } => {
+                    let built = self
+                        .paths
+                        .iter()
+                        .find(|(id, path)| id == step && !path.curves.is_empty())
+                        .ok_or((ProfileError::MissingPathStep, Some(*step)))?;
+                    for segment in &built.1.curves {
+                        let edge = segment_edge(&segment.curve);
+                        curves.push((segment.id, edge.ok_or((ProfileError::PathWire, None))?));
+                    }
+                }
                 PathCurve::Sketch { sketch, curve } => {
                     let output = self
                         .sketch_outputs
@@ -128,12 +140,21 @@ impl WalkState<'_> {
             .ok_or((ProfileError::Path(PathError::Gap), None))?;
         let order = join(&ends, CurveEnd::meets, CurveEnd::continues).map_err(|error| {
             let on_body = |i: usize| matches!(picked[i], PathCurve::Edge { .. });
+            let on_path = |i: usize| matches!(picked[i], PathCurve::Path { .. });
             let error = match error {
                 JoinError::Gap if pieces.iter().any(|pieces| pieces.len() > 1) => {
                     PathError::EdgeSplit
                 }
                 JoinError::Gap => PathError::Gap,
                 JoinError::Corner(a, b) if on_body(a) || on_body(b) => PathError::EdgeCorner,
+                // A path that meets another curve at a corner has no point to round there.
+                JoinError::Corner(a, b) if on_path(a) && picked[a] == picked[b] => {
+                    if a.abs_diff(b) > 1 && self.ends_on_start(picked[a]) {
+                        PathError::EndsOnStart
+                    } else {
+                        PathError::UnroundedPoint
+                    }
+                }
                 JoinError::Corner(..) => PathError::Corner,
             };
             (error.into(), None)
@@ -150,6 +171,7 @@ impl WalkState<'_> {
         let start = round.then(|| {
             let around = LazyCell::new(|| self.names.neighbors(&self.body));
             start_of(&ends, |i, side| match picked[i] {
+                PathCurve::Path { step } => EndRank::Path(*step, i, side),
                 PathCurve::Sketch { curve, .. } => EndRank::Sketch(*curve, side),
                 PathCurve::Edge { reference, .. } => {
                     let at = ends[i][side].at;
@@ -174,6 +196,19 @@ impl WalkState<'_> {
             keys: order.iter().map(|&i| key(curves[i].0)).collect(),
             edges: order.iter().map(|&i| curves[i].1.clone()).collect(),
         })
+    }
+
+    /// Whether the last point of a 3D path lies on the first, which a closed path refuses.
+    fn ends_on_start(&self, path: &PathCurve) -> bool {
+        let PathCurve::Path { step } = path else {
+            return false;
+        };
+        (self.paths.iter())
+            .find(|(id, _)| id == step)
+            .and_then(|(_, built)| Some((built.points.first()?, built.points.last()?)))
+            .is_some_and(|((_, first), (_, last))| {
+                (Point3::from(*first) - Point3::from(*last)).norm() <= JOIN_DISTANCE
+            })
     }
 
     /// The live edges each curve of `along` picks on the body, none for one in a sketch. An edge
@@ -219,6 +254,16 @@ fn joined(pieces: &[&Shape]) -> bool {
         })
 }
 
+fn segment_edge(curve: &SegmentCurve) -> Option<Edge> {
+    let point = |at: &[f64; 3]| kernel_point(&Point3::from(*at));
+    match curve {
+        SegmentCurve::Line { start, end } => Edge::line(&point(start), &point(end)).ok(),
+        SegmentCurve::Arc { start, middle, end } => {
+            Edge::arc_of_circle(&point(start), &point(middle), &point(end)).ok()
+        }
+    }
+}
+
 /// The key naming the faces swept along the curve `entity`.
 pub(super) const fn key(entity: Uuid) -> CurveFragmentKey {
     CurveFragmentKey {
@@ -259,6 +304,8 @@ impl CurveEnd {
 /// is the least of them, and names the ends of a round sweep. Part of the saved format.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum EndRank<'a> {
+    /// A 3D path, the place of its curve and the end of that curve.
+    Path(Uuid, usize, usize),
     /// A sketch curve and its end as drawn.
     Sketch(Uuid, usize),
     /// An edge of the body and the faces around its corner there. Its id comes from the click.

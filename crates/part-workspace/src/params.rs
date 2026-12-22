@@ -616,6 +616,13 @@ impl PartWorkspace {
                 ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
                 "Coil",
             ),
+            StepKind::Path => (
+                ModelingOperation::Path(modeling_module::tool::path::new_path([
+                    Uuid::new_v4(),
+                    Uuid::new_v4(),
+                ])),
+                "3D path",
+            ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
                 "Pattern",

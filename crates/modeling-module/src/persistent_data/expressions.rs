@@ -165,6 +165,27 @@ fn resolve_input(
     operation: &mut ModelingOperation,
     parameters: &[Parameter],
 ) -> Result<(), InputError> {
+    let place = match (input, &*operation) {
+        (Input::Number(Number::PathPoint { point, .. }), ModelingOperation::Path(path)) => {
+            path.index(*point)
+        }
+        _ => None,
+    };
+    resolve_value(input, expression, operation, parameters).map_err(|error| match place {
+        Some(index) => InputError::OfPoint {
+            point: index + 1,
+            error: Box::new(error),
+        },
+        None => error,
+    })
+}
+
+fn resolve_value(
+    input: &Input,
+    expression: &Expression,
+    operation: &mut ModelingOperation,
+    parameters: &[Parameter],
+) -> Result<(), InputError> {
     let label = input.label();
     let value = expression
         .evaluate(input.unit(operation), parameters)

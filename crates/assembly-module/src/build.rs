@@ -567,6 +567,7 @@ impl BuildState {
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),
                 images: Vec::new(),
+                paths: Vec::new(),
                 bodies: Vec::new(),
                 unpreviewed_bodies: None,
                 origins: modeling_module::body::Origins::default(),

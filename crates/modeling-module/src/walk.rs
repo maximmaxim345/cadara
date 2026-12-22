@@ -4,6 +4,7 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
+use crate::operation::path::BuiltPath;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
@@ -34,6 +35,7 @@ mod import;
 mod loft;
 mod move_body;
 mod naming;
+mod path;
 mod pattern;
 mod preview;
 mod reference_image;
@@ -382,6 +384,7 @@ struct WalkState<'a> {
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
+    paths: Vec<(Uuid, BuiltPath)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
@@ -418,6 +421,7 @@ impl<'a> WalkState<'a> {
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             images: Vec::new(),
+            paths: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
                 .iter()
@@ -525,6 +529,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
+            paths: self.paths,
             bodies,
             unpreviewed_bodies,
             origins,
@@ -903,6 +908,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Path(p) => self.apply_path(step.id, p),
         }
         if let Some(name) = step
             .operation

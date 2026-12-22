@@ -158,13 +158,14 @@ impl PickField {
                 ProfileError::MissingPathSketch
                 | ProfileError::MissingPath
                 | ProfileError::MissingPathEdges { .. }
+                | ProfileError::MissingPathStep
                 | ProfileError::Path(_)
                 | ProfileError::SweepPathCorner
                 | ProfileError::TurningPath
                 | ProfileError::ClosedPath,
             )
             | WalkError::InputFailed {
-                missing: ProfileError::MissingPathSketch,
+                missing: ProfileError::MissingPathSketch | ProfileError::MissingPathStep,
                 ..
             } => Self::Path,
             WalkError::Profile(
@@ -313,7 +314,7 @@ impl PickField {
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
-            Self::Path => "Pick a sketch curve or edge",
+            Self::Path => "Pick curves, edges or a path",
             Self::GuideRail => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
@@ -476,12 +477,13 @@ impl PickField {
                 .as_ref()
                 .and_then(|profile| profile_summary(&profile.regions)),
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                let edges = (s.along.iter())
-                    .filter(|c| matches!(c, PathCurve::Edge { .. }))
-                    .count();
+                let of = |kind: fn(&PathCurve) -> bool| s.along.iter().filter(|c| kind(c)).count();
+                let edges = of(|c| matches!(c, PathCurve::Edge { .. }));
+                let paths = of(|c| matches!(c, PathCurve::Path { .. }));
                 let counts = [
-                    count(s.path_len() - edges, "curve", "curves"),
+                    count(s.path_len() - edges - paths, "curve", "curves"),
                     count(edges, "edge", "edges"),
+                    count(paths, "path", "paths"),
                 ];
                 let counts: Vec<String> = counts.into_iter().flatten().collect();
                 (!counts.is_empty()).then(|| counts.join(" and "))
@@ -909,6 +911,10 @@ impl PickField {
             PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Axis
         ) {
             picks.view.picked_curves.clear();
+        }
+        // A 3D path is no curve of one sketch.
+        if mode == PickMode::Curves {
+            (picks.view.picked_curves).retain(|(sketch, curve)| sketch != curve);
         }
         if mode != PickMode::Points {
             picks.view.picked_points.clear();
@@ -1955,6 +1961,7 @@ fn read_path(sweep: &mut Sweep, state: &mut ModelingViewportState, context: &Rea
             PathCurve::Sketch { sketch, curve } => {
                 state.view.picked_curves.contains(&(*sketch, *curve))
             }
+            PathCurve::Path { step } => state.view.picked_curves.contains(&(*step, *step)),
             PathCurve::Edge { .. } => state.view.selected.iter().any(|p| is_pick(curve, p)),
         });
     let mut new: Vec<PathCurve> = (state.view.selected.iter())
@@ -1968,7 +1975,13 @@ fn read_path(sweep: &mut Sweep, state: &mut ModelingViewportState, context: &Rea
     new.sort_by_key(last);
     new.extend(
         (state.view.picked_curves.iter())
-            .map(|&(sketch, curve)| PathCurve::Sketch { sketch, curve })
+            .map(|&(sketch, curve)| {
+                if sketch == curve {
+                    PathCurve::Path { step: sketch }
+                } else {
+                    PathCurve::Sketch { sketch, curve }
+                }
+            })
             .filter(|curve| !held.contains(curve)),
     );
     let gone = |curve: &PathCurve| {
@@ -1980,6 +1993,7 @@ fn read_path(sweep: &mut Sweep, state: &mut ModelingViewportState, context: &Rea
             .into_iter()
             .map(|curve| PathCurve::Sketch { sketch, curve })
             .collect(),
+        PathCurve::Path { .. } => vec![curve],
         PathCurve::Edge { ref reference, .. } => (context.edge_chain)(reference).map_or_else(
             || vec![curve.clone()],
             |chain| chain.into_iter().map(edge).collect(),
@@ -2012,6 +2026,7 @@ fn show_path(curves: &[PathCurve], state: &mut ModelingViewportState) {
             PathCurve::Sketch { sketch, curve } => {
                 state.view.picked_curves.push((*sketch, *curve));
             }
+            PathCurve::Path { step } => state.view.picked_curves.push((*step, *step)),
             PathCurve::Edge { reference, .. } => {
                 (state.view.selected).insert(to_pick(reference, SubshapeKind::Edge));
             }
@@ -2501,6 +2516,7 @@ impl PartWorkspace {
                 s.view.picked_curves.retain(|(id, curve)| {
                     sketch(*id)
                         .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
+                        || (id == curve && model.paths.iter().any(|(path, _)| path == id))
                 });
                 s.view.selected_sketch = s
                     .view
@@ -2870,7 +2886,7 @@ impl PartWorkspace {
                 ModelingOperation::Sweep(s) => (s.along.iter())
                     .filter_map(|curve| match curve {
                         PathCurve::Edge { reference, .. } => Some((**reference).clone()),
-                        PathCurve::Sketch { .. } => None,
+                        PathCurve::Sketch { .. } | PathCurve::Path { .. } => None,
                     })
                     .collect(),
                 _ => Vec::new(),

@@ -1,6 +1,7 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::path::BuiltPath;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
 use crate::profile::ProfileRegion;
@@ -33,6 +34,8 @@ pub struct BuiltModel {
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
+    /// Every walked 3D path step, in step order.
+    pub paths: Vec<(Uuid, BuiltPath)>,
     /// The connected solids of the own body with their identities, oldest
     /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,

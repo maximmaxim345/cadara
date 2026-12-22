@@ -335,6 +335,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Path(_) => "3D path",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -377,7 +378,7 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Sketch(_) => {}
+            ModelingOperation::Sketch(_) | ModelingOperation::Path(_) => {}
             ModelingOperation::Coil(coil) => {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));

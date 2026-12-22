@@ -29,7 +29,7 @@ impl ModelingOperation {
             .collect()
     }
 
-    /// Sketches whose regions or curves this operation builds geometry from.
+    /// Sketches whose regions or curves this operation builds geometry from, and 3D paths it runs along.
     #[must_use]
     pub fn consumed_sketches(&self) -> Vec<Uuid> {
         match self {
@@ -43,7 +43,7 @@ impl ModelingOperation {
         }
     }
 
-    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    /// Sketches and 3D paths this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
     #[must_use]
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
@@ -168,7 +168,7 @@ impl ModelingOperation {
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
-            Self::Import(_) => {}
+            Self::Import(_) | Self::Path(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Combine(c) => refs
                 .steps
@@ -202,10 +202,12 @@ fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {
     }
     for curve in &sweep.along {
         match curve {
-            PathCurve::Sketch { sketch, .. } if !sketches.contains(sketch) => {
-                sketches.push(*sketch);
+            PathCurve::Sketch { sketch: step, .. } | PathCurve::Path { step }
+                if !sketches.contains(step) =>
+            {
+                sketches.push(*step);
             }
-            PathCurve::Sketch { .. } | PathCurve::Edge { .. } => {}
+            PathCurve::Sketch { .. } | PathCurve::Path { .. } | PathCurve::Edge { .. } => {}
         }
     }
     let guide = sweep.guide.as_ref().filter(|_| sweep.round.is_none());
@@ -347,10 +349,10 @@ impl ModelingOperation {
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
                     PathCurve::Edge { reference, .. } => Some(&mut **reference),
-                    PathCurve::Sketch { .. } => None,
+                    PathCurve::Sketch { .. } | PathCurve::Path { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {}
+            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) | Self::Path(_) => {}
         }
         refs
     }

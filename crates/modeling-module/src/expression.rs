@@ -792,6 +792,33 @@ impl Expression {
         Self::new(text, self.units)
     }
 
+    /// The expression of the sum of two lengths, `None` when one typed in other units doesn't evaluate.
+    #[must_use]
+    pub fn plus(&self, other: &Self, parameters: &[Parameter]) -> Option<Self> {
+        let (a, b) = if self.units == other.units {
+            (self.text.clone(), other.text.clone())
+        } else {
+            let explicit = |e: &Self| e.explicit(Some(Unit::Millimeter), parameters);
+            (explicit(self)?, explicit(other)?)
+        };
+        let text = if b.starts_with('-') {
+            format!("{a} + ({b})")
+        } else {
+            format!("{a} + {b}")
+        };
+        Some(Self::new(text, self.units))
+    }
+
+    /// The expression of this length and `mm` more.
+    #[must_use]
+    pub fn plus_mm(&self, mm: f64) -> Self {
+        if mm == 0.0 {
+            return self.clone();
+        }
+        let sign = if mm < 0.0 { '-' } else { '+' };
+        Self::new(format!("{} {sign} {} mm", self.text, mm.abs()), self.units)
+    }
+
     /// The text with units written after its plain numbers, `None` when it does not evaluate.
     #[must_use]
     pub fn explicit(&self, unit: Option<Unit>, parameters: &[Parameter]) -> Option<String> {
