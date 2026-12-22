@@ -78,14 +78,58 @@ fn middle(points: impl Iterator<Item = Point2D>) -> (Point2D, f64) {
     (center, (max.x - min.x).max(max.y - min.y) / 2.0)
 }
 
-/// Half side of the datum quads, so they reach a little past the model.
-fn datum_half(mesh: &RichMesh) -> f64 {
+/// The box around the model, `None` while it is empty.
+fn model_box(mesh: &RichMesh) -> SceneBounds {
     let mut points = mesh.mesh.vertices.iter().copied();
-    let Some(first) = points.next() else {
-        return ORIGIN_HALF_MIN;
-    };
-    let (min, max) = points.fold((first, first), |(min, max), p| (min.min(p), max.max(p)));
-    (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
+    let first = points.next()?;
+    Some(points.fold((first, first), |(min, max), p| (min.min(p), max.max(p))))
+}
+
+/// Half side of the datum quads and half length of the datum axes, so they reach a little past the model.
+fn datum_half(mesh: &RichMesh) -> f64 {
+    model_box(mesh).map_or(ORIGIN_HALF_MIN, |(min, max)| {
+        (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
+    })
+}
+
+/// Both ends of every datum axis as drawn, about the middle of the points it goes through or level with the model.
+#[must_use]
+pub fn datum_axes(mesh: &RichMesh) -> Vec<(Uuid, [glam::Vec3; 2])> {
+    let half = datum_half(mesh);
+    let center = model_box(mesh).map_or(glam::Vec3::ZERO, |(min, max)| (min + max) / 2.0);
+    let center = nalgebra::Point3::from([center.x, center.y, center.z].map(f64::from));
+    mesh.datum_axes
+        .iter()
+        .map(|(id, line)| {
+            let level = |at: &nalgebra::Point3<f64>| line.direction.dot(&(at - line.origin));
+            let through = mesh.datum_reach.iter().find(|(step, _)| step == id);
+            let through =
+                through.map_or_else(Vec::new, |(_, points)| points.iter().map(level).collect());
+            let (low, high) = if through.is_empty() {
+                (level(&center), level(&center))
+            } else {
+                (
+                    through.iter().copied().fold(f64::INFINITY, f64::min),
+                    through.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                )
+            };
+            let middle = f64::midpoint(low, high);
+            let half = half.max(REACH_MARGIN * (high - low) / 2.0);
+            let end = |along: f64| world(line.origin + line.direction * along);
+            (*id, [end(middle - half), end(middle + half)])
+        })
+        .collect()
+}
+
+/// Where every datum point is drawn.
+pub fn datum_points(mesh: &RichMesh) -> impl Iterator<Item = (Uuid, glam::Vec3)> + '_ {
+    mesh.datum_points.iter().map(|(id, at)| (*id, world(*at)))
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+const fn world(at: nalgebra::Point3<f64>) -> glam::Vec3 {
+    let [x, y, z] = at.coords.data.0[0];
+    glam::Vec3::new(x as f32, y as f32, z as f32)
 }
 
 /// Each origin plane reaches a quarter past the scene box where the box spans its origin, so its rim shows beside the model.

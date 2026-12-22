@@ -5,6 +5,8 @@ pub mod chamfer;
 pub mod coil;
 pub mod combine;
 pub mod datum;
+pub mod datum_axis;
+pub mod datum_point;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;

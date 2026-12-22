@@ -504,43 +504,79 @@
                       }
                     },
                     "kind": {
-                      "Points": {
-                        "flip": true,
-                        "points": [
-                          {
-                            "Vertex": {
-                              "adjacency": [],
-                              "fingerprint": {
-                                "centroid": [
-                                  5.75,
-                                  9.25,
-                                  6.5
-                                ],
-                                "geometry": {
-                                  "Plane": {
-                                    "normal": [
-                                      9.0,
-                                      7.25,
-                                      1.5
-                                    ]
+                      "Point": {
+                        "Lines": {
+                          "first": {
+                            "flip": false,
+                            "reference": {
+                              "Edge": {
+                                "adjacency": [],
+                                "fingerprint": {
+                                  "centroid": [
+                                    5.5,
+                                    3.75,
+                                    9.5
+                                  ],
+                                  "geometry": {
+                                    "Cylinder": {
+                                      "axis": [
+                                        1.75,
+                                        4.0,
+                                        9.25
+                                      ],
+                                      "radius": 4.75
+                                    }
+                                  },
+                                  "size": 0.5
+                                },
+                                "name": {
+                                  "kind": "Face",
+                                  "parents": [],
+                                  "step": "67d457e9-38cd-cddc-a8d1-e2f822faa147",
+                                  "tag": {
+                                    "FaceExtrudeSide": {
+                                      "index": 2
+                                    }
                                   }
                                 },
-                                "size": 4.25
-                              },
-                              "name": {
-                                "kind": "Face",
-                                "parents": [],
-                                "step": "993a7ee8-13cc-a3b0-b39b-fb03095bd6f7",
-                                "tag": {
-                                  "Twin": {
+                                "selector": {
+                                  "Fragment": {
                                     "index": 3
                                   }
                                 }
-                              },
-                              "selector": "All"
+                              }
+                            }
+                          },
+                          "second": {
+                            "flip": true,
+                            "reference": {
+                              "Face": {
+                                "adjacency": [],
+                                "fingerprint": {
+                                  "centroid": [
+                                    8.25,
+                                    6.0,
+                                    5.75
+                                  ],
+                                  "geometry": "Unknown",
+                                  "size": 6.25
+                                },
+                                "name": {
+                                  "kind": "Vertex",
+                                  "parents": [],
+                                  "step": "b97234f9-5f13-0835-7458-d5f60ea38365",
+                                  "tag": {
+                                    "FaceExtrudeCapEdge": {
+                                      "index": 2,
+                                      "side": "Start"
+                                    }
+                                  }
+                                },
+                                "selector": "Single"
+                              }
                             }
                           }
-                        ]
+                        }
                       }
                     },
                     "offset": 5.0
@@ -4724,6 +4760,356 @@
                       }
                     },
                     "offset": 5.0
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "de4dbfd1-e117-2cff-b08d-29f7584ddd66",
+                "name": "29dd89d781c97bcf4906ddd8eef74cc2a7767d3ce8e2922ae1cae399785f5042",
+                "operation": {
+                  "Coil": {
+                    "axis": {
+                      "flip": false,
+                      "reference": {
+                        "DatumAxis": "07d5db28-1470-2708-cde3-0175563c0546"
+                      }
+                    },
+                    "diameter": 1.75,
+                    "mode": "NewBody",
+                    "profile": {
+                      "regions": "All",
+                      "sketch_id": "7aec376a-7268-326f-0a53-0e4e095b99cb"
+                    },
+                    "revolutions": 1.75,
+                    "section": "Sketch",
+                    "section_size": 3.75,
+                    "size": {
+                      "Height": {
+                        "height": 2.5
+                      }
+                    }
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "ce3db90b-dfcf-6d24-8f01-5769a3f33afe",
+                "name": "26f7cec657f8c7af7ea1d526ff170ffd467832b147fa2f7484a50d4e7951bead",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Datum": "54240a0e-9830-91c6-f1ba-248219d64165"
+                    },
+                    "kind": {
+                      "Axis": {
+                        "Line": {
+                          "along": [
+                            2.5,
+                            9.75,
+                            0.75
+                          ],
+                          "line": {
+                            "flip": false,
+                            "reference": {
+                              "Face": {
+                                "adjacency": [],
+                                "fingerprint": {
+                                  "centroid": [
+                                    1.75,
+                                    10.0,
+                                    8.5
+                                  ],
+                                  "geometry": {
+                                    "Line": {
+                                      "direction": [
+                                        1.0,
+                                        5.5,
+                                        2.0
+                                      ]
+                                    }
+                                  },
+                                  "size": 9.75
+                                },
+                                "name": {
+                                  "kind": "Vertex",
+                                  "parents": [],
+                                  "step": "385d47b5-ebd1-e629-cbfe-3c4f97f0efa5",
+                                  "tag": {
+                                    "VertexOf": {
+                                      "index": 3
+                                    }
+                                  }
+                                },
+                                "selector": {
+                                  "Fragment": {
+                                    "index": 3
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "offset": 10.25
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "d9f1a9b0-e5b3-c7e7-99c7-1a87e325b9a8",
+                "name": "8e399e908f4591559d379fb3e4fb02e4fc18df39cb48881daf6e0d9524dd0d50",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Offset": {
+                        "base": {
+                          "World": "YZ"
+                        },
+                        "distance": 8.25
+                      }
+                    },
+                    "kind": {
+                      "Points": {
+                        "flip": false,
+                        "points": [
+                          {
+                            "Datum": "e7f769a7-e166-78da-2f96-62e3bd77c2ab"
+                          }
+                        ]
+                      }
+                    },
+                    "offset": 3.25
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "d514d34c-e885-2132-2662-5cb4bbda27f0",
+                "name": "cec4be9364479782803af34174fadbd005b060961369aa8618f769dc023c1be7",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Offset": {
+                        "base": {
+                          "Face": {
+                            "frame_hint": {
+                              "oriented": true,
+                              "origin_hint": [
+                                4.75,
+                                7.0,
+                                7.25
+                              ],
+                              "x_hint": [
+                                3.25,
+                                7.5,
+                                1.25
+                              ]
+                            },
+                            "reference": {
+                              "adjacency": [],
+                              "fingerprint": {
+                                "centroid": [
+                                  8.5,
+                                  8.0,
+                                  0.5
+                                ],
+                                "geometry": {
+                                  "Sphere": {
+                                    "radius": 5.75
+                                  }
+                                },
+                                "size": 3.25
+                              },
+                              "name": {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "9cb6de32-685a-4c23-a3c0-d524736b907b",
+                                "tag": {
+                                  "FaceExtrudeCapEdge": {
+                                    "index": 1,
+                                    "side": "Start"
+                                  }
+                                }
+                              },
+                              "selector": "All"
+                            }
+                          }
+                        },
+                        "distance": 0.75
+                      }
+                    },
+                    "kind": {
+                      "Point": {
+                        "At": {
+                          "point": {
+                            "Datum": "955ce1ff-581e-852b-90a3-2fbc546892e1"
+                          }
+                        }
+                      }
+                    },
+                    "offset": 6.0
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "dddaf9f3-88c5-e617-0014-8524f259081b",
+                "name": "262f38bf7df591a18cb6d4b3f991b140b221db7abf7d2a640448baf0d5ea3d07",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Face": {
+                        "frame_hint": {
+                          "origin_hint": [
+                            1.0,
+                            4.75,
+                            1.75
+                          ],
+                          "x_hint": [
+                            2.75,
+                            3.25,
+                            5.5
+                          ]
+                        },
+                        "reference": {
+                          "adjacency": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "a6edc64d-f761-d17f-7eb9-2df9d4eead1d",
+                              "tag": {
+                                "CoilProfileSide": {
+                                  "boundary": {
+                                    "entity": "1f2d8a60-8d67-dfc2-1eca-841eaf88a0fd",
+                                    "start": "Own"
+                                  },
+                                  "turn": 2
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              6.0,
+                              1.0,
+                              2.0
+                            ],
+                            "geometry": "OtherSurface",
+                            "size": 6.25
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "55a0fe52-9992-eba5-ba8a-72e50b0b8732",
+                            "tag": {
+                              "SweepSide": {
+                                "path": {
+                                  "entity": "45a96fb0-e4ab-c9ca-f308-60908f1bacd9",
+                                  "start": "Own"
+                                },
+                                "profile": {
+                                  "entity": "c6bea98d-d3f4-ee2a-0801-5c8f3241cd76",
+                                  "start": "Own"
+                                }
+                              }
+                            }
+                          },
+                          "selector": "All"
+                        }
+                      }
+                    },
+                    "kind": {
+                      "Point": {
+                        "LineAndPlane": {
+                          "line": {
+                            "flip": false,
+                            "reference": {
+                              "DatumAxis": "9a4bf4aa-3968-c211-f8d7-503140c2b7d5"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "offset": 6.25
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "9888290e-18ae-d385-ef0d-53786b9fcf62",
+                "name": "cfc53358b060e6b002e74be160544f1753d84f80a2f6db9c5ddf9705ba12ad70",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Offset": {
+                        "base": {
+                          "Datum": "25c5a387-932f-8bc1-e615-7667afbf0496"
+                        },
+                        "distance": 10.25
+                      }
+                    },
+                    "kind": {
+                      "Axis": {
+                        "Planes": {
+                          "along": [
+                            1.0,
+                            0.0,
+                            0.0
+                          ],
+                          "flip": false,
+                          "second": {
+                            "World": "XZ"
+                          }
+                        }
+                      }
+                    },
+                    "offset": 4.75
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "df88004c-eeeb-bb63-e36b-ebc3131ed4d5",
+                "name": "4fa154942a99c3338ec1dd6d66a1cd58b23dba2932a4027dd424a3994f01a59c",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Offset": {
+                        "base": {
+                          "Datum": "7e76bb85-ac84-ab15-ac46-25229d93c703"
+                        },
+                        "distance": 1.75
+                      }
+                    },
+                    "kind": {
+                      "Axis": {
+                        "Points": {
+                          "flip": true,
+                          "points": [
+                            {
+                              "Datum": "9db5a308-8e7e-794b-1ec2-8409a127b779"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "offset": 3.75
                   }
                 },
                 "part_number": 1,

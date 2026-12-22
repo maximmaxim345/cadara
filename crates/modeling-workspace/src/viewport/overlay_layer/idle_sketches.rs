@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::{sketch_overlay::CONSTRUCTION_DASH_PX, Vertex};
 use crate::viewport::{
+    axis_pick::AxisCandidate,
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     sketch_overlay::SketchDrawData,
     state::{ModelingViewportState, PickMode},
@@ -26,7 +27,33 @@ pub(super) fn idle_strokes(
         .flat_map(|i| curve_segments(sketch, i, Stroke::Idle.width(), world_per_px))
         .chain(points)
         .collect();
-    StrokeBuffer::build(device, [(Stroke::Idle, segments)])
+    let datums = sketch
+        .datum_axes
+        .iter()
+        .flat_map(|(_, ends)| axis_segments(ends, Stroke::Datum, world_per_px))
+        .chain(
+            sketch
+                .datum_points
+                .iter()
+                .map(|(_, at)| dot(*at, Stroke::Datum)),
+        )
+        .collect();
+    StrokeBuffer::build(device, [(Stroke::Idle, segments), (Stroke::Datum, datums)])
+}
+
+const fn dot(at: glam::Vec3, stroke: Stroke) -> Segment {
+    Segment {
+        a: at,
+        b: at,
+        width: stroke.dot_width(),
+    }
+}
+
+/// Dash and gap length of a datum axis in logical pixels, longer than a construction curve's.
+const DATUM_DASH_PX: f32 = 14.0;
+
+fn axis_segments(ends: &[glam::Vec3; 2], stroke: Stroke, world_per_px: f32) -> Vec<Segment> {
+    Segment::dashed(ends, stroke.width(), DATUM_DASH_PX * world_per_px)
 }
 
 /// Segments of idle curve `i`, dashed like in sketch mode for a construction curve.
@@ -199,7 +226,7 @@ pub(super) fn idle_region_fills(
     })
 }
 
-/// Highlight strokes of the hovered and picked idle curves and points.
+/// Highlight strokes of the hovered and picked idle curves and points and of the hovered datum axis and point.
 pub(super) fn idle_pick_strokes(
     device: &wgpu::Device,
     sketch: &SketchDrawData,
@@ -226,6 +253,19 @@ pub(super) fn idle_pick_strokes(
             stroke,
             curve_segments(sketch, i, stroke.width(), world_per_px),
         ));
+    }
+    for (id, ends) in &sketch.datum_axes {
+        if state.inbox.step_highlight == Some(*id)
+            || state.view.axis_hover == Some(AxisCandidate::DatumAxis(*id))
+        {
+            let stroke = Stroke::Hovered;
+            strokes.push((stroke, axis_segments(ends, stroke, world_per_px)));
+        }
+    }
+    for (id, at) in &sketch.datum_points {
+        if state.inbox.step_highlight == Some(*id) {
+            strokes.push((Stroke::Hovered, vec![dot(*at, Stroke::Hovered)]));
+        }
     }
     for (sketch_id, point_id, at) in &sketch.idle_points {
         let Some(stroke) = point_stroke(state, *sketch_id, *point_id) else {

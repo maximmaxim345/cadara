@@ -33,6 +33,8 @@ pub enum AxisRef {
     World(WorldAxis),
     /// Normal of a datum plane step, through its origin.
     Datum(Uuid),
+    /// The axis of a datum axis step.
+    DatumAxis(Uuid),
     SketchLine {
         sketch: Uuid,
         entity: Uuid,
@@ -42,6 +44,17 @@ pub enum AxisRef {
     /// The outward normal of a flat face through its center, or the axis of a
     /// cylindrical or conical face.
     Face(Box<TopoRef>),
+}
+
+impl AxisRef {
+    /// The edge or face the axis comes from.
+    #[must_use]
+    pub fn topology(&self) -> Option<&TopoRef> {
+        match self {
+            Self::Edge(reference) | Self::Face(reference) => Some(reference),
+            Self::World(_) | Self::Datum(_) | Self::DatumAxis(_) | Self::SketchLine { .. } => None,
+        }
+    }
 }
 
 /// An axis a step turns about or moves along.

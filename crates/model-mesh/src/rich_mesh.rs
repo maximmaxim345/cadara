@@ -1,6 +1,7 @@
 use modeling_module::body::PartId;
 use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
+use modeling_module::operation::datum_axis::WorldLine;
 use modeling_module::operation::sketch::ResolvedFrame;
 use modeling_module::persistent_data::{
     BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning,
@@ -31,7 +32,7 @@ pub struct MeshData {
     pub id: uuid::Uuid,
 }
 
-/// The points each datum plane of a model is drawn out to, by its step.
+/// The points each datum plane and axis of a model is drawn out to, by its step.
 pub type DatumReach = Vec<(uuid::Uuid, Vec<nalgebra::Point3<f64>>)>;
 
 /// A tessellated model whose triangles and polylines carry topological names.
@@ -60,6 +61,10 @@ pub struct RichMesh {
     pub datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     /// What [`BuiltModel::datum_reach`] holds.
     pub datum_reach: DatumReach,
+    /// The line of every datum axis step.
+    pub datum_axes: Vec<(uuid::Uuid, WorldLine)>,
+    /// Where every datum point step lies.
+    pub datum_points: Vec<(uuid::Uuid, nalgebra::Point3<f64>)>,
     /// Every part, hidden ones included, with the part number of bodies.
     pub parts: Vec<(PartId, u32)>,
     /// The model the mesh shows, `None` for a mesh built outside the scene graph.
@@ -339,6 +344,8 @@ struct Sent {
     notes: Vec<StepNote>,
     datum_frames: Vec<(uuid::Uuid, ResolvedFrame)>,
     datum_reach: DatumReach,
+    datum_axes: Vec<(uuid::Uuid, WorldLine)>,
+    datum_points: Vec<(uuid::Uuid, nalgebra::Point3<f64>)>,
     parts: Vec<(PartId, u32)>,
     preview: Option<SentPreview>,
     pieces: Vec<MeshPiece>,
@@ -370,6 +377,8 @@ impl Derive for RichMesh {
             notes: self.notes.clone(),
             datum_frames: self.datum_frames.clone(),
             datum_reach: self.datum_reach.clone(),
+            datum_axes: self.datum_axes.clone(),
+            datum_points: self.datum_points.clone(),
             parts: self.parts.clone(),
             pieces: self.pieces.clone(),
             preview: self.preview.as_ref().map(|preview| SentPreview {
@@ -451,6 +460,8 @@ impl RichMesh {
             notes: sent.notes,
             datum_frames: sent.datum_frames,
             datum_reach: sent.datum_reach,
+            datum_axes: sent.datum_axes,
+            datum_points: sent.datum_points,
             parts: sent.parts,
             model: None,
             preview,
@@ -491,6 +502,8 @@ pub(crate) fn placed_mesh(
         notes: built.notes.clone(),
         datum_frames: built.datum_frames.clone(),
         datum_reach: built.datum_reach.clone(),
+        datum_axes: built.datum_axes.clone(),
+        datum_points: built.datum_points.clone(),
         parts: parts(built),
         model: None,
         preview: None,
@@ -758,6 +771,8 @@ impl SourceMesh {
             notes: built.notes.clone(),
             datum_frames: built.datum_frames.clone(),
             datum_reach: built.datum_reach.clone(),
+            datum_axes: built.datum_axes.clone(),
+            datum_points: built.datum_points.clone(),
             parts: parts(built),
             model: None,
             preview: built.preview.as_ref().map(|preview| PreviewMesh {

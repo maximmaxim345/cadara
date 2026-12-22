@@ -26,6 +26,8 @@ pub enum Stroke {
     /// A dimension's line.
     Dimension,
     Idle,
+    /// A datum axis or point.
+    Datum,
     /// A model edge.
     Edge,
     Hovered,
@@ -57,6 +59,7 @@ impl Stroke {
             | Self::Faded
             | Self::Projected
             | Self::Idle
+            | Self::Datum
             | Self::AxisX
             | Self::AxisY
             | Self::AxisZ => 2.0,

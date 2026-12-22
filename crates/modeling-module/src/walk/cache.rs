@@ -72,6 +72,8 @@ pub(super) struct Saved {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
+    datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
+    datum_points: HashMap<Uuid, nalgebra::Point3<f64>>,
     images: Vec<(Uuid, PlacedImage)>,
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
@@ -259,6 +261,8 @@ impl WalkState<'_> {
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
             datum_reach: self.datum_reach.clone(),
+            datum_axes: self.datum_axes.clone(),
+            datum_points: self.datum_points.clone(),
             images: self.images.clone(),
             snapshots: self.snapshots.clone(),
             bodies: self.bodies.clone(),
@@ -334,6 +338,8 @@ impl WalkState<'_> {
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
         self.datum_reach.clone_from(&saved.datum_reach);
+        self.datum_axes.clone_from(&saved.datum_axes);
+        self.datum_points.clone_from(&saved.datum_points);
         self.images.clone_from(&saved.images);
         self.snapshots.clone_from(&saved.snapshots);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());

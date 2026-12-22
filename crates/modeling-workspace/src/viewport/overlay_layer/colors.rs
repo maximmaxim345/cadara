@@ -42,7 +42,7 @@ const INTERFERENCE_COLOR: [f32; 4] = [0.85, 0.20, 0.15, 0.85];
 const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
-/// Datum plane fill and outline.
+/// Datum plane fill, and its outline with the datum axes and points.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
 const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
 /// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
@@ -118,6 +118,7 @@ impl Colors {
             Stroke::Ruler | Stroke::Faded => &self.ruler_line.bind_group,
             Stroke::Conflict => &self.conflict_line.bind_group,
             Stroke::Idle => &self.idle_sketch.bind_group,
+            Stroke::Datum => &self.datum_edge.bind_group,
             Stroke::Hovered => &self.hover.bind_group,
             Stroke::Edge => &self.edge.bind_group,
             Stroke::Cut => &self.cut.bind_group,
