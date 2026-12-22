@@ -2725,7 +2725,8 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not
+    /// pick, and the bodies of a Combine's Target or Tools while the other one picks.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| {
@@ -2746,11 +2747,23 @@ impl PartWorkspace {
             .iter()
             .map(|r| to_pick(r, SubshapeKind::Edge))
             .collect();
+        // Without a picking field the preview shows, whose colors a tint would cover.
+        let held_bodies = Self::draft(cx).map_or_else(Vec::new, |d| match &d.item.operation {
+            ModelingOperation::Combine(c) => match self.active_field {
+                Some(PickField::Target) => c.tools.clone(),
+                Some(PickField::Tools) => c.target.iter().cloned().collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if s.inbox.held_picks != held {
                     s.inbox.held_picks = held;
+                }
+                if s.inbox.held_bodies != held_bodies {
+                    s.inbox.held_bodies = held_bodies;
                 }
             });
     }

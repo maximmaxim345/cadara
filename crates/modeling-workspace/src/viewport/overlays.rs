@@ -127,9 +127,13 @@ impl Highlights {
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
         );
+        let held_bodies: Vec<u32> = (state.inbox.held_bodies.iter())
+            .filter_map(|body| body_index(mesh, Some(body)))
+            .collect();
         let face_selected = |face: &PickableFace| {
             is_selected(&face.name, &face.fingerprint)
-                || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
+                || face_body(mesh, face)
+                    .is_some_and(|body| selected_body == Some(body) || held_bodies.contains(&body))
         };
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {

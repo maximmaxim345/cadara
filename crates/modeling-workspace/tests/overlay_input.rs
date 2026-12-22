@@ -343,3 +343,13 @@ fn of_two_bodies_sharing_face_names_a_part_tints_its_own_faces_only() {
         assert_eq!(highlights.hovered_faces, own);
     }
 }
+
+#[test]
+fn a_body_a_combine_field_holds_tints_whole_and_leaves_the_other_body() {
+    let mesh = common::drawn(halved_plate());
+    let model = &mesh.model.as_ref().expect("drawn attaches its model").0;
+    let mut state = ModelingViewportState::default();
+    state.inbox.held_bodies = vec![model.shape_bodies()[1].id.clone()];
+    let highlights = Highlights::of(&content(&mesh, state));
+    assert_eq!(highlights.selected_faces, body_spans(&mesh, 1));
+}
