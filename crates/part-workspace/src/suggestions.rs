@@ -25,7 +25,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
-use modeling_module::operation::sketch_solve::{self, solve_sketch};
+use modeling_module::operation::sketch_solve;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
@@ -391,6 +391,7 @@ impl PartWorkspace {
             });
             let (label, candidates) = sketch_candidates(
                 &sketch,
+                || self.definition(&sketch),
                 &state.tools.sketch_selection,
                 used,
                 state.tools.show_free,
@@ -1043,18 +1044,19 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
+/// The name of a sketch's selection and its candidates, with its `definition` while nothing is selected, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
+    definition: impl FnOnce() -> (SolveStatus, Option<ConstraintState>),
     selection: &[SketchPick],
     used: bool,
     shown: bool,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
     if selection.is_empty() {
-        let solved = solve_sketch(sketch, None);
-        let label = match (solved.status, solved.state) {
+        let (status, state) = definition();
+        let label = match (status, state) {
             _ if sketch.points.is_empty() && sketch.entities.is_empty() => {
                 "Draw a shape with Line, Rect or Circle".into()
             }
@@ -1070,8 +1072,8 @@ fn sketch_candidates(
             && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
                 .is_some_and(|profile| !profile.regions.is_empty());
         let free = !shown
-            && solved.status == SolveStatus::Converged
-            && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));
+            && status == SolveStatus::Converged
+            && matches!(state, Some(ConstraintState::UnderConstrained { .. }));
         let candidates = [
             free.then(|| {
                 Candidate::Action(

@@ -293,7 +293,7 @@ impl PartWorkspace {
     }
 
     /// How far the sketch solves and is defined, solving it again only once it changed.
-    fn definition(&self, sketch: &Sketch) -> (SolveStatus, Option<ConstraintState>) {
+    pub(crate) fn definition(&self, sketch: &Sketch) -> (SolveStatus, Option<ConstraintState>) {
         let mut solved = self.solved_sketch.borrow_mut();
         match &*solved {
             Some((shown, status, state)) if shown == sketch => (*status, *state),
