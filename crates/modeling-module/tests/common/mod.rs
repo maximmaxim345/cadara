@@ -15,6 +15,7 @@ use occara::shape::Shape;
 use std::collections::HashMap;
 use uuid::Uuid;
 
+pub mod picks;
 pub mod twin_cases;
 
 /// The part data of a saved project log.

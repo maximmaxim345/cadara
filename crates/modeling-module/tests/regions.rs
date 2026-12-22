@@ -1,19 +1,17 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
-use modeling_module::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
-};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::SketchChange;
 use modeling_module::operation::sketch::{
-    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
+    compute_regions, Plane, Point2D, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::sketch::{PlaneFrame, SketchPlane};
 use modeling_module::operation::{sketch_edit, ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::Rollback;
@@ -26,14 +24,11 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
+use common::picks::{
+    add_step, draw_line, edit_sketch, found_again, inner_block, lost, model_with_selected_region,
+    pt, region_ref_at, saved_before, DEPTH, EXTRUDE_STEP, SKETCH_STEP,
+};
 use common::{rect_sketch, saved_part_at};
-
-fn pt(x: f64, y: f64) -> SketchPoint {
-    SketchPoint {
-        pos: Point2D::new(x, y),
-        fixed: false,
-    }
-}
 
 fn sketch_id() -> Uuid {
     Uuid::from_u128(2000)
@@ -172,59 +167,6 @@ fn square_with_hole_boundaries_are_attributed() {
         .find(|r| r.key.boundary.len() == 1)
         .expect("disk bounded by the circle only");
     assert_eq!(disk.key.boundary[0].entity, circle);
-}
-
-const SKETCH_STEP: u128 = 100;
-const EXTRUDE_STEP: u128 = 200;
-const DEPTH: f64 = 0.5;
-
-fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: Uuid::from_u128(id),
-        before: None,
-        name: "x".into(),
-        operation,
-        part_number: None,
-    }));
-}
-
-/// Region reference for the region of `sketch` containing `probe`.
-fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
-    let regions = compute_regions(
-        Uuid::from_u128(SKETCH_STEP),
-        sketch,
-        &ResolvedFrame::world(Plane::XY),
-    )
-    .unwrap();
-    let profile = modeling_module::profile::build_profile(Uuid::from_u128(SKETCH_STEP), sketch);
-    let region = profile
-        .region_containing(probe)
-        .expect("a region contains the probe");
-    let hit = regions
-        .iter()
-        .find(|r| r.key == region.key)
-        .expect("computed regions cover the profile");
-    RegionRef::new(hit.key.clone(), probe)
-}
-
-fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData {
-    let reference = region_ref_at(&sketch, probe);
-    let mut pd = PersistentData::default();
-    add_step(&mut pd, SKETCH_STEP, ModelingOperation::Sketch(sketch));
-    add_step(
-        &mut pd,
-        EXTRUDE_STEP,
-        ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(SKETCH_STEP),
-            extent: ExtrudeExtent::Blind { depth: DEPTH },
-            picked_mode: Some(ExtrudeMode::Add),
-            regions: RegionSelection::Regions(vec![reference]),
-            faces: Vec::new(),
-            faces_oriented: true,
-            ends_on_plane: true,
-        }),
-    );
-    pd
 }
 
 #[test]
@@ -368,72 +310,6 @@ fn region_reference_survives_added_intersection() {
     let ring = (1.0 - std::f64::consts::PI * 0.25 * 0.25) * DEPTH;
     let mass = built.shape.volume();
     assert!((mass - ring).abs() < 1e-6, "ring mass: {mass} vs {ring}");
-}
-
-/// An outer 10 x 10 rectangle around an inner 4 x 4 one, with the inner one extruded.
-fn inner_block() -> PersistentData {
-    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 1, (0.0, 0.0), (10.0, 10.0));
-    let inner = rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0));
-    sketch.points.extend(inner.points);
-    sketch.entities.extend(inner.entities);
-    model_with_selected_region(sketch, Point2D::new(4.5, 4.0))
-}
-
-fn draw_line(pd: &mut PersistentData, id: u128, from: (f64, f64), to: (f64, f64)) {
-    for (point, at) in [(id, from), (id + 1, to)] {
-        edit_sketch(
-            pd,
-            SketchChange::AddPoint {
-                id: Uuid::from_u128(point),
-                point: pt(at.0, at.1),
-            },
-        );
-    }
-    edit_sketch(
-        pd,
-        SketchChange::AddEntity {
-            id: Uuid::from_u128(id + 2),
-            entity: SketchEntity::Line {
-                start: Uuid::from_u128(id),
-                end: Uuid::from_u128(id + 1),
-            },
-        },
-    );
-}
-
-fn found_again(built: &BuiltModel) -> bool {
-    built
-        .warnings
-        .iter()
-        .any(|w| w.step == Uuid::from_u128(EXTRUDE_STEP) && w.message.contains("region changed"))
-}
-
-fn lost(built: &BuiltModel) -> bool {
-    built.errors.iter().any(|e| {
-        e.step == Uuid::from_u128(EXTRUDE_STEP)
-            && e.error == WalkError::Profile(ProfileError::MissingRegion(ProfileFeature::Extrude))
-    })
-}
-
-/// `pd` with its Extrude's pick as a project saved before `RegionRef::must_keep_half` holds it.
-fn saved_before(pd: &PersistentData) -> PersistentData {
-    let mut pd = pd.clone();
-    let step = Uuid::from_u128(EXTRUDE_STEP);
-    let picks = pd.steps().iter().find_map(|s| match &s.operation {
-        ModelingOperation::Extrude(e) if s.id == step => Some(e.regions.clone()),
-        _ => None,
-    });
-    let Some(RegionSelection::Regions(mut list)) = picks else {
-        panic!("the Extrude picks regions");
-    };
-    for pick in &mut list {
-        pick.must_keep_half = false;
-    }
-    pd.apply(ModelingTransaction::Edit {
-        step_id: step,
-        change: ModelingChange::Extrude(ExtrudeChange::SetRegions(RegionSelection::Regions(list))),
-    });
-    pd
 }
 
 #[test]
@@ -1050,13 +926,6 @@ fn square() -> Sketch {
     sketch.entities.retain(|(id, _)| *id != Uuid::from_u128(15));
     sketch.points.retain(|(id, _)| *id != Uuid::from_u128(5));
     sketch
-}
-
-fn edit_sketch(pd: &mut PersistentData, change: SketchChange) {
-    pd.apply(ModelingTransaction::Edit {
-        step_id: Uuid::from_u128(SKETCH_STEP),
-        change: ModelingChange::Sketch(change),
-    });
 }
 
 #[test]
