@@ -55,6 +55,8 @@ use pipelines::{
     create_ghost_pipeline, OverlayDepth,
 };
 use planes::PlanePickBuffers;
+#[cfg(debug_driver)]
+pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
