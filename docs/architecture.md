@@ -888,8 +888,10 @@ outputs and reruns a node only when its inputs changed (outputs must be
 `PartialEq` to be cached). A node may return a background output
 (`src/background.rs`): the work runs through the context's `Spawn` while
 dependents read the node's last output. Without a spawner (the web) it
-runs where the graph computes. The scene graph of the viewport is the
-main user.
+runs where the graph computes. `Spawn` stays apart from
+`model_cache::Background`: the graph wakes its host once per piece of work,
+a build may land several models and readies each one. The scene graph of
+the viewport is the main user.
 
 ### 3.7 Viewport (`crates/viewport`) and the modeling view (`crates/modeling-workspace`)
 
@@ -1722,16 +1724,14 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    again stacks threads. The part's walk cache is dropped and rebuilt from
    scratch (`ModelCache::stop`), and quitting uses `_exit` while such
    threads live (`background::exit`). Unproven at runtime.
-10. **Duplicated mechanisms.** (maintainer) Two background traits
-    (`model_cache::Background`, `computegraph::Spawn`), both implemented by
-    `background::native::Threads`. The view state keeps a copy of touch density
-    for picking, handles and dimension spots (`Inbox::touch_density`), set
-    from `icara::density` in `refresh.rs` `sync_touch_density`, since the
-    viewport's nodes rerun only when their state changes. Typing into a
-    value box keeps where it started and puts it back on Esc in one way per
-    kind of number, each tied to its draft's undo (`NumberEdit` in `part-workspace`'s `value_box.rs`,
-    `PatternEdit` in `sketch_patterns.rs`,
-    `AssemblyWorkspace::offset_box`).
+10. **Duplicated mechanisms.** (maintainer) The view state keeps a copy of
+    touch density for picking, handles and dimension spots
+    (`Inbox::touch_density`), set from `icara::density` in `refresh.rs`
+    `sync_touch_density`, since the viewport's nodes rerun only when their
+    state changes. Typing into a value box keeps where it started and puts
+    it back on Esc in one way per kind of number, each tied to its draft's
+    undo (`NumberEdit` in `part-workspace`'s `value_box.rs`, `PatternEdit`
+    in `sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
 11. **The shell's structure.** (maintainer) Each kind registers once per
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
