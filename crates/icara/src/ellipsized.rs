@@ -1,5 +1,10 @@
 //! One line of text that ends in an ellipsis where it doesn't fit.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::PoisonError;
+
+use iced::advanced::graphics::text::{font_system, Version};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
 use iced::advanced::widget::{tree, Tree};
@@ -35,9 +40,47 @@ pub fn ellipsized_middle<'a, Message: 'a>(
     })
 }
 
+/// The most widths kept, enough for every value of a large sketch.
+const WIDTHS: usize = 4096;
+
+/// The widths [`text_width`] measured with the fonts of `fonts`, by the bits of their size.
+#[derive(Default)]
+struct Widths {
+    fonts: Version,
+    count: usize,
+    by_size: HashMap<u32, HashMap<String, f32>>,
+}
+
+thread_local! {
+    static MEASURED: RefCell<Widths> = RefCell::default();
+}
+
 /// Width of `content` on one line at `size` in the app's sans font.
 #[must_use]
 pub fn text_width(content: &str, size: f32) -> f32 {
+    let fonts = font_system()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .version();
+    MEASURED.with_borrow_mut(|widths| {
+        if widths.fonts != fonts || widths.count == WIDTHS {
+            *widths = Widths {
+                fonts,
+                ..Widths::default()
+            };
+        }
+        let of_size = widths.by_size.entry(size.to_bits()).or_default();
+        if let Some(width) = of_size.get(content) {
+            return *width;
+        }
+        let width = measured_width(content, size);
+        of_size.insert(content.to_owned(), width);
+        widths.count += 1;
+        width
+    })
+}
+
+fn measured_width(content: &str, size: f32) -> f32 {
     Paragraph::with_text(text::Text {
         content,
         bounds: Size::INFINITE,
