@@ -100,8 +100,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
-    /// Whether closing kept the window open because of a failed save, so closing again closes.
-    close_refused: bool,
+    /// What closing kept the window open for after a failed save, so closing again closes.
+    close_refused: Option<project_io::Unsaved>,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -292,7 +292,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            close_refused: false,
+            close_refused: None,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,

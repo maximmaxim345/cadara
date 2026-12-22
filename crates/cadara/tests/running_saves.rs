@@ -198,9 +198,11 @@ fn the_first_close_after_a_slow_save_that_fails_keeps_the_window_open() {
     allow(0o555);
     let release = stalled.release_soon();
     let first = shell.close_window();
+    let banner = shell.file_banner().unwrap_or_default().to_owned();
     let second = shell.close_window();
     allow(0o755);
     release.join().expect("the save went on");
     assert!(!first, "the changes are nowhere on disk");
+    assert!(banner.contains("copy failed too"), "{banner}");
     assert!(second, "closing again closes anyway");
 }

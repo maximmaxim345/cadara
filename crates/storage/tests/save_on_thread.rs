@@ -267,6 +267,31 @@ fn an_accepted_dialog_stays_kept_until_the_log_another_writer_saved_is_joined() 
 }
 
 #[test]
+fn changes_held_back_stay_unsaved_and_are_tried_again() {
+    let scratch = Scratch::new();
+    let mut f = Fixture::new(scratch.project());
+    let mut autosave = f.autosave();
+    let ours = std::fs::read(log_path(&f.path)).unwrap();
+    let mut theirs = Fixture::open(f.path.clone());
+    theirs.add_step();
+    write_project(&log_path(&f.path), &theirs.project, &f.reg).unwrap();
+
+    f.add_step();
+    f.start(&mut autosave);
+    f.land(&mut autosave).unwrap();
+    assert!(autosave.held() && autosave.unsaved(&f.project) && autosave.pending());
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(autosave.held() && autosave.unsaved(&f.project) && autosave.pending());
+
+    std::fs::write(log_path(&f.path), ours).unwrap();
+    while autosave.held() {
+        f.land(&mut autosave).unwrap();
+    }
+    assert!(!autosave.unsaved(&f.project));
+    assert_eq!(steps(&f.path), 1);
+}
+
+#[test]
 fn a_failed_save_is_tried_again_with_everything_in_it() {
     let scratch = Scratch::new();
     let mut f = Fixture::new(scratch.project());

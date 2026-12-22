@@ -22,6 +22,15 @@ pub enum ErrorOn {
     Notice,
 }
 
+/// What closing the window would lose, the worse one last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unsaved {
+    /// Only user state or drafts.
+    UserState,
+    /// Changes that could not be kept as a copy either.
+    Changes,
+}
+
 /// How long closing the window tries again while another window saves the same project.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -32,8 +41,11 @@ const SLOW_SAVE: &str = "Saving takes unusually long, so your latest changes are
 const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
     ""
 } else {
-    " Closing CADara now keeps your changes as a copy of the project beside it."
+    " Closing CADara now tries to keep your changes as a copy of the project beside it."
 };
+
+/// What a failed save adds to its message after closing the window could keep no copy.
+const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing CADara again loses them.";
 
 /// A free project folder beside the project folder `path`, named for it and the time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
@@ -150,20 +162,25 @@ impl App {
             self.close_history(index);
         }
         self.with_workspace(WorkspaceState::leave);
-        let failed = self.flush_autosave_within(CLOSE_WAIT).is_err();
+        let Err(error) = self.flush_autosave_within(CLOSE_WAIT) else {
+            return iced::window::close(window);
+        };
         // Changes autosave could not store go to a copy, so closing loses none.
-        if failed && self.keep_unsaved_as_copies() == Some(true) {
+        let lost = match self.keep_unsaved_as_copies() {
+            Some(true) => return iced::window::close(window),
+            Some(false) => Unsaved::Changes,
+            None => Unsaved::UserState,
+        };
+        if self.close_refused >= Some(lost) {
             return iced::window::close(window);
         }
-        if failed && !self.close_refused {
-            self.close_refused = true;
-            if let Some((_, dismissed, _)) = &mut self.file_error {
-                *dismissed = false;
-            }
-            self.with_workspace(WorkspaceState::enter);
-            return iced::Task::none();
+        self.close_refused = Some(lost);
+        self.report_failed_save(&error);
+        if let Some((_, dismissed, _)) = &mut self.file_error {
+            *dismissed = false;
         }
-        iced::window::close(window)
+        self.with_workspace(WorkspaceState::enter);
+        iced::Task::none()
     }
 
     /// Writes pending changes and the camera of the shown document right away, in History the
@@ -287,6 +304,35 @@ impl App {
         }
     }
 
+    /// Tells of the save that failed with `error` when the shell had to write right away.
+    fn report_failed_save(&mut self, error: &storage::files::SaveError) {
+        // A log that can't be joined was told of with the reason when keeping a copy failed.
+        let held = matches!(error, storage::files::SaveError::Held);
+        if held
+            && self.close_refused != Some(Unsaved::Changes)
+            && matches!(self.file_error, Some((_, _, ErrorOn::Saving)))
+        {
+            return;
+        }
+        let message = format!("Autosave failed. {error}{}", self.closing_keeps());
+        self.report_error_on(message, ErrorOn::Saving);
+    }
+
+    /// Whether changes of an open project wait, since the log another window saved could be
+    /// neither joined nor left for a copy.
+    fn holds_changes_back(&self) -> bool {
+        let held = |autosave: &storage::files::Autosave, project| {
+            autosave.held() && autosave.unsaved(project)
+        };
+        self.autosave
+            .as_ref()
+            .is_some_and(|autosave| held(autosave, &self.project))
+            || self
+                .open_projects
+                .iter()
+                .any(|open| held(&open.autosave, &open.project))
+    }
+
     /// Writes pending changes of every open project right away, also after joining a log
     /// another window saved in between.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
@@ -310,12 +356,12 @@ impl App {
             }
             result = self.flush_open_projects(patience);
         }
+        if result.is_ok() && self.holds_changes_back() {
+            result = Err(storage::files::SaveError::Held);
+        }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
-            self.report_error_on(
-                format!("Autosave failed. {e}{}", self.closing_keeps()),
-                ErrorOn::Saving,
-            );
+            self.report_failed_save(&e);
             return Err(e);
         }
         self.end_save_error();
@@ -469,10 +515,13 @@ impl App {
             .collect()
     }
 
-    /// What a failed save adds to its message: that closing keeps a copy, when it would.
+    /// What a failed save adds to its message: that closing tries to keep a copy, when it would,
+    /// or that it could not.
     fn closing_keeps(&self) -> &'static str {
         if self.unsaved_projects().is_empty() {
             ""
+        } else if self.close_refused == Some(Unsaved::Changes) {
+            COPY_FAILED
         } else {
             CLOSING_KEEPS_A_COPY
         }
@@ -538,7 +587,7 @@ impl App {
         if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
-        self.close_refused = false;
+        self.close_refused = None;
         if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
             self.file_error = None;
             self.tell_user_reset();
@@ -819,7 +868,7 @@ impl App {
             }
             let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
-                self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+                self.report_failed_save(&e);
                 index += 1;
                 continue;
             }
@@ -830,6 +879,12 @@ impl App {
             }
             // In the browser another tab's log turns up only once the write lands.
             if cfg!(target_arch = "wasm32") && storage::fs::store().busy() {
+                index += 1;
+                continue;
+            }
+            let open = &self.open_projects[index];
+            if open.autosave.held() && open.autosave.unsaved(&open.project) {
+                self.report_failed_save(&storage::files::SaveError::Held);
                 index += 1;
                 continue;
             }

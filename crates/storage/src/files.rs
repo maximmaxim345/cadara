@@ -54,6 +54,8 @@ pub enum SaveError {
     Recovery(#[from] serde_json::Error),
     #[error("The project was not saved, since its old version could not be kept for older versions of CADara: {0}.")]
     Backup(std::io::Error),
+    #[error("Another window saved this project in between, and this one could not join its changes yet.")]
+    Held,
 }
 
 impl From<crate::fs::GuardedWriteError> for SaveError {
@@ -292,12 +294,13 @@ impl Autosave {
         self.backup_due = upgraded;
         self.backup_at = None;
         self.held = false;
+        self.retry = None;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
-    /// window has not taken that log in yet.
+    /// window has not taken that log in yet. Every later save finds that log again.
     #[must_use]
     pub const fn held(&self) -> bool {
         self.held
@@ -314,11 +317,13 @@ impl Autosave {
     }
 
     /// Unwritten changes of `project` beyond per-user state (the camera, sections, shown and
-    /// hidden steps), which a window closing without a write would lose.
+    /// hidden steps), and drafts held back with the log, which a window closing without a write
+    /// would lose.
     #[must_use]
     pub fn unsaved(&self, project: &project::Project) -> bool {
-        project.log_len() != self.saved_len
-            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len))
+        let changes = project.log_len() != self.saved_len
+            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len));
+        changes || self.held && self.kept_due && !self.kept.is_empty()
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
@@ -410,20 +415,21 @@ impl Autosave {
         saved: Result<bool, SaveError>,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
-        match saved {
-            Ok(wrote) => {
-                self.retry = None;
-                wrote.then_some(Ok(()))
-            }
-            Err(e) => {
-                let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
-                    (wait * 2).min(Self::MAX_RETRY_WAIT)
-                });
-                self.retry = Some((now + wait, wait));
-                self.changed.get_or_insert((now, now));
-                Some(Err(e))
-            }
+        if saved.is_err() || self.held {
+            self.try_later(now);
+        } else {
+            self.retry = None;
         }
+        saved.map(|wrote| wrote.then_some(())).transpose()
+    }
+
+    /// Has [`Self::poll`] save again, after a longer wait each time.
+    fn try_later(&mut self, now: web_time::Instant) {
+        let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
+            (wait * 2).min(Self::MAX_RETRY_WAIT)
+        });
+        self.retry = Some((now + wait, wait));
+        self.changed.get_or_insert((now, now));
     }
 
     /// Writes every change not yet on disk before it returns.
@@ -460,8 +466,12 @@ impl Autosave {
         let saved = save.run(&mut self.growing);
         self.settle(saved)?;
         self.note_seen(project, view);
-        self.changed = None;
-        self.retry = None;
+        if self.held {
+            self.try_later(web_time::Instant::now());
+        } else {
+            self.changed = None;
+            self.retry = None;
+        }
         Ok(())
     }
 
@@ -471,7 +481,7 @@ impl Autosave {
         self.growing = landed.growing;
         self.replaced.extend(landed.changed);
         let saved = self.settle(landed.saved);
-        if saved.is_err() {
+        if saved.is_err() || self.held {
             let now = web_time::Instant::now();
             self.changed.get_or_insert((now, now));
         }
@@ -552,9 +562,9 @@ impl Autosave {
         let any = saved.any();
         self.stored.extend(saved.attachments);
         if let Some((len, log)) = saved.log {
-            self.saved_len = len;
             self.held = matches!(log, SavedLog::Held);
             if let SavedLog::Written { revision, backup } = log {
+                self.saved_len = len;
                 self.base = Some(revision);
                 if self.backup_due {
                     self.backup_due = false;
