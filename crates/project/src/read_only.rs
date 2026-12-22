@@ -99,6 +99,7 @@ impl Project {
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: uuid::Uuid::new_v4(),
+            read_only_copy: true,
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),

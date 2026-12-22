@@ -143,6 +143,7 @@ impl ViewChanges {
             attachments: Arc::default(),
             references: reg.reference_fns(),
             uuid: head.uuid,
+            read_only_copy: false,
         });
         view.user = head.user;
         view.uuid = head.uuid;

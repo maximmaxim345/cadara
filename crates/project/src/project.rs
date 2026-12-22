@@ -34,6 +34,9 @@ pub struct ProjectView {
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     #[serde(skip)]
     pub(crate) uuid: uuid::Uuid,
+    /// Whether it is a view of a copy made by [`crate::Project::read_only_at`].
+    #[serde(skip)]
+    pub(crate) read_only_copy: bool,
 }
 
 impl ProjectSource for ProjectView {
@@ -49,6 +52,12 @@ impl ProjectSource for std::sync::Arc<ProjectView> {
 }
 
 impl ProjectView {
+    /// Whether this is a view of a copy made by [`crate::Project::read_only_at`].
+    #[must_use]
+    pub const fn is_read_only_copy(&self) -> bool {
+        self.read_only_copy
+    }
+
     /// Opens a read only [`DocumentView`].
     ///
     /// # Arguments
