@@ -466,7 +466,12 @@ and then the distance values of the sketch's offsets:
   (`Tools::dimension_spots`).
 - A value's pill never wraps its text: one reaching past the right or
   bottom edge of the view sits against it, also one dragged there, and
-  one the suggestion bar would cover sits on top of the bar.
+  one the suggestion bar would cover sits on top of the bar, with its
+  lines run to it there (`viewport/value_floor.rs`), also while it is
+  typed or its shape is being drawn. An angle's arc keeps the size its value
+  was placed at.
+  Open point: dimension values the bar lifts each move on their own, so
+  two placed above each other under it land on one spot.
 - The creation click of a length only picks the side and distance of its
   line, and its value slides along that line, at least three pill widths,
   so a short length's value moves clear of its neighbours with its line
@@ -898,7 +903,12 @@ show no size yet, and the line shows no angle yet.
   past the right edge sits against it. A circle's diameter sits outside its rim
   on the side away from the cursor and keeps that side once the radius
   reaches 10 px, for the same reason (`ToolState::size_side`). It takes another side only while a
-  panel covers it. Right after the first click, before the
+  panel covers it. While a finger draws, it sits above the shape instead,
+  a polygon's side count on top of it, so both stay above the finger
+  (`sizes::hold_side_up`). Values the suggestion bar would cover move up
+  together onto it, and both stay below the header. On a phone held sideways
+  with less room between the two than both need, the side count sits beside the
+  diameter on the bar (`ValueRoom::stack`). Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
