@@ -1200,7 +1200,7 @@ impl Tree<'_> {
                 Message::Home(HomeMessage::LeaveDraft),
                 Message::Home(HomeMessage::DismissMenu),
             ),
-            meta: "Enter creates it, Esc cancels.".to_string(),
+            meta: crate::home::draft_hint().to_string(),
             selected: false,
             highlighted: true,
             drop_target: false,
