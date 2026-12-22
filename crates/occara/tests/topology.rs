@@ -356,3 +356,24 @@ fn mirrored_faces_take_their_normal_from_the_surface() {
     let solid = unit_box().transform_op(&mirror).shape().unwrap();
     assert_surface_normals_face_out(&solid);
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_tip_of_a_cone_has_no_edge_polyline() {
+    wasm_libc::init();
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&up);
+    let cone = Shape::cone(&base, 2.0, 0.0, 3.0).unwrap();
+    let mesh = cone.mesh_mapped(0.01).unwrap();
+    let drawn: Vec<_> = mesh
+        .edge_polylines()
+        .into_iter()
+        .filter(|polyline| !polyline.is_empty())
+        .collect();
+    assert_eq!(drawn.len(), 2, "the rim and the seam");
+    for polyline in drawn {
+        assert!(
+            polyline.iter().any(|point| *point != polyline[0]),
+            "an edge of one point draws as a dot: {polyline:?}"
+        );
+    }
+}
