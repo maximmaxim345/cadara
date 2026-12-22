@@ -70,8 +70,8 @@ fn dependents_follow_references_through_later_steps() {
         }),
     );
 
-    assert_eq!(pd.dependents(sketch), vec![extrude, fillet]);
-    assert!(pd.dependents(other).is_empty());
+    assert_eq!(pd.dependents(&[sketch]), vec![extrude, fillet]);
+    assert!(pd.dependents(&[other]).is_empty());
 }
 
 #[test]
@@ -108,8 +108,14 @@ fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
         }),
     );
 
-    assert_eq!(pd.dependents(base), vec![cut, fillet]);
-    assert!(pd.dependents(joined).is_empty());
+    assert_eq!(pd.dependents(&[base]), vec![cut, fillet]);
+    assert!(pd.dependents(&[joined]).is_empty());
+    assert_eq!(
+        pd.dependents(&[base, cut]),
+        vec![fillet],
+        "the steps asked about are not their own dependents"
+    );
+    assert!(pd.dependents(&[joined, fillet, cut]).is_empty());
 }
 
 fn extrude(sketch_id: Uuid, mode: ExtrudeMode) -> ModelingOperation {
@@ -166,7 +172,7 @@ fn a_pattern_of_added_material_counts_as_another_body() {
         ModelingOperation::Hole(Hole::default()),
     );
 
-    assert_eq!(pd.dependents(base), vec![pattern]);
+    assert_eq!(pd.dependents(&[base]), vec![pattern]);
 }
 
 #[test]
@@ -216,5 +222,5 @@ fn neighbor_names_of_a_pick_are_no_dependency() {
             ..Fillet::default()
         }),
     );
-    assert!(pd.dependents(other).is_empty());
+    assert!(pd.dependents(&[other]).is_empty());
 }

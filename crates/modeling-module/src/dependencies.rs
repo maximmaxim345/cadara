@@ -420,13 +420,14 @@ impl PersistentData {
         }
     }
 
-    /// Unsuppressed steps that build on `id` directly or through other steps, in timeline order.
+    /// Unsuppressed steps beside `ids` that build on one of them directly or through other steps,
+    /// in timeline order.
     #[must_use]
-    pub fn dependents(&self, id: Uuid) -> Vec<Uuid> {
+    pub fn dependents(&self, ids: &[Uuid]) -> Vec<Uuid> {
         let steps = self.steps();
-        let mut affected = vec![id];
+        let mut affected = ids.to_vec();
         for (index, step) in steps.iter().enumerate() {
-            if step.id != id
+            if !ids.contains(&step.id)
                 && !step.suppressed
                 && (step
                     .operation
@@ -440,8 +441,7 @@ impl PersistentData {
                 affected.push(step.id);
             }
         }
-        affected.remove(0);
-        affected
+        affected.split_off(ids.len())
     }
 }
 

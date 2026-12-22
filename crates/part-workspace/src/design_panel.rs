@@ -361,7 +361,7 @@ impl PartWorkspace {
         match message {
             StepMessage::DeleteStep
                 if !Self::persistent(&cx.read())
-                    .dependents(steps[index].id)
+                    .dependents(&[steps[index].id])
                     .is_empty() =>
             {
                 self.menu = None;
@@ -586,7 +586,7 @@ impl PartWorkspace {
         };
         let mut question = vec![format!("Delete {}?", step.name)];
         question.extend(
-            names(Self::persistent(cx).dependents(step.id))
+            names(Self::persistent(cx).dependents(&[step.id]))
                 .map(|users| format!("{users} it and will show errors.")),
         );
         let body = iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY);
