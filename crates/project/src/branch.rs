@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Unique identifier of a branch in a [`crate::Project`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BranchId(Uuid);
 
@@ -28,6 +28,17 @@ impl BranchId {
     #[must_use]
     pub const fn main() -> Self {
         Self(Uuid::from_u128(0))
+    }
+
+    /// The branch with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
     }
 }
 

@@ -109,4 +109,8 @@ pub trait Module: Clone + Default + Debug + Send + Sync + 'static {
 
     /// Upgrades a kept draft saved at `from_version` to the next version.
     fn migrate_draft(_from_version: u32, _draft: &mut serde_json::Value) {}
+
+    /// Upgrades the field a stored choice on a review item names, saved at `from_version`, to
+    /// the next version.
+    fn migrate_target(_from_version: u32, _target: &mut serde_json::Value) {}
 }
