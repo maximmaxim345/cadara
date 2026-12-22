@@ -9,6 +9,7 @@ use crate::panels::RowTarget;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::parameters::ParamMessage;
+use workspace_kit::pick_list::PickListMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
@@ -79,6 +80,7 @@ impl AssemblyWorkspace {
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
         let nth_pattern = |n: &str| Some(Self::assembly(cx).patterns().get(nth(n)?)?.id);
         let nth_copy = |n: &str| Some(self.built(cx)?.copies.get(nth(n)?)?.id);
+        let nth_inside = |at: &str| Self::debug_path(&self.built(cx)?.model, at);
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
@@ -146,6 +148,15 @@ impl AssemblyWorkspace {
                 RowTarget::Copy(nth_copy(arg)?),
                 iced::Point::new(200.0, 300.0),
             ),
+            "inside" => Message::Row(RowMessage::SelectInside(nth_inside(arg)?)),
+            "insidefold" => Message::Row(RowMessage::ToggleInside(nth_inside(arg)?)),
+            "insideopen" => Message::Row(RowMessage::OpenInside(nth_inside(arg)?)),
+            "insidemenu" => Message::OpenMenu(
+                RowTarget::Inside(nth_inside(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
+            "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
+            "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
@@ -450,6 +461,18 @@ impl AssemblyWorkspace {
                 state.view.selected_parts,
                 state.view.scene_bounds,
                 state.inbox.free_frame,
+            ));
+            lines.extend(self.inside_dump(cx, state));
+            let bar = self.suggestion_bar(cx);
+            let labels: Vec<&str> = bar
+                .iter()
+                .flat_map(|bar| &bar.suggestions)
+                .map(|s| s.label.as_str())
+                .collect();
+            lines.push(format!(
+                "debug dump suggestions: selection={:?} detail={:?} {labels:?}",
+                bar.as_ref().map(|bar| bar.label.as_str()),
+                bar.as_ref().and_then(|bar| bar.detail.as_deref()),
             ));
             lines.push(format!(
                 "debug dump part drag: draggable={} linkage={:?} drag={:?} label={:?}",

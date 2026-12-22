@@ -32,6 +32,19 @@ impl AssemblyWorkspace {
             });
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let busy = state.view.dragging
+            || state.tools.part_drag.is_some()
+            || state.tools.manipulator_drag.is_some();
+        if let Some(path) = Self::selected_inside(cx) {
+            return Some(SuggestionBar {
+                label: Self::inside_name(cx, &path),
+                detail: Some(Self::inside_blocker(cx, &path)),
+                suggestions: Self::inside_suggestions(cx, &path),
+                done: None,
+                picks: Vec::new(),
+                busy,
+            });
+        }
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
         let parts = state.view.selected_parts.len();
@@ -64,9 +77,7 @@ impl AssemblyWorkspace {
             suggestions,
             done: None,
             picks: Vec::new(),
-            busy: state.view.dragging
-                || state.tools.part_drag.is_some()
-                || state.tools.manipulator_drag.is_some(),
+            busy,
         })
     }
 
@@ -248,7 +259,7 @@ fn greyed(label: &str, icon: Icon) -> Suggestion<Message> {
     }
 }
 
-fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
+pub fn tile(label: &str, icon: Icon, message: Message) -> Suggestion<Message> {
     Suggestion {
         label: label.to_owned(),
         icon,

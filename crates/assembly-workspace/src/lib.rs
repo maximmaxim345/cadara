@@ -16,6 +16,7 @@ mod drag;
 mod export;
 mod in_place;
 mod inline;
+mod inside;
 mod joints;
 mod offset_box;
 mod overlay;
@@ -69,6 +70,12 @@ pub struct AssemblyWorkspace {
     pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
     /// The patterns whose copies have rows in the Parts panel.
     open_patterns: std::collections::BTreeSet<Uuid>,
+    /// The placed assemblies whose parts have rows in the Parts panel, each as the instances down
+    /// to it.
+    open_inside: std::collections::BTreeSet<Vec<Uuid>>,
+    /// The parts inside placed assemblies the view had selected last, to tell a new selection from
+    /// them.
+    shown_inside: Vec<Vec<Uuid>>,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
     /// The number of the open dialog Tab moved typing to.
@@ -137,6 +144,8 @@ impl AssemblyWorkspace {
             shown_parts: Vec::new(),
             pattern_dialog: None,
             open_patterns: std::collections::BTreeSet::new(),
+            open_inside: std::collections::BTreeSet::new(),
+            shown_inside: Vec::new(),
             numbers: BTreeMap::new(),
             typed_number: None,
             typed_from: None,

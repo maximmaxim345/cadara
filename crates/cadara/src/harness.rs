@@ -495,9 +495,10 @@ impl WorkspaceHarness {
         self.settle();
     }
 
-    /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
+    /// Presses `key`, a character or a named key like `Enter`, that no widget takes, which runs the
+    /// workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
-        let key = iced::keyboard::Key::Character(key.into());
+        let key = crate::debug_driver::key_named(key);
         let message =
             self.workspace
                 .shortcut(self.show(), &key, iced::keyboard::Modifiers::empty());

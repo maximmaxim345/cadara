@@ -131,7 +131,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = PickMode::Snaps;
                 s.view.selected = Shared::default();
-                s.view.selected_parts.clear();
+                s.view.clear_parts();
                 s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;
             });

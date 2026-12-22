@@ -313,7 +313,7 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Body(body) => {
                             Self::part_title(cx, &modeling_module::body::PartId::Body(body.clone()))
                         }
-                        workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
+                        workspace_kit::analysis::MeasuredPart::Placed(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             })
