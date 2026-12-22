@@ -68,6 +68,13 @@ impl AssemblyWorkspace {
         part.filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
+    /// The one instance selected as a whole, which the Delete key deletes, not that of a selected face.
+    pub(crate) fn deletable_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        Self::selected_instance(cx)
+            .filter(|_| Self::draft(cx).is_none() && state.view.selected_parts.len() == 1)
+    }
+
     /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
@@ -444,7 +451,7 @@ impl AssemblyWorkspace {
                         when(RowMessage::OwnDocument(id)),
                     ));
                 }
-                items.push(menu_item("Delete", when(RowMessage::Delete(id))));
+                items.push(menu_item("Delete", when(RowMessage::Delete(id))).shortcut("Del"));
                 items
             }
             RowTarget::Joint(id) => {
@@ -469,7 +476,7 @@ impl AssemblyWorkspace {
                     });
                 }
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
-                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
                 items
             }
             RowTarget::Part(data) => vec![

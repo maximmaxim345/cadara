@@ -1374,7 +1374,9 @@ impl Workspace for AssemblyWorkspace {
             }
             Key::Named(Named::Delete | Named::Backspace) if plain => self
                 .selected_joint(cx)
-                .map(|id| Message::Row(RowMessage::DeleteJoint(id))),
+                .map(RowMessage::DeleteJoint)
+                .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
+                .map(Message::Row),
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),
