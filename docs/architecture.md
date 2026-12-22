@@ -708,7 +708,9 @@ with its owner. `sketch_solve.rs` maps a sketch onto
 `sketch_solver::System` (`crates/sketch-solver/src/system.rs`), a
 Levenberg-Marquardt solver with numeric Jacobians (`jacobian.rs`), rank
 analysis for what is defined (`rank.rs`) and a conflict search with a fixed
-work budget (`conflicts.rs`). Profiles and regions come from
+work budget (`conflicts.rs`). Both judge by exact derivatives (`Dual` in
+`real.rs`), since the rounding of numeric ones can make a constraint that
+repeats another look new. Profiles and regions come from
 `src/profile.rs`. Specs: `docs/specs/sketch.md`, `drag-constrain.md`,
 `sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
 `sketch-offset.md`.

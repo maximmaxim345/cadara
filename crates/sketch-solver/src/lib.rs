@@ -5,7 +5,8 @@
 
 //! 2D geometric constraint solving for parametric sketches.
 //!
-//! Constraints provide residual functions only, the solver differentiates them numerically.
+//! Constraints provide residual functions only. A solve differentiates them numerically, and what repeats
+//! or still moves is judged by exact derivatives.
 //!
 //! # Example
 //!
