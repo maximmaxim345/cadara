@@ -2,6 +2,53 @@
 
 use std::collections::BTreeSet;
 
+/// The variables in a minimum degree order and those left that each meets when it goes, for a matrix as in [`Symbolic::new`].
+///
+/// With `shallow`, a variable also waits for each one that went before it in turn, so a chain folds up everywhere at once instead of from its ends.
+pub fn eliminated<'c>(
+    size: usize,
+    cliques: impl IntoIterator<Item = &'c [usize]>,
+    shallow: bool,
+) -> (Vec<usize>, Vec<Vec<usize>>) {
+    let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); size];
+    for clique in cliques {
+        for &v in clique {
+            neighbors[v].extend(clique.iter().copied().filter(|&other| other != v));
+        }
+    }
+    for list in &mut neighbors {
+        list.sort_unstable();
+        list.dedup();
+    }
+    let mut depth = vec![0; size];
+    let mut waiting: BTreeSet<(usize, usize)> = neighbors
+        .iter()
+        .enumerate()
+        .map(|(v, list)| (list.len(), v))
+        .collect();
+    let mut order = Vec::with_capacity(size);
+    let mut structure = Vec::with_capacity(size);
+    while let Some((_, next)) = waiting.pop_first() {
+        let clique = std::mem::take(&mut neighbors[next]);
+        order.push(next);
+        for &u in &clique {
+            waiting.remove(&(neighbors[u].len() + depth[u], u));
+            let known = |v: &usize| *v == u || neighbors[u].binary_search(v).is_ok();
+            if clique.iter().all(known) {
+                neighbors[u].retain(|&v| v != next);
+            } else {
+                neighbors[u] = merged(&neighbors[u], &clique, |v| v != u && v != next);
+            }
+            if shallow {
+                depth[u] = depth[u].max(depth[next] + 1);
+            }
+            waiting.insert((neighbors[u].len() + depth[u], u));
+        }
+        structure.push(clique);
+    }
+    (order, structure)
+}
+
 /// The structure of a symmetric matrix and of its Cholesky factor in a minimum degree order.
 #[derive(Debug, Clone)]
 pub struct Symbolic {
@@ -27,33 +74,7 @@ pub struct Factor<'a> {
 impl Symbolic {
     /// The structure of a `size` by `size` matrix whose nonzeros lie where two variables of one clique meet.
     pub fn new<'c>(size: usize, cliques: impl IntoIterator<Item = &'c [usize]>) -> Self {
-        let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); size];
-        for clique in cliques {
-            for &v in clique {
-                neighbors[v].extend(clique.iter().copied().filter(|&other| other != v));
-            }
-        }
-        for list in &mut neighbors {
-            list.sort_unstable();
-            list.dedup();
-        }
-        let mut waiting: BTreeSet<(usize, usize)> = neighbors
-            .iter()
-            .enumerate()
-            .map(|(v, list)| (list.len(), v))
-            .collect();
-        let mut order = Vec::with_capacity(size);
-        let mut structure = Vec::with_capacity(size);
-        while let Some((_, next)) = waiting.pop_first() {
-            let clique = std::mem::take(&mut neighbors[next]);
-            for &u in &clique {
-                waiting.remove(&(neighbors[u].len(), u));
-                neighbors[u] = merged(&neighbors[u], &clique, |v| v != u && v != next);
-                waiting.insert((neighbors[u].len(), u));
-            }
-            order.push(next);
-            structure.push(clique);
-        }
+        let (order, structure) = eliminated(size, cliques, false);
         let mut position = vec![0; size];
         for (at, &v) in order.iter().enumerate() {
             position[v] = at;
