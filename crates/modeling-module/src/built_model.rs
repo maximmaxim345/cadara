@@ -218,6 +218,33 @@ impl BuiltModel {
             .collect()
     }
 
+    /// What the instances of `path` place, each inside the one before it: a part or an assembly,
+    /// hidden or not, `None` for an empty path and once one of them is gone.
+    #[must_use]
+    pub fn placed_at(&self, path: &[Uuid]) -> Option<Leaf<'_>> {
+        let mut placed: Option<Leaf<'_>> = None;
+        for id in path {
+            let occurrences = placed
+                .as_ref()
+                .map_or(&self.occurrences, |p| &p.occurrence().source.occurrences);
+            let occurrence = occurrences.iter().find(|o| o.id == *id)?;
+            placed = Some(match placed {
+                None => Leaf {
+                    path: vec![occurrence],
+                    placement: occurrence.placement,
+                    shown: occurrence.shown,
+                },
+                Some(mut within) => {
+                    within.path.push(occurrence);
+                    within.placement *= occurrence.placement;
+                    within.shown &= occurrence.shown;
+                    within
+                }
+            });
+        }
+        placed
+    }
+
     /// How many bodies its mesh and materials number: those of [`Self::shape_bodies`], or those
     /// of each of [`Self::leaves`] one part after another, so hiding one renumbers none.
     #[must_use]

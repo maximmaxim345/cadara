@@ -36,22 +36,22 @@ pub struct CopyOf {
     pub number: u32,
 }
 
-/// A part a model places, itself or through the assemblies it places.
+/// What a model places, itself or through the assemblies it places.
 #[derive(Debug, Clone)]
 pub struct Leaf<'a> {
-    /// The occurrences from the one the model places down to the one placing the part.
+    /// The occurrences from the one the model places down to its own.
     pub path: Vec<&'a Occurrence>,
-    /// From the part's frame to the model's.
+    /// From the frame of its source to the model's.
     pub placement: Isometry3<f64>,
     /// Whether every occurrence of the path is shown.
     pub shown: bool,
 }
 
 impl<'a> Leaf<'a> {
-    /// The occurrence placing the part in the innermost assembly.
+    /// The occurrence placing it in the innermost assembly.
     ///
     /// # Panics
-    /// Panics when the path is empty, which [`Occurrence::leaves`] never gives.
+    /// Panics when the path is empty, which nothing that makes one gives.
     #[must_use]
     pub fn occurrence(&self) -> &'a Occurrence {
         self.path
@@ -59,7 +59,17 @@ impl<'a> Leaf<'a> {
             .expect("a leaf has the occurrence placing it")
     }
 
-    /// The ids of the instances from the model down to the part.
+    /// The occurrence holding its source where the model places it.
+    #[must_use]
+    pub fn in_model(&self) -> Occurrence {
+        Occurrence {
+            placement: self.placement,
+            shown: self.shown,
+            ..self.occurrence().clone()
+        }
+    }
+
+    /// The ids of the instances from the model down to it.
     #[must_use]
     pub fn ids(&self) -> Vec<Uuid> {
         self.path.iter().map(|occurrence| occurrence.id).collect()

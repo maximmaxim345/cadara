@@ -361,6 +361,61 @@ fn a_part_of_a_nested_assembly_has_the_path_of_the_instances_placing_it() {
 }
 
 #[test]
+fn a_path_reaches_a_placed_part_and_the_assembly_between() {
+    let built = nested(HIDDEN);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    for leaf in built.leaves() {
+        let found = built.placed_at(&leaf.ids()).unwrap();
+        assert_eq!(found.ids(), leaf.ids());
+        assert_eq!(found.shown, leaf.shown);
+        let apart = found.placement.to_homogeneous() - leaf.placement.to_homogeneous();
+        assert!(apart.abs().max() < 1e-12);
+    }
+    let gearbox = built.placed_at(&ids(&[13])).unwrap();
+    assert_eq!(gearbox.occurrence().source.occurrences.len(), 4);
+    for gone in [&[][..], &[14], &[12, 1], &[13, 12]] {
+        assert!(built.placed_at(&ids(gone)).is_none(), "{gone:?}");
+    }
+}
+
+#[test]
+fn a_name_inside_a_nested_assembly_tells_the_instances_holding_it() {
+    let built = nested(HIDDEN);
+    let mesh = rich_mesh(&built);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    for face in &mesh.faces {
+        let path: Vec<Uuid> = face.name.instances().collect();
+        assert!(built.placed_at(&path).unwrap().shown);
+        assert!(!face.name.placed_by(&[]));
+        assert!(face.name.placed_by(&path[..1]) && face.name.placed_by(&path));
+        let mut deeper = path.clone();
+        deeper.push(Uuid::from_u128(1));
+        assert!(!face.name.placed_by(&deeper));
+    }
+    let faces = |path: &[u128]| {
+        let path = ids(path);
+        mesh.faces
+            .iter()
+            .filter(|f| f.name.placed_by(&path))
+            .count()
+    };
+    assert!(faces(&[13, 1]) > 0);
+    assert_eq!(faces(&[13, HIDDEN]), 0);
+    assert_eq!(
+        faces(&[13]),
+        (1..=4).map(|inner| faces(&[13, inner])).sum::<usize>()
+    );
+}
+
+#[test]
 fn a_cone_tip_shared_by_many_triangles_has_no_single_normal() {
     let axis = Point::origin().plane_axis_with(&Direction::z());
     let cone = BuiltModel {
