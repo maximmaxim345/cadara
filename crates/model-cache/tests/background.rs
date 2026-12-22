@@ -236,6 +236,40 @@ fn a_panicking_build_keeps_the_last_model_and_builds_the_next_change() {
     assert!(cache.building(part));
 }
 
+/// The project of `f` as it was right after the entry at `position` of its log.
+fn copy_at(f: &Fixture, position: usize) -> Arc<project::ProjectView> {
+    let entries = f.project().history(f.registry()).unwrap();
+    let key = entries.entry(position).unwrap().key;
+    let copy = f
+        .project()
+        .read_only_at(f.registry(), Some(key), project::UserStateAt::Present)
+        .unwrap();
+    Arc::new(copy.create_view(f.registry()).unwrap())
+}
+
+#[test]
+fn a_changed_project_stands_in_with_its_own_model_not_that_of_an_earlier_state() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let first_cube = f.project().log_len() - 1;
+    f.cube(part, 3.0, 3);
+    let (queue, cache) = queued();
+    let own = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(own.model().bodies.len(), 2);
+    // More earlier states than the cache keeps older builds of.
+    for _ in 0..12 {
+        let earlier = copy_at(&f, first_cube);
+        let _ = cache.shown_ready(&earlier, part);
+        queue.run();
+        let shown = cache.shown_ready(&earlier, part).unwrap();
+        assert_eq!(shown.model().bodies.len(), 1);
+    }
+    f.cube(part, 6.0, 5);
+    let stand_in = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(cache.building(part));
+    assert!(Arc::ptr_eq(own.model(), stand_in.model()));
+}
+
 fn extrude_of_sketch_3() -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: uuid::Uuid::from_u128(3),

@@ -11,7 +11,7 @@ use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
 use modeling_module::ModelingModule;
-use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
+use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -172,7 +172,7 @@ impl ModelCache {
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
         let key = (data, Build::Built);
-        let stand_in = || self.last_used(key);
+        let stand_in = || self.last_used(view, key);
         let (found, _) = self.ready(view, key, stand_in);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
@@ -190,7 +190,7 @@ impl ModelCache {
         if key.1 != Build::Drafted {
             return None;
         }
-        let (found, _) = self.ready(view, key, || self.last_used(key));
+        let (found, _) = self.ready(view, key, || self.last_used(view, key));
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
@@ -212,7 +212,7 @@ impl ModelCache {
         self.building(data)
             && [Build::Built, Build::Shown]
                 .into_iter()
-                .all(|build| self.last_used((data, build)).is_none())
+                .all(|build| !self.lock().contains_key(&(data, build)))
     }
 
     /// How far the background build of `data` as `view` shows it got,
@@ -389,8 +389,8 @@ impl ModelCache {
         };
         let stand_in = || {
             let value = self
-                .last_used(key)
-                .or_else(|| self.last_used((data, other?)));
+                .last_used(view, key)
+                .or_else(|| self.last_used(view, (data, other?)));
             value.map(|value| value.map(|shown| self.as_drafted(view, data, shown)))
         };
         let (found, settled) = self.ready(view, key, stand_in);
@@ -684,9 +684,15 @@ impl ModelCache {
         }
     }
 
-    /// The value of the entry at `key` used last.
-    pub(crate) fn last_used(&self, key: (DataId, Build)) -> Option<Built> {
-        Some(self.lock().get(&key)?.first()?.value.clone())
+    /// The value of the entry at `key` used last among those built on the project of `view`,
+    /// else among all.
+    pub(crate) fn last_used(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Built> {
+        let entries = self.lock();
+        let kept = entries.get(&key)?;
+        let own = kept.iter().find(|entry| entry.view.is_same_source_as(view));
+        let value = own.or_else(|| kept.first())?.value.clone();
+        drop(entries);
+        Some(value)
     }
 
     pub(crate) fn running(
