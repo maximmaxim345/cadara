@@ -104,7 +104,7 @@ In sketch mode the header replaces the Document and Create groups with:
  Draw                                             Modify                      Constrain
 ┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
 │ Select Line Rect Circle Arc Slot Poly Point  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Fix        │
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -214,6 +214,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
+| Fix | 1..n points, lines, circles and arcs drawn in the sketch, mixed | |
 | Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
@@ -237,9 +238,46 @@ on the origin.
 From a selection it is the point selected last, and the bar's tile names it
 (`Midpoint at origin`).
 
-Horizontal and Vertical need 1 line or 2 points, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
+Horizontal and Vertical need 1 line or 2 points, Fix 1 pick, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
-(Fusion applies Horizontal to every selected line).
+(Fusion applies Horizontal to every selected line), and so does Fix.
+
+### Fix
+
+Fix (`SketchConstraint::Fix`) holds geometry where it lies when it is
+added: a point its position, a line its two ends, a circle its center and
+radius, an arc its center and two ends. A line or arc with both ends held can't
+grow along itself either, unlike in SolidWorks. Only an edit of what makes
+the curve still changes it: a sketch fillet's radius, a pattern's spacing, a
+polygon's number of sides.
+
+- One Fix per pick, named by it: a fixed line has one glyph, not one per
+  end. Points of a picked curve get none of their own. The origin, the
+  axes and projected geometry already hold still and are no valid pick.
+- Fixed geometry counts as defined: it takes its freedom out of the count
+  and shows in `INK`.
+- Pressing Fix, or picking with Fix armed, on geometry that all has its own
+  Fix lets go of it, one undo step. The suggestion bar calls it `Unfix`
+  then. When only some of it has, the rest is fixed too. A point only held
+  through a fixed curve says "Already fixed".
+- Fix never over defines a sketch: a line dimensioned or made Horizontal
+  before takes one and keeps both, and defined geometry takes one so it
+  stays when its dimensions go. Rule 17 doesn't apply to it. Only a sketch
+  that is over defined already refuses it.
+- A constraint or dimension that would move fixed geometry is refused by
+  rule 16, which names the Fix ("conflicts with Fix 1"). A dimension placed
+  on fixed geometry becomes driven, like on any defined geometry, and one
+  that drove it before takes no other value ("The other constraints can't
+  reach this value"). A parameter that changes such a dimension fails the
+  step: the geometry stays, the dimension and the Fix show in `DANGER`.
+- A drag doesn't move fixed geometry (`drag-constrain.md` section 1).
+- Trim keeps what is left of a fixed curve fixed, both pieces when it
+  splits it. Extend moves the end and holds it where it lands. A sketch
+  fillet or chamfer at the end of a fixed line cuts it back, and the Fix
+  holds the corner it cut, so the size can still change.
+- Projects saved before Fix may hold points fixed by `SetPointFixed`, which
+  no tool writes. They show, count, conflict and let go as a Fix of that
+  point (`Sketch::with_anchors_as_fixes`).
 
 ### Rules
 
@@ -507,7 +545,7 @@ When it scales, all of these hold:
   no size, so they don't count, and the values of driven ones move with
   the sketch.
 - Nothing else fixes the sketch's size: no projected model vertex or edge
-  (also not one the new dimension itself picks), no fixed point, no linear
+  (also not one the new dimension itself picks), no Fix, no linear
   pattern and no offset, whose spacing and distance are lengths.
 - The part has no body yet: no earlier step built geometry, and the sketch
   does not lie on a face or a plane offset from one.
@@ -562,7 +600,7 @@ Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their en
 
 Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
 Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
-`•` on the curve. Existing `glyph_button` look (no chrome until hovered).
+`•` on the curve, Fix a padlock. Existing `glyph_button` look (no chrome until hovered).
 
 Interaction:
 - Hover a glyph: its constrained entities highlight in `ACCENT`, the partner

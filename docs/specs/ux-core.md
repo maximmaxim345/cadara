@@ -559,6 +559,7 @@ constraints) have their own checks.
 | A point and a line | Coincident, Midpoint, Distance |
 | Three or more lines | Equal, Construction, Dimension, Delete |
 | Any other sketch selection | Construction, Delete |
+| Any sketch selection Fix takes, after its own candidates | Fix, or Unfix when all of it is fixed |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
 | One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |

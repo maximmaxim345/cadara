@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, modeling only: the Fix constraint (`sketch.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -554,7 +555,8 @@ message:
   saved data recorded natively bit for bit, on every platform and on the
   web under `cargo make test-wasm`, and again with each of its solves
   stored as this build writes it (section 13), as does the copy of
-  `settled-sketch` that `upgrade.rs` upgraded.
+  `settled-sketch` that `upgrade.rs` upgraded. Its `solves` module solves
+  a sketch for each constraint added after version 2 to the same bits.
 - `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
   upgraded on this platform and given new changes that solve writes the
   entries of the copy recorded natively, bit for bit, the old ones
