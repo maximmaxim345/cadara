@@ -10,7 +10,7 @@ use super::{
     model_picks::{apply_candidate, face_edges, selected_pick},
     picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
     plane_pick::{plane_quads, PlaneCandidate},
-    sketch_picks::{curves_near, regions_under, VisibleSketch, CURVE_PICK_PX},
+    sketch_picks::{curves_near, point_hit, regions_under, VisibleSketch, CURVE_PICK_PX},
     state::{ModelingViewportState, PickMode, SelectedPick},
 };
 use model_mesh::rich_mesh::RichMesh;
@@ -28,11 +28,13 @@ pub enum PickCandidate {
     Region(Uuid, RegionRef),
     /// A curve of a shown sketch, as sketch step and entity.
     Curve(Uuid, Uuid),
+    /// A point of a shown sketch, as sketch step and point.
+    Point(Uuid, Uuid),
     Plane(PlaneCandidate),
 }
 
 impl PickCandidate {
-    /// The step a double tap on it opens: the one that made a face, the sketch of a region or curve, a datum's own.
+    /// The step a double tap on it opens: the one that made a face, the sketch of a region, curve or point, a datum's own.
     #[must_use]
     pub fn step(&self) -> Option<Uuid> {
         match self {
@@ -43,6 +45,7 @@ impl PickCandidate {
             }
             Self::Region(step, _)
             | Self::Curve(step, _)
+            | Self::Point(step, _)
             | Self::Plane(PlaneCandidate::Datum(step)) => Some(*step),
             Self::Pick(_) | Self::FaceEdges(..) | Self::Body(_) | Self::Plane(_) => None,
         }
@@ -75,6 +78,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::Faces
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
+                | PickMode::Sections
                 | PickMode::Curves
                 | PickMode::Profiles
                 | PickMode::Plane
@@ -122,7 +126,7 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// Everything under `at` the pick mode takes, each nearest first.
 ///
 /// Edges near it, the face in front and in plain selection and Measure its
-/// body, regions and curves of shown sketches, then planes (only shown datums
+/// body, a point a loft takes, regions and curves of shown sketches, then planes (only shown datums
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 pub fn candidates(
@@ -179,9 +183,15 @@ pub fn candidates(
             .collect(),
         _ => Vec::new(),
     });
+    if mode == PickMode::Sections {
+        let point = point_hit(sketches, camera, at, bounds, |sketch, point| {
+            sketch.takes_section(state, point)
+        });
+        out.extend(point.map(|(sketch, point)| PickCandidate::Point(sketch, point)));
+    }
     if matches!(
         mode,
-        PickMode::Normal | PickMode::Regions | PickMode::Profiles
+        PickMode::Normal | PickMode::Regions | PickMode::Sections | PickMode::Profiles
     ) {
         out.extend(
             regions_under(sketches, camera, at, bounds)
@@ -265,7 +275,7 @@ pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
             }
             state.view.plane_hover = Some(plane);
         }
-        None => {}
+        Some(PickCandidate::Point(..)) | None => {}
     }
 }
 

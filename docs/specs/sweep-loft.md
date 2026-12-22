@@ -2,7 +2,7 @@
 
 Scope: the options Fusion's Sweep and Loft have beyond a plain sweep and
 loft: twist, taper and orientation of a sweep, a sweep along a path with a
-guide rail, and a loft along a centerline. What the user does and sees,
+guide rail, a loft along a centerline and a loft to a point. What the user does and sees,
 what is stored, and what is left for later.
 
 Builds on: the Sweep and Loft steps, the Sweep path and its `Chain
@@ -119,6 +119,34 @@ keep their `SweepSide` names from the profile edge and the path curve.
 
 ### What the user does and sees
 
+- The Sections field takes one section per sketch, in the order the loft
+  runs: a region, or the Point of a sketch that holds exactly one Point (the
+  sketch's Point tool, `sketch.md`) and no region. The loft then runs into a
+  tip at that point. While the field picks, every point it can take shows as
+  a dot, and a point wins over a region behind it. A sketch with several
+  Points or a region shows no such dot, and neither corners of a body nor the
+  origin are taken, as the field takes no body geometry.
+- A point can be the first section, the last one or both, with a region in
+  between. A point further inside says "A point can only be the first or the
+  last section. Pick the sections again in the order the loft runs." in the
+  status block, with Pick again. One region with two points always lies
+  between them, whatever was picked first. Clicking a picked section takes it
+  out, and clicking it once more puts it last. A picked point can be clicked
+  out also when its sketch holds more by now.
+- A point added to a loft leaves its regions joined as they were.
+- The field counts both kinds, like "1 sketch and 1 point". With less than
+  two sections, or points only, the status block says "Pick at least two
+  sections: a region per sketch, or a sketch's Point at either end." and
+  Accept waits.
+- A loft to a point works with every Operation, and along a centerline with
+  one region. With more regions it says "A loft to a point follows a
+  centerline only with one region. Leave out the centerline, or use one
+  region." A centerline longer than the way to the point says "The centerline
+  goes on past the point. Pick a centerline that ends at the point." The
+  point itself may lie beside the end of the centerline, and up to a
+  millionth of a millimeter before it, as curves of a sketch join over such a
+  gap too. A point in the plane of its region says that the loft has no
+  volume.
 - Below Sections, an optional Centerline field: a click on a sketch curve
   picks its tangent chain, like Sweep's Path. Empty, the loft builds as
   before. With a centerline the transitions between the sections follow it
@@ -141,7 +169,31 @@ keep their `SweepSide` names from the profile edge and the path curve.
 `LoftChange::SetCenterline`. Like the sweep's fields it reads as empty when
 missing and is left out of the saved step while empty.
 
+It also gains `points: Vec<LoftPoint>`, a sketch and the id of its Point for
+each of `sections` that is a point, changed by `LoftChange::SetPoints` and
+left out while empty. A loft keeps the Point it was made with: more points or
+a region drawn into that sketch later leave the loft alone, and a deleted
+Point says "The sketch point of a section was deleted. Pick the sections
+again."
+
 ### How it builds
+
+A point goes to the kernel as a vertex (`ThruSections::AddVertex`, or a
+vertex among the sections of the pipe shell). A loft with a point and two or
+more regions is built once more without the point, to name its sides as there
+(`naming.md` section 16).
+
+The kernel counts a point as a section of one edge. It would then join the
+regions by angle about their middle and cut their edges, so with two or more
+regions `Loft::build` in occara matches the regions alone
+(`BRepFill_CompatibleWires`) and hands the kernel the matched outlines with
+its own check off. The pipe shell matches its sections again whatever it is
+given, so a centerline takes one region only until the kernel leaves points
+out of the count. The pipe also sweeps the whole centerline, past a point into
+a second cone. So how far the centerline runs on past the point is measured
+first, along it from the place nearest to the point. Within the millionth of a
+millimeter the kernel gets the point level with the end of the centerline, since
+from 1e-7 mm on its solid is broken or sound by how it rounds.
 
 With a centerline the loft builds with `BRepOffsetAPI_MakePipeShell` along
 it, one section per sketch in loft order, instead of
@@ -158,11 +210,10 @@ every side face.
   takes one auxiliary spine, which orients but does not shape the sides, so
   rails need a new kernel routine (a Gordon surface or a filled skin through
   the sections and rails).
-- Loft to a point (a sketch point as the first or last section). OCCT
-  supports it (`ThruSections::AddVertex`), but the Sections field picks one
-  region per sketch and the stored sections are sketch ids, so it needs a
-  point pick in that field and a section type in the saved data. CADara has
-  no Point tool outside sketches yet, which Fusion also uses for it.
+- A rounded end at a loft's point (Fusion's Point Tangent). The loft always
+  runs into the point as Fusion's Sharp does.
+- A corner of a body or the origin as a loft's point, and changing the order
+  of the sections other than by picking them again.
 - Twist and taper on a closed path. A twist there must turn the profile onto
   itself where the path closes (a whole turn, or half a turn for a
   rectangle) and a taper must end at the size it started, so both need their

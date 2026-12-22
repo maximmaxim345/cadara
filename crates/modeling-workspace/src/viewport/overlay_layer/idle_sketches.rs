@@ -80,7 +80,7 @@ pub(super) fn idle_through_strokes(
         .iter()
         .filter(|(step, ..)| state.sees_through(*step))
         .filter_map(|(sketch_id, point_id, at)| {
-            let stroke = point_stroke(state, *sketch_id, *point_id).or_else(|| {
+            let stroke = point_stroke(state, sketch, *sketch_id, *point_id).or_else(|| {
                 sketch
                     .idle_lone
                     .contains(&(*sketch_id, *point_id))
@@ -99,7 +99,17 @@ pub(super) fn idle_through_strokes(
 }
 
 /// How a point of a shown sketch draws outside sketch mode, `None` when it draws nothing.
-fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) -> Option<Stroke> {
+fn point_stroke(
+    state: &ModelingViewportState,
+    draw: &SketchDrawData,
+    sketch_id: Uuid,
+    point_id: Uuid,
+) -> Option<Stroke> {
+    let takes = match state.inbox.pick_mode {
+        PickMode::Points => true,
+        PickMode::Sections => draw.idle_sections.contains(&(sketch_id, point_id)),
+        _ => false,
+    };
     let picked = state.view.picked_points.iter().any(|p| {
         matches!(p, crate::viewport::state::PointPick::Sketch { sketch, point }
             if *sketch == sketch_id && *point == point_id)
@@ -113,7 +123,7 @@ fn point_stroke(state: &ModelingViewportState, sketch_id: Uuid, point_id: Uuid) 
         Some(Stroke::Selected)
     } else if boxed {
         Some(Stroke::Hovered)
-    } else if state.inbox.pick_mode == PickMode::Points {
+    } else if takes {
         // A field picking sketch points shows every point it can take.
         Some(Stroke::Sketch)
     } else {
@@ -225,7 +235,7 @@ pub(super) fn idle_pick_strokes(
         ));
     }
     for (sketch_id, point_id, at) in &sketch.idle_points {
-        let Some(stroke) = point_stroke(state, *sketch_id, *point_id) else {
+        let Some(stroke) = point_stroke(state, sketch, *sketch_id, *point_id) else {
             continue;
         };
         strokes.push((

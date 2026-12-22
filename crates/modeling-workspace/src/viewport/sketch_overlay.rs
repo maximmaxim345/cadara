@@ -9,6 +9,7 @@ use modeling_module::operation::sketch_solve::{
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::too_busy_for_regions;
 use modeling_module::topo::name::CurveFragmentKey;
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
@@ -72,6 +73,8 @@ pub struct SketchDrawData {
     pub idle_points: Vec<(Uuid, Uuid, glam::Vec3)>,
     /// The idle sketch points no curve shows, by sketch step and point.
     pub idle_lone: Vec<(Uuid, Uuid)>,
+    /// The idle sketch points a loft can take as a section, by sketch step and point.
+    pub idle_sections: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
     /// Sketches whose curves cross too often to show their regions.
@@ -144,6 +147,7 @@ fn run(
     let mut idle_regions: Vec<(Uuid, RegionMesh)> = Vec::new();
     let mut idle_points: Vec<(Uuid, Uuid, glam::Vec3)> = Vec::new();
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut idle_sections: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
     for step in persistent.steps() {
         let drafted = session.draft.as_ref().is_some_and(|d| d.item.id == step.id);
@@ -157,7 +161,10 @@ fn run(
         let Some(frame) = model.0.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
-        match region_meshes(step.id, sk, &frame.1) {
+        let meshes = region_meshes(step.id, sk, &frame.1);
+        let section = sk.section_point(meshes.as_ref().map_or(0, Vec::len));
+        idle_sections.extend(section.map(|point| (step.id, point)));
+        match meshes {
             Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
             None => regions_hidden.push(step.id),
         }
@@ -173,14 +180,7 @@ fn run(
             }
         }
     }
-    let half = plane_pick::datum_half(mesh);
-    let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
-    for (id, frame) in &mesh.datum_frames {
-        if hidden.contains(id) {
-            continue;
-        }
-        datum_planes.push(plane_pick::quad(frame, half));
-    }
+    let datum_planes = datum_quads(mesh, &hidden);
     let datum_for_idle = datum_planes.clone();
     let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
@@ -191,6 +191,7 @@ fn run(
         idle_regions,
         idle_points,
         idle_lone,
+        idle_sections,
         datum_planes: datum_for_idle,
         regions_hidden,
     };
@@ -230,6 +231,7 @@ fn run(
         idle_regions: Vec::new(),
         idle_points: Vec::new(),
         idle_lone: Vec::new(),
+        idle_sections: Vec::new(),
         datum_planes,
     }
 }
@@ -308,6 +310,16 @@ pub(super) fn resolved_sketch(
         .iter()
         .find(|(id, _)| *id == step.id)
         .map_or_else(|| stored.clone(), |(_, walked)| walked.clone())
+}
+
+/// Corner quads of the datum planes outside `hidden`.
+fn datum_quads(mesh: &RichMesh, hidden: &BTreeSet<Uuid>) -> Vec<[glam::Vec3; 4]> {
+    let half = plane_pick::datum_half(mesh);
+    mesh.datum_frames
+        .iter()
+        .filter(|(id, _)| !hidden.contains(id))
+        .map(|(_, frame)| plane_pick::quad(frame, half))
+        .collect()
 }
 
 /// Shaded triangles of every enclosed region, none for a broken sketch, `None` for one [`too_busy_for_regions`].

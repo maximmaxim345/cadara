@@ -6,6 +6,7 @@ use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
+use super::state::{ModelingViewportState, PointPick};
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{shown_profile, Profile, RegionRef};
@@ -25,6 +26,18 @@ pub struct VisibleSketch {
     pub sketch: Sketch,
     pub frame: ResolvedFrame,
     pub profile: Profile,
+}
+
+impl VisibleSketch {
+    /// Whether a loft takes `point` as its section of this sketch, or took it before more was drawn.
+    pub(super) fn takes_section(&self, state: &ModelingViewportState, point: Uuid) -> bool {
+        let picked = PointPick::Sketch {
+            sketch: self.step_id,
+            point,
+        };
+        state.view.picked_points.contains(&picked)
+            || self.sketch.section_point(self.profile.regions.len()) == Some(point)
+    }
 }
 
 /// Sketches drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
@@ -275,13 +288,14 @@ pub fn near_cursor(
     .is_some_and(|p| p.distance(glam::Vec2::new(cursor.x, cursor.y)) <= POINT_PICK_PX)
 }
 
-/// The sketch point nearest to the cursor within the pick radius.
+/// The sketch point nearest to the cursor within the pick radius, of those `takes` keeps.
 #[must_use]
 pub fn point_hit(
     sketches: &[VisibleSketch],
     camera: &Camera,
     cursor: iced::Point,
     bounds: iced::Rectangle,
+    takes: impl Fn(&VisibleSketch, Uuid) -> bool,
 ) -> Option<(Uuid, Uuid)> {
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, (Uuid, Uuid))> = None;
@@ -291,7 +305,10 @@ pub fn point_hit(
                 continue;
             };
             let distance = (screen - cursor).length();
-            if distance <= POINT_PICK_PX && best.is_none_or(|(d, _)| distance < d) {
+            if distance <= POINT_PICK_PX
+                && best.is_none_or(|(d, _)| distance < d)
+                && takes(visible, *id)
+            {
                 best = Some((distance, (visible.step_id, *id)));
             }
         }
