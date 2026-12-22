@@ -501,6 +501,9 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Tapers: an Extrude keeps its `taper` while an extent other than Distance
+  is chosen, and builds straight. An extent that learns to taper later
+  leaves steps saved before it straight, by a flag or a migration.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

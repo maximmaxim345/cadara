@@ -649,6 +649,7 @@ Extrude flow B, tool first:
 │ Profiles  [ 2 selected       ✕ ] │  active field outlined
 │ Extent    [Distance|Symmetric|All|To face|To next]
 │ Depth     [ 10 mm       ] [Flip] │
+│ Taper angle            [ 0 deg ] │
 │ Operation [Add|Subtract|New body]│
 ├────────────────┬─────────────────┤
 │    Cancel      │     Accept      │
@@ -666,6 +667,26 @@ Extrude flow B, tool first:
   the mode follows the new sign like in Fusion, so a Flip into the body
   cuts and a Flip out of it adds. Picking Add or Subtract keeps the
   depth's direction.
+- Taper angle leans every side of a Distance extrude by the same angle
+  from its depth, -89 to 89 deg and 0 at first. Like a Sweep's and as in
+  Fusion, a positive angle widens the solid away from the sketch and a
+  negative one narrows it, a hole in the profile the other way round. A
+  Draft counts the other way, its positive angle narrows the body along the
+  pull. The profile keeps its size on the sketch plane, whichever way the
+  depth runs. The other extents don't taper: the field stays in place,
+  greyed as "Distance only", and the angle comes back with Distance. An
+  angle below about 0.006 deg leaves the sides straight, since the kernel
+  tilts by no less.
+- Touching regions of a sketch taper as one. Picked faces taper one by one,
+  also two flush faces side by side, so a negative angle leaves a notch
+  between them.
+- The taper tilts the sides with the builder of the Draft step
+  (`draft.md`), so they keep their names and later steps their picks. "The
+  sides can't taper this far. Try an angle between 0 and -18 deg." names an
+  angle that builds for every region or face of the step, and "A side along
+  a free form curve can't taper. Set the taper angle to 0, or draw the
+  profile with lines and arcs." comes up for a projected free form curve.
+  It has no drag handle.
 - To face ends on the plane of a flat End face or of a datum plane picked
   into the End face field, and on the face itself when it is curved. A
   flat End face's plane and a datum's plane are unbounded, so the profile
