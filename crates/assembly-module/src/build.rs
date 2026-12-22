@@ -6,6 +6,7 @@ use crate::joint::{Joint, JointAxis, JointKind, JointLimits, Limits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
+use crate::swing::{BallTurn, Swing};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
@@ -99,11 +100,12 @@ pub(crate) struct AppliedJoint {
     pub id: Uuid,
     pub constraint: JointConstraint,
     pub angle_deg: f64,
+    pub swing: Swing,
     /// Shift along the joint axis.
     pub offset: f64,
     pub limits: JointLimits,
     /// Whether an expression gives each number of [`JOINT`](Number::JOINT).
-    pub bound: [bool; 4],
+    pub bound: [bool; 6],
     /// The axis of the second snap's frame the joint moves about or along.
     pub along: JointAxis,
     /// Z along the joint axis through the offset second snap, reversed when the
@@ -113,6 +115,29 @@ pub(crate) struct AppliedJoint {
     /// Where the second snap's axes across the joint axis point, reversed when the second
     /// snap's part moved.
     pub across: [Vector3<f64>; 2],
+    /// Where a Ball joint turns its part.
+    pub ball: Option<BallFrame>,
+}
+
+/// Where a Ball joint turns its part.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BallFrame {
+    /// The center, Z along the joint axis the part tilts off and X where a tilt in direction 0 leans.
+    pub frame: Isometry3<f64>,
+    /// Whether the part of the second snap moved, which turns against the joint's numbers.
+    pub reversed: bool,
+}
+
+impl BallFrame {
+    /// The joint axis, Z pointing the way a growing offset slides the part the joint moved.
+    #[must_use]
+    pub fn slide_axis(&self) -> Isometry3<f64> {
+        if self.reversed {
+            self.frame * UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI)
+        } else {
+            self.frame
+        }
+    }
 }
 
 impl AppliedJoint {
@@ -126,20 +151,27 @@ impl AppliedJoint {
                 frames,
                 rest: Isometry3::from_parts(
                     Translation3::from(Vector3::from(joint.offset)),
-                    UnitQuaternion::from_scaled_axis(
-                        joint.axis.direction() * joint.angle_deg.to_radians(),
-                    ),
+                    if joint.kind.swings() {
+                        let frame = joint.axis_frame();
+                        frame * joint.ball_turn().rotation() * frame.inverse()
+                    } else {
+                        UnitQuaternion::from_scaled_axis(
+                            joint.axis.direction() * joint.angle_deg.to_radians(),
+                        )
+                    },
                 ),
                 facing: joint.facing(seated),
-                axis: joint.axis.from_z(),
+                axis: joint.axis_frame(),
             },
             angle_deg: joint.angle_deg,
+            swing: joint.swing,
             offset: joint.offset[axis_index(joint.axis)],
             limits: joint.limits,
             bound: Number::JOINT.map(|number| joint.expressions.get(number).is_some()),
             along: joint.axis,
             axis: Isometry3::identity(),
             across: joint.axis.across().map(JointAxis::direction),
+            ball: None,
         }
     }
 
@@ -148,20 +180,48 @@ impl AppliedJoint {
     }
 
     /// The stored values of the numbers of [`JOINT`](Number::JOINT), in degrees and millimeters.
-    pub fn stored(&self) -> [f64; 4] {
+    pub fn stored(&self) -> [f64; 6] {
         let shift = &self.constraint.rest.translation.vector;
         let [first, second] = self.along.across().map(|axis| shift[axis_index(axis)]);
-        [self.offset, self.angle_deg, first, second]
+        let Swing {
+            tilt_deg,
+            direction_deg,
+        } = self.swing;
+        [
+            self.offset,
+            self.angle_deg,
+            first,
+            second,
+            tilt_deg,
+            direction_deg,
+        ]
+    }
+
+    /// The stored turn of a Ball joint.
+    pub const fn ball_turn(&self) -> BallTurn {
+        BallTurn {
+            swing: self.swing,
+            angle_deg: self.angle_deg,
+        }
     }
 
     /// The limits of the numbers of [`JOINT`](Number::JOINT).
-    pub const fn limits(&self) -> [Limits; 4] {
+    pub const fn limits(&self) -> [Limits; 6] {
         let JointLimits {
             angle,
             offset,
             across: [first, second],
+            tilt,
         } = self.limits;
-        [offset, angle, first, second]
+        let tilt = Limits {
+            min: None,
+            max: tilt,
+        };
+        let free = Limits {
+            min: None,
+            max: None,
+        };
+        [offset, angle, first, second, tilt, free]
     }
 
     pub const fn parts(&self) -> [Uuid; 2] {
@@ -630,7 +690,15 @@ impl BuildState {
                 let mut axis =
                     second * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
                 let mut across = joint.across.map(|axis| second.rotation * axis);
-                if *moved == Some(constraint.parts[1]) {
+                let reversed = *moved == Some(constraint.parts[1]);
+                let ball = joint.kind().swings().then_some(BallFrame {
+                    frame: axis,
+                    reversed,
+                });
+                if ball.is_some() {
+                    axis *= joint.swing.rotation();
+                }
+                if reversed {
                     axis *=
                         UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
                     across = across.map(std::ops::Neg::neg);
@@ -638,6 +706,7 @@ impl BuildState {
                 AppliedJoint {
                     axis,
                     across,
+                    ball,
                     ..joint.clone()
                 }
             })

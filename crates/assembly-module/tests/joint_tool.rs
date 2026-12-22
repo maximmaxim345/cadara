@@ -8,6 +8,7 @@ use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::number::Number;
 use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::swing::Swing;
 use assembly_module::tool::joint::{edit_joint, JointBlocker, JointDialog, SnapField, SnapRefusal};
 use assembly_module::tool::{self, ItemTool, Writes};
 use assembly_module::AssemblyModule;
@@ -308,6 +309,30 @@ fn leaving_planar_drops_the_shifts_across_the_axis() {
 
     let joint = assy.joint();
     assert_eq!(joint.offset, [0.0, 0.0, 6.0]);
+    assert!(joint.expressions.is_empty());
+}
+
+#[test]
+fn leaving_ball_drops_the_tilt() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    let typed = Expression::new("lean", Units::default());
+    assy.edit(None, |tool| {
+        [
+            JointChange::SetKind(JointKind::Ball),
+            JointChange::SetSwing(Swing {
+                tilt_deg: 30.0,
+                direction_deg: 45.0,
+            }),
+            JointChange::SetExpression(Number::Direction, Some(typed)),
+        ]
+        .map(|change| edit_joint(tool.joint().unwrap(), change))
+        .into()
+    });
+    assy.edit(None, |tool| tool.with_kind(JointKind::Revolute));
+
+    let joint = assy.joint();
+    assert_eq!(joint.swing, Swing::default());
     assert!(joint.expressions.is_empty());
 }
 

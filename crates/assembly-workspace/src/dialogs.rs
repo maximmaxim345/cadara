@@ -9,6 +9,7 @@ use workspace::Read;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::session::{DraftItem, DraftOrigin};
+use assembly_module::swing::{Swing, MOST_TILT};
 use modeling_module::expression::{Expression, ExpressionError, Parameter, Units};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
@@ -29,6 +30,11 @@ pub enum Number {
     MaxAngle,
     MinOffset,
     MaxOffset,
+    /// How far a Ball joint tilts its part off the joint axis.
+    Tilt,
+    /// Which way about the joint axis a Ball joint tilts its part.
+    Direction,
+    MaxTilt,
     /// Shift of a Planar joint along one of the two axes across the joint axis.
     Across(usize),
     MinAcross(usize),
@@ -46,7 +52,8 @@ pub enum Batch {
 }
 
 /// The joint limits in dialog order.
-pub const LIMITS: [Number; 8] = [
+pub const LIMITS: [Number; 9] = [
+    Number::MaxTilt,
     Number::MinAngle,
     Number::MaxAngle,
     Number::MinOffset,
@@ -84,6 +91,9 @@ impl Number {
             Self::Rotation(_) => "Rotate Z",
             Self::Offset => "Offset",
             Self::Angle => "Angle",
+            Self::Tilt => "Tilt",
+            Self::Direction => "Direction",
+            Self::MaxTilt => "Maximum tilt",
             Self::MinAngle => "Minimum angle",
             Self::MaxAngle => "Maximum angle",
             Self::MinOffset => "Minimum offset",
@@ -111,7 +121,13 @@ impl Number {
             | Self::Across(_)
             | Self::MinAcross(_)
             | Self::MaxAcross(_) => Unit::Millimeter,
-            Self::Rotation(_) | Self::Angle | Self::MinAngle | Self::MaxAngle => Unit::Degree,
+            Self::Rotation(_)
+            | Self::Angle
+            | Self::MinAngle
+            | Self::MaxAngle
+            | Self::Tilt
+            | Self::Direction
+            | Self::MaxTilt => Unit::Degree,
         }
     }
 
@@ -135,6 +151,8 @@ impl Number {
     const fn of_motion(kind: JointKind) -> &'static [Self] {
         if kind.slides_across() {
             &[Self::Offset, Self::Across(0), Self::Across(1), Self::Angle]
+        } else if kind.swings() {
+            &[Self::Offset, Self::Tilt, Self::Direction, Self::Angle]
         } else {
             &[Self::Offset, Self::Angle]
         }
@@ -146,6 +164,7 @@ impl Number {
             Self::MinAngle | Self::MaxAngle => kind.turns(),
             Self::MinOffset | Self::MaxOffset => kind.slides(),
             Self::MinAcross(_) | Self::MaxAcross(_) => kind.slides_across(),
+            Self::MaxTilt => kind.swings(),
             _ => false,
         }
     }
@@ -159,6 +178,7 @@ impl Number {
             Self::MaxOffset => &mut limits.offset.max,
             Self::MinAcross(i) => &mut limits.across[i].min,
             Self::MaxAcross(i) => &mut limits.across[i].max,
+            Self::MaxTilt => &mut limits.tilt,
             _ => return None,
         })
     }
@@ -172,12 +192,15 @@ impl Number {
             Self::Offset => Bound::Offset,
             Self::Angle => Bound::Angle,
             Self::Across(i) => Bound::Across(i),
+            Self::Tilt => Bound::Tilt,
+            Self::Direction => Bound::Direction,
             Self::MinAngle
             | Self::MaxAngle
             | Self::MinOffset
             | Self::MaxOffset
             | Self::MinAcross(_)
-            | Self::MaxAcross(_) => return None,
+            | Self::MaxAcross(_)
+            | Self::MaxTilt => return None,
         })
     }
 
@@ -195,12 +218,17 @@ impl Number {
         match self {
             Self::MinOffset | Self::MaxOffset => Self::Offset,
             Self::MinAcross(i) | Self::MaxAcross(i) => Self::Across(i),
+            Self::MaxTilt => Self::Tilt,
             _ => Self::Angle,
         }
     }
 
-    /// Why `value` can't be this limit of `joint`: it would pass the opposite limit.
+    /// Why `value` can't be this number of `joint`: it would pass the opposite limit or is no tilt.
     fn order_error(self, joint: &Joint, value: f64) -> Option<String> {
+        if matches!(self, Self::Tilt | Self::MaxTilt) && !(0.0..=MOST_TILT).contains(&value) {
+            let most = value_with_unit(self.unit(), MOST_TILT);
+            return Some(format!("Enter an angle from 0\u{b0} to {most}."));
+        }
         let limits = joint.limits;
         let (opposite, minimum) = match self {
             Self::MinAngle => (limits.angle.max, true),
@@ -239,6 +267,9 @@ impl Number {
             (Self::Across(i), DraftItem::Joint(joint)) => {
                 Some(joint.offset[axis_index(joint.axis.across()[i])])
             }
+            (Self::Tilt, DraftItem::Joint(joint)) => Some(joint.swing.tilt_deg),
+            (Self::Direction, DraftItem::Joint(joint)) => Some(joint.swing.direction_deg),
+            (Self::MaxTilt, DraftItem::Joint(joint)) => joint.limits.tilt,
             (Self::MinAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].min,
             (Self::MaxAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].max,
             _ => None,
@@ -270,6 +301,20 @@ impl Number {
             }
             (Self::Angle, DraftItem::Joint(joint)) => {
                 edit_joint_unbinding(joint, vec![JointChange::SetAngle(value)])
+            }
+            (Self::Tilt, DraftItem::Joint(joint)) => {
+                let swing = Swing {
+                    tilt_deg: value,
+                    ..joint.swing
+                };
+                edit_joint_unbinding(joint, vec![JointChange::SetSwing(swing)])
+            }
+            (Self::Direction, DraftItem::Joint(joint)) => {
+                let swing = Swing {
+                    direction_deg: value,
+                    ..joint.swing
+                };
+                edit_joint_unbinding(joint, vec![JointChange::SetSwing(swing)])
             }
             (_, DraftItem::Joint(joint)) => {
                 let mut limits = joint.limits;
@@ -353,7 +398,7 @@ pub fn value_with_unit(unit: Unit, value: f64) -> String {
     }
 }
 
-/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit.
+/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit or is no tilt.
 /// Only numbers that take an expression read `parameters`.
 pub fn value(
     item: &DraftItem,
@@ -471,11 +516,14 @@ impl AssemblyWorkspace {
         if let DraftItem::Joint(joint) = &item {
             if LIMITS.contains(&number) {
                 if self.batch.current() != Some(batch) {
-                    self.limit_start = Some((joint.angle_deg, joint.offset));
+                    self.limit_start = Some((joint.angle_deg, joint.offset, joint.swing));
                 }
-                if let Some((angle, offset)) = self.limit_start {
+                if let Some((angle, offset, swing)) = self.limit_start {
                     edits.push(edit_joint(joint, JointChange::SetAngle(angle)));
                     edits.push(edit_joint(joint, JointChange::SetOffset(offset)));
+                    if joint.kind.swings() {
+                        edits.push(edit_joint(joint, JointChange::SetSwing(swing)));
+                    }
                 }
             }
         }
@@ -612,12 +660,18 @@ impl AssemblyWorkspace {
             .invalid(error.is_some())
             .note(note)
             .keep_note_line(false);
-        icara::drop_below(
+        let field = icara::drop_below(
             field,
             workspace_kit::parameters::suggestion_list(suggestions, move |s| {
                 Message::Draft(DraftMessage::Suggest(number, s))
             }),
-        )
+        );
+        if number == Number::Direction {
+            let [zero, quarter] = axis.leans();
+            let tip = format!("0° leans toward {zero:?}, 90° toward {quarter:?}");
+            return icara::side_tooltip(field, tip);
+        }
+        field
     }
 
     /// Why the text typed into `number` is no value, and where a limit held the value it reads.
@@ -633,7 +687,12 @@ impl AssemblyWorkspace {
             .flatten();
         let error = typed.clone().and_then(Result::err);
         let held = typed
-            .filter(|_| matches!(number, Number::Angle | Number::Offset | Number::Across(_)))
+            .filter(|_| {
+                matches!(
+                    number,
+                    Number::Angle | Number::Offset | Number::Across(_) | Number::Tilt
+                )
+            })
             .and_then(Result::ok)
             .zip(Self::draft(cx).and_then(|d| number.get(&d.draft.item)))
             .filter(|(typed, held)| (typed - held).abs() > 1e-9)
@@ -664,6 +723,9 @@ impl AssemblyWorkspace {
             }
             Number::Across(_) if closes => {
                 Some("This joint closes a loop, so the other joints set its offsets.")
+            }
+            Number::Tilt | Number::Direction if closes => {
+                Some("This joint closes a loop, so the other joints set its tilt.")
             }
             _ => None,
         }
@@ -949,6 +1011,7 @@ impl AssemblyWorkspace {
                 row![
                     kind("Cylindrical", JointKind::Cylindrical),
                     kind("Planar", JointKind::Planar),
+                    kind("Ball", JointKind::Ball),
                 ],
             ]
             .spacing(4),

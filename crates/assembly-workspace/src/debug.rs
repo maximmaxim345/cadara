@@ -13,6 +13,7 @@ use workspace_kit::parameters::ParamMessage;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::number::Numbered;
+use assembly_module::swing::Swing;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
@@ -25,13 +26,25 @@ fn expressions(item: &impl Numbered) -> Vec<String> {
         .collect()
 }
 
-/// The limits of `joint`, those across its axis for a Planar joint only.
+/// The limits of `joint`, those a Rigid, Revolute, Slider or Cylindrical joint has not left out for them.
 fn limits_text(joint: &Joint) -> String {
-    if joint.kind.slides_across() {
+    if joint.kind.slides_across() || joint.kind.swings() {
         return format!("{:?}", joint.limits);
     }
     let JointLimits { angle, offset, .. } = joint.limits;
     format!("JointLimits {{ angle: {angle:?}, offset: {offset:?} }}")
+}
+
+/// The tilt and direction of a Ball `joint`, nothing for another.
+fn swing_text(joint: &Joint) -> String {
+    if !joint.kind.swings() {
+        return String::new();
+    }
+    let Swing {
+        tilt_deg,
+        direction_deg,
+    } = joint.swing;
+    format!(" tilt={tilt_deg} direction={direction_deg}")
 }
 
 /// A frame as its origin, X and Z.
@@ -124,6 +137,7 @@ impl AssemblyWorkspace {
                 "slider" => JointKind::Slider,
                 "cylindrical" => JointKind::Cylindrical,
                 "planar" => JointKind::Planar,
+                "ball" => JointKind::Ball,
                 _ => return None,
             })),
             "jaxis" => Message::Draft(DraftMessage::SetAxis(match arg {
@@ -262,6 +276,7 @@ impl AssemblyWorkspace {
                     Freedom::Joint {
                         across: Some(_), ..
                     } => "turns+slides across",
+                    Freedom::Joint { ball: Some(_), .. } => "turns every way",
                     Freedom::Linkage { .. } => "linkage",
                     Freedom::Free { .. } => "free",
                     Freedom::Joint {
@@ -352,12 +367,13 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={}{} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
                 joint.name,
                 joint.kind,
                 joint.axis,
                 joint.offset,
                 joint.angle_deg,
+                swing_text(&joint),
                 joint.flip,
                 limits_text(&joint),
                 snap(joint.first.as_deref()),
