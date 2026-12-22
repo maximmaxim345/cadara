@@ -186,6 +186,7 @@ mod hooks;
 mod merge;
 mod migration;
 mod module_data;
+mod names;
 mod oplog;
 mod places;
 mod private;
@@ -195,6 +196,7 @@ mod read_only;
 mod receive;
 mod references;
 mod renumber;
+mod repairs;
 mod replay;
 mod replica;
 mod resolve;
@@ -238,7 +240,10 @@ pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
-pub use hooks::{FieldWrite, FieldWrites, RemapReferences, TakenHistory, TakesHistories};
+pub use hooks::{
+    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
+    StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
@@ -249,6 +254,7 @@ pub use receive::{
     Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
 };
 pub use references::DataReferences;
+pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
 pub use review::{ReviewItem, StaleChoice};

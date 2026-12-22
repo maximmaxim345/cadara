@@ -200,7 +200,12 @@ impl LightReplay {
         self.0.continues(prefix, branch, light)
     }
 
-    /// Replays the entries `prefix` holds past this replay, also an Undo or a Redo that
+    /// Whether `entry` goes on by the rules this replay followed.
+    fn follows_rules_of(&self, entry: &LogEntry) -> bool {
+        self.0.follows_rules_of(entry)
+    }
+
+    /// Replays the entries `prefix` holds past this replay, also one that
     /// [`LightReplay::continues`] refuses but that changes nothing this replay applies.
     fn extend(
         &mut self,
@@ -430,13 +435,19 @@ fn shapes(
     for position in 0..log.len() {
         let prefix = &log[..=position];
         let entry = &log[position];
-        let steps_light = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo)
-            && reached.get(&position).is_none_or(|&target| {
+        let steps_light = match entry.payload {
+            LogPayload::Undo | LogPayload::Redo => reached.get(&position).is_none_or(|&target| {
                 matches!(log[target].payload, LogPayload::Changes(_))
                     && !reshapes(&log[target], fns)
-            });
+            }),
+            LogPayload::Changes(_) | LogPayload::UserState(_) => !reshapes(entry, fns),
+            _ => false,
+        };
         match replay.as_mut() {
-            Some(replay) if steps_light || replay.continues(prefix, branch, light) => {
+            Some(replay)
+                if (steps_light && replay.follows_rules_of(entry))
+                    || replay.continues(prefix, branch, light) =>
+            {
                 replay.extend(prefix, light, viewer)?;
                 if reshapes(entry, fns) {
                     shape = Arc::new(replay.shape(fns));

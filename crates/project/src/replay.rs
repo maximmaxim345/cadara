@@ -8,18 +8,22 @@
 use crate::branch::BranchId;
 use crate::document::Document;
 use crate::history::LogKey;
-use crate::hooks::ReplayHooks;
+use crate::hooks::{Naming, ObjectHooks, Put, ReplayHooks, TakenObject, Went};
 use crate::module_data::{
     self, ErasedDataTransactionArgs, ErasedUserDataTransactionArgs, ModuleId, ModuleRegistry,
 };
+use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::places::{self, FolderEvent, Way};
+use crate::repairs::{Repaired, Repairs, Taken, TakenBy};
 use crate::rules::{self, History, Rules};
 use crate::snapshots::{Key, Line, Trail};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
 use log::error;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -49,6 +53,14 @@ pub enum ViewReport {
         entry: LogKey,
         document: DocumentId,
         asked: Path,
+    },
+    /// An object inside `data`, such as a parameter, added as `asked` and given the next free name
+    /// `now`, since another one had the name by then.
+    NameNumbered {
+        entry: LogKey,
+        data: DataId,
+        asked: Value,
+        now: Value,
     },
     /// A folder that is gone, since another writer deleted it under its old name or deleted the
     /// folder `deleted` it was put in, without having seen it there.
@@ -83,6 +95,30 @@ pub struct State {
     /// How entries of version 2 brought each folder where it is, several for folders that
     /// became one.
     pub folder_ways: Vec<(Path, Way)>,
+    /// The places entries of version 2 moved and the sketch patterns, polygons and fillets they
+    /// removed in each data, in key order, which `Repairs::repair` follows or keeps gone.
+    pub taken: HashMap<DataId, Vec<Taken>>,
+    /// The objects entries set without effect, since they were gone. `Repairs::undone_maker`
+    /// doesn't take such an entry for the one that made the object.
+    pub unset: Vec<(DataId, Value, LogKey)>,
+    /// What the entry being applied set or built on though it is gone, for `remove_gone` after it.
+    pub gone: Vec<Gone>,
+    /// The names data was copied with and the entry that copied it, which `Names` starts from.
+    pub copied: HashMap<DataId, (LogKey, Vec<String>)>,
+}
+
+/// An object that is gone, which an entry written apart set or built on.
+#[derive(Debug, Clone)]
+pub struct Gone {
+    data: DataId,
+    object: Value,
+    removal: Vec<ErasedDataTransactionArgs>,
+    /// The entry that removed it, `None` when its making was undone.
+    by: Option<LogKey>,
+    /// Whether the entry built something on it, which goes too, and did not set it.
+    built_on: bool,
+    /// Whether the object went alone, and what the entry gave it stays.
+    alone: bool,
 }
 
 /// The data, documents and folders of a [`ProjectView`](crate::ProjectView), with what it could
@@ -122,6 +158,32 @@ impl State {
             .collect();
         apply_own_user(&mut data, &self.own_user, reg);
         (data, self.documents, self.folders, self.reports, self.fixed)
+    }
+
+    /// Whether the entry being applied has an object of `data` back that went alone.
+    pub fn has_back(&self, data: DataId) -> bool {
+        let mut gone = self.gone.iter();
+        gone.any(|gone| gone.data == data && gone.alone)
+    }
+
+    /// Notes that what went to `from` by standing in for an object goes to `to` from the entry at
+    /// `key` on.
+    fn shift(&mut self, data: DataId, key: LogKey, shift: Option<(Value, Value)>) {
+        let Some((from, to)) = shift else {
+            return;
+        };
+        let Some(taken) = self.taken.get_mut(&data) else {
+            return;
+        };
+        if taken.iter().any(|taken| taken.now.as_ref() == Some(&from)) {
+            taken.push(Taken {
+                object: from,
+                now: Some(to),
+                back: None,
+                entry: key,
+                by: TakenBy::Shift,
+            });
+        }
     }
 
     /// Forgets the viewer's user state of `id`, which is removed or replaced.
@@ -224,6 +286,8 @@ pub struct Replay {
     trail: Trail,
     /// Whether this replay followed the rules of version 2.
     by_rules: bool,
+    /// The entries it read that none of the others names, by the rules of version 2.
+    heads: BTreeSet<LogKey>,
 }
 
 impl Replay {
@@ -312,8 +376,8 @@ impl Replay {
             {
                 trail.push(mark);
                 let user = sessions.get(&entry.session).copied();
-                for change in changes {
-                    apply_change(change, &mut state, &ctx, entry.key(), user)?;
+                for (i, change) in changes.iter().enumerate() {
+                    apply_change(change, &mut state, &ctx, (entry.key(), i), user)?;
                 }
             }
             // The entries `upto` admits come first in key order, so this is also the number of
@@ -341,6 +405,7 @@ impl Replay {
             registered: registered(reg),
             trail,
             by_rules: false,
+            heads: BTreeSet::new(),
         })
     }
 
@@ -360,12 +425,29 @@ impl Replay {
             line.viewed(plan.keys.len());
         }
         let sources = Sources::default();
-        let ctx = Apply::new(reg, viewer, Some(&rules), &sources);
+        let effective = rules.effective(branch, &history);
+        let ctx = Apply {
+            by: Some(Repairs {
+                reg,
+                rules: &rules,
+                effective: &effective,
+            }),
+            ..Apply::new(reg, viewer, Some(&rules), &sources)
+        };
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
                 trail.push(mark);
-                apply_entry(&rules, &plan, mark, key, &mut state, &ctx)?;
+                apply_entry(
+                    &rules,
+                    &plan,
+                    index,
+                    mark,
+                    key,
+                    &mut state,
+                    &ctx,
+                    &mut |_, _| {},
+                )?;
             }
             let count = index + 1;
             if line.keeps(count, log.len()) {
@@ -374,6 +456,10 @@ impl Replay {
         }
         line.thin(log.len());
 
+        let mut heads = BTreeSet::new();
+        for key in &history.keys {
+            pass(&mut heads, rules.entry(key));
+        }
         let sessions: HashMap<SessionId, UserId> = history
             .sessions
             .keys()
@@ -400,7 +486,13 @@ impl Replay {
             registered: registered(reg),
             trail,
             by_rules: true,
+            heads,
         })
+    }
+
+    /// Whether `entry` needs no rules of version 2, or this replay followed them.
+    pub fn follows_rules_of(&self, entry: &LogEntry) -> bool {
+        self.by_rules || !by_rules(std::slice::from_ref(entry))
     }
 
     /// Whether the entries `log` holds past this replay sort after it and change nothing it replayed.
@@ -414,13 +506,14 @@ impl Replay {
         let mut last = self.last;
         let mut seen = HashSet::new();
         let mut started = HashMap::new();
+        let mut heads = Cow::Borrowed(&self.heads);
         for entry in appended {
             let key = (entry.lamport, entry.session);
             if last.is_some_and(|last| key <= last) {
                 return false;
             }
             last = Some(key);
-            if !self.by_rules && by_rules(std::slice::from_ref(entry)) {
+            if !self.follows_rules_of(entry) {
                 return false;
             }
             match &entry.payload {
@@ -444,13 +537,19 @@ impl Replay {
                         .get(&entry.session)
                         .or_else(|| self.session_branch.get(&entry.session))
                         == Some(&self.branch);
-                    if !own || changes.iter().any(places_documents) {
+                    // No rule for what others did apart concerns an entry whose writer had
+                    // everything before it, or one that does not say what they had.
+                    let apart = entry.seen.is_some() && !had(&heads, entry);
+                    if !own || apart || changes.iter().any(places_documents) {
                         return false;
                     }
                 }
                 _ => {}
             }
             seen.insert(entry.session);
+            if self.by_rules {
+                pass(heads.to_mut(), entry);
+            }
         }
         true
     }
@@ -474,6 +573,9 @@ impl Replay {
             let key = (entry.lamport, entry.session);
             self.last = Some(key);
             self.seen.insert(entry.session);
+            if self.by_rules {
+                pass(&mut self.heads, entry);
+            }
             match &entry.payload {
                 LogPayload::NewSession { user, branch, .. } => {
                     self.sessions.insert(entry.session, *user);
@@ -501,8 +603,8 @@ impl Replay {
                     };
                     self.trail.push(mark);
                     let user = self.sessions.get(&entry.session).copied();
-                    for change in changes {
-                        apply_change(change, &mut self.state, &ctx, entry.key(), user)?;
+                    for (i, change) in changes.iter().enumerate() {
+                        apply_change(change, &mut self.state, &ctx, (entry.key(), i), user)?;
                     }
                 }
                 _ => {}
@@ -516,6 +618,24 @@ impl Replay {
         line.thin(log.len());
         Ok(())
     }
+}
+
+/// Whether the writer of `entry` had every entry `heads` reach.
+fn had(heads: &BTreeSet<LogKey>, entry: &LogEntry) -> bool {
+    let seen = entry.seen.as_ref();
+    seen.is_some_and(|seen| heads.iter().all(|head| seen.contains(head)))
+}
+
+/// Goes on from the `heads` of the entries before `entry` to those with it.
+fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
+    if let Some(seen) = &entry.seen {
+        for key in seen {
+            heads.remove(key);
+        }
+    } else {
+        heads.retain(|head| head.session != entry.session);
+    }
+    heads.insert(entry.key());
 }
 
 /// Whether `change` puts down, moves or deletes a document or folder by its path, which the
@@ -538,6 +658,9 @@ const fn places_documents(change: &Change) -> bool {
 struct Plan {
     keys: Vec<Key>,
     marks: Vec<Option<Key>>,
+    /// Whether the writer of each entry had just what the branch applies before it
+    /// ([`Rules::knew`]).
+    knew: Vec<bool>,
     wide: HashSet<DataId>,
 }
 
@@ -570,6 +693,7 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
     Plan {
         keys,
         marks,
+        knew: rules.knew(branch, history),
         wide: rules.wide_ids(history),
     }
 }
@@ -579,24 +703,33 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
 ///
 /// Which data is project wide depends on the history, but a change to data created later in
 /// the history applies nothing either way, so a snapshot at `key` holds the same state.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one entry of a replay, all of it"
+)]
 fn apply_entry(
     rules: &Rules,
     plan: &Plan,
+    index: usize,
     mark: Key,
     key: &LogKey,
     state: &mut State,
     ctx: &Apply,
+    observe: Observe<'_>,
 ) -> Result<(), ProjectViewError> {
     let (LogPayload::Changes(changes) | LogPayload::UserState(changes)) = &rules.entry(key).payload
     else {
         return Ok(());
     };
     let user = rules.user_of(key.session);
+    let seen = rules.entry(key).seen.is_some();
     let ctx = &Apply {
-        seen: rules.entry(key).seen.is_some(),
+        seen,
+        by: ctx.by.filter(|_| seen && !plan.knew[index]),
         ..*ctx
     };
-    for change in changes {
+    for (i, change) in changes.iter().enumerate() {
+        let at = (*key, i);
         let wide = rules::target(change).is_some_and(|id| plan.wide.contains(&id));
         let applies = if wide {
             mark.0 & APPLIES_WIDE != 0
@@ -604,10 +737,82 @@ fn apply_entry(
             mark.0 & APPLIES_OTHER != 0
         };
         if applies {
-            apply_change(change, state, ctx, *key, user)?;
+            observe(state, Observed::Before(at, change));
+            apply_change(change, state, ctx, at, user)?;
+            observe(state, Observed::After(at, change));
         }
     }
+    remove_gone(state, ctx, *key, observe)
+}
+
+/// Removes what the entry at `key` set though it is gone, and what it built on something gone, as
+/// the removal does after an entry before it. The rest stays.
+fn remove_gone(
+    state: &mut State,
+    ctx: &Apply,
+    key: LogKey,
+    observe: Observe<'_>,
+) -> Result<(), ProjectViewError> {
+    let mut all = std::mem::take(&mut state.gone);
+    // Removing a fillet gives the curves at its corner their points back.
+    all.sort_by_key(|gone| gone.built_on);
+    for gone in all {
+        // The entry itself can have added what it built on.
+        let there = |hooks: ObjectHooks| {
+            let data = state.data.get(&gone.data);
+            data.is_some_and(|data| (hooks.exists)(data, &gone.object))
+        };
+        let hooks = gone.removal.first().map(|args| ctx.reg.hooks(args.module));
+        if gone.built_on && hooks.and_then(|hooks| hooks.objects).is_some_and(there) {
+            continue;
+        }
+        for args in &gone.removal {
+            let hooks = ctx.reg.hooks(args.module).objects;
+            let (Some(hooks), Some(before)) = (hooks, state.data.get(&gone.data)) else {
+                continue;
+            };
+            let mut takes = (hooks.takes)(before, args);
+            takes.retain(|(object, _)| gone.alone || *object != gone.object);
+            apply_transaction(&mut state.data, gone.data, args, ctx.reg)?;
+            if let Some(by) = gone.by {
+                note_taken(state, &hooks, gone.data, by, takes);
+            }
+        }
+        observe(state, Observed::Removed(gone.data, key, &gone.object));
+    }
     Ok(())
+}
+
+/// Notes the objects among `takes` that the entry at `key` took from `data`.
+fn note_taken(
+    state: &mut State,
+    hooks: &ObjectHooks,
+    data: DataId,
+    key: LogKey,
+    takes: Vec<TakenObject<ErasedDataTransactionArgs>>,
+) {
+    let after = &state.data[&data];
+    let gone = takes
+        .into_iter()
+        .filter(|(object, went)| matches!(went, Went::To(_)) || !(hooks.exists)(after, object))
+        .map(|(object, went)| {
+            let (now, back) = match went {
+                Went::To(now) => (Some(now), None),
+                Went::Whole => (None, None),
+                Went::Alone(back) => (None, Some(back)),
+            };
+            Taken {
+                object,
+                now,
+                back,
+                entry: key,
+                by: TakenBy::Entry,
+            }
+        });
+    let gone: Vec<Taken> = gone.collect();
+    if !gone.is_empty() {
+        state.taken.entry(data).or_default().extend(gone);
+    }
 }
 
 /// What `branch` shows at `history` by the rules of version 2.
@@ -618,23 +823,58 @@ pub fn state_at(
     branch: BranchId,
     history: &Rc<History>,
 ) -> Result<State, ProjectViewError> {
-    let sources = Sources::default();
-    let ctx = Apply::new(reg, viewer, Some(rules), &sources);
-    replay_history(rules, &ctx, branch, history)
+    observe(rules, reg, viewer, branch, history, &mut |_, _| {})
 }
 
-/// [`state_at`] with the sources of copies `ctx` holds.
+/// What [`observe`] shows with the state.
+pub enum Observed<'s> {
+    /// The change about to apply.
+    Before(ChangeKey, &'s Change),
+    /// The change that applied.
+    After(ChangeKey, &'s Change),
+    /// What the entry set in this data though it is gone, or built on this object that is gone,
+    /// was removed again.
+    Removed(DataId, LogKey, &'s Value),
+}
+
+type Observe<'o> = &'o mut dyn FnMut(&State, Observed<'_>);
+
+/// [`state_at`], showing `observe` each change that applies with the state before and after it.
+pub fn observe(
+    rules: &Rules,
+    reg: &ModuleRegistry,
+    viewer: UserId,
+    branch: BranchId,
+    history: &Rc<History>,
+    observe: Observe<'_>,
+) -> Result<State, ProjectViewError> {
+    let sources = Sources::default();
+    let ctx = Apply::new(reg, viewer, Some(rules), &sources);
+    replay_history(rules, &ctx, branch, history, observe)
+}
+
+/// [`observe`] with the sources of copies `ctx` holds.
 fn replay_history(
     rules: &Rules,
     ctx: &Apply,
     branch: BranchId,
     history: &Rc<History>,
+    observe: Observe<'_>,
 ) -> Result<State, ProjectViewError> {
     let plan = plan(rules, branch, history);
+    let effective = rules.effective(branch, history);
+    let ctx = Apply {
+        by: Some(Repairs {
+            reg: ctx.reg,
+            rules,
+            effective: &effective,
+        }),
+        ..*ctx
+    };
     let mut state = State::default();
     for (index, key) in history.keys.iter().enumerate() {
         if let Some(mark) = plan.marks[index] {
-            apply_entry(rules, &plan, mark, key, &mut state, ctx)?;
+            apply_entry(rules, &plan, index, mark, key, &mut state, &ctx, observe)?;
         }
     }
     Ok(state)
@@ -682,10 +922,12 @@ struct Apply<'a> {
     reg: &'a ModuleRegistry,
     /// The user the view is built for, whose user state applies after that of `local`.
     viewer: UserId,
-    /// The rules of a log of version 2, which a copy reads its source with.
+    /// The rules of a log of version 2, which places and copies read.
     rules: Option<&'a Rules<'a>>,
     sources: &'a Sources,
-    /// Whether the entry records what its writer had seen, so the placement acts on it.
+    /// The repairs of what was written apart, `None` for an entry they don't concern.
+    by: Option<Repairs<'a>>,
+    /// Whether the entry records what its writer had seen, so the repairs act on it.
     seen: bool,
 }
 
@@ -701,6 +943,7 @@ impl<'a> Apply<'a> {
             viewer,
             rules,
             sources,
+            by: None,
             seen: false,
         }
     }
@@ -716,10 +959,158 @@ impl<'a> Apply<'a> {
         if let Some(state) = self.sources.borrow().get(&taken) {
             return Ok(Rc::clone(state));
         }
-        let state = Rc::new(replay_history(rules, self, branch, history)?);
+        let state = Rc::new(replay_history(
+            rules,
+            self,
+            branch,
+            history,
+            &mut |_, _| {},
+        )?);
         self.sources.borrow_mut().insert(taken, Rc::clone(&state));
         Ok(state)
     }
+}
+
+/// Applies the transaction `args` of the change at `at` to the persistent data `id`, as the
+/// repairs leave it.
+fn transact(
+    state: &mut State,
+    ctx: &Apply,
+    at: ChangeKey,
+    id: DataId,
+    args: &ErasedDataTransactionArgs,
+) -> Result<(), ProjectViewError> {
+    let Some(hooks) = ctx.reg.hooks(args.module).objects.filter(|_| ctx.seen) else {
+        return apply_transaction(&mut state.data, id, args, ctx.reg);
+    };
+    let key = at.0;
+    let Some(before) = state.data.get(&id) else {
+        return Ok(());
+    };
+    let Some(by) = ctx.by else {
+        let unknown = match (hooks.naming)(args) {
+            Some(Naming::Renames { from: name, .. } | Naming::Drops { name, .. }) => {
+                !(hooks.named)(before).contains(&name)
+            }
+            _ => false,
+        };
+        if unknown {
+            return Ok(());
+        }
+        return apply_taking(state, ctx, &hooks, at, id, args, true);
+    };
+    // The entry itself can have put it there again.
+    let again = |state: &State, object: &Value| {
+        let mut gone = state.gone.iter();
+        gone.any(|gone| gone.data == id && gone.object == *object)
+    };
+    let args = match by.repair(state, &hooks, at, id, args) {
+        Repaired::Applies(repaired) => {
+            if let Some((asked, now)) = by.numbered(state, &hooks, at, id, args) {
+                state.reports.push(ViewReport::NameNumbered {
+                    entry: key,
+                    data: id,
+                    asked,
+                    now,
+                });
+            }
+            repaired
+        }
+        Repaired::Several(all) => {
+            for args in &all {
+                apply_transaction(&mut state.data, id, args, ctx.reg)?;
+            }
+            return Ok(());
+        }
+        Repaired::Nothing => {
+            // What goes to the same place later comes after the one that stands there.
+            let put = (hooks.puts)(before, args);
+            state.shift(id, key, put.map(|put| (put.object, put.next)));
+            return Ok(());
+        }
+        Repaired::Around(args, object, entry, (first, after)) => {
+            if !again(state, &object) {
+                // One made again since is another one, which stays as it is.
+                if (hooks.exists)(before, &object) {
+                    return Ok(());
+                }
+                for args in &first {
+                    apply_transaction(&mut state.data, id, args, ctx.reg)?;
+                }
+                if !after.is_empty() {
+                    state.unset.push((id, object.clone(), key));
+                    state.gone.push(Gone {
+                        data: id,
+                        object,
+                        removal: after,
+                        by: Some(entry),
+                        built_on: false,
+                        alone: true,
+                    });
+                }
+            }
+            args
+        }
+        Repaired::Gone(object, by, removal) => {
+            if removal.is_empty() || ((hooks.exists)(before, &object) && !again(state, &object)) {
+                return Ok(());
+            }
+            state.unset.push((id, object.clone(), key));
+            state.gone.push(Gone {
+                data: id,
+                object,
+                removal,
+                by,
+                built_on: false,
+                alone: false,
+            });
+            Cow::Borrowed(args)
+        }
+    };
+    let as_written = matches!(args, Cow::Borrowed(_));
+    apply_taking(state, ctx, &hooks, at, id, &args, as_written)
+}
+
+/// Applies `args` to the data `id`, noting what it builds on and takes, and what it puts at a
+/// place when it applies as written.
+fn apply_taking(
+    state: &mut State,
+    ctx: &Apply,
+    hooks: &ObjectHooks,
+    at: ChangeKey,
+    id: DataId,
+    args: &ErasedDataTransactionArgs,
+    as_written: bool,
+) -> Result<(), ProjectViewError> {
+    let key = at.0;
+    let before = &state.data[&id];
+    if let Some(by) = ctx.by {
+        for (object, removal) in (hooks.builds_on)(args) {
+            if !(hooks.exists)(before, &object) && by.is_gone(state, at, id, &object) {
+                state.gone.push(Gone {
+                    data: id,
+                    by: by.removed_by(at, id, &object),
+                    object,
+                    removal,
+                    built_on: true,
+                    alone: false,
+                });
+            }
+        }
+    }
+    let takes = (hooks.takes)(before, args);
+    let place = (hooks.puts)(before, args);
+    apply_transaction(&mut state.data, id, args, ctx.reg)?;
+    note_taken(state, hooks, id, key, takes);
+    if let (Some(put), Some(by)) = (&place, ctx.by) {
+        if let Some(vain) = by.moved_in_vain(state, hooks, &key, id, args, put) {
+            state.taken.entry(id).or_default().push(vain);
+        }
+    }
+    let stands = |put: &Put| (hooks.exists)(&state.data[&id], &put.object);
+    let put = place.filter(|put| as_written && stands(put));
+    state.shift(id, key, put.map(|put| (put.at, put.object)));
+    Ok(())
 }
 
 /// Applies `args` to the persistent data `id`.
@@ -747,7 +1138,7 @@ fn apply_transaction(
     Ok(())
 }
 
-/// Applies a single `Change` of the entry at `key`, written by `user`, to the in-progress view
+/// Applies a single `Change`, the one at `at`, written by `user`, to the in-progress view
 /// state.
 ///
 /// User state written as the `local` user applies at once, that of the viewer after all of it
@@ -760,10 +1151,10 @@ fn apply_change(
     change: &Change,
     state: &mut State,
     ctx: &Apply,
-    key: LogKey,
+    at: ChangeKey,
     user: Option<UserId>,
 ) -> Result<(), ProjectViewError> {
-    let reg = ctx.reg;
+    let (reg, key) = (ctx.reg, at.0);
     // The placement reads what the writer had seen, so only entries that record it take part.
     let placing = ctx.rules.filter(|_| ctx.seen);
     if placing.is_some_and(|rules| places::apply(state, rules, key, change)) {
@@ -792,6 +1183,11 @@ fn apply_change(
             }
         }
         Change::RenameDocument { id, new_name } => {
+            let new_name = if new_name.is_empty() && placing.is_some() {
+                "Untitled"
+            } else {
+                new_name
+            };
             if let Some(document) = state.documents.get_mut(id) {
                 document.path = document
                     .path
@@ -880,9 +1276,7 @@ fn apply_change(
                 document.data.push(*id);
             }
         }
-        Change::Transaction { id, args } => {
-            apply_transaction(&mut state.data, *id, args, reg)?;
-        }
+        Change::Transaction { id, args } => transact(state, ctx, at, *id, args)?,
         Change::Resolve { kind, id, args, .. } => {
             if kind != crate::oplog::FIELD {
                 state.reports.push(ViewReport::UnknownKind {
@@ -890,7 +1284,7 @@ fn apply_change(
                     kind: kind.clone(),
                 });
             } else if let (Some(id), Some(args)) = (id, args) {
-                apply_transaction(&mut state.data, *id, args, reg)?;
+                transact(state, ctx, at, *id, args)?;
             }
         }
         Change::UserTransaction { id, args } => {
@@ -1014,6 +1408,9 @@ fn duplicate(
             state
                 .fixed
                 .insert(new, (Some(copy.document), purpose.clone()));
+        }
+        if let Some(hooks) = ctx.reg.hooks(d.module).objects {
+            state.copied.insert(new, (key, (hooks.named)(&d)));
         }
         state.data.insert(new, Arc::new(d));
     }

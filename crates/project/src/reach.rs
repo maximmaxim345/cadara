@@ -6,6 +6,7 @@ use crate::graph::Index;
 use crate::history::LogKey;
 use crate::oplog::{LogEntry, LogPayload};
 use crate::resolve;
+use crate::rules::History;
 use crate::user::SessionId;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +22,17 @@ struct Session {
     had: Vec<Counts>,
     /// The entries that undid and restored an entry, in turns, all by their place in the session.
     switches: HashMap<u32, Vec<u32>>,
+    /// The places of the entries in `switches` that undid or restored one, sorted.
+    turns: Vec<u32>,
 }
+
+/// Some entries of a log, by the place of their session and their place in it, both sorted.
+#[derive(Debug, Default)]
+pub struct Marked(BTreeMap<usize, Vec<u32>>);
+
+/// What a branch showed a writer of the entries in a [`Marked`]: how many of each session, with
+/// the entries that undid or restored one.
+pub type Seen = Vec<(usize, usize)>;
 
 impl Session {
     fn place(&self, clock: u64) -> u32 {
@@ -71,11 +82,14 @@ impl Reach {
             for by in switches.values_mut() {
                 by.sort_unstable();
             }
+            let mut turns: Vec<u32> = switches.values().flatten().copied().collect();
+            turns.sort_unstable();
             Session {
                 branch: branch_of(session),
                 had: Vec::with_capacity(clocks.len()),
                 clocks,
                 switches,
+                turns,
             }
         });
         let mut reach = Self {
@@ -213,5 +227,87 @@ impl Reach {
         let (session, place) = self.place(earlier);
         self.shown(later)
             .is_some_and(|shown| self.sessions[session].active(place, shown[session]))
+    }
+
+    /// Adds the entry at `key`, higher than all in `marked`.
+    pub fn mark(&self, marked: &mut Marked, key: &LogKey) {
+        let (session, place) = self.place(key);
+        let places = marked.0.entry(session).or_default();
+        if places.last() != Some(&place) {
+            places.push(place);
+        }
+    }
+
+    /// The same for any two writers who had the same of the entries `marked`.
+    pub fn seen(&self, marked: &Marked, key: &LogKey) -> Option<Seen> {
+        let shown = self.shown(key)?;
+        let seen = marked.0.iter().map(|(session, places)| {
+            let count = shown[*session];
+            let turns = &self.sessions[*session].turns;
+            (
+                places.partition_point(|place| *place < count),
+                turns.partition_point(|place| *place < count),
+            )
+        });
+        Some(seen.collect())
+    }
+
+    /// For each entry of `history`, whether what `branch` applies of the entries before it is
+    /// just what its writer had.
+    pub fn knew(&self, branch: BranchId, history: &History) -> Vec<bool> {
+        let mut counts = vec![0; self.sessions.len()];
+        for (session, clocks) in &history.sessions {
+            counts[self.places[session]] =
+                u32::try_from(clocks.len()).expect("a session has fewer entries than 2^32");
+        }
+        let applied = self.applied(branch, counts.into());
+        // Between an entry and one that undoes or restores it, the branch shows something else
+        // than it did.
+        let turned: Vec<Vec<bool>> = self
+            .sessions
+            .iter()
+            .zip(&applied)
+            .map(|(session, &end)| {
+                let mut turned = vec![false; end as usize + 1];
+                for (&place, by) in &session.switches {
+                    if let Some(last) = by.iter().rev().find(|by| **by < end) {
+                        turned[place as usize + 1..=*last as usize].fill(true);
+                    }
+                }
+                turned
+            })
+            .collect();
+        let mut before = vec![0_u32; self.sessions.len()];
+        let mut between = 0_usize;
+        let mut knew = Vec::with_capacity(history.keys.len());
+        for key in &history.keys {
+            let (session, place) = self.place(key);
+            knew.push(between == 0 && self.showed(key, (session, place), &before));
+            if place < applied[session] {
+                between -= usize::from(turned[session][before[session] as usize]);
+                before[session] = place + 1;
+                between += usize::from(turned[session][before[session] as usize]);
+            }
+        }
+        knew
+    }
+
+    /// Whether `counts` is what the branch of the writer of `key` showed them.
+    fn showed(&self, key: &LogKey, (own, place): (usize, u32), counts: &[u32]) -> bool {
+        let Some(branch) = self.sessions[own].branch else {
+            return false;
+        };
+        if self.imports.contains_key(&branch) {
+            return self.shown(key).is_some_and(|shown| *shown == *counts);
+        }
+        let had = &self.sessions[own].had[place as usize];
+        self.sessions.iter().enumerate().all(|(i, session)| {
+            let shown = match session.branch {
+                Some(on) if on == branch && i == own => place,
+                Some(on) if on == branch => had[i],
+                _ => 0,
+            };
+            shown == counts[i]
+        })
     }
 }

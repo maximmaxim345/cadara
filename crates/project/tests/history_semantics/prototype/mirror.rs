@@ -156,7 +156,7 @@ macro_rules! fields_module {
                 })
             }
 
-            fn field_value(data: &Fields, target: &Json) -> Option<Json> {
+            fn field_value(data: &Fields, target: &Json, _written: &Json) -> Option<Json> {
                 let value = data.fields.get(target.as_str()?)?;
                 Some(serde_json::to_value(value).expect("serializes"))
             }
@@ -862,6 +862,7 @@ pub fn shown_by_real(view: &ProjectView) -> Shown {
             ViewReport::FolderGone { entry, .. } => (unkey(entry), "folder gone"),
             ViewReport::NameTaken { entry, .. } => (unkey(entry), "name taken"),
             ViewReport::FolderIntoItself { entry, .. } => (unkey(entry), "folder into itself"),
+            ViewReport::NameNumbered { entry, .. } => (unkey(entry), "name numbered"),
         })
         .collect();
     Shown {
