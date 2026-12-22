@@ -1056,9 +1056,8 @@ A notice says what happened:
   them by hand." when even dimensions alone don't solve where it lies.
 
 It adds everything right on the click, like any other sketch edit, so
-nothing shows while it works. A sketch of 200 curves takes a fraction of a
-second, one of 1000 as well unless its slanted lines form one long chain,
-which takes a few seconds.
+nothing shows while it works. A sketch of 1000 curves takes about a second
+at most.
 
 Debug driver: `msg definerest` presses the button.
 
