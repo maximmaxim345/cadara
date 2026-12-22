@@ -100,7 +100,7 @@ pub const TOLERANCE: f64 = 1e-10;
 const MAX_ITERATIONS: usize = 200;
 const STAGES: u32 = 8;
 /// Singular values up to this count as zero for rank and freedom, and the QR reads ones up to about twice it as zero too.
-const SINGULAR: f64 = 1e-8;
+pub const SINGULAR: f64 = 1e-8;
 /// Weight of moving a variable against changing a kept quantity.
 const MOVE_WEIGHT: f64 = 1e-2;
 
@@ -363,7 +363,7 @@ impl System {
             .collect()
     }
 
-    fn without_drags(&self) -> Self {
+    pub(crate) fn without_drags(&self) -> Self {
         let mut sys = self.clone();
         sys.constraints
             .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));

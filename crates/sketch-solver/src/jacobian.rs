@@ -1,5 +1,6 @@
 //! Sparse numeric Jacobians and the normal equations they give.
 
+use crate::constraint::Constraint;
 use crate::real::Dual;
 use crate::sparse::Symbolic;
 use crate::system::System;
@@ -179,17 +180,26 @@ impl System {
     }
 
     /// The rows of the exact Jacobian over `free` as `(column, derivative)` lists.
-    ///
-    /// The rounding of a difference quotient can make a constraint that repeats another look independent.
-    /// Steps of a solve keep [`Self::sparse_jacobian`], since saved sketches rest on every bit of where they end.
     pub(crate) fn jacobian_rows(&self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
         let mut column = vec![None; self.vars.len()];
         for (at, &slot) in free.iter().enumerate() {
             column[slot] = Some(at);
         }
+        self.slopes(&self.constraints, &column)
+    }
+
+    /// The exact derivatives of the equations of `constraints` as `(column, derivative)` lists, `column` holding that of each free slot.
+    ///
+    /// The rounding of a difference quotient can make a constraint that repeats another look independent.
+    /// Steps of a solve keep [`Self::sparse_jacobian`], since saved sketches rest on every bit of where they end.
+    pub(crate) fn slopes(
+        &self,
+        constraints: &[Constraint],
+        column: &[Option<usize>],
+    ) -> Vec<Vec<(usize, f64)>> {
         let mut rows = Vec::new();
         let (mut values, mut residuals) = (Vec::new(), Vec::new());
-        for c in &self.constraints {
+        for c in constraints {
             let mut slots = self.reads(c);
             slots.sort_unstable();
             slots.dedup();

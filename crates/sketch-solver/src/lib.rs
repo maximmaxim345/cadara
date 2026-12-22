@@ -36,6 +36,7 @@ pub mod math;
 #[doc(hidden)]
 pub mod rank;
 pub mod real;
+mod remaining;
 mod solve;
 #[doc(hidden)]
 pub mod sparse;
@@ -46,5 +47,6 @@ use math::mul_add;
 
 pub use conflicts::Swap;
 pub use constraint::Constraint;
+pub use remaining::Remaining;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};
