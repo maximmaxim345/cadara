@@ -1062,7 +1062,7 @@ impl Profile {
         }
         if r.must_keep_half {
             let same = |reg: &&ProfileRegion| self.same_outline(&r.key, &reg.key);
-            return RegionWalls::new(self, &r.boundary)
+            return RegionWalls::new(self, &r.boundary, |_| true)
                 .picked(r.probe)
                 .map(|side| side.regions)
                 .or_else(|| Some(vec![self.regions.iter().find(same)?]))
@@ -1114,6 +1114,19 @@ impl Profile {
         }
     }
 
+    /// The regions a new pick covers without the copies a pattern no longer makes, which don't count against it as long as its other walls enclose them.
+    fn around_removed_copies(&self, sketch: &Sketch, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
+        let removed = |k: &CurveFragmentKey| sketch.removed_copy_of(k.entity).is_some();
+        if !r.must_keep_half || !r.boundary.iter().any(removed) {
+            return None;
+        }
+        let made: Vec<_> = r.boundary.iter().filter(|k| !removed(k)).copied().collect();
+        // A piece starting at such a copy is one only because of it.
+        let counts = |k: &CurveFragmentKey| !matches!(k.start, FragmentStart::Cut { by, .. } if sketch.removed_copy_of(by).is_some());
+        let walls = RegionWalls::new(self, &made, counts);
+        walls.enclosing(r.probe).map(|side| side.regions)
+    }
+
     fn pieces(&self, entity: Uuid) -> impl Iterator<Item = &CurveFragment> {
         self.fragments
             .iter()
@@ -1156,7 +1169,9 @@ impl Profile {
         let covered = polygon
             .and_then(|key| self.regions.iter().find(|reg| reg.key == *key))
             .or_else(|| self.traced_region(sketch, r))
-            .map_or_else(|| self.covered_by(r), |region| vec![region]);
+            .map(|region| vec![region])
+            .or_else(|| self.around_removed_copies(sketch, r))
+            .unwrap_or_else(|| self.covered_by(r));
         (!covered.is_empty()).then_some(covered)
     }
 

@@ -362,8 +362,12 @@ such lines cut each other. A fragment stands for a wall as in the stored outline
 above, by another curve lying on it or crossing where it starts, and one region
 with the stored outline is found without the half. A circle the pick held whole
 counts once the regions hold all of its pieces.
-Fragments of pattern copies count like others, so a plate around a pattern of
-six slots loses its pick when the count drops to two.
+Copies the pattern no longer makes are left out of that count, and so are the
+pieces of other curves that start where such a copy cut them, so a plate around
+six slots or with eight notches in its edge keeps its pick when their count
+drops. The curves left must enclose the regions at the probe alone, so a pad
+around a hole, whose outer square was such a copy, is lost and does not become
+the plate. A deleted curve or pattern still counts against the pick.
 The stored pick does not say on which side of a wall it lay. So a washer
 standing alone whose rim is deleted builds its hole, with the warning, and one
 whose rim is drawn again is lost, since the ring and the hole keep the same

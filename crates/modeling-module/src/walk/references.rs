@@ -214,7 +214,8 @@ pub(super) fn choose_regions(
         } else {
             let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
             let covered: Vec<RegionKey> = profile
-                .covered_by(r)
+                .picked_by(sketch, r)
+                .unwrap_or_default()
                 .into_iter()
                 .map(|c| c.key.clone())
                 .collect();

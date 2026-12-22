@@ -45,7 +45,11 @@ impl Side<'_> {
 }
 
 impl<'a> RegionWalls<'a> {
-    pub(super) fn new(profile: &'a Profile, boundary: &[CurveFragmentKey]) -> Self {
+    pub(super) fn new(
+        profile: &'a Profile,
+        boundary: &[CurveFragmentKey],
+        counts: impl Fn(&CurveFragmentKey) -> bool,
+    ) -> Self {
         let curves: HashMap<Uuid, Vec<CurveFragmentKey>> = boundary
             .iter()
             .map(|k| {
@@ -59,8 +63,10 @@ impl<'a> RegionWalls<'a> {
                 beside.entry(*key).or_default().push(region);
             }
         }
+        let counted: Vec<CurveFragmentKey> =
+            boundary.iter().filter(|k| counts(k)).copied().collect();
         let counted = profile
-            .standing_walls(boundary)
+            .standing_walls(&counted)
             .into_iter()
             .map(|(wall, standing)| Wall {
                 standing,
@@ -109,6 +115,12 @@ impl<'a> RegionWalls<'a> {
             sides.retain(|side| side.enclosed() || all_stand && side.open == fewest);
         }
         (sides.len() == 1).then(|| sides.remove(0))
+    }
+
+    /// The regions around `probe` when the walls enclose them and keep half.
+    pub(super) fn enclosing(&self, probe: Point2D) -> Option<Side<'a>> {
+        let side = self.side(self.profile.region_containing(probe)?);
+        (side.enclosed() && self.enough(&side)).then_some(side)
     }
 
     const fn enough(&self, side: &Side) -> bool {
