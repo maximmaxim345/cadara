@@ -640,7 +640,7 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
                     )
                 };
-                let flipped = extrude.extent.flipped();
+                let flipped = Self::tool(cx).flip_pressed(&Self::outer_parameters(cx));
                 panel = panel.push(caption(
                     "Extent",
                     row![

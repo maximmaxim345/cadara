@@ -3,8 +3,8 @@
 
 mod common;
 use common::rect_sketch;
-use modeling_module::expression::{AngleUnit, LengthUnit, Units};
-use modeling_module::number::Number;
+use modeling_module::expression::{AngleUnit, Expression, LengthUnit, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
@@ -498,4 +498,53 @@ fn flip_turns_to_next_around_and_pressing_to_next_again_keeps_it() {
     assert_eq!(pressed, Some(ExtentChoice::Set(flipped)));
     let (back, _) = part.read(|tool, _| tool.flipped()).unwrap();
     assert_eq!(back.extent, ExtrudeExtent::UpToNext);
+}
+
+#[test]
+fn flip_shows_the_way_a_depth_read_from_a_parameter_runs() {
+    let mut part = Part::new();
+    let set_gap = |part: &mut Part, value: &str| {
+        let mut writes = Writes::new();
+        writes.persistent(ModelingTransaction::SetParameter(Parameter {
+            id: Uuid::from_u128(10),
+            ..Parameter::new("gap", value)
+        }));
+        part.apply(writes);
+    };
+    let read_depth = |part: &mut Part, expression: Expression| {
+        part.act(|tool, dialog| {
+            let input = Input::Number(Number::Depth);
+            tool.type_expression(&mut dialog.batch, None, input, Some(expression))
+        });
+    };
+    let flip = |part: &mut Part| {
+        let (flipped, negated) = part.read(|tool, _| tool.flipped()).unwrap();
+        part.edit(|extrude| *extrude = flipped);
+        read_depth(part, negated.expect("the depth reads the parameter"));
+    };
+    let choose = |part: &mut Part, kind: ExtentKind| {
+        let Some(ExtentChoice::Set(chosen)) = part.read(|tool, _| tool.extent(kind)) else {
+            panic!("{kind:?} needs no pick");
+        };
+        part.edit(|extrude| *extrude = chosen);
+    };
+    let pressed = |part: &Part| part.read(|tool, _| tool.flip_pressed(&[]));
+    set_gap(&mut part, "4");
+    part.open_extrude();
+    read_depth(&mut part, Expression::new("gap", Units::default()));
+    assert_eq!(pressed(&part), Some(false));
+
+    flip(&mut part);
+    assert_eq!(pressed(&part), Some(true));
+    choose(&mut part, ExtentKind::UpToNext);
+    assert_eq!(pressed(&part), Some(false));
+    choose(&mut part, ExtentKind::Blind);
+    assert_eq!(pressed(&part), Some(true), "the depth still reads -gap");
+    flip(&mut part);
+    assert_eq!(pressed(&part), Some(false));
+
+    set_gap(&mut part, "-4");
+    assert_eq!(pressed(&part), Some(true));
+    choose(&mut part, ExtentKind::ThroughAll);
+    assert_eq!(pressed(&part), None);
 }

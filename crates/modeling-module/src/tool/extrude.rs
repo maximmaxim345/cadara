@@ -3,7 +3,7 @@
 
 use super::sizes::{default_depth, default_face_depth};
 use super::StepTool;
-use crate::expression::Expression;
+use crate::expression::{Expression, Parameter};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{Extrude, ExtrudeExtent, RegionSelection};
 use crate::operation::sketch::Sketch;
@@ -189,6 +189,17 @@ impl StepTool<'_> {
         let mut extrude = extrude.clone();
         extrude.set_extent(extent);
         Some(ExtentChoice::Set(extrude))
+    }
+
+    /// Whether Flip has turned the drafted Extrude against the profile normal, by the value its
+    /// depth has now. `None` for an extent Flip can't turn. `outer` holds the parameters of the
+    /// assembly around the part.
+    #[must_use]
+    pub fn flip_pressed(&self, outer: &[Parameter]) -> Option<bool> {
+        match self.resolved(outer)? {
+            ModelingOperation::Extrude(extrude) => extrude.extent.flipped(),
+            _ => None,
+        }
     }
 
     /// The drafted Extrude run the other way, and the expression its depth reads then, negated,
