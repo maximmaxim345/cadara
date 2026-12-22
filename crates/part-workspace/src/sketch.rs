@@ -225,14 +225,20 @@ impl PartWorkspace {
                 })
             })
             .unwrap_or_default();
-        let Some((step_id, sketch)) = Self::active_sketch(&cx.read()).filter(|_| !picks.is_empty())
+        let Some((step_id, _)) = Self::active_sketch(&cx.read()).filter(|_| !picks.is_empty())
         else {
             return;
         };
         let built = Self::model_in_view(&cx.read());
-        let mut names: Vec<TopoName> = sketch
-            .entities
+        // The sketch as shown holds the curves its projections resolved to, only the stored one names their edges.
+        let stored = Self::step(&cx.read(), step_id);
+        let mut names: Vec<TopoName> = stored
             .iter()
+            .filter_map(|step| match &step.operation {
+                ModelingOperation::Sketch(sketch) => Some(&sketch.entities),
+                _ => None,
+            })
+            .flatten()
             .filter_map(|(_, e)| match e {
                 SketchEntity::Projected { reference } => Some(reference.name.clone()),
                 _ => None,
