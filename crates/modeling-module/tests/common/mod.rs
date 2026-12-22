@@ -10,7 +10,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{untwined_parents, NameTag, TopoName};
 use module::DataSection;
 use occara::shape::Shape;
 use std::collections::HashMap;
@@ -219,7 +219,11 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
                 | NameTag::FaceExtrudeCapEdge { .. }
                 | NameTag::FaceExtrudeSpineEdge { .. }
         ) {
-            if let Some(other) = seen.insert(name.untwined(), name) {
+            let untwined = TopoName {
+                parents: untwined_parents(&name.parents),
+                ..name.clone()
+            };
+            if let Some(other) = seen.insert(untwined, name) {
                 assert_eq!(other, name, "two names untwin alike");
             }
         }

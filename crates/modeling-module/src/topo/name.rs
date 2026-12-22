@@ -18,6 +18,13 @@ pub enum CapSide {
     End,
 }
 
+/// The side of a Split's plane or face a piece lies on, its front the side its normal points to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SplitSide {
+    Front,
+    Back,
+}
+
 /// Stable identity of one split sketch curve fragment in a solved profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CurveFragmentKey {
@@ -125,7 +132,8 @@ pub enum NameTag {
     /// vertices with the same parents.
     VertexOf { index: u32 },
     /// Subshape its step's naming rule names alike with others. The first
-    /// parent is that shared name, `index` tells the subshapes apart.
+    /// parent is that shared name, `index` tells the subshapes apart. A Split's cut face has a
+    /// second parent, a face beside it that no other cut face of its piece touches, and the index 0.
     Twin { index: u32 },
     /// Flat floor of the hole at `center`: a blind bore's bottom or a counterbore's
     /// shoulder, for the [`hole_section`] `section`.
@@ -142,6 +150,14 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Face a Split cut on a piece on `side`. The parents are the seed of the body it split and
+    /// the face, edge or vertex of that body the piece is known by, its [`TopoName::unsplit`] name.
+    /// Only a piece without one has an `index`, which orders those on its side.
+    SplitCut { side: SplitSide, index: Option<u32> },
+    /// Subshape of a piece a Split took off its body, `side` and `index` as in
+    /// [`Self::SplitCut`]. The parents are the name the subshape had in the whole body and what
+    /// the piece is known by.
+    SplitOff { side: SplitSide, index: Option<u32> },
 }
 
 /// The sections of a drilled hole its face names tell apart.
@@ -154,7 +170,7 @@ pub mod hole_section {
 }
 
 impl NameTag {
-    /// This tag with its index set to 0 when it numbers subshapes in fingerprint order, else `None`.
+    /// This tag with its index set to 0 when it numbers subshapes by their place, else `None`.
     const fn unordered(&self) -> Option<Self> {
         Some(match *self {
             Self::FaceExtrudeSide { .. } => Self::FaceExtrudeSide { index: 0 },
@@ -163,8 +179,30 @@ impl NameTag {
             Self::FaceAmong { .. } => Self::FaceAmong { index: 0 },
             Self::EdgeBetween { .. } => Self::EdgeBetween { index: 0 },
             Self::VertexOf { .. } => Self::VertexOf { index: 0 },
+            Self::SplitCut {
+                side,
+                index: Some(_),
+            } => Self::SplitCut {
+                side,
+                index: Some(0),
+            },
+            Self::SplitOff {
+                side,
+                index: Some(_),
+            } => Self::SplitOff {
+                side,
+                index: Some(0),
+            },
             _ => return None,
         })
+    }
+
+    /// Whether each parent has a meaning by its place, so two names with swapped parents differ.
+    const fn orders_parents(&self) -> bool {
+        matches!(
+            self,
+            Self::Twin { .. } | Self::SplitCut { .. } | Self::SplitOff { .. }
+        )
     }
 }
 
@@ -180,11 +218,24 @@ impl TopoName {
         }
     }
 
+    /// This name of a cut face told apart by `neighbor`, a face beside it.
+    #[must_use]
+    pub(crate) fn beside(self, neighbor: Self) -> Self {
+        let mut told = self.twin(0);
+        told.parents.push(neighbor);
+        told
+    }
+
     /// Whether `shared` is this name with every [`NameTag::Twin`] replaced by
-    /// its first parent, the name builds gave before twins had names of their own.
+    /// its first parent, the name builds gave before twins had names of their own,
+    /// and with [`NameTag::SplitOff`] replaced where `shared` lacks it, the name
+    /// a pick made without that Split holds.
     #[must_use]
     pub fn untwins_to(&self, shared: &Self) -> bool {
         if let NameTag::Twin { .. } = self.tag {
+            return self.parents.first().is_some_and(|p| p.untwins_to(shared));
+        }
+        if matches!(self.tag, NameTag::SplitOff { .. }) && self.step != shared.step {
             return self.parents.first().is_some_and(|p| p.untwins_to(shared));
         }
         if self.step != shared.step
@@ -195,13 +246,23 @@ impl TopoName {
             return false;
         }
         // Parents sort by name, so a twin may sit elsewhere than its shared name did.
-        let mut taken = vec![false; shared.parents.len()];
+        self.parents_match(shared, Self::untwins_to)
+    }
+
+    /// Whether each parent of this name `matches` another one of `other`, in any order unless
+    /// [`NameTag::orders_parents`].
+    fn parents_match(&self, other: &Self, matches: impl Fn(&Self, &Self) -> bool) -> bool {
+        if self.tag.orders_parents() {
+            let mut pairs = self.parents.iter().zip(&other.parents);
+            return pairs.all(|(a, b)| matches(a, b));
+        }
+        let mut taken = vec![false; other.parents.len()];
         self.parents.iter().all(|parent| {
-            let found = shared
+            let found = other
                 .parents
                 .iter()
                 .zip(&mut taken)
-                .find(|(other, taken)| !**taken && parent.untwins_to(other));
+                .find(|(other, taken)| !**taken && matches(parent, other));
             found.is_some_and(|(_, taken)| {
                 *taken = true;
                 true
@@ -209,10 +270,25 @@ impl TopoName {
         })
     }
 
-    /// Whether this name or one of its parents is numbered by fingerprint order.
+    /// Whether this name or one of its parents is numbered by its place among others.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {
         self.tag.unordered().is_some() || self.parents.iter().any(Self::holds_order_index)
+    }
+
+    /// Whether this name or one of its parents numbers a piece of a Split without anything of its
+    /// own, or one of several cut faces with the same faces around them. Nothing but that number
+    /// tells those apart.
+    #[must_use]
+    pub fn numbered_by_split(&self) -> bool {
+        let numbered = match &self.tag {
+            NameTag::SplitCut { index, .. } | NameTag::SplitOff { index, .. } => index.is_some(),
+            NameTag::Twin { .. } => {
+                matches!(&self.parents[..], [cut] if matches!(cut.tag, NameTag::SplitCut { .. }))
+            }
+            _ => false,
+        };
+        numbered || self.parents.iter().any(Self::numbered_by_split)
     }
 
     /// Whether `other` is this name with other indices numbered by fingerprint order, twins counting as their shared name.
@@ -242,18 +318,18 @@ impl TopoName {
             return false;
         }
         // Parents sort by name, so a renumbered parent may sit elsewhere.
-        let mut taken = vec![false; other.parents.len()];
-        self.parents.iter().all(|parent| {
-            let found = other
-                .parents
-                .iter()
-                .zip(&mut taken)
-                .find(|(o, taken)| !**taken && parent.alike_but_order(o));
-            found.is_some_and(|(_, taken)| {
-                *taken = true;
-                true
-            })
-        })
+        self.parents_match(other, Self::alike_but_order)
+    }
+
+    /// The name the subshape had before any Split took its piece off, without numbered twins.
+    #[must_use]
+    pub fn unsplit(&self) -> Self {
+        match (&self.tag, &self.parents[..]) {
+            (NameTag::SplitOff { .. }, [whole, ..]) | (NameTag::Twin { .. }, [whole]) => {
+                whole.unsplit()
+            }
+            _ => self.untwine(false),
+        }
     }
 
     /// Whether this name or one of its parents is a [`NameTag::Twin`].
@@ -263,14 +339,24 @@ impl TopoName {
     }
 
     /// This name with every [`NameTag::Twin`] replaced by its first parent and
-    /// the parents sorted, equal for every name that untwins to one shared name.
+    /// the parents sorted where their order has no meaning, equal for every name that untwins to one
+    /// shared name.
     #[must_use]
     pub fn untwined(&self) -> Self {
-        if let (NameTag::Twin { .. }, Some(shared)) = (&self.tag, self.parents.first()) {
-            return shared.untwined();
+        self.untwine(true)
+    }
+
+    /// [`Self::untwined`], leaving the twins a neighbor tells apart unless `told` is set.
+    fn untwine(&self, told: bool) -> Self {
+        if let (NameTag::Twin { .. }, [shared, neighbor @ ..]) = (&self.tag, &self.parents[..]) {
+            if told || neighbor.is_empty() {
+                return shared.untwine(told);
+            }
         }
-        let mut parents: Vec<Self> = self.parents.iter().map(Self::untwined).collect();
-        parents.sort_unstable();
+        let mut parents: Vec<Self> = self.parents.iter().map(|p| p.untwine(told)).collect();
+        if !self.tag.orders_parents() {
+            parents.sort_unstable();
+        }
         Self {
             step: self.step,
             kind: self.kind,
@@ -282,9 +368,11 @@ impl TopoName {
 
 /// `parents` untwined and sorted, so subshapes numbered among equal parents
 /// count across twins as they did when the twins shared a name.
+///
+/// Twins told apart by a neighbor never did, and what lies on them keeps its number when another one goes.
 #[must_use]
 pub fn untwined_parents(parents: &[TopoName]) -> Vec<TopoName> {
-    let mut untwined: Vec<TopoName> = parents.iter().map(TopoName::untwined).collect();
+    let mut untwined: Vec<TopoName> = parents.iter().map(|p| p.untwine(false)).collect();
     untwined.sort_unstable();
     untwined
 }

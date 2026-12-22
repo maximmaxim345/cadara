@@ -339,15 +339,12 @@ impl BuiltModel {
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
-        self.bodies
-            .iter()
-            .find(|body| body.id == *id)
-            .map_or_default(|body| {
-                body.shape
-                    .faces()
-                    .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
-                    .collect()
-            })
+        self.body(id).map_or_default(|body| {
+            body.shape
+                .faces()
+                .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
+                .collect()
+        })
     }
 
     /// References to the named edges bounding a face, outer and inner loops.

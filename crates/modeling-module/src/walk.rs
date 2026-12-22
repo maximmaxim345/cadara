@@ -41,6 +41,7 @@ mod references;
 mod revolve;
 mod shell;
 mod sketch;
+mod split;
 mod sweep;
 
 pub use cache::{WalkCache, Walking};
@@ -900,6 +901,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Split(s) => self.apply_split(step.id, s),
         }
         if let Some(name) = step
             .operation
@@ -912,7 +914,10 @@ impl<'a> WalkState<'a> {
             }
         }
         self.warn_of_failed_sketches(step);
-        self.preview_diff(step.id, &before);
+        // A Split changes no volume, and comparing the shapes takes several times as long as the cut.
+        if !matches!(step.operation, ModelingOperation::Split(_)) {
+            self.preview_diff(step.id, &before);
+        }
         let heir = self.heir.take();
         if self
             .snapshots

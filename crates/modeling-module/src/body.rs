@@ -2,6 +2,7 @@
 
 use crate::topo::name::TopoName;
 use crate::topo::registry::NameRegistry;
+use crate::topo::split_pieces::SplitPieces;
 use occara::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -48,16 +49,25 @@ impl Body {
     }
 }
 
-/// Each body a walk created, with its step and its face names as that step left them.
+/// What a walk created, to find the bodies stored ids mean.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Origins(Vec<(Uuid, Vec<TopoName>)>);
+pub struct Origins {
+    /// Each body with its step and its face names as that step left them.
+    bodies: Vec<(Uuid, Vec<TopoName>)>,
+    pieces: SplitPieces,
+}
 
 impl Origins {
+    pub(crate) const fn pieces(&self) -> &SplitPieces {
+        &self.pieces
+    }
+
     /// The body of `bodies` with identity `id`, else the only body of its step that still has the
     /// seed face of `id` and no face its step gave another body, and its index with `same_index`.
     ///
     /// A copy's face names hold its source's face names as parents, so faces an earlier step
     /// adds to the source can make another face the copy's seed, while the old seed face stays.
+    /// Else it is the piece of a Split that has the face the piece of `id` was known by.
     pub(crate) fn find<'a>(
         &self,
         bodies: &'a [Body],
@@ -68,10 +78,19 @@ impl Origins {
             return Some(body);
         }
         let seed = id.seed.as_ref()?;
+        if let Some(now) = self.pieces.current_name(seed) {
+            let seed = Some(now.untwined());
+            let is_now = |body: &&Body| {
+                body.id.step == id.step && body.id.seed == seed && body.id.index == id.index
+            };
+            if let Some(body) = bodies.iter().find(is_now) {
+                return Some(body);
+            }
+        }
         let holds_seed =
             |step: &Uuid, faces: &[TopoName]| *step == id.step && faces.binary_search(seed).is_ok();
         let [(_, origin)] = self
-            .0
+            .bodies
             .iter()
             .filter(|(step, faces)| holds_seed(step, faces))
             .collect::<Vec<_>>()[..]
@@ -129,17 +148,19 @@ pub(crate) enum Heir {
     Sharing(BodyId),
     /// Every solid that isn't still one of the other bodies claims `id`, also one that is a `consumed` body.
     Every { id: BodyId, consumed: Vec<BodyId> },
+    /// The solid with a face of an untwined name continues the body beside it.
+    Each(Vec<(TopoName, BodyId)>),
 }
 
 impl BodyTracker {
-    pub(crate) const fn new(reserved: BTreeSet<u32>) -> Self {
+    pub(crate) fn new(reserved: BTreeSet<u32>) -> Self {
         Self {
             bodies: Vec::new(),
             taken: BTreeSet::new(),
             reserved,
             labels: Vec::new(),
             read_reserved: false,
-            created: Origins(Vec::new()),
+            created: Origins::default(),
         }
     }
 
@@ -190,6 +211,17 @@ impl BodyTracker {
                 .position(same)
                 .or_else(|| position(id).filter(|&h| shares(&self.bodies[h])))
                 .or_else(|| self.bodies.iter().position(shares)),
+            Some(Heir::Each(faces)) => self
+                .bodies
+                .iter()
+                .position(same)
+                .or_else(|| {
+                    let (_, id) = faces
+                        .iter()
+                        .find(|(face, _)| candidate.faces.binary_search(face).is_ok())?;
+                    position(id)
+                })
+                .or_else(|| self.bodies.iter().position(shares)),
             None => self
                 .bodies
                 .iter()
@@ -209,6 +241,7 @@ impl BodyTracker {
         names: &NameRegistry,
         heir: Option<&Heir>,
     ) {
+        self.created.pieces = names.pieces().clone();
         let mut kept: Vec<(usize, Candidate)> = Vec::new();
         let mut fresh: Vec<Candidate> = Vec::new();
         for (index, shape) in model.solids().into_iter().enumerate() {
@@ -284,7 +317,7 @@ impl BodyTracker {
                 .iter()
                 .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
                 .map(|(_, label)| label.clone());
-            self.created.0.push((step, candidate.faces.clone()));
+            self.created.bodies.push((step, candidate.faces.clone()));
             bodies.push(Body {
                 id,
                 number,

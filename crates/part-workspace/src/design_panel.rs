@@ -783,6 +783,7 @@ impl PartWorkspace {
                     crate::selection::PickField::Features
                         | crate::selection::PickField::Plane
                         | crate::selection::PickField::SecondPlane
+                        | crate::selection::PickField::Splitter
                 )
             );
         let mut rows = Vec::with_capacity(steps.len() + 1);

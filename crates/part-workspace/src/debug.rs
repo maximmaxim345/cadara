@@ -836,6 +836,7 @@ impl PartWorkspace {
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "split" => StepKind::Split,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -1136,6 +1137,7 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "splitter" => PickField::Splitter,
                     _ => return None,
                 };
                 if head == "field" {

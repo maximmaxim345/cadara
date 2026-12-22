@@ -335,6 +335,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Split(_) => "Split",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -405,6 +406,18 @@ impl PartWorkspace {
                 panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
                     Message::Draft(DraftMessage::ToggleKeepTools)
                 }));
+            }
+            ModelingOperation::Split(split) => {
+                panel = panel.push(self.pick_field(cx, PickField::Bodies, &step.operation));
+                panel = panel.push(icara::short_end(self.pick_field(
+                    cx,
+                    PickField::Splitter,
+                    &step.operation,
+                )));
+                panel = panel.push(Self::origin_plane_buttons(
+                    crate::selection::split_plane_of(split).as_ref(),
+                    DraftMessage::SetPlane,
+                ));
             }
             ModelingOperation::Import(import) => {
                 let size = cx
@@ -705,6 +718,11 @@ impl PartWorkspace {
                 crate::selection::plane_in(field, operation)
                     .map(|plane| Self::sketch_plane_label(cx, plane))
             }
+            PickField::Splitter => match operation {
+                ModelingOperation::Split(split) => crate::selection::split_plane_of(split)
+                    .map(|plane| Self::sketch_plane_label(cx, &plane)),
+                _ => None,
+            },
             PickField::Axis => crate::selection::axis_of(operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
@@ -1039,6 +1057,8 @@ impl PartWorkspace {
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
+            ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
+            ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
             ModelingOperation::Pattern(p) => match p.source() {
                 PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
                 PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {

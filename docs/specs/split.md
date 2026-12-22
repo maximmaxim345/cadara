@@ -157,7 +157,7 @@ pub struct Split {
     pub tool: Option<SplitTool>,       // None until picked
 }
 
-pub enum SplitTool { World(Plane), Datum(Uuid), Face(TopoRef) }
+pub enum SplitTool { World(Plane), Datum(Uuid), Face(Box<TopoRef>) }
 
 pub enum SplitChange {
     SetBodies(Vec<BodyId>),

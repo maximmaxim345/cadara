@@ -1265,7 +1265,7 @@ fn straddles(footprint: &[&Face], (on, normal): (Point3<f64>, Vector3<f64>)) -> 
 }
 
 /// A square face on the plane `end` covering every prism of length `reach` from `corners`.
-fn plane_square(
+pub(super) fn plane_square(
     (on, normal): (Point3<f64>, Vector3<f64>),
     corners: &[Point3<f64>],
     reach: f64,

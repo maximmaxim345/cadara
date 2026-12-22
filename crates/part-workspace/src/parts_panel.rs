@@ -380,6 +380,7 @@ impl PartWorkspace {
                         Some(PickField::Target) => c.target.as_ref() == Some(body),
                         _ => c.tools.contains(body),
                     },
+                    ModelingOperation::Split(s) => s.bodies.contains(body),
                     _ => false,
                 })
             }

@@ -505,7 +505,9 @@ impl ModelingViewportState {
     /// one subshape numbered alike that matches its fingerprint.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        let same = pick.name == *name;
+        let model = self.view.model.as_ref();
+        let current = model.and_then(|m| m.0.names.current_name(&pick.name));
+        let same = pick.name == *name || current.as_ref() == Some(name);
         if same && pick.fingerprint == *fingerprint {
             return true;
         }
@@ -529,7 +531,7 @@ impl ModelingViewportState {
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {
-            names.twins_of(&pick.name)
+            names.resolve_or_twins(&pick.name)
         };
         sharing
             .iter()

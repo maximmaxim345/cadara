@@ -8,12 +8,13 @@ use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
+use crate::operation::split::SplitTool;
 use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    PatternError, PlaneError, ProfileError, ShellError, SketchError, SplitError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -72,6 +73,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -171,6 +173,14 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Split(split) => {
+                refs.steps.extend(split.bodies.iter().map(|body| body.step));
+                match &split.tool {
+                    Some(SplitTool::Datum(id)) => refs.steps.push(*id),
+                    Some(SplitTool::Face(face)) => topo_refs(face, &mut refs),
+                    Some(SplitTool::World(_)) | None => {}
+                }
+            }
         }
         refs
     }
@@ -236,6 +246,7 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Split(_) => SplitError::Tool(PlaneError::MissingFace).into(),
             _ => return None,
         })
     }
@@ -322,6 +333,11 @@ impl ModelingOperation {
             },
             Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
             }
+            Self::Split(split) => {
+                if let Some(SplitTool::Face(face)) = &mut split.tool {
+                    refs.push(face);
+                }
+            }
         }
         refs
     }
@@ -359,7 +375,7 @@ pub fn body_before(steps: &[Step], step: Uuid) -> bool {
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, or a pattern of bodies or of steps adding material.
+/// a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
     let adds = |step: &Step| {
         matches!(
@@ -374,6 +390,9 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
                 .any(|step| sources.contains(&step.id) && adds(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
+    }
+    if let ModelingOperation::Split(split) = &steps[index].operation {
+        return !split.bodies.is_empty();
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,

@@ -11,6 +11,7 @@ use crate::selection::PickField;
 use crate::selection::Preselection;
 use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
+use modeling_module::body::BodyId;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
@@ -21,6 +22,7 @@ use modeling_module::operation::{
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
+    split::Split,
     sweep::{SweepGuide, SweepOrientation},
     ModelingOperation,
 };
@@ -376,6 +378,12 @@ impl PartWorkspace {
             {
                 self.set_plane_field(cx, PickField::Plane, plane.clone());
             }
+            DraftMessage::SetPlane(plane)
+                if Self::draft(&cx.read())
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Split(_))) =>
+            {
+                self.set_plane_field(cx, PickField::Splitter, plane.clone());
+            }
             DraftMessage::SetPlane(plane) => {
                 let Some(step_id) = self.selected_step else {
                     return;
@@ -515,8 +523,10 @@ impl PartWorkspace {
                 }
                 s.view.selected_datums.clear();
             });
-        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
-            (held.or(view_datum), kind)
+        if let (
+            Some(plane),
+            StepKind::Sketch | StepKind::Datum | StepKind::Image | StepKind::Split,
+        ) = (held.or(view_datum), kind)
         {
             self.update_params(cx, &DraftMessage::SetPlane(plane));
         }
@@ -568,6 +578,13 @@ impl PartWorkspace {
             StepKind::Combine => (
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
+            ),
+            StepKind::Split => (
+                ModelingOperation::Split(Split {
+                    bodies: Self::only_body(cx),
+                    tool: None,
+                }),
+                "Split",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
@@ -913,6 +930,15 @@ impl PartWorkspace {
                     new_body: false,
                 };
             }
+        }
+    }
+
+    /// The body of a part that has one, which a step on bodies starts with until a pick chooses others.
+    fn only_body(cx: &ViewCx<'_>) -> Vec<BodyId> {
+        let model = Self::shown_model(cx);
+        match model.as_ref().map(|model| model.bodies.as_slice()) {
+            Some([only]) => vec![only.id.clone()],
+            _ => Vec::new(),
         }
     }
 
