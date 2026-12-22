@@ -201,13 +201,7 @@ fn region_ref_at(sketch: &Sketch, probe: Point2D) -> RegionRef {
         .iter()
         .find(|r| r.key == region.key)
         .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(hit.key.clone(), probe)
 }
 
 fn model_with_selected_region(sketch: Sketch, probe: Point2D) -> PersistentData {

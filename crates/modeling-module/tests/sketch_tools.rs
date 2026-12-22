@@ -625,13 +625,10 @@ fn an_extrude_of_a_region_bounded_by_a_trimmed_circle_survives() {
             sketch_id: id(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
-            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
-                key: region.key.clone(),
-                probe: region.probe,
-                boundary: region.key.boundary.clone(),
-                pattern: None,
-                accepted: Vec::new(),
-            }]),
+            regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef::new(
+                region.key.clone(),
+                region.probe,
+            )]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,

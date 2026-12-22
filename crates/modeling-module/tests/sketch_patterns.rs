@@ -283,13 +283,7 @@ fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
         .map(|&probe| {
             let key = profile.region_containing(probe).unwrap().key.clone();
             let hit = regions.iter().find(|r| r.key == key).unwrap();
-            RegionRef {
-                key: hit.key.clone(),
-                probe,
-                boundary: hit.key.boundary.clone(),
-                pattern: None,
-                accepted: Vec::new(),
-            }
+            RegionRef::new(hit.key.clone(), probe)
         })
         .collect();
     sketch.mark_pattern_regions(id(SKETCH), &mut refs);

@@ -311,13 +311,7 @@ fn model(sketch: Sketch) -> PersistentData {
         .key
         .clone();
     let hit = regions.iter().find(|r| r.key == key).unwrap();
-    let refs = vec![RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }];
+    let refs = vec![RegionRef::new(hit.key.clone(), probe)];
     let mut pd = PersistentData::default();
     for (step, operation) in [
         (SKETCH, ModelingOperation::Sketch(sketch)),

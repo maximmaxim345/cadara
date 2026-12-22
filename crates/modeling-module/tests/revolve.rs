@@ -302,13 +302,7 @@ fn missing_revolve_region_names_the_revolve() {
                 },
                 flip: false,
             }),
-            regions: RegionSelection::Regions(vec![RegionRef {
-                key: gone,
-                probe: Point2D::new(-5.0, -5.0),
-                boundary: vec![],
-                pattern: None,
-                accepted: Vec::new(),
-            }]),
+            regions: RegionSelection::Regions(vec![RegionRef::new(gone, Point2D::new(-5.0, -5.0))]),
             ..Revolve::default()
         }),
     );

@@ -107,13 +107,7 @@ fn pick(sketch: &Sketch) -> RegionRef {
     let probe = Point2D::new(0.4, 14.0);
     let profile = build_profile(Uuid::from_u128(SKETCH), sketch);
     let region = profile.region_containing(probe).expect("the rib is closed");
-    RegionRef {
-        key: region.key.clone(),
-        probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(region.key.clone(), probe)
 }
 
 fn extrude(sketch: Sketch, region: RegionRef) -> BuiltModel {

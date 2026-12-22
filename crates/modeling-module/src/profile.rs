@@ -204,6 +204,20 @@ pub struct RegionRef {
     pub accepted: Vec<RegionKey>,
 }
 
+impl RegionRef {
+    /// A pick made now of the region `key`, clicked at `probe`.
+    #[must_use]
+    pub fn new(key: RegionKey, probe: Point2D) -> Self {
+        Self {
+            boundary: key.boundary.clone(),
+            key,
+            probe,
+            pattern: None,
+            accepted: Vec::new(),
+        }
+    }
+}
+
 impl Eq for RegionRef {}
 
 impl std::hash::Hash for RegionRef {

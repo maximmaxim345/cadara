@@ -993,13 +993,7 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
     profile
         .drawn_filled_regions(sketch)
         .into_iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: Vec::new(),
-        })
+        .map(|region| RegionRef::new(region.key.clone(), region.probe))
         .collect()
 }
 

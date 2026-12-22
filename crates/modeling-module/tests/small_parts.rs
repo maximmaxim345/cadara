@@ -592,13 +592,7 @@ fn region_ref_at(sketch_step: u128, sketch: &Sketch, probe: Point2D) -> RegionRe
         .iter()
         .find(|r| r.key == region.key)
         .expect("computed regions cover the profile");
-    RegionRef {
-        key: hit.key.clone(),
-        probe,
-        boundary: hit.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    }
+    RegionRef::new(hit.key.clone(), probe)
 }
 
 /// 2 x 2 x 0.2 plate with the lens of two overlapping circles cut out.

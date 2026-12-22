@@ -115,13 +115,7 @@ fn region_at(sketch: &Sketch, x: f64, y: f64) -> RegionSelection {
         .region_containing(Point2D::new(x, y))
         .expect("a region holds the probe")
         .clone();
-    RegionSelection::Regions(vec![RegionRef {
-        boundary: region.key.boundary.clone(),
-        key: region.key,
-        probe: region.probe,
-        pattern: None,
-        accepted: Vec::new(),
-    }])
+    RegionSelection::Regions(vec![RegionRef::new(region.key, region.probe)])
 }
 
 fn extrude(sketch: u128, regions: RegionSelection) -> ModelingOperation {

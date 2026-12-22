@@ -111,11 +111,5 @@ pub fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
     let [region] = profile.offset_filled_regions(sketch)[..] else {
         return None;
     };
-    Some(RegionRef {
-        key: region.key.clone(),
-        probe: region.probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    })
+    Some(RegionRef::new(region.key.clone(), region.probe))
 }

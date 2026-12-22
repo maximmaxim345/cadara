@@ -1720,13 +1720,10 @@ fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
             ordinal: 0,
         },
     };
-    Some(RegionRef {
-        boundary: key.boundary.clone(),
+    Some(RegionRef::new(
         key,
-        probe: modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
-        pattern: None,
-        accepted: Vec::new(),
-    })
+        modeling_module::operation::sketch::Point2D::new(0.0, 0.0),
+    ))
 }
 
 fn profile_summary(regions: &RegionSelection) -> Option<String> {
@@ -1843,11 +1840,8 @@ fn seed_regions(
                 seeded.push((
                     sketch_id,
                     RegionRef {
-                        key: region.key.clone(),
-                        probe: region.probe,
-                        boundary: region.key.boundary.clone(),
                         pattern: r.pattern,
-                        accepted: Vec::new(),
+                        ..RegionRef::new(region.key.clone(), region.probe)
                     },
                 ));
             }
