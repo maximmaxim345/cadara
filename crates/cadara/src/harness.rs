@@ -1287,13 +1287,13 @@ impl ShellHarness {
         self.settle_but(|_| false, true);
     }
 
-    /// Like [`Self::settle`], but without waiting for the camera. A sketch's camera waits for
-    /// the free area of the view, which only a window that lays out its panels reports.
+    /// Like [`Self::settle_drawn`], but without waiting for the camera. A sketch's camera waits
+    /// for the free area of the view, which only a window that lays out its panels reports.
     ///
     /// # Panics
-    /// Panics when a build still runs after 30 s.
+    /// Panics when a build still runs after 30 s or the view fails to compute.
     pub fn settle_builds(&mut self) {
-        self.settle_but(|running| running == "the camera animation", false);
+        self.settle_but(|running| running == "the camera animation", true);
     }
 
     fn settle_but(&mut self, ignored: impl Fn(&str) -> bool, draw: bool) {
