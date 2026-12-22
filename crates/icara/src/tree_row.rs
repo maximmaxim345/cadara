@@ -179,7 +179,7 @@ fn row_content<'a, Message: Clone + 'a>(
                 + NOTE_GAP
                 + crate::text_width(&note, TEXT_SMALL);
             if width > room.width {
-                crate::tooltip(cell, format!("{label} {note}"))
+                crate::tooltip(cell, format!("{label} {note}").trim_end().to_owned())
             } else {
                 cell.into()
             }
