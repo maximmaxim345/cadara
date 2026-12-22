@@ -88,10 +88,11 @@ pub(super) fn snap_markers(
     bounds: iced::Rectangle,
 ) -> Option<StrokeBuffer> {
     use crate::viewport::state::PickMode;
-    let snaps = matches!(
-        state.inbox.pick_mode,
-        PickMode::Snaps | PickMode::Measure | PickMode::ExactPoints
-    );
+    let snaps = state.tools.manipulator_drag.is_some()
+        || matches!(
+            state.inbox.pick_mode,
+            PickMode::Snaps | PickMode::Measure | PickMode::ExactPoints
+        );
     let hovered_point = state.view.point_hover.as_ref().map(|point| point.at);
     let markers: Vec<(glam::Vec3, bool)> = state
         .view

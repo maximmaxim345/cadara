@@ -5,9 +5,13 @@
 use super::camera::Camera;
 use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
-use super::sketch_picks::to_screen;
+use super::point_pick::{point_at, PointCandidate};
+use super::sketch_picks::{to_screen, VisibleSketch, POINT_PICK_PX};
 use super::state::ModelingViewportState;
+use super::value_handle::length_floor;
 use glam::Vec3;
+use model_mesh::rich_mesh::RichMesh;
+use modeling_module::operation::point::PointRef;
 use modeling_module::placement::Placement;
 use nalgebra::{UnitQuaternion, Vector3};
 use uuid::Uuid;
@@ -19,6 +23,10 @@ pub const ARROW_HEAD_PX: f32 = 12.0;
 const RING_PX: f32 = 40.0;
 /// Half the side of the center square.
 pub const CENTER_PX: f32 = 6.0;
+/// Radius of the numbered dot the application draws in place of the square on a point.
+pub const DOT_PX: f32 = 10.0;
+/// Gap between that dot and the arrows.
+const DOT_GAP_PX: f32 = 3.0;
 pub(super) const GRAB_PX: f32 = 8.0;
 /// [`GRAB_PX`] for a finger.
 pub(super) const TOUCH_GRAB_PX: f32 = 22.0;
@@ -27,7 +35,7 @@ const RING_SPAN: f32 = std::f32::consts::PI / 3.0;
 const ROTATION_STEP_DEG: f64 = 15.0;
 const TRANSLATION_STEP_MM: f64 = 1.0;
 
-/// The instance, moved body or reference image the manipulator sits on.
+/// The instance, moved body, reference image or path point the manipulator sits on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Manipulator {
     pub step: Uuid,
@@ -38,6 +46,8 @@ pub struct Manipulator {
     pub plane: Option<PlaneAxes>,
     /// Whether it draws as large as an assembly part's handles under touch density.
     pub touch_sized: bool,
+    /// A point in space: arrows around a dot, whose drag snaps onto the points of the model.
+    pub point: bool,
 }
 
 /// The axes a manipulator kept within a plane shifts along, it turns about their cross product.
@@ -61,11 +71,32 @@ impl Manipulator {
     }
 
     const fn offers(&self, handle: Handle) -> bool {
+        if self.point && matches!(handle, Handle::Ring(_)) {
+            return false;
+        }
         self.plane.is_none()
             || matches!(
                 handle,
                 Handle::Arrow(0 | 1) | Handle::Ring(2) | Handle::Center
             )
+    }
+
+    /// How far from its middle the center takes a press, before it is scaled.
+    const fn center_reach(&self) -> f32 {
+        if self.point {
+            DOT_PX
+        } else {
+            CENTER_PX
+        }
+    }
+
+    /// Where the arrows start, before they are scaled.
+    const fn arrow_start(&self) -> f32 {
+        if self.point {
+            DOT_PX + DOT_GAP_PX
+        } else {
+            CENTER_PX * 1.5
+        }
     }
 }
 
@@ -77,6 +108,16 @@ pub enum Handle {
     Center,
 }
 
+/// Where a drag moves its manipulator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Room {
+    Space,
+    /// The square drags within the manipulator's plane rather than the view plane.
+    Plane,
+    /// It drags a [`Manipulator::point`], onto round numbers.
+    Point,
+}
+
 /// A drag in progress.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drag {
@@ -84,8 +125,9 @@ pub struct Drag {
     pub start: Placement,
     pivot: [f64; 3],
     axes: [Vec3; 3],
-    /// The square drags within the manipulator's plane rather than the view plane.
-    planar: bool,
+    room: Room,
+    /// A finger drags.
+    pub touch: bool,
     press: Ray,
     /// Millimeters for arrows and the square, degrees for rings.
     pub value: f64,
@@ -97,7 +139,7 @@ pub struct Drag {
 }
 
 /// A placement produced by a drag, drained by the application.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
     pub step: Uuid,
     pub placement: Placement,
@@ -105,6 +147,9 @@ pub struct Moved {
     pub start: Placement,
     /// The first placement of its drag.
     pub first: bool,
+    pub handle: Handle,
+    /// The point of the model a dragged point lies over, which it snaps onto.
+    pub onto: Option<PointRef>,
 }
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
@@ -147,7 +192,7 @@ pub fn handles(
             out.push((
                 Handle::Arrow(i),
                 vec![
-                    at + *axis * CENTER_PX * 1.5 * unit,
+                    at + *axis * manipulator.arrow_start() * unit,
                     at + *axis * ARROW_PX * unit,
                     at + *axis * (ARROW_PX + ARROW_HEAD_PX) * unit,
                 ],
@@ -194,7 +239,10 @@ pub fn handle_at(
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let center = to_screen(camera, bounds, manipulator.origin())?;
     let offset = (cursor - center).abs();
-    let reach = CENTER_PX.mul_add(scale, 2.0);
+    let mut reach = manipulator.center_reach().mul_add(scale, 2.0);
+    if manipulator.point {
+        reach = reach.max(grab_px);
+    }
     if offset.x <= reach && offset.y <= reach {
         return Some(Handle::Center);
     }
@@ -223,13 +271,21 @@ impl Drag {
         camera: &Camera,
         bounds: iced::Rectangle,
         cursor: iced::Point,
+        touch: bool,
     ) -> Self {
         Self {
             handle,
             start: manipulator.placement,
             pivot: manipulator.pivot,
             axes: manipulator.axes(),
-            planar: manipulator.plane.is_some(),
+            room: if manipulator.point {
+                Room::Point
+            } else if manipulator.plane.is_some() {
+                Room::Plane
+            } else {
+                Room::Space
+            },
+            touch,
             press: screen_ray(camera, cursor, bounds),
             value: 0.0,
             moved: false,
@@ -246,7 +302,7 @@ impl Drag {
         cursor: iced::Point,
         fine: bool,
         step: Uuid,
-        previous: Option<Moved>,
+        previous: Option<&Moved>,
     ) -> Option<Moved> {
         let ray = screen_ray(camera, cursor, bounds);
         let at = origin(self.pivot, &self.start, self.axes);
@@ -256,11 +312,12 @@ impl Drag {
                 let axis = self.axes[i];
                 let delta =
                     f64::from(along_axis(&ray, at, axis)? - along_axis(&self.press, at, axis)?);
-                placement.translation[i] = self.start.translation[i] + snapped(delta, fine);
+                placement.translation[i] =
+                    self.shifted(i, delta, fine, self.floor(camera, bounds, at, axis));
                 self.value = placement.translation[i] - self.start.translation[i];
             }
             Handle::Center => {
-                let normal = if self.planar {
+                let normal = if self.room == Room::Plane {
                     self.axes[2]
                 } else {
                     camera.front()
@@ -269,8 +326,9 @@ impl Drag {
                 for (i, axis) in self.axes.iter().enumerate() {
                     // An axis along the normal stays out of the plane.
                     if axis.cross(normal).length() > 1e-4 {
+                        let floor = self.floor(camera, bounds, at, normal.any_orthonormal_vector());
                         placement.translation[i] =
-                            self.start.translation[i] + snapped(f64::from(delta.dot(*axis)), fine);
+                            self.shifted(i, f64::from(delta.dot(*axis)), fine, floor);
                     }
                 }
                 let moved = (0..3).map(|i| placement.translation[i] - self.start.translation[i]);
@@ -299,15 +357,34 @@ impl Drag {
             placement,
             start: self.start,
             first,
+            handle: self.handle,
+            onto: None,
         })
     }
-}
 
-fn snapped(mm: f64, fine: bool) -> f64 {
-    if fine {
-        mm
-    } else {
-        (mm / TRANSLATION_STEP_MM).round() * TRANSLATION_STEP_MM
+    /// Where a shift of `delta` millimeters from the start puts the translation along axis `i`.
+    /// A point lands on whole multiples of `floor`, everything else goes on in even steps.
+    fn shifted(&self, i: usize, delta: f64, fine: bool, floor: f64) -> f64 {
+        let start = self.start.translation[i];
+        if fine {
+            start + delta
+        } else if self.room != Room::Point {
+            (delta / TRANSLATION_STEP_MM)
+                .round()
+                .mul_add(TRANSLATION_STEP_MM, start)
+        } else if delta.abs() < floor / 2.0 {
+            start
+        } else {
+            ((start + delta) / floor).round() * floor
+        }
+    }
+
+    /// The finest step the hand can hit along `axis` at `at`.
+    fn floor(&self, camera: &Camera, bounds: iced::Rectangle, at: Vec3, axis: Vec3) -> f64 {
+        let view = view_direction(camera, bounds, at);
+        let across = axis.dot(view).mul_add(-axis.dot(view), 1.0).max(0.0).sqrt();
+        let px_per_mm = across / camera.world_per_pixel_at(at, bounds.height);
+        length_floor(f64::from(px_per_mm), self.touch)
     }
 }
 
@@ -371,6 +448,7 @@ pub(super) fn grab_manipulator(
     state: &mut ModelingViewportState,
     bounds: iced::Rectangle,
     grab_px: f32,
+    touch: bool,
 ) -> bool {
     let Some(manipulator) = state.inbox.manipulator else {
         return false;
@@ -393,6 +471,7 @@ pub(super) fn grab_manipulator(
         &state.view.camera,
         bounds,
         cursor,
+        touch,
     ));
     // The press belongs to the manipulator, so its release neither picks nor pans.
     state.view.press_position = None;
@@ -400,11 +479,32 @@ pub(super) fn grab_manipulator(
     true
 }
 
-/// Moves the dragged handle to `position`, or updates which handle is hovered.
+/// The point of the model that the dragged point `moved` lies over on screen.
+fn point_under(
+    state: &ModelingViewportState,
+    drag: &Drag,
+    moved: &Moved,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
+    bounds: iced::Rectangle,
+) -> Option<PointCandidate> {
+    let at = origin(drag.pivot, &moved.placement, drag.axes);
+    let at = to_screen(&state.view.camera, bounds, at)?;
+    let found = point_at(state, sketches, mesh, iced::Point::new(at.x, at.y), bounds)?;
+    // A round edge gives its center from anywhere along it.
+    let near = to_screen(&state.view.camera, bounds, found.at)?.distance(at)
+        <= POINT_PICK_PX.max(state.edge_pick_radius());
+    near.then_some(found)
+}
+
+/// Moves the dragged handle to `position`, or updates which handle is hovered. A point dragged
+/// by its center snaps onto the points of `sketches` and `mesh`, freely with Shift.
 /// Returns whether the manipulator took the move.
 pub(super) fn drag_manipulator(
     state: &mut ModelingViewportState,
     position: iced::Point,
+    sketches: &[VisibleSketch],
+    mesh: &RichMesh,
     bounds: iced::Rectangle,
 ) -> bool {
     let Some(manipulator) = state.inbox.manipulator else {
@@ -415,17 +515,25 @@ pub(super) fn drag_manipulator(
     if let Some(mut drag) = state.tools.manipulator_drag.take() {
         let fine = state.view.modifiers.shift();
         let previous = state.outbox.iter().find_map(|request| match request {
-            ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+            ViewRequest::ManipulatorMoved(moved) => Some(moved),
             _ => None,
         });
-        if let Some(moved) = drag.update(
+        let moved = drag.update(
             &state.view.camera,
             bounds,
             position,
             fine,
             manipulator.step,
             previous,
-        ) {
+        );
+        if let Some(mut moved) = moved {
+            if manipulator.point {
+                let over = (drag.handle == Handle::Center && !fine)
+                    .then(|| point_under(state, &drag, &moved, sketches, mesh, bounds))
+                    .flatten();
+                moved.onto = over.as_ref().and_then(|over| over.pick.reference());
+                state.view.point_hover = over;
+            }
             state.outbox.replace(ViewRequest::ManipulatorMoved(moved));
         }
         state.tools.manipulator_hover = Some(drag.handle);

@@ -53,7 +53,7 @@ pub(super) fn start_drag(
     state.tools.value_handle_hover = false;
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds, state.grab_px(touch))
+        && (grab_manipulator(state, bounds, state.grab_px(touch), touch)
             || grab_joint_handle(state, bounds, touch)
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {
@@ -113,13 +113,15 @@ pub(super) fn drag_to(
     modifiers: iced::keyboard::Modifiers,
     active_tool: SketchTool,
     active_sketch: Option<&(Uuid, Sketch, ResolvedFrame)>,
+    sketches: &[VisibleSketch],
     mesh: &RichMesh,
     bounds: iced::Rectangle,
     now: Instant,
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.view.last_active_sketch.is_some();
     if drag_dimension(state, active_sketch, position, bounds)
-        || (state.tools.manipulator_drag.is_some() && drag_manipulator(state, position, bounds))
+        || (state.tools.manipulator_drag.is_some()
+            && drag_manipulator(state, position, sketches, mesh, bounds))
         || (state.tools.value_drag.is_some() && drag_value_handle(state, position, bounds))
         || drag_part(state, position, bounds)
     {
@@ -232,7 +234,7 @@ pub(super) fn hover_at(
     let over_panel = !state.view.pointer_free && !state.view.pointer_touch;
     hover_joint_handle(state, position, bounds);
     if drag_dimension(state, active_sketch, position, bounds)
-        || drag_manipulator(state, position, bounds)
+        || drag_manipulator(state, position, sketches, mesh, bounds)
         || drag_value_handle(state, position, bounds)
     {
     } else if over_panel {

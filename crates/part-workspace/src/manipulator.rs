@@ -26,6 +26,7 @@ impl PartWorkspace {
                 pivot: m.pivot,
                 plane: None,
                 touch_sized: false,
+                point: false,
             }),
             ModelingOperation::ReferenceImage(image) => {
                 Self::image_manipulator(cx, step.id, &image)
@@ -70,7 +71,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.outbox
                     .take(|request| match request {
-                        ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+                        ViewRequest::ManipulatorMoved(moved) => Some(moved.clone()),
                         _ => None,
                     })
                     .pop()

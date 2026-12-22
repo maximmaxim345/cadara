@@ -111,6 +111,10 @@ pub(super) fn manipulator_triangles(
             shapes.arrowhead(*base, *tip, 5.0 * unit, color);
         }
     }
+    // The application draws a point's dot.
+    if manipulator.point {
+        return shapes.triangles;
+    }
     let color = if active == Some(Handle::Center) {
         MANIPULATOR_ACTIVE_COLOR
     } else {

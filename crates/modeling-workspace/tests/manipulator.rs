@@ -5,8 +5,9 @@ use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::manipulator::{
-    handles, Drag, Handle, Manipulator, Moved, PlaneAxes,
+    handle_at, handles, Drag, Handle, Manipulator, Moved, PlaneAxes, DOT_PX,
 };
+use modeling_workspace::viewport::value_handle::length_floor;
 use uuid::Uuid;
 
 fn bounds() -> iced::Rectangle {
@@ -39,7 +40,7 @@ fn drag(
     to: iced::Point,
     fine: bool,
 ) -> (Drag, Moved) {
-    let mut drag = Drag::new(handle, &on_axes(start, None), camera, bounds(), from);
+    let mut drag = Drag::new(handle, &on_axes(start, None), camera, bounds(), from, false);
     let moved = drag
         .update(camera, bounds(), to, fine, Uuid::nil(), None)
         .expect("the view answers the drag");
@@ -53,6 +54,7 @@ fn on_axes(placement: Placement, plane: Option<PlaneAxes>) -> Manipulator {
         pivot: [0.0; 3],
         plane,
         touch_sized: false,
+        point: false,
     }
 }
 
@@ -166,10 +168,17 @@ fn a_snapped_drag_back_to_its_press_returns_the_start_off_the_grid() {
     let press = along(&camera, origin, Vec3::Y, 40.0);
     let away = along(&camera, origin, Vec3::new(0.3, 1.0, 0.6).normalize(), 90.0);
     for handle in [Handle::Arrow(0), Handle::Center, Handle::Ring(0)] {
-        let mut drag = Drag::new(handle, &on_axes(start, None), &camera, bounds(), press);
+        let mut drag = Drag::new(
+            handle,
+            &on_axes(start, None),
+            &camera,
+            bounds(),
+            press,
+            false,
+        );
         let out = drag.update(&camera, bounds(), away, false, Uuid::nil(), None);
         let back = drag
-            .update(&camera, bounds(), press, false, Uuid::nil(), out)
+            .update(&camera, bounds(), press, false, Uuid::nil(), out.as_ref())
             .expect("the view answers the drag");
         assert_eq!(back.placement, start, "{handle:?}");
     }
@@ -205,7 +214,14 @@ fn center_drags_in_a_plane_shift_along_its_axes() {
     let manipulator = on_axes(at(0.0), Some(XZ));
     let origin = screen(&camera, Vec3::ZERO);
     let to = iced::Point::new(origin.x + 30.0, origin.y - 20.0);
-    let mut drag = Drag::new(Handle::Center, &manipulator, &camera, bounds(), origin);
+    let mut drag = Drag::new(
+        Handle::Center,
+        &manipulator,
+        &camera,
+        bounds(),
+        origin,
+        false,
+    );
     let moved = drag
         .update(&camera, bounds(), to, true, Uuid::nil(), None)
         .expect("the view answers the drag");
@@ -239,6 +255,76 @@ fn snapped_center_drags_keep_the_depth_axis() {
             "{view:?}: {depth_value}"
         );
     }
+}
+
+fn on_a_point(at: f64) -> Manipulator {
+    Manipulator {
+        point: true,
+        ..on_axes(self::at(at), None)
+    }
+}
+
+#[test]
+fn a_point_offers_its_arrows_and_dot_only() {
+    let camera = camera(StandardView::Iso);
+    let manipulator = on_a_point(0.0);
+    let offered: Vec<Handle> = handles(&camera, bounds(), &manipulator, 1.0)
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .collect();
+    assert_eq!(
+        offered,
+        [Handle::Arrow(0), Handle::Arrow(1), Handle::Arrow(2)]
+    );
+    let middle = screen(&camera, Vec3::ZERO);
+    let edge = iced::Point::new(middle.x + DOT_PX, middle.y);
+    assert_eq!(
+        handle_at(&camera, bounds(), &manipulator, edge, 8.0, 1.0),
+        Some(Handle::Center)
+    );
+    let ring = along(
+        &camera,
+        Vec3::ZERO,
+        Vec3::new(1.0, 1.0, 0.0).normalize(),
+        40.0,
+    );
+    assert_eq!(
+        handle_at(&camera, bounds(), &manipulator, ring, 4.0, 1.0),
+        None
+    );
+}
+
+#[test]
+fn a_dragged_point_lands_on_round_numbers_and_coarser_ones_under_a_finger() {
+    let camera = camera(StandardView::Front);
+    let origin = Vec3::new(0.37, 0.0, 0.0);
+    let grab = along(&camera, origin, Vec3::X, 40.0);
+    let dragged = |px: f32, touch: bool, fine: bool| {
+        let to = along(&camera, origin, Vec3::X, 40.0 + px);
+        let mut drag = Drag::new(
+            Handle::Arrow(0),
+            &on_a_point(0.37),
+            &camera,
+            bounds(),
+            grab,
+            touch,
+        );
+        drag.update(&camera, bounds(), to, fine, Uuid::nil(), None)
+            .expect("the view answers the drag")
+            .placement
+            .translation[0]
+    };
+    let px_per_mm = f64::from(1.0 / camera.world_per_pixel_at(origin, 800.0));
+    let steps = [false, true].map(|touch| length_floor(px_per_mm, touch));
+    assert!(steps[0] < steps[1], "{steps:?}");
+    for (touch, step) in [(false, steps[0]), (true, steps[1])] {
+        let x = dragged(137.0, touch, false);
+        assert!(x > 1.0, "{x}");
+        assert!((x / step - (x / step).round()).abs() < 1e-9, "{x} {step}");
+        assert_eq!(dragged(0.0, touch, false), 0.37);
+    }
+    let free = dragged(137.0, false, true);
+    assert!((free / steps[0] - (free / steps[0]).round()).abs() > 1e-6);
 }
 
 #[test]
@@ -319,7 +405,7 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
         .iter()
         .find_map(|request| match request {
             modeling_workspace::viewport::outbox::ViewRequest::ManipulatorMoved(moved) => {
-                Some(*moved)
+                Some(moved.clone())
             }
             _ => None,
         })
