@@ -66,9 +66,9 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
-  types a space into a focused field), or a character,
-  e.g. `key f`) replayed into the
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
+  `ArrowRight`, `Home`, `End`, `Space` (which types a space into a focused
+  field), or a character, e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
 - `hold [cmd|ctrl|shift]...`: holds these modifiers for the viewport and
   the widget tree until the next `hold` (`hold` alone lets go), so a
@@ -634,16 +634,19 @@ same line names the handle on the selection (`Selection(Extrude)` or
 `dump` logs where the value box sits and whether it is typed into
 (`debug dump value box:`), and `msg valuebox` clicks it.
 `key 1`, `key .` and `key -` type into the open step dialog's number that
-takes typing like a real key press, `key Tab` moves typing to its next
-number and `key Enter` keeps the typed value or, with nothing typed,
-finishes the dialog. `dump` logs that number, whether its value box or its
+takes typing like a real key press, `key Tab` keeps it and moves the
+ring to the dialog's next control and typing to the next number (`key Tab
+shift` moves the ring back), `key Space` and `key Enter` press the control
+with the ring, and without one `key Enter` keeps the typed value or, with
+nothing typed, finishes the dialog. `dump` logs the control with the ring
+(`debug dump ring: "Flip" in Dialog`, or `none`). It logs the number typing goes to, whether its value box or its
 dialog field shows it ready and what is typed into
 (`debug dump typing: target=Some("Depth") ready=box edit=None`), then the
 open sketch pattern dialog's number that takes typing, the one whose
 field has the focus and the one typed into
 (`pattern=Some("Count") pattern_focused=None pattern_edit=None`). In the
 sketch pattern dialog `key Escape` puts back the number typed into, `key
-Tab` moves typing to its next number and `key Enter` keeps the typed value
+Tab` moves the ring on and typing to its next number and `key Enter` keeps the typed value
 or, with nothing typed, accepts the pattern.
 While a sketch is open `dump` logs the text of its dialog's Offset field
 (`debug dump sketch offset: "40"`).
