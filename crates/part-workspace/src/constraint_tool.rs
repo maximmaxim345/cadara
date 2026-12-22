@@ -581,7 +581,7 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover.
     fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
         let pills: Vec<iced::Rectangle> = Self::dimension_labels(cx)
             .into_iter()

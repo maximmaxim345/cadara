@@ -143,10 +143,11 @@ impl Rect {
     }
 }
 
-/// The sketch's curves as straight segments.
-fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
+/// The sketch's curves as straight segments, each with the id of its curve.
+#[must_use]
+pub fn curve_segments(sketch: &Sketch) -> Vec<(Uuid, (Point2D, Point2D))> {
     let mut out = vec![];
-    let ring = |out: &mut Vec<_>, center: Point2D, radius: f64, start: f64, sweep: f64| {
+    let ring = |center: Point2D, radius: f64, start: f64, sweep: f64| {
         let steps = 24;
         let at = |i: u32| {
             let t = (f64::from(i) / f64::from(steps)).mul_add(sweep, start);
@@ -155,20 +156,21 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
                 radius.mul_add(t.sin(), center.y),
             )
         };
-        out.extend((0..steps).map(|i| (at(i), at(i + 1))));
+        (0..steps).map(|i| (at(i), at(i + 1))).collect::<Vec<_>>()
     };
-    for (_, entity) in &sketch.entities {
+    for (id, entity) in &sketch.entities {
         match entity {
             SketchEntity::Line { start, end } => {
                 if let (Some(a), Some(b)) =
                     (sketch.point_position(*start), sketch.point_position(*end))
                 {
-                    out.push((a, b));
+                    out.push((*id, (a, b)));
                 }
             }
             SketchEntity::Circle { center, radius } => {
                 if let Some(c) = sketch.point_position(*center) {
-                    ring(&mut out, c, *radius, 0.0, std::f64::consts::TAU);
+                    let ring = ring(c, *radius, 0.0, std::f64::consts::TAU);
+                    out.extend(ring.into_iter().map(|segment| (*id, segment)));
                 }
             }
             SketchEntity::Arc { center, start, end } => {
@@ -180,13 +182,43 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
                     let from = (s.y - c.y).atan2(s.x - c.x);
                     let sweep =
                         ((e.y - c.y).atan2(e.x - c.x) - from).rem_euclid(std::f64::consts::TAU);
-                    ring(&mut out, c, c.distance(s), from, sweep);
+                    let ring = ring(c, c.distance(s), from, sweep);
+                    out.extend(ring.into_iter().map(|segment| (*id, segment)));
                 }
             }
             SketchEntity::Projected { .. } => {}
         }
     }
     out
+}
+
+/// The box on the sketch plane `frame` around `rect` of the window, `None` where it looks past the plane.
+#[must_use]
+pub fn box_on_plane(
+    camera: &Camera,
+    frame: &ResolvedFrame,
+    rect: iced::Rectangle,
+    bounds: iced::Rectangle,
+) -> Option<(Point2D, Point2D)> {
+    let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+    let corners = [
+        (rect.x, rect.y),
+        (right, rect.y),
+        (right, bottom),
+        (rect.x, bottom),
+    ]
+    .map(|(x, y)| cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame));
+    corners
+        .iter()
+        .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
+            let p = (*p)?;
+            Some(Some(acc.map_or((p, p), |(min, max)| {
+                (
+                    Point2D::new(min.x.min(p.x), min.y.min(p.y)),
+                    Point2D::new(max.x.max(p.x), max.y.max(p.y)),
+                )
+            })))
+        })?
 }
 
 /// The boxes on the sketch plane `frame` around what the panels `covers`
@@ -200,28 +232,13 @@ pub fn covered_on_plane(
     bounds: iced::Rectangle,
 ) -> Vec<(Point2D, Point2D)> {
     let on_plane = |cover: &iced::Rectangle| {
-        let (left, top) = (
-            cover.x.mul_add(bounds.width, bounds.x),
-            cover.y.mul_add(bounds.height, bounds.y),
-        );
-        let (right, bottom) = (
-            cover.width.mul_add(bounds.width, left),
-            cover.height.mul_add(bounds.height, top),
-        );
-        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| {
-            cursor_on_plane(&screen_ray(camera, iced::Point::new(x, y), bounds), frame)
-        });
-        corners
-            .iter()
-            .try_fold(None, |acc: Option<(Point2D, Point2D)>, p| {
-                let p = (*p)?;
-                Some(Some(acc.map_or((p, p), |(min, max)| {
-                    (
-                        Point2D::new(min.x.min(p.x), min.y.min(p.y)),
-                        Point2D::new(max.x.max(p.x), max.y.max(p.y)),
-                    )
-                })))
-            })?
+        let rect = iced::Rectangle {
+            x: cover.x.mul_add(bounds.width, bounds.x),
+            y: cover.y.mul_add(bounds.height, bounds.y),
+            width: cover.width * bounds.width,
+            height: cover.height * bounds.height,
+        };
+        box_on_plane(camera, frame, rect, bounds)
     };
     let view = iced::Rectangle {
         x: 0.0,
@@ -634,7 +651,9 @@ pub fn layout(
             Some((*id, ruler, spots))
         }))
         .collect();
-    let curves = curve_segments(&moved);
+    let curves: Vec<_> = (curve_segments(&moved).into_iter())
+        .map(|(_, segment)| segment)
+        .collect();
     let covered: Vec<Rect> = covered
         .iter()
         .map(|&(min, max)| Rect { min, max })
