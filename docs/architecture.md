@@ -409,10 +409,10 @@ The complete list found, since it is the part most likely to matter:
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
-- Measure's kernel queries (`crates/model-io/src/measure.rs`, called from
-  `crates/workspace-kit/src/analysis/measure.rs`), except a body's volume, area and center of mass, which natively run on a
-  thread (`background::spawner`) and wake the app when done, and are kept while
-  the measured shape stays the same.
+- Natively, waiting up to 16 ms for the answer to a question of Measure
+  (`WAIT` in `crates/workspace-kit/src/analysis/measure/job.rs`), and on the
+  web the questions `Question::large` of `crates/model-io/src/measure.rs`
+  finds small.
 - Interference's broad phase (a box per source, read from its
   triangulation, then a sweep over the placed boxes) and the meshing of
   the overlaps found into the red ghost, again each time a pair lands
@@ -1158,7 +1158,17 @@ mesh cache. Stopping commits an empty list, which puts the parts back.
 **Section, Measure and Interference** (`crates/workspace-kit/src/analysis.rs`,
 `crates/workspace-kit/src/analysis/`) are shared by both workspaces, Interference
 offered only in an Assembly. Measure's quantities come from
-`crates/model-io/src/measure.rs`. `analysis/interference.rs` starts a
+`crates/model-io/src/measure.rs`: a `Question` about the picks or about a
+body measured alone, which a `Job` (`analysis/measure/job.rs`) has answered
+on a `background::spawner` thread that wakes the app, on the web for a large
+one by a Web Worker of its own that gets it as bytes (`measure::remote`)
+and ends once it answered. The bytes leave the triangles out, so the page
+reads the box of a pick measured to a plane and sends how far the plane has
+to reach.
+Dropping the `Job`, with other picks, the panel or the tab, stops the
+kernel's distance through an `occara::shape::Stop` or ends the worker. The
+answer about a body is kept while its shape stays the same.
+`analysis/interference.rs` starts a
 `Check` on the occurrences of the model the view shows whenever that model
 changes and no drag or open draft holds it, on a `background::spawner` thread
 that wakes the app after each pair and holds the `Check` only through a
