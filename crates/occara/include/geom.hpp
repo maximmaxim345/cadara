@@ -189,6 +189,7 @@ struct Transformation {
   void mirror_plane(const PlaneAxis &plane);
   void translate(const Vector &vector);
   void rotate(const Axis &axis, double angle);
+  void scale(const Point &center, double factor);
 };
 
 struct CylindricalSurface {

@@ -297,6 +297,10 @@ inline void Transformation_rotate(Transformation& t, const Axis& axis, double an
     t.rotate(axis, angle);
 }
 
+inline void Transformation_scale(Transformation& t, const Point& center, double factor) {
+    t.scale(center, factor);
+}
+
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
     t.mirror(axis);
 }
