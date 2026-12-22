@@ -641,8 +641,9 @@ impl fmt::Debug for Shape {
 // and all internal data is properly encapsulated.
 unsafe impl Send for Shape {}
 
-// SAFETY: Safe because this type provides no shared mutable access, and the underlying
-// C++ type is designed for thread-safe read operations.
+// SAFETY: Reading a shape from several threads is safe. Clones share faces and edges, and some
+// operations write into them (`docs/architecture.md`, "Thread safety"), so a shape other threads
+// hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
 
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
