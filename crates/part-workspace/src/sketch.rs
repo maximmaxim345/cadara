@@ -401,7 +401,7 @@ impl PartWorkspace {
         draw.push(slot);
         draw.extend(polygon);
         draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
-        let draw = ToolGroup::new("Draw", draw).pinned();
+        let draw = ToolGroup::new("Draw", draw).narrows_last();
         let modify = ToolGroup::new(
             "Modify",
             vec![
