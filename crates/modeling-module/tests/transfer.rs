@@ -85,6 +85,10 @@ impl Derive for Faces {
     fn to_bytes(&self) -> Vec<u8> {
         self.0.clone()
     }
+
+    fn size(&self) -> usize {
+        self.0.len()
+    }
 }
 
 #[test]

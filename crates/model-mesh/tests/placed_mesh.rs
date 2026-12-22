@@ -10,9 +10,12 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{
+    BuiltModel, Create, Derive, ModelingTransaction, PersistentData,
+};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
+use modeling_module::topo::name::{NameTag, TopoName};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
 use occara::geom::{Direction, Point};
@@ -312,6 +315,48 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     assert_eq!(before[..2], after[..2]);
     assert_ne!(before[2], after[2]);
     assert!(before.iter().zip(&edited).take(2).all(|(b, e)| b != e));
+}
+
+/// The bytes of the outlines `name` and its parents hold.
+fn outlines(name: &TopoName) -> usize {
+    let own = match &name.tag {
+        NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
+        _ => 0,
+    };
+    own + name.parents.iter().map(outlines).sum::<usize>()
+}
+
+#[test]
+fn the_size_of_a_gear_counts_the_outline_each_cap_name_holds() {
+    let sides = 60_usize;
+    let points: Vec<(f64, f64)> = (0..sides)
+        .map(|i| {
+            let radius = if i % 2 == 0 { 10.0 } else { 9.0 };
+            let (sin, cos) = (std::f64::consts::TAU * i as f64 / sides as f64).sin_cos();
+            (radius * cos, radius * sin)
+        })
+        .collect();
+    let id = |i: usize| Uuid::from_u128(100 + i as u128);
+    let entities: Vec<SketchEntity> = (0..sides)
+        .map(|i| SketchEntity::Line {
+            start: id(i),
+            end: id((i + 1) % sides),
+        })
+        .collect();
+    let mesh = rich_mesh(&part(&points, &entities, 1.0));
+
+    let names = |own: &TopoName, others: &[TopoName]| {
+        outlines(own) + others.iter().map(outlines).sum::<usize>()
+    };
+    let held: usize = mesh
+        .faces
+        .iter()
+        .map(|f| names(&f.name, &f.adjacency) + f.edges.iter().map(outlines).sum::<usize>())
+        .chain(mesh.edges.iter().map(|e| names(&e.name, &e.adjacency)))
+        .sum();
+    let triangles = size_of_val(&mesh.mesh.vertices[..]) + size_of_val(&mesh.mesh.indices[..]);
+    assert!(held > 200 * sides * sides, "{held}");
+    assert!(mesh.size() > held + triangles, "{} {held}", mesh.size());
 }
 
 /// `built` meshed in a worker and read back on the page.
