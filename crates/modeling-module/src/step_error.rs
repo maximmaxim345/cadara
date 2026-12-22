@@ -254,6 +254,29 @@ pub enum PathError {
     Gap,
     #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
     Corner,
+    /// The corner lies at an edge of the body.
+    #[error("The path turns at a corner. Round the corner with a Fillet first, or pick edges that join without one.")]
+    EdgeCorner,
+    /// The ends of the edges lie farther from their shared corner than the kernel sweeps across.
+    #[error("The path edges meet too loosely to sweep along, as in some imported files. Pick a single edge, or draw the path in a sketch.")]
+    Loose,
+    /// The pieces of a split edge don't all lie on the path without a gap between them.
+    #[error("An edge of the path was split by an earlier step. Pick the path again.")]
+    EdgeSplit,
+}
+
+fn missing_path_edges(lost: usize, of: usize) -> String {
+    match (lost, of) {
+        (1, 1) => "The path edge is no longer in the model. Pick the path again.".into(),
+        (1, of) => {
+            format!(
+                "1 of the {of} path curves is an edge no longer in the model. Pick the path again."
+            )
+        }
+        (lost, of) => format!(
+            "{lost} of the {of} path curves are edges no longer in the model. Pick the path again."
+        ),
+    }
 }
 
 fn missing_sketch(feature: ProfileFeature) -> String {
@@ -292,6 +315,12 @@ pub enum ProfileError {
     MissingPathSketch,
     #[error("The path curve is no longer in its sketch. Pick the path again.")]
     MissingPath,
+    #[error("{}", missing_path_edges(*.lost, *.of))]
+    MissingPathEdges {
+        lost: usize,
+        /// How many curves the path has.
+        of: usize,
+    },
     #[error(transparent)]
     Path(#[from] PathError),
     #[error("The path curves don't join end to end. Pick curves that form one chain.")]
@@ -308,6 +337,8 @@ pub enum ProfileError {
     TaperVanishes,
     #[error("Twist and taper need a path with two ends. Pick an open path, or set both to 0.")]
     ClosedPath,
+    #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
+    TurningPath,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(

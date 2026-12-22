@@ -8,7 +8,7 @@ use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
-use crate::operation::sweep::Sweep;
+use crate::operation::sweep::{PathCurve, Sweep};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
@@ -72,6 +72,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per kind of step")]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -143,7 +144,14 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
-            Self::Sweep(sweep) => refs.steps.extend(sweep_sketches(sweep)),
+            Self::Sweep(sweep) => {
+                refs.steps.extend(sweep_sketches(sweep));
+                for curve in &sweep.along {
+                    if let PathCurve::Edge { reference, .. } = curve {
+                        topo_refs(reference, &mut refs);
+                    }
+                }
+            }
             Self::Loft(loft) => refs.steps.extend(loft_sketches(loft)),
             Self::Pattern(pattern) => {
                 match pattern.source() {
@@ -185,7 +193,18 @@ fn coil_sketch(coil: &Coil) -> Option<Uuid> {
 }
 
 fn sweep_sketches(sweep: &Sweep) -> Vec<Uuid> {
-    let mut sketches = vec![sweep.profile_sketch, sweep.path_sketch];
+    let mut sketches = vec![sweep.profile_sketch];
+    if sweep.along.is_empty() {
+        sketches.push(sweep.path_sketch);
+    }
+    for curve in &sweep.along {
+        match curve {
+            PathCurve::Sketch { sketch, .. } if !sketches.contains(sketch) => {
+                sketches.push(*sketch);
+            }
+            PathCurve::Sketch { .. } | PathCurve::Edge { .. } => {}
+        }
+    }
     sketches.extend(sweep.guide.as_ref().map(|guide| guide.rail.sketch));
     sketches
 }
@@ -231,6 +250,7 @@ impl ModelingOperation {
             }
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
+            Self::Sweep(_) => ProfileError::MissingPath.into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
@@ -320,8 +340,13 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
+            Self::Sweep(sweep) => {
+                refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
+                    PathCurve::Edge { reference, .. } => Some(&mut **reference),
+                    PathCurve::Sketch { .. } => None,
+                }));
             }
+            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {}
         }
         refs
     }

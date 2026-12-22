@@ -581,6 +581,28 @@ impl NameRegistry {
         }
     }
 
+    /// The pieces of the edge `r` was picked on: the one it resolves to, every piece when an
+    /// earlier step split the edge since, none when it is gone. `around` gives the sorted names of
+    /// the faces around a subshape.
+    pub(crate) fn pieces(
+        &self,
+        r: &TopoRef,
+        around: impl FnOnce(&Shape) -> Vec<TopoName>,
+    ) -> Vec<&Shape> {
+        let chosen = self.resolve_single(r);
+        let live = self.resolve_or_twins(&r.name);
+        // A piece picked after the split still has the size or the neighbors it was picked with.
+        let whole = |sub: &Shape| {
+            live.iter()
+                .any(|l| l.shape.is_same(sub) && l.fingerprint.matches(&r.fingerprint))
+                || around(sub) == r.adjacency
+        };
+        if live.len() < 2 || chosen.is_some_and(whole) {
+            return chosen.into_iter().collect();
+        }
+        live.into_iter().map(|l| &l.shape).collect()
+    }
+
     /// The subshapes of every reference as `T`, and whether some reference
     /// resolved to nothing or to other kinds.
     pub(crate) fn resolve_each<T>(

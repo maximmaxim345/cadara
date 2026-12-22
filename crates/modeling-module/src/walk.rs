@@ -47,6 +47,7 @@ mod sweep_path;
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
 pub use sketch::{project_edge, project_vertex};
+pub use sweep_path::ChainEdges;
 
 impl PersistentData {
     #[must_use]

@@ -7,7 +7,7 @@ use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::{NameRegistry, Neighbors, Surroundings};
-use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
+use crate::walk::{axis_line, face_frame, project_edge, project_vertex, ChainEdges};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
@@ -117,12 +117,13 @@ impl std::fmt::Debug for Derived {
     }
 }
 
-/// Tables of a model's faces and corners, which picks read, made once.
+/// Tables of a model's faces, edges and corners, which picks read, each made once.
 ///
 /// A clone starts empty, since a model copied to change it has another shape.
 #[derive(Default)]
 pub struct Lookups {
     surroundings: OnceLock<Arc<Surroundings>>,
+    edges: OnceLock<ChainEdges>,
 }
 
 impl Clone for Lookups {
@@ -360,14 +361,6 @@ impl BuiltModel {
             })
     }
 
-    /// The named faces around each subshape of the model.
-    #[must_use]
-    pub fn neighbors(&self) -> Neighbors<'_> {
-        let surroundings =
-            (self.lookups.surroundings).get_or_init(|| Arc::new(Surroundings::of(&self.shape)));
-        self.names.around(Arc::clone(surroundings))
-    }
-
     /// References to the named edges bounding a face, outer and inner loops.
     #[must_use]
     pub fn face_edge_refs(&self, face: &TopoRef) -> Vec<TopoRef> {
@@ -383,6 +376,61 @@ impl BuiltModel {
         face.edges()
             .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
+    }
+
+    /// The named faces around each subshape of the model.
+    #[must_use]
+    pub fn neighbors(&self) -> Neighbors<'_> {
+        let surroundings =
+            (self.lookups.surroundings).get_or_init(|| Arc::new(Surroundings::of(&self.shape)));
+        self.names.around(Arc::clone(surroundings))
+    }
+
+    /// Whether `edge` is in the model in one piece, as it was picked.
+    #[must_use]
+    pub fn holds_edge(&self, edge: &TopoRef) -> bool {
+        self.names
+            .pieces(edge, |sub| self.neighbors().of(sub))
+            .len()
+            == 1
+    }
+
+    /// The identity hashes of the seams, where a closed face meets itself.
+    fn seams(&self) -> std::collections::HashSet<u64> {
+        self.shape
+            .faces()
+            .flat_map(|face| {
+                face.edges()
+                    .filter(|edge| face.is_seam(edge))
+                    .map(|edge| Shape::from_edge(&edge).identity_hash())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// `edge` and the edges carrying on from it smoothly at both ends, in order along the chain,
+    /// `edge` alone when it is not in the model. A chain stops at a corner, at a vertex where
+    /// more than one other edge carries on, and where it closes.
+    #[must_use]
+    pub fn edge_chain(&self, edge: &TopoRef) -> Vec<TopoRef> {
+        let Some(start) = self.names.resolve_single(edge) else {
+            return vec![edge.clone()];
+        };
+        let around = self.neighbors();
+        self.lookups
+            .edges
+            .get_or_init(|| ChainEdges::of(&self.shape, &self.seams()))
+            .smooth_chain(start)
+            .iter()
+            .map(|sub| {
+                if sub.is_same(start) {
+                    Some(edge.clone())
+                } else {
+                    around.reference(sub)
+                }
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_else(|| vec![edge.clone()])
     }
 
     /// The named vertices and edges of the model projected into sketch
@@ -430,16 +478,7 @@ impl BuiltModel {
                 },
             ));
         }
-        let seams: std::collections::HashSet<u64> = self
-            .shape
-            .faces()
-            .flat_map(|face| {
-                face.edges()
-                    .filter(|edge| face.is_seam(edge))
-                    .map(|edge| Shape::from_edge(&edge).identity_hash())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let seams = self.seams();
         for edge in self.shape.edges() {
             let sub = Shape::from_edge(&edge);
             if seams.contains(&sub.identity_hash()) || !seen.insert(sub.identity_hash()) {

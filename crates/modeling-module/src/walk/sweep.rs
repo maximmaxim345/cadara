@@ -17,7 +17,7 @@ impl WalkState<'_> {
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
         // A sweep still missing its profiles, path or guide rail builds nothing.
-        if s.path.is_empty()
+        if s.path_len() == 0
             || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
             || s.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty())
         {
@@ -63,13 +63,14 @@ impl WalkState<'_> {
                         let corner = || {
                             this.sketch_outputs
                                 .get(&s.path_sketch)
+                                .filter(|_| s.along.is_empty())
                                 .is_some_and(|path| path.sketch.stops_at_corner(&s.path))
                         };
                         let sweep = |edges: &[Edge]| {
                             checked_sweep(
                                 region,
                                 step,
-                                (edges, &path.keys),
+                                (edges, &path.keys, path.closed_in_space),
                                 (profile_plane, options),
                                 corner,
                             )
@@ -158,7 +159,7 @@ type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
 fn checked_sweep(
     region: &SketchRegion,
     step: Uuid,
-    (edges, keys): (&[Edge], &[CurveFragmentKey]),
+    (edges, keys, closed_in_space): (&[Edge], &[CurveFragmentKey], bool),
     (profile_plane, options): (Option<&ResolvedFrame>, Options<'_>),
     corner: impl Fn() -> bool,
 ) -> Result<(Shape, NameRegistry), ProfileError> {
@@ -192,6 +193,15 @@ fn checked_sweep(
         } else {
             ProfileError::SweepFlat
         });
+    }
+    // Along a closed path in no plane the profile comes back turned, which leaves the shell open.
+    let planar = || {
+        spine
+            .face()
+            .is_ok_and(|face| face.surface().as_plane().is_some())
+    };
+    if closed_in_space && !swept.0.shells_are_closed() && !planar() {
+        return Err(ProfileError::TurningPath);
     }
     if swept.0.self_intersects() {
         return Err(ProfileError::SweepSelfIntersects);

@@ -126,7 +126,7 @@ impl Sketch {
         match join(&ends_only, meets, |a, b| continues(*a, *b)) {
             Ok(order) => Ok(order.into_iter().map(|i| ends[i].0).collect()),
             Err(JoinError::Gap) => Err(PathError::Gap),
-            Err(JoinError::Corner) => Err(PathError::Corner),
+            Err(JoinError::Corner(..)) => Err(PathError::Corner),
         }
     }
 
@@ -160,8 +160,8 @@ impl Sketch {
 pub enum JoinError {
     /// The curves leave a gap or branch.
     Gap,
-    /// Two curves meet at a corner.
-    Corner,
+    /// The two curves, by their places, meet at a corner.
+    Corner(usize, usize),
 }
 
 /// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
@@ -199,7 +199,7 @@ pub fn join<E>(
         }
     }) {
         if !continues(at, near) {
-            return Err(JoinError::Corner);
+            return Err(JoinError::Corner(path[path.len() - 1], i));
         }
         path.push(i);
         at = far;
@@ -208,7 +208,7 @@ pub fn join<E>(
         return Err(JoinError::Gap);
     }
     match start {
-        Some(start) if !continues(at, start) => Err(JoinError::Corner),
+        Some(start) if !continues(at, start) => Err(JoinError::Corner(path[path.len() - 1], first)),
         _ => Ok(path),
     }
 }
