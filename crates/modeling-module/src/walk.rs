@@ -13,7 +13,7 @@ use crate::step_error::{
     StepWarning, WalkError,
 };
 use crate::topo::name::TopoRef;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{FoundBy, NameRegistry};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
 use occara::shape::{
@@ -786,24 +786,24 @@ impl<'a> WalkState<'a> {
                 return false;
             }
         }
-        let references = step.operation.topo_references();
-        let repaired: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.repaired_by_neighbors(r))
+        let found: Vec<(&TopoRef, FoundBy)> = step
+            .operation
+            .topo_references()
+            .into_iter()
+            .map(|r| (r, self.names.found_by(r)))
             .collect();
-        if let Some(first) = repaired.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &repaired, "neighbors", pick_again);
-        }
-        let found: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.found_by_fingerprint(r))
-            .collect();
-        if let Some(first) = found.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &found, "position", pick_again);
+        for (by, said) in [
+            (FoundBy::Neighbors, "neighbors"),
+            (FoundBy::Fingerprint, "position"),
+        ] {
+            let repaired: Vec<&TopoRef> = found
+                .iter()
+                .filter_map(|(r, found_by)| (*found_by == by).then_some(*r))
+                .collect();
+            if let Some(first) = repaired.first() {
+                let pick_again = step.operation.pick_again(first);
+                self.warn_of_repair(step, &repaired, said, pick_again);
+            }
         }
         self.warn_of_redrawn_bodies(step);
         true
