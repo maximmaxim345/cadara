@@ -278,7 +278,7 @@ fn slot_refs(sketch: &Sketch, probes: &[f64]) -> Vec<RegionRef> {
 fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
     let regions = compute_regions(id(SKETCH), sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
     let profile = build_profile(id(SKETCH), sketch);
-    let mut refs: Vec<RegionRef> = probes
+    let refs = probes
         .iter()
         .map(|&probe| {
             let key = profile.region_containing(probe).unwrap().key.clone();
@@ -286,8 +286,7 @@ fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
             RegionRef::new(hit.key.clone(), probe)
         })
         .collect();
-    sketch.mark_pattern_regions(id(SKETCH), &mut refs);
-    refs
+    sketch.region_picks(id(SKETCH), refs)
 }
 
 fn slot_model(sketch: Sketch, refs: Vec<RegionRef>) -> PersistentData {
@@ -950,4 +949,122 @@ fn a_count_past_the_instance_cap_holds_at_the_most_the_other_direction_leaves() 
         f64::from(MAX_INSTANCES / 4)
     );
     assert_eq!(kind.capped(PatternValue::Spacing, 900.0), 900.0);
+}
+
+/// [`plate_with_slots`] with a line from `from` to `to` that no pattern copies.
+fn slots_and_line(count: u32, from: (f64, f64), to: (f64, f64)) -> Sketch {
+    let mut sketch = plate_with_slots(count);
+    for (point, (x, y)) in [(81, from), (82, to)] {
+        sketch.apply_change(SketchChange::AddPoint {
+            id: id(point),
+            point: SketchPoint {
+                pos: Point2D::new(x, y),
+                fixed: false,
+            },
+        });
+    }
+    sketch.apply_change(SketchChange::AddEntity {
+        id: id(83),
+        entity: SketchEntity::Line {
+            start: id(81),
+            end: id(82),
+        },
+    });
+    sketch
+}
+
+#[test]
+fn slots_follow_the_count_when_a_line_cuts_into_one_of_them() {
+    // The line ends inside the source, the second slot, or a slot only a higher count makes.
+    for end in [12.0, 27.0, 57.0] {
+        let sketch = slots_and_line(3, (end, 5.0), (end, 20.0));
+        let probes = [11.0, 26.0, 41.0].map(|x| Point2D::new(x, 25.0));
+        let refs = region_refs(&sketch, &probes);
+        assert!(refs.iter().all(|r| r.pattern.is_some_and(|p| p.follows)));
+        let mut pd = slot_model(sketch, refs);
+        for count in [3, 5, 2, 1, 4] {
+            set_count(&mut pd, count);
+            assert!(
+                (slot_count(&pd) - f64::from(count)).abs() < 1e-6,
+                "{end}, {count}"
+            );
+        }
+    }
+}
+
+#[test]
+fn halves_of_crossing_sources_follow_the_count_when_a_line_cuts_one() {
+    // A bar across each slot splits it, so its sides have pieces starting at the bar.
+    let mut sketch = slots_and_line(3, (24.0, 25.0), (27.0, 25.0));
+    add_rectangle(
+        &mut sketch,
+        51,
+        61,
+        Point2D::new(9.0, 18.0),
+        Point2D::new(15.0, 22.0),
+    );
+    let mut pattern = linear(3);
+    pattern.sources.extend((61..65).map(id));
+    set_pattern_of(&mut sketch, pattern.clone());
+    let probes = [12.0, 27.0, 42.0].map(|x| Point2D::new(x, 28.0));
+    let refs = region_refs(&sketch, &probes);
+    assert!(refs.iter().all(|r| r.pattern.is_some_and(|p| p.follows)));
+    let mut pd = slot_model(sketch, refs);
+    for count in [3, 5, 2] {
+        let PatternKind::Linear { first, .. } = &mut pattern.kind else {
+            panic!("a linear pattern");
+        };
+        first.count = count;
+        set_pattern(&mut pd, pattern.clone());
+        let halves = slot_count(&pd) * SLOT_AREA / 32.0;
+        assert!(
+            (halves - f64::from(count)).abs() < 1e-6,
+            "{count}: {halves}"
+        );
+    }
+}
+
+fn set_pattern_of(sketch: &mut Sketch, pattern: SketchPattern) {
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern,
+    });
+}
+
+#[test]
+fn slots_with_one_cut_in_pieces_keep_what_was_picked() {
+    let sketch = slots_and_line(3, (20.0, 20.0), (35.0, 20.0));
+    let probes =
+        [(12.0, 20.0), (27.0, 25.0), (27.0, 15.0), (42.0, 20.0)].map(|(x, y)| Point2D::new(x, y));
+    let refs = region_refs(&sketch, &probes);
+    assert!(refs.iter().all(|r| r.pattern.is_none_or(|p| !p.follows)));
+    let mut pd = slot_model(sketch, refs);
+    assert!((slot_count(&pd) - 3.0).abs() < 1e-6);
+    set_count(&mut pd, 5);
+    assert!((slot_count(&pd) - 3.0).abs() < 1e-6);
+    set_count(&mut pd, 2);
+    assert!(is_lost(&pd.build()));
+}
+
+#[test]
+fn a_following_slot_cut_in_pieces_later_is_missing() {
+    let whole = plate_with_slots(3);
+    let refs = slot_refs(&whole, &[12.0, 27.0, 42.0]);
+    let pd = slot_model(slots_and_line(3, (20.0, 20.0), (35.0, 20.0)), refs);
+    assert!(is_lost(&pd.build()));
+}
+
+#[test]
+fn slots_saved_with_a_line_cutting_one_build_as_before() {
+    let sketch = slots_and_line(3, (27.0, 5.0), (27.0, 20.0));
+    let probes = [11.0, 26.0, 41.0].map(|x| Point2D::new(x, 25.0));
+    let mut refs = region_refs(&sketch, &probes);
+    for r in &mut refs {
+        r.must_keep_half = false;
+    }
+    let refs = sketch.region_picks(id(SKETCH), refs);
+    assert!(refs.iter().all(|r| r.pattern.is_none_or(|p| !p.follows)));
+    let mut pd = slot_model(sketch, refs);
+    set_count(&mut pd, 5);
+    assert!((slot_count(&pd) - 3.0).abs() < 1e-6);
 }

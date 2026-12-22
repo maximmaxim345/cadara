@@ -177,9 +177,9 @@ pub(super) fn choose_regions(
     let mut found_again = false;
     for r in refs {
         match sketch.copy_pick(r, regions.iter().map(|reg| &reg.key)) {
-            Some(CopyPick::Family(family)) => {
+            Some(CopyPick::Family { all, .. }) => {
                 now.push(r.clone());
-                for boundary in family {
+                for boundary in all {
                     match regions.iter().find(|reg| reg.key.boundary == boundary) {
                         Some(hit) if chosen.iter().all(|(c, _)| c.key != hit.key) => {
                             chosen.push((hit.clone(), hit.key.clone()));

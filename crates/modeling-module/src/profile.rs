@@ -214,7 +214,7 @@ pub struct RegionRef {
 }
 
 impl RegionRef {
-    /// A pick made now of the region `key`, clicked at `probe`.
+    /// A pick made now of the region `key`, clicked at `probe`, which a step stores through [`Sketch::region_picks`].
     #[must_use]
     pub fn new(key: RegionKey, probe: Point2D) -> Self {
         Self {
@@ -1153,10 +1153,10 @@ impl Profile {
     pub fn picked_by(&self, sketch: &Sketch, r: &RegionRef) -> Option<Vec<&ProfileRegion>> {
         let keys = || self.regions.iter().map(|reg| &reg.key);
         match sketch.copy_pick(r, keys()) {
-            Some(CopyPick::Family(family)) => {
+            Some(CopyPick::Family { own, all }) => {
                 let bounded = |by: &Vec<_>| self.regions.iter().find(|reg| reg.key.boundary == *by);
-                bounded(&r.key.boundary)?;
-                return Some(family.iter().filter_map(bounded).collect());
+                bounded(&own)?;
+                return Some(all.iter().filter_map(bounded).collect());
             }
             Some(CopyPick::Dropped) => return Some(Vec::new()),
             Some(CopyPick::Gone) => return None,

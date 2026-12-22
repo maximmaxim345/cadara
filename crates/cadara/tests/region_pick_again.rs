@@ -74,7 +74,7 @@ const CRESCENT: (f64, f64) = (3.5, 40.0);
 fn changed_after_picking(probes: &[(f64, f64)], saved: bool) -> WorkspaceHarness {
     let sketch = sketch();
     let profile = build_profile(SKETCH, &sketch);
-    let mut picks: Vec<RegionRef> = probes
+    let picks = probes
         .iter()
         .map(|&(x, y)| {
             let probe = Point2D::new(x, y);
@@ -85,7 +85,7 @@ fn changed_after_picking(probes: &[(f64, f64)], saved: bool) -> WorkspaceHarness
             }
         })
         .collect();
-    sketch.mark_pattern_regions(SKETCH, &mut picks);
+    let picks = sketch.region_picks(SKETCH, picks);
     let extrude = Extrude {
         sketch_id: SKETCH,
         extent: ExtrudeExtent::Blind { depth: 5.0 },

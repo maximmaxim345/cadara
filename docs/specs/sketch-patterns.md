@@ -192,6 +192,18 @@ parameter drives it. References to other removed copies stay missing (the
 step shows its missing region error), which is the only reference that
 breaks.
 
+A curve outside the pattern may end inside one copy or cross its edge once
+without dividing it, like a line drawn to the center of one hole. That copy
+still counts as the same region, so the picks follow the count. A pick saved
+before `RegionRef::must_keep_half` (`saved-format.md`) follows only when such
+a cut is in every copy, as it did.
+
+A curve that divides a copy makes regions of its own, which are no copies.
+Picks made with a divided copy don't follow: a higher count adds nothing, and
+a lower one that removes a picked copy shows the missing region error. When a
+copy is divided after picks that follow were made, the step shows that error
+until its regions are picked again.
+
 ## 4. UI (`cadara`, `modeling-workspace`)
 
 Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,

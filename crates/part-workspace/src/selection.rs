@@ -1838,7 +1838,7 @@ fn read_profiles(
         .find(|(id, _, _)| *id == sketch)
         .map(|(_, _, walked)| walked);
     if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
-        source.mark_pattern_regions(sketch, &mut refs);
+        refs = source.region_picks(sketch, refs);
     }
     if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
         for stored in held {
