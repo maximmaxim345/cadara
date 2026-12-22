@@ -2,8 +2,8 @@
 #![allow(clippy::disallowed_methods)]
 
 use modeling_module::operation::sketch::{
-    projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
-    SketchEntity, SketchPoint, ORIGIN, X_AXIS,
+    projected_point_ids, DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange,
+    SketchConstraint, SketchEntity, SketchPoint, ORIGIN, X_AXIS,
 };
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::solve_edit;
@@ -115,6 +115,25 @@ fn turn(center: Point2D, angle: f64) -> Transform {
     }
 }
 
+fn scale(center: Point2D, factor: f64) -> Transform {
+    Transform {
+        center,
+        factor,
+        ..Transform::default()
+    }
+}
+
+/// The value of length dimension `dimension`.
+fn length_of(sketch: &Sketch, dimension: Uuid) -> Option<f64> {
+    let (_, constraint) = sketch.constraints.iter().find(|(id, _)| *id == dimension)?;
+    match constraint {
+        SketchConstraint::Distance { value, .. } | SketchConstraint::Radius { value, .. } => {
+            Some(*value)
+        }
+        _ => None,
+    }
+}
+
 /// The sketch after committing `transformed`, solver included.
 fn committed(sketch: &Sketch, transformed: &Transformed) -> Sketch {
     let changes = solve_edit(sketch, None, transformed.changes.clone(), false)
@@ -123,7 +142,7 @@ fn committed(sketch: &Sketch, transformed: &Transformed) -> Sketch {
 }
 
 fn moved(sketch: &Sketch, picks: &[Uuid], transform: Transform) -> (Sketch, Transformed) {
-    let transformed = move_changes(sketch, picks, transform, DIALOG).expect("the picks move");
+    let transformed = move_changes(sketch, picks, transform, &[], DIALOG).expect("the picks move");
     (committed(sketch, &transformed), transformed)
 }
 
@@ -178,6 +197,7 @@ fn the_turn_runs_before_the_shift() {
         center: Point2D::new(10.0, 10.0),
         shift: Point2D::new(5.0, 0.0),
         angle: FRAC_PI_2,
+        ..Transform::default()
     };
 
     let (after, _) = moved(&rectangle(), &SIDES, transform);
@@ -268,14 +288,14 @@ fn a_fixed_point_refuses_the_move() {
         }],
     );
 
-    let refused = move_changes(&sketch, &[id(11)], shift(1.0, 0.0), DIALOG);
+    let refused = move_changes(&sketch, &[id(11)], shift(1.0, 0.0), &[], DIALOG);
 
     assert_eq!(refused, Err(TransformError::Fixed(id(1))));
 }
 
 #[test]
 fn a_move_onto_the_opposite_side_is_refused() {
-    let refused = move_changes(&rectangle(), &[id(13)], shift(0.0, -20.0), DIALOG);
+    let refused = move_changes(&rectangle(), &[id(13)], shift(0.0, -20.0), &[], DIALOG);
 
     assert!(matches!(refused, Err(TransformError::Collapses(_))));
 }
@@ -761,7 +781,7 @@ fn a_place_too_far_for_a_number_refuses_the_move_and_the_copy() {
     let sketch = with(Sketch::default(), [point(1, FAR, 0.0)]);
 
     assert_eq!(
-        move_changes(&sketch, &[id(1)], shift(FAR, 0.0), DIALOG),
+        move_changes(&sketch, &[id(1)], shift(FAR, 0.0), &[], DIALOG),
         Err(TransformError::TooFar)
     );
     assert_eq!(
@@ -774,7 +794,7 @@ fn a_place_too_far_for_a_number_refuses_the_move_and_the_copy() {
 fn a_shift_beyond_a_kilometer_is_refused() {
     for x in [1e6, 1e13, 1e308] {
         assert_eq!(
-            move_changes(&rectangle(), &SIDES, shift(x, 0.0), DIALOG),
+            move_changes(&rectangle(), &SIDES, shift(x, 0.0), &[], DIALOG),
             Err(TransformError::TooFar)
         );
         assert_eq!(
@@ -782,7 +802,7 @@ fn a_shift_beyond_a_kilometer_is_refused() {
             Err(TransformError::TooFar)
         );
     }
-    assert!(move_changes(&rectangle(), &SIDES, shift(9e5, 0.0), DIALOG).is_ok());
+    assert!(move_changes(&rectangle(), &SIDES, shift(9e5, 0.0), &[], DIALOG).is_ok());
     assert!(copy_changes(&rectangle(), &SIDES, shift(9e5, 0.0), DIALOG).is_ok());
 }
 
@@ -801,7 +821,7 @@ fn a_copy_so_far_off_that_it_loses_its_size_is_refused_like_the_move() {
     let collapsed = Err(TransformError::Collapses(Collapse::Curve(id(11))));
 
     assert_eq!(
-        move_changes(&sketch, &SIDES, shift(1e20, 0.0), DIALOG),
+        move_changes(&sketch, &SIDES, shift(1e20, 0.0), &[], DIALOG),
         collapsed
     );
     assert_eq!(
@@ -990,7 +1010,7 @@ fn an_arc_on_a_copy_that_cannot_follow_refuses_the_move() {
     );
 
     assert_eq!(
-        move_changes(&sketch, &[id(11)], shift(0.0, 5.0), DIALOG),
+        move_changes(&sketch, &[id(11)], shift(0.0, 5.0), &[], DIALOG),
         Err(TransformError::ArcStays(id(31)))
     );
 }
@@ -1257,5 +1277,351 @@ fn picks_that_all_stay_in_place_are_no_move() {
             turn(Point2D::new(30.0, 20.0), 1.0)
         ));
         assert!(stays(&rectangle(), &SIDES, shift(0.0, 0.0)));
+        assert!(!stays(&circle, &[id(11)], scale(middle, 2.0)));
+        assert!(stays(&circle, &[id(1)], scale(middle, 2.0)));
     }
+}
+
+#[test]
+fn a_scaled_rectangle_scales_its_dimensions_about_the_center() {
+    let (after, transformed) = moved(&rectangle(), &SIDES, scale(Point2D::new(10.0, 10.0), 1.5));
+
+    assert_at(&after, id(1), 10.0, 10.0);
+    assert_at(&after, id(3), 70.0, 40.0);
+    assert_eq!(length_of(&after, id(25)), Some(60.0));
+    assert_eq!(length_of(&after, id(26)), Some(30.0));
+    assert!(transformed.removed.is_empty());
+}
+
+#[test]
+fn a_scaled_circle_scales_its_radius_and_the_dimension_of_it() {
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(1, 5.0, 0.0),
+            SketchChange::AddEntity {
+                id: id(11),
+                entity: SketchEntity::Circle {
+                    center: id(1),
+                    radius: 4.0,
+                },
+            },
+            held(
+                21,
+                SketchConstraint::Radius {
+                    entity: id(11),
+                    value: 4.0,
+                },
+            ),
+        ],
+    );
+
+    let (after, _) = moved(&sketch, &[id(11)], scale(Point2D::new(5.0, 0.0), 0.5));
+
+    assert_eq!(length_of(&after, id(21)), Some(2.0));
+    assert_eq!(
+        after.entity(id(11)),
+        Some(SketchEntity::Circle {
+            center: id(1),
+            radius: 2.0
+        })
+    );
+}
+
+#[test]
+fn a_dimension_drawn_from_the_origin_scales_about_it() {
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(2, 30.0, 0.0),
+            line(11, ORIGIN, id(2)),
+            held(22, length(ORIGIN, id(2), 30.0)),
+        ],
+    );
+
+    let (after, transformed) = moved(&sketch, &[id(11)], scale(Point2D::default(), 2.0));
+
+    assert_at(&after, id(2), 60.0, 0.0);
+    assert_eq!(length_of(&after, id(22)), Some(60.0));
+    assert!(transformed.let_go.is_empty());
+}
+
+#[test]
+fn a_scaled_side_removes_the_dimension_reaching_outside_and_keeps_its_own() {
+    let (after, transformed) = moved(
+        &rectangle(),
+        &[id(11)],
+        scale(Point2D::new(10.0, 10.0), 2.0),
+    );
+
+    assert_eq!(length_of(&after, id(25)), Some(80.0));
+    assert_eq!(length_of(&after, id(26)), None, "the right side now slants");
+    assert_eq!(transformed.removed, [id(22), id(26)]);
+}
+
+#[test]
+fn a_dimension_following_an_expression_refuses_the_scaling_and_not_the_move() {
+    let to = |transform| move_changes(&rectangle(), &SIDES, transform, &[id(26)], DIALOG);
+
+    assert_eq!(
+        to(scale(Point2D::default(), 2.0)),
+        Err(TransformError::Expression(id(26)))
+    );
+    assert!(to(shift(5.0, 0.0)).is_ok());
+}
+
+#[test]
+fn a_scaled_copy_takes_scaled_dimensions_of_its_own() {
+    let (after, transformed) = copied(
+        &rectangle(),
+        &SIDES,
+        Transform {
+            shift: Point2D::new(0.0, 50.0),
+            ..scale(Point2D::new(10.0, 10.0), 2.0)
+        },
+    );
+
+    assert_eq!(length_of(&after, id(25)), Some(40.0));
+    assert_eq!(length_of(&after, copy_of(id(25))), Some(80.0));
+    assert_at(&after, copy_of(id(3)), 90.0, 100.0);
+    assert!(
+        !transformed
+            .copied
+            .iter()
+            .any(|(source, _)| *source == id(25)),
+        "a scaled dimension follows no expression of the original"
+    );
+}
+
+#[test]
+fn a_scaled_polygon_scales_the_dimension_of_its_circle() {
+    let polygon = id(77);
+    let circle = polygon_part(polygon, PolygonPart::Circle);
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(1, 0.0, 0.0),
+            SketchChange::AddPoint {
+                id: polygon_part(polygon, PolygonPart::Corner(0)),
+                point: SketchPoint {
+                    pos: Point2D::new(10.0, 0.0),
+                    fixed: false,
+                },
+            },
+            SketchChange::SetPolygon {
+                id: polygon,
+                polygon: SketchPolygon {
+                    center: id(1),
+                    sides: 6,
+                    fit: PolygonFit::Inscribed,
+                },
+            },
+            held(
+                21,
+                SketchConstraint::Radius {
+                    entity: circle,
+                    value: 10.0,
+                },
+            ),
+        ],
+    );
+
+    let (after, transformed) = moved(&sketch, &[circle], scale(Point2D::default(), 2.0));
+
+    assert_at(
+        &after,
+        polygon_part(polygon, PolygonPart::Corner(3)),
+        -20.0,
+        0.0,
+    );
+    assert_eq!(length_of(&after, id(21)), Some(20.0));
+    assert!(transformed.removed.is_empty());
+}
+
+#[test]
+fn a_scaled_label_keeps_its_place_beside_the_geometry() {
+    let label = DimensionPlacement {
+        along: Some(4.0),
+        across: -10.0,
+    };
+    let scaled = Some(DimensionPlacement {
+        along: Some(8.0),
+        across: -20.0,
+    });
+    let sketch = with(
+        rectangle(),
+        [SketchChange::PlaceDimension {
+            id: id(25),
+            at: label,
+        }],
+    );
+    let twice = scale(Point2D::default(), 2.0);
+
+    let (after, _) = moved(&sketch, &SIDES, twice);
+    let (beside, _) = copied(&sketch, &SIDES, twice);
+
+    assert_eq!(after.dimension_label(id(25)), scaled);
+    assert_eq!(beside.dimension_label(id(25)), Some(label));
+    assert_eq!(beside.dimension_label(copy_of(id(25))), scaled);
+}
+
+#[test]
+fn a_scaled_copy_of_a_circle_has_the_scaled_radius() {
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(1, 5.0, 0.0),
+            SketchChange::AddEntity {
+                id: id(11),
+                entity: SketchEntity::Circle {
+                    center: id(1),
+                    radius: 4.0,
+                },
+            },
+        ],
+    );
+
+    let (after, _) = copied(&sketch, &[id(11)], scale(Point2D::default(), 3.0));
+
+    assert_eq!(
+        after.entity(copy_of(id(11))),
+        Some(SketchEntity::Circle {
+            center: copy_of(id(1)),
+            radius: 12.0,
+        })
+    );
+}
+
+#[test]
+fn a_scale_leaves_the_spacing_of_a_pattern_alone() {
+    let sketch = with(rectangle(), [pattern(row(SIDES.to_vec(), 100.0))]);
+
+    let (after, _) = moved(&sketch, &SIDES, scale(Point2D::new(10.0, 10.0), 2.0));
+
+    assert_at(&after, id(2), 90.0, 10.0);
+    assert_at(&after, patterned(id(1)), 110.0, 10.0);
+    assert_at(&after, patterned(id(2)), 190.0, 10.0);
+}
+
+#[test]
+fn an_arc_on_a_copy_follows_a_scale_round() {
+    let sketch = arc_on_a_copy(row(vec![], 50.0).kind, (80.0, 20.0), (90.0, 20.0));
+
+    let (after, _) = moved(&sketch, &[id(11)], scale(Point2D::new(0.0, 10.0), 1.2));
+
+    assert_at(&after, id(2), 36.0, 10.0);
+    assert_at(&after, patterned(id(2)), 86.0, 10.0);
+    let (start, end) = radii(&after, id(31));
+    assert!((start - end).abs() < 1e-7, "{start} and {end}");
+}
+
+/// Corners 0 and 1 of the hexagon held 10 mm apart by 21, line 11 from corner 0 to (30, 0) and line
+/// 12 from corner 1 to (20, 30).
+fn lines_on_a_held_side() -> Sketch {
+    with(
+        hexagon(),
+        [
+            point(1, 30.0, 0.0),
+            point(2, 20.0, 30.0),
+            line(11, corner(0), id(1)),
+            line(12, corner(1), id(2)),
+            held(21, length(corner(0), corner(1), 10.0)),
+        ],
+    )
+}
+
+#[test]
+fn a_scale_leaves_the_dimension_of_a_polygon_that_stays_alone() {
+    let sketch = lines_on_a_held_side();
+    let twice = scale(Point2D::new(50.0, 50.0), 2.0);
+
+    for expressions in [&[][..], &[id(21)]] {
+        let transformed = move_changes(&sketch, &[id(11), id(12)], twice, expressions, DIALOG)
+            .expect("the dimension is no part of the selection");
+        let after = committed(&sketch, &transformed);
+
+        assert!(transformed.removed.is_empty());
+        assert_eq!(transformed.let_go, [corner(0), corner(1)]);
+        assert_eq!(
+            after.constraints, sketch.constraints,
+            "the side keeps its dimension"
+        );
+        assert_at(&after, corner(0), 10.0, 0.0);
+        assert_at(&after, id(1), 10.0, -50.0);
+    }
+}
+
+#[test]
+fn a_scale_takes_the_length_of_a_line_off_the_corner_it_ends_on() {
+    let sketch = with(
+        lines_on_a_held_side(),
+        [held(22, length(corner(0), id(1), 20.0))],
+    );
+
+    let (after, transformed) = moved(&sketch, &[id(11)], scale(Point2D::new(50.0, 50.0), 2.0));
+
+    assert!(transformed.removed.is_empty());
+    assert_eq!(length_of(&after, id(21)), Some(10.0));
+    assert_eq!(length_of(&after, id(22)), Some(40.0));
+    assert_at(&after, id(1), 10.0, -50.0);
+    assert_at(&after, corner(0), 10.0, 0.0);
+}
+
+#[test]
+fn a_scale_beyond_a_kilometer_is_refused() {
+    let circle = with(
+        Sketch::default(),
+        [
+            point(1, 5.0, 0.0),
+            SketchChange::AddEntity {
+                id: id(11),
+                entity: SketchEntity::Circle {
+                    center: id(1),
+                    radius: 4.0,
+                },
+            },
+        ],
+    );
+    let refused = Err(TransformError::TooLarge);
+    for (sketch, picks) in [(&rectangle(), &SIDES[..]), (&circle, &[id(11)])] {
+        // The circle scales about its own middle, so only its radius grows.
+        let by = |factor| scale(Point2D::new(5.0, 0.0), factor);
+        for factor in [3e5, 1e100, 1e308] {
+            assert_eq!(
+                move_changes(sketch, picks, by(factor), &[], DIALOG),
+                refused
+            );
+            assert_eq!(copy_changes(sketch, picks, by(factor), DIALOG), refused);
+        }
+        assert!(move_changes(sketch, picks, by(1e4), &[], DIALOG).is_ok());
+        assert!(copy_changes(sketch, picks, by(1e4), DIALOG).is_ok());
+    }
+}
+
+#[test]
+fn geometry_beyond_a_kilometer_scales_down() {
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(1, 0.0, 0.0),
+            point(2, 5e6, 0.0),
+            line(11, id(1), id(2)),
+        ],
+    );
+
+    let (after, _) = moved(&sketch, &[id(11)], scale(Point2D::default(), 0.5));
+
+    assert_at(&after, id(2), 2.5e6, 0.0);
+}
+
+#[test]
+fn a_copy_scaled_to_nothing_is_refused_like_the_move() {
+    let tiny = scale(Point2D::default(), 1e-8);
+    let collapsed = Err(TransformError::Collapses(Collapse::Curve(id(11))));
+
+    assert_eq!(
+        move_changes(&rectangle(), &SIDES, tiny, &[], DIALOG),
+        collapsed
+    );
+    assert_eq!(copy_changes(&rectangle(), &SIDES, tiny, DIALOG), collapsed);
 }

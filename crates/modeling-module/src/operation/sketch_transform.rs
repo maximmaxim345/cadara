@@ -1,13 +1,15 @@
-//! Moving, turning and copying picked sketch geometry, written as plain [`SketchChange`]s.
+//! Moving, turning, scaling and copying picked sketch geometry, written as plain [`SketchChange`]s.
 
 use super::sketch::{
     axis_line, projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
     SketchPoint, ORIGIN,
 };
 use super::sketch_collapse::Collapse;
+use super::sketch_commit::constraint_value;
 use super::sketch_fillet::{FilletCorner, FilletSide, SketchFillet};
 use super::sketch_pattern::{copy_id, PatternKind};
 use super::sketch_polygon::{polygon_part, PolygonPart, SketchPolygon};
+use super::sketch_scale::scaled;
 use super::sketch_solve::{settle, unmet};
 use super::Operation;
 use serde::{Deserialize, Serialize};
@@ -23,18 +25,39 @@ const ROUND: f64 = 1e-7;
 /// How far from the origin a sketch goes unless it does so already, in mm.
 const REACH: f64 = 1e6;
 
-/// A turn about `center` and then a shift.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// A scaling and turn about `center` and then a shift.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
     pub center: Point2D,
     pub shift: Point2D,
     /// Radians, counterclockwise.
     pub angle: f64,
+    /// How many times as large, above 0.
+    pub factor: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            center: Point2D::default(),
+            shift: Point2D::default(),
+            angle: 0.0,
+            factor: 1.0,
+        }
+    }
 }
 
 impl Transform {
     #[must_use]
     pub fn place(self, p: Point2D) -> Point2D {
+        let p = if self.scales() {
+            Point2D::new(
+                math::mul_add(p.x - self.center.x, self.factor, self.center.x),
+                math::mul_add(p.y - self.center.y, self.factor, self.center.y),
+            )
+        } else {
+            p
+        };
         let (x, y) = if self.angle == 0.0 {
             (p.x, p.y)
         } else {
@@ -45,6 +68,10 @@ impl Transform {
             )
         };
         Point2D::new(x + self.shift.x, y + self.shift.y)
+    }
+
+    fn scales(self) -> bool {
+        (self.factor - 1.0).abs() > 1e-12
     }
 
     fn moves(self, p: Point2D) -> bool {
@@ -58,10 +85,11 @@ pub enum TransformValue {
     X,
     Y,
     Angle,
+    Scale,
 }
 
 impl TransformValue {
-    pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Angle];
+    pub const ALL: [Self; 4] = [Self::X, Self::Y, Self::Angle, Self::Scale];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -69,23 +97,38 @@ impl TransformValue {
             Self::X => "X distance",
             Self::Y => "Y distance",
             Self::Angle => "Angle",
+            Self::Scale => "Scale",
         }
     }
 }
 
 /// The move dialog's values, lengths in mm and the angle in degrees.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TransformValues {
     pub x: f64,
     pub y: f64,
     pub angle: f64,
+    /// How many times as large, 1 for the same size.
+    pub scale: f64,
+}
+
+impl Default for TransformValues {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            angle: 0.0,
+            scale: 1.0,
+        }
+    }
 }
 
 impl Eq for TransformValues {}
 
 impl std::hash::Hash for TransformValues {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        for v in [self.x, self.y, self.angle] {
+        for v in [self.x, self.y, self.angle, self.scale] {
             v.to_bits().hash(state);
         }
     }
@@ -98,6 +141,7 @@ impl TransformValues {
             TransformValue::X => self.x,
             TransformValue::Y => self.y,
             TransformValue::Angle => self.angle,
+            TransformValue::Scale => self.scale,
         }
     }
 
@@ -106,6 +150,7 @@ impl TransformValues {
             TransformValue::X => self.x = to,
             TransformValue::Y => self.y = to,
             TransformValue::Angle => self.angle = to,
+            TransformValue::Scale => self.scale = to,
         }
     }
 
@@ -115,6 +160,7 @@ impl TransformValues {
             center,
             shift: Point2D::new(self.x, self.y),
             angle: self.angle.to_radians(),
+            factor: self.scale,
         }
     }
 }
@@ -150,6 +196,10 @@ pub enum TransformError {
     HeldByCopy(Uuid),
     #[error("The move would take geometry too far away.")]
     TooFar,
+    #[error("The scale would take the sketch beyond 1 km.")]
+    TooLarge,
+    #[error("A dimension of the selection follows an expression.")]
+    Expression(Uuid),
     #[error("The move would shrink a curve or a closed loop of the sketch to nothing.")]
     Collapses(Collapse),
 }
@@ -162,7 +212,7 @@ pub struct Transformed {
     pub removed: Vec<Uuid>,
     /// Points that stay behind, which the moved curves no longer end on.
     pub let_go: Vec<Uuid>,
-    /// Each copied constraint with its copy.
+    /// Each copied constraint with its copy, without the dimensions the copy scaled.
     pub copied: Vec<(Uuid, Uuid)>,
 }
 
@@ -200,7 +250,12 @@ impl Sketch {
             self.point_position(*point)
                 .is_some_and(|p| transform.moves(p))
         };
-        !group.points.iter().any(moves)
+        let resized = |curve: &Uuid| {
+            transform.scales()
+                && self.polygon_of(*curve).is_none()
+                && matches!(self.entity(*curve), Some(SketchEntity::Circle { .. }))
+        };
+        !group.points.iter().any(moves) && !group.curves.iter().any(resized)
     }
 
     /// The middle of the box around the picked curves and points, `None` when nothing is picked.
@@ -418,6 +473,27 @@ impl<'a> Group<'a> {
         self.points.extend(middles);
     }
 
+    /// Whether one picked curve or polygon has all of `ids`.
+    fn joins(&self, ids: &[Uuid]) -> bool {
+        let curve = |curve: &Uuid| {
+            self.sketch.entity(*curve).is_some_and(|entity| {
+                let points = entity.points();
+                ids.iter().all(|id| id == curve || points.contains(id))
+            })
+        };
+        let polygon = |(polygon, shape): &(Uuid, SketchPolygon)| {
+            self.polygons.contains(polygon)
+                && ids.iter().all(|id| {
+                    *id == shape.center
+                        || self
+                            .sketch
+                            .polygon_of(*id)
+                            .is_some_and(|(of, _)| of == *polygon)
+                })
+        };
+        self.curves.iter().any(curve) || self.sketch.polygons.iter().any(polygon)
+    }
+
     fn whole_corner(&self, corner: &FilletCorner) -> bool {
         self.whole(corner.curve) && corner.sides.iter().all(|side| self.whole(side.curve))
     }
@@ -474,6 +550,74 @@ fn place_all_copies(sketch: &Sketch, changes: &mut Vec<SketchChange>) {
         stored.apply_change(change.clone());
         changes.push(change);
     }
+}
+
+/// `constraint` as the scaling of `transform` leaves it, `None` when it stays the same.
+fn rescaled(constraint: &SketchConstraint, transform: Transform) -> Option<SketchConstraint> {
+    let mut scaled = constraint.clone();
+    let (SketchConstraint::Distance { value, .. }
+    | SketchConstraint::PointLineDistance { value, .. }
+    | SketchConstraint::Radius { value, .. }) = &mut scaled
+    else {
+        return None;
+    };
+    *value *= transform.factor;
+    transform.scales().then_some(scaled)
+}
+
+/// The changes scaling the picked circles and the dimensions among the picks with their labels.
+///
+/// A point in `let_go` stays with what else is drawn there, and so do the dimensions between such
+/// points that measure no picked curve.
+fn scale_changes(
+    group: &Group<'_>,
+    transform: Transform,
+    expressions: &[Uuid],
+    let_go: &[Uuid],
+) -> Result<Vec<SketchChange>, TransformError> {
+    let sketch = group.sketch;
+    if !transform.scales() {
+        return Ok(vec![]);
+    }
+    let mut changes: Vec<SketchChange> = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| group.curves.contains(id) && sketch.polygon_of(*id).is_none())
+        .filter_map(|(id, entity)| match entity {
+            SketchEntity::Circle { radius, .. } => Some(SketchChange::SetCircleRadius {
+                id: *id,
+                radius: radius * transform.factor,
+            }),
+            _ => None,
+        })
+        .collect();
+    for (id, constraint) in &sketch.constraints {
+        let refs = constraint.refs();
+        let inside = refs
+            .iter()
+            .all(|r| group.points.contains(r) || group.whole(*r));
+        let stays = refs.iter().any(|r| let_go.contains(r)) && !group.joins(&refs);
+        if !inside || stays {
+            continue;
+        }
+        if let Some(at) = sketch.dimension_label(*id) {
+            changes.push(SketchChange::PlaceDimension {
+                id: *id,
+                at: scaled(at, transform.factor),
+            });
+        }
+        let Some(value) = rescaled(constraint, transform)
+            .as_ref()
+            .and_then(constraint_value)
+        else {
+            continue;
+        };
+        if expressions.contains(id) {
+            return Err(TransformError::Expression(*id));
+        }
+        changes.push(SketchChange::SetConstraintValue { id: *id, value });
+    }
+    Ok(changes)
 }
 
 /// `entity` with its points replaced by `to`.
@@ -772,15 +916,19 @@ fn lost(before: &Sketch, after: &Sketch, named: &[Uuid]) -> Option<Uuid> {
 /// The changes moving the `picks` of `sketch`, whose projected edges are resolved.
 ///
 /// What is not picked stays where it is, apart from curves that end on a moved point. Constraints
-/// and dimensions the move breaks go. New points get ids from `id`, the same on every call.
+/// and dimensions the move breaks go. A scaling scales the dimensions among the picks. The ones in
+/// `expressions` follow an expression and refuse it. New points get ids from `id`, the same on
+/// every call.
 ///
 /// # Errors
 ///
-/// A [`TransformError`] when a fixed point holds a picked curve, an arc cannot follow, or a curve or loop would collapse.
+/// A [`TransformError`] when a fixed point holds a picked curve, an arc cannot follow, a dimension
+/// cannot scale, or a curve or loop would collapse.
 pub fn move_changes(
     sketch: &Sketch,
     picks: &[Uuid],
     transform: Transform,
+    expressions: &[Uuid],
     id: Uuid,
 ) -> Result<Transformed, TransformError> {
     let group = Group::new(sketch, picks, false);
@@ -801,9 +949,10 @@ pub fn move_changes(
                 pos: transform.place(p.pos),
             }),
     );
+    changes.extend(scale_changes(&group, transform, expressions, &let_go)?);
     let broken_before: HashSet<Uuid> = unmet(sketch).into_iter().collect();
     let placed = applied(sketch, &changes);
-    within_reach(sketch, &placed)?;
+    within_reach(sketch, &placed, transform)?;
     let followed = follow(&group, &placed, &broken_before)?;
     changes.extend(followed);
     let moved = applied(sketch, &changes);
@@ -828,7 +977,7 @@ pub fn move_changes(
             .map(|id| SketchChange::DeleteConstraint { id: *id }),
     );
     let after = applied(sketch, &changes);
-    within_reach(sketch, &after)?;
+    within_reach(sketch, &after, transform)?;
     if let Some(collapse) = after.new_collapse(sketch) {
         return Err(TransformError::Collapses(collapse));
     }
@@ -849,7 +998,11 @@ pub fn move_changes(
 }
 
 /// Refuses an `after` that goes beyond [`REACH`], or beyond any number if `before` does so already.
-fn within_reach(before: &Sketch, after: &Sketch) -> Result<(), TransformError> {
+fn within_reach(
+    before: &Sketch,
+    after: &Sketch,
+    transform: Transform,
+) -> Result<(), TransformError> {
     let limit = if within(before, REACH) {
         REACH
     } else {
@@ -857,12 +1010,15 @@ fn within_reach(before: &Sketch, after: &Sketch) -> Result<(), TransformError> {
     };
     if within(after, limit) {
         Ok(())
+    } else if transform.scales() {
+        Err(TransformError::TooLarge)
     } else {
         Err(TransformError::TooFar)
     }
 }
 
-/// Whether every place and radius of `sketch` is a number of at most `limit` from the origin.
+/// Whether every place and radius of `sketch` is a number of at most `limit` from the origin, and
+/// its dimensions are numbers a project can store.
 fn within(sketch: &Sketch, limit: f64) -> bool {
     let places = sketch
         .points
@@ -875,7 +1031,17 @@ fn within(sketch: &Sketch, limit: f64) -> bool {
             SketchEntity::Circle { radius, .. } => Some(radius),
             _ => None,
         });
-    places.chain(radii).all(|reach| reach <= limit)
+    let mut dimensions = sketch.constraints.iter().flat_map(|(id, constraint)| {
+        let label = sketch.dimension_label(*id);
+        [
+            constraint_value(constraint),
+            label.and_then(|at| at.along),
+            label.map(|at| at.across),
+        ]
+        .into_iter()
+        .flatten()
+    });
+    places.chain(radii).all(|reach| reach <= limit) && dimensions.all(f64::is_finite)
 }
 
 /// Changes putting the `unmet` constraints between moved geometry and a point it left onto the new point there.
@@ -1127,7 +1293,13 @@ pub fn copy_changes(
         if sketch.polygon_of(*curve).is_none() {
             changes.push(SketchChange::AddEntity {
                 id: to(*curve),
-                entity: with_points(entity, to),
+                entity: match with_points(entity, to) {
+                    SketchEntity::Circle { center, radius } => SketchEntity::Circle {
+                        center,
+                        radius: radius * transform.factor,
+                    },
+                    entity => entity,
+                },
             });
         }
         if sketch.construction.contains(curve) {
@@ -1138,15 +1310,23 @@ pub fn copy_changes(
         }
     }
     let placed = applied(sketch, &changes);
-    within_reach(sketch, &placed)?;
-    let held = copied_constraints(&group, &placed, &copies, id);
-    changes.extend(held.changes);
+    within_reach(sketch, &placed, transform)?;
+    let mut held = copied_constraints(&group, &placed, &copies, transform, id);
+    changes.append(&mut held.changes);
     changes.extend(copied_fillets(&group, &held.copied, copy, to));
     let mut originals: HashMap<Uuid, Uuid> = copies.iter().map(|(s, c)| (*c, *s)).collect();
     originals.extend(sketch.fillets.iter().map(|(f, _)| (copy(*f), *f)));
-    if let Some(collapse) = copy_collapse(sketch, &applied(sketch, &changes), &originals) {
+    let after = applied(sketch, &changes);
+    within_reach(sketch, &after, transform)?;
+    if let Some(collapse) = copy_collapse(sketch, &after, &originals) {
         return Err(TransformError::Collapses(collapse));
     }
+    held.copied.retain(|(source, _)| {
+        sketch
+            .constraints
+            .iter()
+            .any(|(id, c)| id == source && rescaled(c, transform).is_none())
+    });
     Ok(Transformed { changes, ..held })
 }
 
@@ -1177,6 +1357,7 @@ fn copied_constraints(
     group: &Group<'_>,
     placed: &Sketch,
     copies: &HashMap<Uuid, Uuid>,
+    transform: Transform,
     id: Uuid,
 ) -> Transformed {
     let sketch = group.sketch;
@@ -1187,7 +1368,10 @@ fn copied_constraints(
         .constraints
         .iter()
         .filter(|(_, c)| c.refs().iter().all(|r| copies.contains_key(r)))
-        .map(|(id, c)| (*id, with_refs(c, to)))
+        .map(|(id, c)| {
+            let c = with_refs(c, to);
+            (*id, rescaled(&c, transform).unwrap_or(c))
+        })
         .collect();
     let mut trial = placed.clone();
     trial.constraints = inside
@@ -1209,7 +1393,10 @@ fn copied_constraints(
         let id = copy(source);
         changes.push(SketchChange::AddConstraint { id, constraint });
         if let Some(at) = sketch.dimension_label(source) {
-            changes.push(SketchChange::PlaceDimension { id, at });
+            changes.push(SketchChange::PlaceDimension {
+                id,
+                at: scaled(at, transform.factor),
+            });
         }
         if sketch.is_driven(source) {
             changes.push(SketchChange::SetDriven { id, driven: true });

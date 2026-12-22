@@ -71,6 +71,7 @@ pub const fn transform_unit(value: TransformValue) -> Unit {
     match value {
         TransformValue::Angle => Unit::Degree,
         TransformValue::X | TransformValue::Y => Unit::Millimeter,
+        TransformValue::Scale => Unit::Factor,
     }
 }
 
@@ -123,8 +124,8 @@ fn center_of(sketch: &Sketch, dialog: &TransformDialog) -> Option<Point2D> {
     .or_else(|| sketch.middle_of(&dialog.picks))
 }
 
-/// The name of a pattern, polygon, curve or constraint of `sketch`.
-fn held_name(sketch: &Sketch, held: Uuid) -> String {
+/// The name of a pattern, polygon, curve or constraint of `sketch`, the last from `constraint`.
+fn held_name(sketch: &Sketch, held: Uuid, constraint: impl Fn(Uuid) -> String) -> String {
     if let Some(pattern) = sketch.pattern(held) {
         return pattern_name(sketch, held, &pattern.kind);
     }
@@ -133,17 +134,25 @@ fn held_name(sketch: &Sketch, held: Uuid) -> String {
     } else if sketch.entity(held).is_some() {
         element_name(sketch, SketchPick::Entity(held))
     } else {
-        "A constraint".into()
+        constraint(held)
     }
 }
 
 /// What the dialog writes over `sketch`, or why it writes nothing.
-fn build(sketch: &Sketch, id: Uuid, dialog: &TransformDialog) -> Result<Transformed, String> {
+///
+/// `expressions` are the dimensions following an expression and `name` names a constraint.
+fn build(
+    sketch: &Sketch,
+    id: Uuid,
+    dialog: &TransformDialog,
+    expressions: &[Uuid],
+    name: impl Fn(Uuid) -> String,
+) -> Result<Transformed, String> {
     let Some(center) = center_of(sketch, dialog).filter(|_| !dialog.picks.is_empty()) else {
         return Err("Pick the curves and points to move.".into());
     };
     if dialog.values == TransformValues::default() {
-        return Err("Drag a handle or type a distance or an angle.".into());
+        return Err("Drag a handle or type a distance, an angle or a scale.".into());
     }
     let transform = dialog.values.about(center);
     if sketch.stays_under(&dialog.picks, transform, dialog.copy) {
@@ -152,7 +161,7 @@ fn build(sketch: &Sketch, id: Uuid, dialog: &TransformDialog) -> Result<Transfor
     let built = if dialog.copy {
         copy_changes(sketch, &dialog.picks, transform, id)
     } else {
-        move_changes(sketch, &dialog.picks, transform, id)
+        move_changes(sketch, &dialog.picks, transform, expressions, id)
     };
     built.map_err(|error| match error {
         TransformError::Fixed(point) => format!(
@@ -165,9 +174,16 @@ fn build(sketch: &Sketch, id: Uuid, dialog: &TransformDialog) -> Result<Transfor
         ),
         TransformError::HeldByCopy(held) => format!(
             "{} needs a pattern copy that this move takes away. Delete it first, or tick Copy.",
-            held_name(sketch, held)
+            held_name(sketch, held, &name)
+        ),
+        TransformError::Expression(dimension) => format!(
+            "{} follows an expression. Cancel and type a plain value into it first, or tick Copy.",
+            name(dimension)
         ),
         TransformError::TooFar => "This goes too far away. Type smaller numbers.".into(),
+        TransformError::TooLarge => {
+            "This scale takes the sketch beyond 1 km. Type a smaller one.".into()
+        }
         TransformError::Collapses(collapse) => format!("{}.", collapse_notice(sketch, &collapse)),
     })
 }
@@ -189,11 +205,19 @@ impl PartWorkspace {
             Self::transform_draft(cx).is_some(),
             (!blocked).then_some(Message::SketchTransform(TransformMessage::Open)),
         )
-        .search_names(&["transform", "translate", "rotate", "copy", "duplicate"])
+        .search_names(&[
+            "transform",
+            "translate",
+            "rotate",
+            "scale",
+            "resize",
+            "copy",
+            "duplicate",
+        ])
         .tip(Some(if blocked {
             "Finish the open dialog first."
         } else {
-            "Move, turn or copy curves and points"
+            "Move, turn, scale or copy curves and points"
         }))
     }
 
@@ -334,7 +358,19 @@ impl PartWorkspace {
                 return Some(built.clone());
             }
         }
-        let built = build(&self.moving_sketch(cx)?, edit.id, &edit.dialog);
+        let sketch = self.moving_sketch(cx)?;
+        let step = Self::step(cx, Self::session(cx).active_sketch?)?;
+        let expressions: Vec<Uuid> = step
+            .expressions
+            .iter()
+            .filter_map(|(input, _)| match input {
+                Input::Dimension(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let built = build(&sketch, edit.id, &edit.dialog, &expressions, |id| {
+            Self::conflict_name(cx, step.id, &sketch, id)
+        });
         *self.transform_built.borrow_mut() = Some((edit.id, edit.dialog.clone(), built.clone()));
         Some(built)
     }
@@ -682,7 +718,7 @@ impl PartWorkspace {
         let frame = state.view.last_sketch_frame.as_ref()?;
         let pivot = frame.lift(center);
         let axis = |v: [f64; 3]| glam::Vec3::from_array(v.map(|c| c as f32));
-        let TransformValues { x, y, angle } = edit.dialog.values;
+        let TransformValues { x, y, angle, .. } = edit.dialog.values;
         Some(Manipulator {
             step: Self::session(cx).active_sketch?,
             placement: Placement {
@@ -701,13 +737,14 @@ impl PartWorkspace {
     /// Takes the placement the dragged handle reached, which replaces the text of each number it changes.
     pub(crate) fn drag_transform(&mut self, cx: &mut Cx<'_>, placement: Placement) {
         let [x, y, _] = placement.translation;
-        let dragged = TransformValues {
-            x,
-            y,
-            angle: placement.rotation_deg[2],
-        };
         self.transform_typing = None;
         self.change_transform(cx, |edit| {
+            let dragged = TransformValues {
+                x,
+                y,
+                angle: placement.rotation_deg[2],
+                ..edit.dialog.values
+            };
             edit.texts.retain(|value, _| {
                 edit.dialog.values.get(*value).to_bits() == dragged.get(*value).to_bits()
             });
@@ -988,6 +1025,7 @@ impl PartWorkspace {
                 number(TransformValue::X),
                 number(TransformValue::Y),
                 number(TransformValue::Angle),
+                number(TransformValue::Scale),
                 center_field,
                 icara::checkbox("Copy", edit.dialog.copy, |copy| {
                     Message::SketchTransform(TransformMessage::Copy(copy))
@@ -1082,6 +1120,7 @@ impl PartWorkspace {
                     "x" => TransformValue::X,
                     "y" => TransformValue::Y,
                     "angle" => TransformValue::Angle,
+                    "scale" => TransformValue::Scale,
                     _ => return None,
                 };
                 Some(Message::Number(NumberMessage::NumberText(
