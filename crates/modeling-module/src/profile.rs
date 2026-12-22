@@ -34,6 +34,8 @@ pub struct CurveFragment {
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
+    /// Whether it is a full circle or a piece of one, not of an arc.
+    pub of_circle: bool,
 }
 
 /// Endpoint identity of a fragment.
@@ -890,6 +892,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),
                 curve,
+                of_circle: geom.is_full_circle(),
             });
         }
     }
@@ -1112,6 +1115,42 @@ impl Profile {
                             })
                 })
         })
+    }
+
+    /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
+    pub(crate) fn same_outline(&self, stored: &RegionKey, now: &RegionKey) -> bool {
+        let line = |entity: Uuid| {
+            self.fragments
+                .iter()
+                .filter(|f| f.runs_along(entity))
+                .all(|f| matches!(f.curve, FragmentCurve::Line { .. }))
+        };
+        let outline = || {
+            self.fragments
+                .iter()
+                .filter(|f| now.boundary.contains(&f.key))
+        };
+        stored.boundary.iter().all(|k| {
+            let pieces = || self.fragments.iter().filter(|f| f.key.entity == k.entity);
+            // A key names the smallest curve cutting where it starts, so starts cut only by curves above every other wall show the region held the whole circle.
+            let whole = pieces().any(|f| f.of_circle)
+                && stored
+                    .boundary
+                    .iter()
+                    .filter(|s| s.entity == k.entity)
+                    .all(|s| match s.start {
+                        FragmentStart::Own => true,
+                        FragmentStart::Cut { by, .. } => stored
+                            .boundary
+                            .iter()
+                            .all(|w| w.entity == k.entity || w.entity < by),
+                    });
+            // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
+            let slipped = matches!(k.start, FragmentStart::Cut { by, .. }
+                if line(k.entity) && line(by) && self.fragments.iter().any(|f| f.runs_along(k.entity) && f.runs_along(by)));
+            outline().any(|f| f.is_named(k) || slipped && f.runs_along(k.entity))
+                || whole && pieces().all(|f| now.boundary.contains(&f.key))
+        }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
     }
 
     /// The other entities whose curves run along fragment `key`, the ones its coincident spans collapsed into it.

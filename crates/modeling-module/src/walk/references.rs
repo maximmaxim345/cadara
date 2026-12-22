@@ -1,14 +1,12 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
-use crate::operation::sketch::{
-    PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
-};
+use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile, RegionRef};
 use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
-use crate::topo::name::{FragmentStart, RegionKey, TopoRef};
+use crate::topo::name::{RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom;
@@ -241,7 +239,7 @@ pub(super) fn choose_regions(
             let accepted =
                 covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
             let outlined =
-                matches!(covered.as_slice(), [only] if same_outline(profile, sketch, &r.key, only));
+                matches!(covered.as_slice(), [only] if profile.same_outline(&r.key, only));
             found_again |= !covered.is_empty() && !accepted && !outlined;
             now.push(RegionRef {
                 accepted: covered.clone(),
@@ -267,50 +265,6 @@ pub(super) fn choose_regions(
         missing,
         found_again: found_again.then_some(now),
     }
-}
-
-/// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it, or by another curve lying on them.
-fn same_outline(profile: &Profile, sketch: &Sketch, stored: &RegionKey, now: &RegionKey) -> bool {
-    let is = |entity: Uuid, kind: fn(&SketchEntity) -> bool| {
-        sketch
-            .entities
-            .iter()
-            .any(|(id, e)| *id == entity && kind(e))
-    };
-    let circle = |entity: Uuid| is(entity, |e| matches!(e, SketchEntity::Circle { .. }));
-    let line = |entity: Uuid| is(entity, |e| matches!(e, SketchEntity::Line { .. }));
-    let outline = || {
-        profile
-            .fragments
-            .iter()
-            .filter(|f| now.boundary.contains(&f.key))
-    };
-    stored.boundary.iter().all(|k| {
-        let pieces = || {
-            profile
-                .fragments
-                .iter()
-                .filter(|f| f.key.entity == k.entity)
-        };
-        // A key names the smallest curve cutting where it starts, so starts cut only by curves above every other wall show the region held the whole circle.
-        let whole = circle(k.entity)
-            && stored
-                .boundary
-                .iter()
-                .filter(|s| s.entity == k.entity)
-                .all(|s| match s.start {
-                    FragmentStart::Own => true,
-                    FragmentStart::Cut { by, .. } => stored
-                        .boundary
-                        .iter()
-                        .all(|w| w.entity == k.entity || w.entity < by),
-                });
-        // Rounding decides whether two lines lying on each other also cross on the way, so such a cut comes and goes and counts the others anew.
-        let slipped = matches!(k.start, FragmentStart::Cut { by, .. }
-            if line(k.entity) && line(by) && profile.fragments.iter().any(|f| f.runs_along(k.entity) && f.runs_along(by)));
-        outline().any(|f| f.is_named(k) || slipped && f.runs_along(k.entity))
-            || whole && pieces().next().is_some() && pieces().all(|f| now.boundary.contains(&f.key))
-    }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
 }
 
 pub fn face_frame(
