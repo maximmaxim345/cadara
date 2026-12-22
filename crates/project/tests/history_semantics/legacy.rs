@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                3
+                4
             }
         }
     };
@@ -401,6 +401,7 @@ baselines!(
     "sketch-offset",
     "slider-crank",
     "sweep-chain",
+    "taper",
     "tester-a",
     "tester-b-limits",
     "tester-b",

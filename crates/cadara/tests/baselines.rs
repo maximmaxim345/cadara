@@ -618,3 +618,8 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
 fn draft_project_builds_as_recorded() {
     check("draft");
 }
+
+#[test]
+fn taper_project_builds_as_recorded() {
+    check("taper");
+}
