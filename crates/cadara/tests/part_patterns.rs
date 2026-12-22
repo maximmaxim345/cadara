@@ -766,3 +766,227 @@ fn a_hinge_an_expression_turns_is_named_when_its_copy_is_taken_out() {
     let notices = harness.take_notices();
     assert!(notices.iter().any(|n| n.ends_with(line)), "{notices:?}");
 }
+
+/// The numbers after `after` in the dump line of the handle of `value`.
+fn handle_numbers(harness: &WorkspaceHarness, value: &str, after: &str) -> Vec<f32> {
+    let start = format!(" {value}=");
+    let line = dumped(harness, "pattern handle")
+        .into_iter()
+        .find(|line| line.contains(&start))
+        .unwrap_or_else(|| panic!("no handle of {value}: {:#?}", harness.dump()));
+    let rest = &line[line.find(after).expect("the line has the part") + after.len()..];
+    rest.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .filter(|word| !word.is_empty())
+        .map_while(|word| word.parse().ok())
+        .collect()
+}
+
+/// Where a drag presses the handle of `value`.
+fn grab(harness: &WorkspaceHarness, value: &str) -> iced::Point {
+    let at = handle_numbers(harness, value, "grab=");
+    iced::Point::new(at[0], at[1])
+}
+
+/// Drags the handle of `value` by a hand that wiggles, to `to`, without releasing.
+fn drag_handle(harness: &mut WorkspaceHarness, value: &str, to: iced::Point) {
+    let from = grab(harness, value);
+    harness.move_to(iced::Point::new(from.x + 1.0, from.y - 1.0));
+    harness.press();
+    for step in 1..=20_u8 {
+        let wiggle = if step % 2 == 0 { 2.0 } else { -2.0 };
+        let at = from + (to - from) * (f32::from(step) / 20.0);
+        let wiggle = if step == 20 { 0.0 } else { wiggle };
+        harness.move_to(iced::Point::new(at.x, at.y + wiggle));
+    }
+}
+
+/// The stool with the Pattern dialog open on a row of three legs along X, 25 mm apart.
+fn drafted_row() -> WorkspaceHarness {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("paxis:x");
+    harness.msg("value:spacing=25");
+    harness.msg("fit");
+    harness
+}
+
+fn number(harness: &WorkspaceHarness, value: &str) -> f32 {
+    handle_numbers(harness, value, &format!(" {value}="))[0]
+}
+
+#[test]
+fn dragging_the_arrow_sets_the_spacing_as_one_undo_step() {
+    let mut harness = drafted_row();
+    assert!((number(&harness, "Spacing") - 25.0).abs() < 1e-3);
+    // The arrow sits on the first copy, whose middle lies at x 75.
+    let from = harness.on_screen([75.0, 0.0, 2.5]);
+    assert!(grab(&harness, "Spacing").distance(from) < 1.0);
+    let to = harness.on_screen([90.0, 0.0, 2.5]);
+    drag_handle(&mut harness, "Spacing", to);
+    let live = number(&harness, "Spacing");
+    assert!((live - 40.0).abs() < 1.01, "{live} while dragging");
+    harness.release();
+    assert!((number(&harness, "Spacing") - live).abs() < 1e-3);
+    harness.msg("undo");
+    assert!((number(&harness, "Spacing") - 25.0).abs() < 1e-3);
+    harness.msg("redo");
+    harness.msg("accept");
+    let InstancePatternKind::Linear { spacing, .. } = kind(&harness) else {
+        panic!("a linear pattern");
+    };
+    assert!((spacing - f64::from(live)).abs() < 1e-3);
+}
+
+#[test]
+fn nothing_under_a_handle_hovers() {
+    let mut harness = drafted_row();
+    let hovers = |harness: &WorkspaceHarness| harness.view_state().view.hovered.is_some();
+    // The front corner of the first copy, away from its handle.
+    harness.move_to(harness.on_screen([79.0, -4.0, 5.0]));
+    assert!(hovers(&harness), "the copy beside its handle");
+    let to = harness.on_screen([90.0, 0.0, 2.5]);
+    harness.move_to(grab(&harness, "Spacing"));
+    assert!(!hovers(&harness), "the copy under its handle");
+    drag_handle(&mut harness, "Spacing", to);
+    assert!(!hovers(&harness), "a copy during the drag");
+}
+
+#[test]
+fn dragging_the_count_knob_adds_and_removes_whole_copies() {
+    let mut harness = drafted_row();
+    let knob = grab(&harness, "Count");
+    let step = grab(&harness, "Spacing") - harness.on_screen([50.0, 0.0, 2.5]);
+    drag_handle(&mut harness, "Count", knob + step * 2.1);
+    assert_eq!(
+        dumped(&harness, "copy").len(),
+        4,
+        "five places while dragging"
+    );
+    harness.move_to(knob - step * 5.0);
+    assert_eq!(
+        dumped(&harness, "copy").len(),
+        1,
+        "never fewer than two places"
+    );
+    harness.release();
+    harness.msg("undo");
+    assert_eq!(dumped(&harness, "copy").len(), 2);
+}
+
+#[test]
+fn escape_during_a_drag_puts_the_number_back() {
+    let mut harness = drafted_row();
+    let to = harness.on_screen([90.0, 0.0, 2.5]);
+    drag_handle(&mut harness, "Spacing", to);
+    harness.msg("escape");
+    assert!((number(&harness, "Spacing") - 25.0).abs() < 1e-3);
+    harness.move_to(harness.on_screen([95.0, 0.0, 2.5]));
+    harness.release();
+    assert!((number(&harness, "Spacing") - 25.0).abs() < 1e-3);
+    assert!(has_draft(&harness));
+    harness.msg("undo");
+    let before = number(&harness, "Spacing");
+    assert!((before - 25.0).abs() > 1.0, "Undo takes back the typed 25");
+}
+
+#[test]
+fn dragging_the_knob_of_a_circular_pattern_sets_its_angle() {
+    let mut harness = stool();
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("ptype:circular");
+    harness.msg("paxis:z");
+    harness.msg("value:angle=90");
+    harness.msg("fit");
+    // The leg lies at x 50, so at 90 degrees its last copy lies at y 50.
+    assert!(grab(&harness, "Angle").distance(harness.on_screen([0.0, 50.0, 2.5])) < 1.0);
+    let to = harness.on_screen([-50.0, 2.0, 2.5]);
+    drag_handle(&mut harness, "Angle", to);
+    harness.release();
+    assert!((number(&harness, "Angle") - 180.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_number_typed_as_an_expression_has_no_handle() {
+    let mut harness = stool();
+    harness.msg("addparam:legs=4");
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("paxis:x");
+    assert_eq!(dumped(&harness, "pattern handle").len(), 2);
+    harness.msg("value:count=legs");
+    let handles = dumped(&harness, "pattern handle");
+    assert_eq!(handles.len(), 1, "{handles:#?}");
+    assert!(handles[0].contains("Spacing="));
+    harness.msg("value:count=4");
+    assert_eq!(dumped(&harness, "pattern handle").len(), 2);
+}
+
+#[test]
+fn handles_wait_until_no_field_picks() {
+    let mut harness = drafted_row();
+    harness.msg("pfield:parts");
+    assert!(dumped(&harness, "pattern handle").is_empty());
+    harness.msg("pfield:parts");
+    assert_eq!(dumped(&harness, "pattern handle").len(), 2);
+    harness.msg("ptype:holes");
+    assert!(dumped(&harness, "pattern handle").is_empty());
+}
+
+#[test]
+fn a_value_box_takes_typing_and_escape_puts_it_back() {
+    let mut harness = drafted_row();
+    let at = handle_numbers(&harness, "Spacing", "box=");
+    harness.ui_click(iced::Point::new(at[0], at[1]));
+    harness.ui_type("40");
+    harness.ui_key("Enter");
+    assert!((number(&harness, "Spacing") - 40.0).abs() < 1e-3);
+    harness.ui_msg("patbox:spacing");
+    // The arrow leaves the view, the box stays to take the keys.
+    harness.ui_type("70");
+    assert!((number(&harness, "Spacing") - 70.0).abs() < 1e-3);
+    harness.ui_key("Escape");
+    assert!((number(&harness, "Spacing") - 40.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_parameter_typed_into_a_box_keeps_the_box_until_it_is_done() {
+    let mut harness = stool();
+    for parameter in ["addparam:p=11", "addparam:pitch=12"] {
+        harness.msg(parameter);
+    }
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.msg("paxis:x");
+    harness.msg("value:spacing=25");
+    harness.msg("fit");
+    let click_box = |harness: &mut WorkspaceHarness| {
+        let at = handle_numbers(harness, "Spacing", "box=");
+        harness.ui_click(iced::Point::new(at[0], at[1]));
+    };
+    // The leg lies at x 50, its copies follow the draft.
+    let lie = |harness: &WorkspaceHarness, places: [&str; 2]| {
+        let copies = dumped(harness, "copy");
+        assert_eq!(copies.len(), 2, "{copies:#?}");
+        for (copy, x) in copies.iter().zip(places) {
+            assert!(copy.contains(&format!("origin=({x}, 0, 0)")), "{copy}");
+        }
+    };
+    click_box(&mut harness);
+    harness.ui_type("pitch*2");
+    assert!(has_draft(&harness), "no letter opened a tool");
+    lie(&harness, ["74", "98"]);
+    harness.ui_key("Escape");
+    lie(&harness, ["75", "100"]);
+
+    click_box(&mut harness);
+    harness.ui_type("p*3");
+    harness.ui_key("Enter");
+    lie(&harness, ["83", "116"]);
+    let handles = dumped(&harness, "pattern handle");
+    assert_eq!(handles.len(), 1, "{handles:#?}");
+    // Its box went with Enter, so a digit goes to the first number again.
+    harness.ui_type("4");
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+}

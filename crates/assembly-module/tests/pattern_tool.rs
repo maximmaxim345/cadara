@@ -6,7 +6,9 @@ mod common;
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::number::{Number, Numbered};
-use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
+use assembly_module::pattern::{
+    CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
+};
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
     selected_pattern, PatternBlocker, PatternDialog, PatternRefusal, PatternType,
@@ -280,6 +282,30 @@ fn a_copy_stands_for_its_whole_pattern() {
     assert_eq!(assy.pattern().parts, [earlier]);
     assy.toggle(&copies[..1]).unwrap();
     assert!(assy.pattern().parts.is_empty());
+}
+
+#[test]
+fn the_highest_count_reads_the_places_left_out_too() {
+    let mut assy = Assy::new();
+    assy.open(&[SECOND]);
+    assy.type_number(Number::Count, "100");
+    let row = assy.pattern().id;
+    let skipped = (1..=50).map(|index| AssemblyTransaction::EditPattern {
+        id: row,
+        change: InstancePatternChange::SetSkipped(CopyKey::Index(index), true),
+    });
+    assy.edit(skipped.collect());
+    assert_eq!(assy.copies().len(), 49);
+    assy.accept();
+    let copies = assy.copies();
+    assy.open(&copies);
+    let most = assy.read(|tool, built| tool.most_places(built));
+    assert_eq!(most, 6);
+    assy.type_number(Number::Count, &most.to_string());
+    assert_eq!(assy.blocker(), None);
+    assy.type_number(Number::Count, &(most + 1).to_string());
+    assert_eq!(assy.blocker(), Some(PatternBlocker::Failed));
+    assert_eq!(assy.read(|tool, built| tool.most_places(built)), most);
 }
 
 #[test]
