@@ -385,6 +385,8 @@ pub mod ffi {
             distance: f64,
         ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn thicken_op(faces: &ShapeList, thickness: f64) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_revolve_op(
@@ -723,6 +725,8 @@ pub mod ffi {
         fn Face_outer_centroid(face: &Face) -> Result<UniquePtr<Point>>;
         #[namespace = "occara::shape"]
         fn Face_normal_at(face: &Face, point: &Point) -> Result<UniquePtr<Direction>>;
+        #[namespace = "occara::shape"]
+        fn Face_tightest_radius(face: &Face, outward: bool) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn Face_edge_ends(face: &Face, edge: &Edge, out: &mut [f64]) -> bool;
         #[namespace = "occara::shape"]

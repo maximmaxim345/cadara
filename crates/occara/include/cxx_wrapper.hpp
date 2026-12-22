@@ -783,6 +783,10 @@ inline std::unique_ptr<ShapeOperation> Shape_offset_faces_op(const Shape& solid,
     return std::make_unique<ShapeOperation>(ShapeOperation::offset_faces(solid, faces, distance));
 }
 
+inline std::unique_ptr<ShapeOperation> thicken_op(const ShapeList& faces, double thickness) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::thicken(faces, thickness));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
@@ -1131,6 +1135,10 @@ inline std::unique_ptr<geom::Point> Face_outer_centroid(const Face& f) {
         return nullptr;
     }
     return std::make_unique<geom::Point>(centroid);
+}
+
+inline double Face_tightest_radius(const Face& f, bool outward) {
+    return f.tightest_radius(outward);
 }
 
 inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom::Point& point) {
