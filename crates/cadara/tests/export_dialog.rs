@@ -406,37 +406,19 @@ fn an_assembly_writes_a_file_per_instance_where_it_is_placed() {
 
 #[test]
 fn a_low_window_keeps_what_export_writes_over_the_footer() {
-    let mut shell = cadara_lib::harness::ShellHarness::new();
+    // An assembly placing a part twice, which the test places once more.
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
     shell.resize(1440.0, 900.0);
-    shell.msg("newproject:Personal");
-    shell.msg("newdoc");
-    shell.workspace_msg("add:sketch");
-    shell.workspace_msg("plane:xy");
-    shell.workspace_msg("tool:rect");
-    shell.click_at(iced::Point::new(750.0, 450.0));
-    shell.click_at(iced::Point::new(830.0, 520.0));
-    shell.workspace_msg("finish");
-    shell.workspace_msg("add:extrude");
-    shell.workspace_msg("value:10");
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    shell.workspace_msg("insertsrc:0");
     shell.workspace_msg("accept");
-    shell.msg("newassembly");
-    for x in [0, 100, 200] {
-        shell.workspace_msg("insertsrc:0");
-        shell.workspace_msg(&format!("value:x={x}"));
-        shell.workspace_msg("accept");
-    }
     shell.key("Escape");
-    // The shell does not wait for builds, and the dialog stays closed until the assembly is built.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(2);
-    while !shell.shows_text("Parts, 3 of 3") {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the dialog never listed the instances: {:#?}",
-            shell.texts()
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        shell.workspace_msg("export");
-    }
+    shell.settle();
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("Parts, 3 of 3"), "{:#?}", shell.texts());
 
     for format in ["step", "stl"] {
         shell.workspace_msg(&format!("exportformat:{format}"));
