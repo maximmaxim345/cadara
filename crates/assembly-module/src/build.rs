@@ -1,7 +1,7 @@
 //! Building an assembly: its instances placed, its joints solved and its patterns filled.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::freedom::Freedom;
+use crate::freedom::Freedoms;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{axis_index, Expressions, Number, Numbered};
@@ -109,8 +109,8 @@ pub struct BuiltAssembly {
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
     pub(crate) applied: Vec<AppliedJoint>,
-    /// How far each instance can move, found when a view first asks.
-    pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
+    /// How far each instance and copy can move, found when a view first asks.
+    pub(crate) freedoms: OnceLock<Freedoms>,
 }
 
 /// A joint as it holds the built placements.

@@ -8,6 +8,7 @@
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointKind, Limits};
 use crate::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::pattern::PlacedCopy;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ type Body = Option<Uuid>;
 pub(crate) struct Bodies<'a> {
     built: &'a BuiltAssembly,
     poses: HashMap<Uuid, Isometry3<f64>>,
+    copies: HashMap<Uuid, &'a PlacedCopy>,
     /// Per part, the applied joint that places it.
     placed_by: HashMap<Uuid, usize>,
     /// The body of each part.
@@ -44,6 +46,10 @@ pub(crate) struct Loop {
 impl Loop {
     pub fn places(&self, joint: usize) -> bool {
         self.links.contains(&joint)
+    }
+
+    pub fn joints(&self) -> impl Iterator<Item = usize> + '_ {
+        self.links.iter().chain(&self.closings).copied()
     }
 }
 
@@ -109,6 +115,7 @@ impl<'a> Bodies<'a> {
         let mut bodies = Self {
             built,
             poses: occurrences.iter().map(|o| (o.id, o.placement)).collect(),
+            copies: built.copies.iter().map(|copy| (copy.id, copy)).collect(),
             placed_by,
             merged: HashMap::new(),
             loops: Vec::new(),
@@ -187,6 +194,22 @@ impl<'a> Bodies<'a> {
         self.placed_by.get(&self.body(part)?).copied()
     }
 
+    /// The copy `part` is, `None` for an instance.
+    pub fn copy(&self, part: Uuid) -> Option<&'a PlacedCopy> {
+        self.copies.get(&part).copied()
+    }
+
+    /// The part a joint hangs `part` on.
+    pub fn hangs_on(&self, part: Uuid) -> Option<Uuid> {
+        let joint = *self.placed_by.get(&part)?;
+        Some(self.built.applied[joint].other(part))
+    }
+
+    /// Whether an expression holds the angle or the offset of `joint`.
+    pub fn bound(&self, joint: usize) -> bool {
+        self.built.applied[joint].bound.contains(&true)
+    }
+
     /// The body `joint` hangs the body it places on.
     fn parent(&self, joint: usize) -> Body {
         let placed = self.built.joint_moves[joint]
@@ -236,7 +259,7 @@ impl<'a> Bodies<'a> {
         self.loops.push(joined);
     }
 
-    fn pose(&self, part: Uuid) -> Isometry3<f64> {
+    pub fn pose(&self, part: Uuid) -> Isometry3<f64> {
         self.poses[&part]
     }
 

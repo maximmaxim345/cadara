@@ -17,6 +17,7 @@ use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLID
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use nalgebra::{Isometry3, Point3, Vector3};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::ui::numbers::value_text;
@@ -26,6 +27,8 @@ use workspace_kit::ui::numbers::value_text;
 pub struct LinkageDragged {
     /// The drag the joints follow, as far as they did.
     drag: PartDrag,
+    /// Takes a point of the dragged copy to the part it copies.
+    to_part: Isometry3<f64>,
     solved: LinkageDrag,
     /// The offset of the part's own joint at the start.
     offset: f64,
@@ -152,7 +155,7 @@ impl AssemblyWorkspace {
             .offset_handle(cx)
             .filter(|_| !cx.read_only)
             .or_else(|| {
-                Self::selected_instance(cx)
+                Self::selected_part(cx)
                     .filter(|id| !hidden.contains(id))
                     .and_then(|id| motions.iter().find(|(i, _)| *i == id))
                     .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
@@ -304,16 +307,16 @@ impl AssemblyWorkspace {
             && self.animation.is_none()
     }
 
-    /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
+    /// How each part or copy that can move drags, none while a dialog, field, menu or analysis takes presses.
     fn part_motions(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, PartMotion)> {
         match self.built(cx) {
             Some(built) if self.parts_take_presses(cx) => {
                 let assembly = Self::assembly(cx);
-                assembly
-                    .instances()
-                    .iter()
-                    .filter_map(|instance| {
-                        let motion = match built.freedom(instance.id) {
+                let instances = assembly.instances().iter().map(|i| i.id);
+                instances
+                    .chain(built.copies.iter().map(|copy| copy.id))
+                    .filter_map(|id| {
+                        let motion = match built.freedom(id) {
                             Freedom::Held => return None,
                             Freedom::Free { root } => PartMotion::Free { root },
                             Freedom::Linkage { joint } => PartMotion::Linkage { joint },
@@ -339,7 +342,7 @@ impl AssemblyWorkspace {
                                 }
                             }
                         };
-                        Some((instance.id, motion))
+                        Some((id, motion))
                     })
                     .collect()
             }
@@ -436,15 +439,18 @@ impl AssemblyWorkspace {
             .as_ref()
             .is_none_or(|l| l.drag.instance != drag.instance || l.drag.grabbed() != drag.grabbed())
         {
-            self.linkage = self
-                .built(cx)
-                .and_then(|built| LinkageDrag::new(&built, drag.instance, drag.grabbed()))
-                .map(|solved| LinkageDragged {
+            self.linkage = self.built(cx).and_then(|built| {
+                let (part, to_part) = built.pulled(drag.instance);
+                let grabbed = to_part * Point3::from(drag.grabbed());
+                let solved = LinkageDrag::new(&built, part, grabbed.coords.into())?;
+                Some(LinkageDragged {
                     drag: drag.clone(),
+                    to_part,
                     offset: solved.own().offset,
                     solved,
                     joints: Self::assembly(cx).joints().to_vec(),
-                });
+                })
+            });
         } else if self.linkage.as_ref().is_some_and(|l| l.drag == *drag) {
             return;
         }
@@ -452,7 +458,9 @@ impl AssemblyWorkspace {
             return;
         };
         linkage.drag = drag.clone();
-        linkage.solved.pull(eye, direction);
+        let eye = linkage.to_part * Point3::from(eye);
+        let direction = linkage.to_part * Vector3::from(direction);
+        linkage.solved.pull(eye.coords.into(), direction.into());
         let own = linkage.solved.own();
         linkage.solved.snap(
             drag.snapped_angle(own.angle_deg, linkage.solved.radius()),
@@ -493,8 +501,13 @@ impl AssemblyWorkspace {
                 if drag.shift.iter().all(|c| *c == 0.0) {
                     return Vec::new();
                 }
+                // Pulling a copy moves its part.
+                let shift = self.built(cx).map_or_else(
+                    || Vector3::from(drag.shift),
+                    |built| built.pulled(drag.instance).1 * Vector3::from(drag.shift),
+                );
                 let mut placement = instance.placement;
-                for (at, by) in placement.translation.iter_mut().zip(drag.shift) {
+                for (at, by) in placement.translation.iter_mut().zip(shift.iter()) {
                     *at += by;
                 }
                 edit_placement(instance, placement)

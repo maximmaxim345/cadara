@@ -27,6 +27,21 @@ fn expressions(expressions: &assembly_module::number::Expressions) -> Vec<String
         .collect()
 }
 
+const fn freedom_text(freedom: &Freedom) -> &'static str {
+    match freedom {
+        Freedom::Held => "held",
+        Freedom::Linkage { .. } => "linkage",
+        Freedom::Free { .. } => "free",
+        Freedom::Joint {
+            turns: true,
+            slides: true,
+            ..
+        } => "turns+slides",
+        Freedom::Joint { turns: true, .. } => "turns",
+        Freedom::Joint { .. } => "slides",
+    }
+}
+
 /// A frame as its origin, X and Z.
 fn frame_text(frame: &Isometry3<f64>) -> String {
     let p = frame.translation.vector;
@@ -338,18 +353,7 @@ impl AssemblyWorkspace {
         for instance in Self::instances(cx) {
             let freedom = built
                 .as_ref()
-                .map_or("none", |b| match b.freedom(instance.id) {
-                    Freedom::Held => "held",
-                    Freedom::Linkage { .. } => "linkage",
-                    Freedom::Free { .. } => "free",
-                    Freedom::Joint {
-                        turns: true,
-                        slides: true,
-                        ..
-                    } => "turns+slides",
-                    Freedom::Joint { turns: true, .. } => "turns",
-                    Freedom::Joint { .. } => "slides",
-                });
+                .map_or("none", |b| freedom_text(&b.freedom(instance.id)));
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
@@ -462,9 +466,12 @@ impl AssemblyWorkspace {
                 Some(frame_text(&occurrence.placement))
             });
             lines.push(format!(
-                "debug dump copy: {} of {} {}",
+                "debug dump copy: {} of {} freedom={} {}",
                 Self::instance_name(cx, copy.id),
                 Self::pattern_name(cx, copy.pattern),
+                built
+                    .as_ref()
+                    .map_or("none", |b| freedom_text(&b.freedom(copy.id))),
                 placed.unwrap_or_else(|| "gone".into()),
             ));
         }
