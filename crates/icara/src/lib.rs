@@ -70,7 +70,7 @@ pub use button::{
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
 pub use color_picker::{color_picker, Hsv};
-pub use dialog::{Dialog, DialogChip, SheetHeight};
+pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{ellipsized, ellipsized_middle, text_width};
