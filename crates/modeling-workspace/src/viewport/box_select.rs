@@ -109,7 +109,8 @@ impl BoxMode {
             | PickMode::Regions
             | PickMode::Profiles
             | PickMode::Curves
-            | PickMode::Points) => Some(Self::Field(mode)),
+            | PickMode::Points
+            | PickMode::Parts) => Some(Self::Field(mode)),
             PickMode::Off
             | PickMode::Plane
             | PickMode::Axis
@@ -122,12 +123,17 @@ impl BoxMode {
     const fn faces(self) -> bool {
         matches!(
             self,
-            Self::Select | Self::Field(PickMode::Faces | PickMode::Profiles)
+            Self::Select | Self::Field(PickMode::Faces | PickMode::Profiles | PickMode::Parts)
         )
     }
 
     const fn edges(self) -> bool {
         matches!(self, Self::Select | Self::Field(PickMode::Edges))
+    }
+
+    /// Whether the box takes whole instances.
+    const fn parts(self) -> bool {
+        matches!(self, Self::Select | Self::Field(PickMode::Parts))
     }
 }
 
@@ -677,7 +683,7 @@ fn model_items(
     let mut parts: Vec<Item> = Vec::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         let placed = face.name.tag == NameTag::Inserted;
-        let item = if placed && mode == BoxMode::Select {
+        let item = if placed && mode.parts() {
             let part = face.name.step;
             if let Some(at) = parts
                 .iter()
@@ -690,6 +696,7 @@ fn model_items(
             }
         } else if !placed
             && mode.faces()
+            && mode != BoxMode::Field(PickMode::Parts)
             && (mode != BoxMode::Field(PickMode::Profiles) || face.planar)
         {
             items.push(Item::new(Target::Pick(face_pick(face))));
