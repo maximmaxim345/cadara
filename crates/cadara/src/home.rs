@@ -664,6 +664,13 @@ impl App {
             );
             return;
         }
+        if let Some(path) = self.create_project(collection, name) {
+            self.open_project_file(&path);
+        }
+    }
+
+    /// Writes an empty project into the collection, with a suffix when `name` is taken.
+    pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
         let path = storage::layout::free_project_path(&dir, name);
@@ -672,9 +679,9 @@ impl App {
         if let Err(e) = written {
             log::error!("saving new project failed: {e}");
             self.report_file_error(format!("Creating the project failed. {e}"));
-            return;
+            return None;
         }
-        self.open_project_file(&path);
+        Some(path)
     }
 
     /// Renames a project folder, moving open tabs and recents along.

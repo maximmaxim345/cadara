@@ -347,20 +347,7 @@ impl App {
         folder: &FolderPath,
         kind: Kind,
     ) -> iced::Task<Message> {
-        let mut created = None;
-        let result = self.edit_project(path, None, |view, cb| {
-            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
-            let name = (1..=taken.len() + 1)
-                .map(|n| format!("Untitled {n}"))
-                .find(|n| !taken.contains(n))
-                .expect("one more name than documents leaves one free");
-            let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at).0);
-            Ok::<(), project::PathCreationError>(())
-        });
-        if let Err(e) = result {
-            self.report_file_error(format!("Creating the document failed. {e}"));
-        }
+        let created = self.create_document(path, folder, kind, |n| format!("Untitled {n}"));
         if let FolderPath::Path(folder) = folder {
             self.home
                 .expanded
@@ -370,6 +357,32 @@ impl App {
             self.open_tab(path, id);
         }
         iced::Task::none()
+    }
+
+    /// Adds a document of `kind` to `folder` of the open project at `path`, with the first free
+    /// name of those `name` gives for 1, 2 and so on.
+    pub(crate) fn create_document(
+        &mut self,
+        path: &Path,
+        folder: &FolderPath,
+        kind: Kind,
+        name: impl Fn(usize) -> String,
+    ) -> Option<project::DocumentId> {
+        let mut created = None;
+        let result = self.edit_project(path, None, |view, cb| {
+            let taken: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+            let name = (1..=taken.len() + 1)
+                .map(name)
+                .find(|n| !taken.contains(n))
+                .expect("one more name than documents leaves one free");
+            let at = DocPath::in_folder(folder, &name)?;
+            created = Some(kind.create(view, cb, at).0);
+            Ok::<(), project::PathCreationError>(())
+        });
+        if let Err(e) = result {
+            self.report_file_error(format!("Creating the document failed. {e}"));
+        }
+        created
     }
 
     pub(crate) fn create_folder(&mut self, parent: &FolderPath, name: &str) {
