@@ -1,5 +1,6 @@
 use modeling_workspace::viewport::outbox::Outbox;
 use modeling_workspace::viewport::shared::Shared;
+use modeling_workspace::viewport::sketch_regions::ShownRegions;
 use modeling_workspace::viewport::state::{Inbox, ModelingViewportState, Tools, ViewState};
 
 #[test]
@@ -11,4 +12,5 @@ fn test_send_sync() {
     assert_send_sync::<Shared<Tools>>();
     assert_send_sync::<Shared<Inbox>>();
     assert_send_sync::<Outbox>();
+    assert_send_sync::<ShownRegions>();
 }

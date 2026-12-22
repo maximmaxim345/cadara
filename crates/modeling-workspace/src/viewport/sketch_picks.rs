@@ -6,9 +6,11 @@ use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
+use super::sketch_regions::ShownRegions;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{shown_profile, Profile, RegionRef};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Cursor-to-curve pick radius in logical pixels, while a field picks curves.
@@ -24,59 +26,55 @@ pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
     pub frame: ResolvedFrame,
-    pub profile: Profile,
+    /// Its regions, none while they are still being found.
+    pub profile: Arc<Profile>,
 }
 
 /// Sketches drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
+///
+/// The profile of a changed sketch comes from `regions`. While those are still being found it is
+/// empty, unless `now` finds it here, as a click does so it never misses or takes a region that is gone.
 pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
     model: &BuiltModel,
-    profiles: &mut Shared<Vec<(Uuid, Sketch, Profile)>>,
+    regions: &ShownRegions,
+    now: bool,
+    profiles: &mut Shared<Vec<(Uuid, Sketch, Arc<Profile>)>>,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();
     }
     let hidden = session.hidden_steps(steps);
-    let sketches: Vec<VisibleSketch> = steps
-        .iter()
-        .filter(|s| !hidden.contains(&s.id))
-        .filter_map(|s| match &s.operation {
-            modeling_module::operation::ModelingOperation::Sketch(sk) => {
-                let frame = model
-                    .sketch_frames
-                    .iter()
-                    .find(|(id, _)| *id == s.id)
-                    .map(|(_, f)| f.clone())?;
-                let sketch = resolved_sketch(model, s, sk);
-                let profile = profiles
-                    .iter()
-                    .find(|(id, cached, _)| *id == s.id && *cached == sketch)
-                    .map_or_else(
-                        || shown_profile(s.id, &sketch).unwrap_or_default(),
-                        |(_, _, p)| p.clone(),
-                    );
-                Some(VisibleSketch {
-                    step_id: s.id,
-                    sketch,
-                    frame,
-                    profile,
-                })
-            }
-            _ => None,
-        })
-        .collect();
-    let cached = sketches
-        .iter()
-        .map(|v| (&v.step_id, &v.sketch, &v.profile))
-        .eq(profiles
-            .iter()
-            .map(|(id, sketch, profile)| (id, sketch, profile)));
-    if !cached {
-        *profiles = sketches
-            .iter()
-            .map(|v| (v.step_id, v.sketch.clone(), v.profile.clone()))
-            .collect();
+    let mut sketches = Vec::new();
+    let mut found = Vec::new();
+    for step in steps.iter().filter(|s| !hidden.contains(&s.id)) {
+        let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
+            continue;
+        };
+        let Some((_, frame)) = model.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
+            continue;
+        };
+        let sketch = resolved_sketch(model, step, sketch);
+        let last = profiles.iter().find(|(id, ..)| *id == step.id);
+        let profile = last
+            .filter(|(_, cached, _)| *cached == sketch)
+            .map(|(.., profile)| Arc::clone(profile))
+            .or_else(|| regions.of(step.id)?.profile(&sketch))
+            .or_else(|| now.then(|| shown_profile(step.id, &sketch).unwrap_or_default().into()));
+        match &profile {
+            Some(profile) => found.push((step.id, sketch.clone(), Arc::clone(profile))),
+            None => found.extend(last.cloned()),
+        }
+        sketches.push(VisibleSketch {
+            step_id: step.id,
+            sketch,
+            frame: frame.clone(),
+            profile: profile.unwrap_or_default(),
+        });
+    }
+    if **profiles != found {
+        *profiles = found.into();
     }
     sketches
 }

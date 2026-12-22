@@ -465,6 +465,8 @@ pub fn run(
         session,
         persistent.steps(),
         &model.0,
+        &sketch.regions,
+        picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
         &mut state.view.sketch_profiles,
     );
     let outer = session
@@ -860,11 +862,16 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, what covered it went or its last move was skipped,
-    // so the hover names what lies under it now.
+    // The camera moved under a resting pointer, what covered it went, the regions under it were
+    // found or its last move was skipped, so the hover names what lies under it now.
     let behind = std::mem::take(&mut state.view.hover_behind);
+    let found = state.view.hover_regions != sketch.regions;
+    if found {
+        state.view.hover_regions = sketch.regions.clone();
+    }
     if (uncovered
         || behind
+        || found
         || state
             .view
             .hover_camera
@@ -909,6 +916,18 @@ fn passed(event: &ViewportEvent) -> Option<iced::Point> {
     };
     let now = event.cursor.position()?;
     (now.distance(*position) > PASSED_PX).then_some(*position)
+}
+
+/// Whether `event` starts or ends a click, a box or a long press.
+const fn picks_now(event: &iced::Event) -> bool {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::ButtonReleased(_)
+        ) | iced::Event::Touch(
+            iced::touch::Event::FingerPressed { .. } | iced::touch::Event::FingerLifted { .. }
+        )
+    )
 }
 
 /// How far apart a move and the pointer's last position count as two places.

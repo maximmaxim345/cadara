@@ -172,6 +172,8 @@ pub struct ViewState {
     /// The last move was skipped since the pointer had already moved on, so the hover is an
     /// earlier one's.
     pub hover_behind: bool,
+    /// The sketch regions the hover was last computed with.
+    pub hover_regions: super::sketch_regions::ShownRegions,
     pub hovered: Option<TopoName>,
     /// The piece under the pointer, which alone of the pieces of `hovered` draws hovered.
     pub hovered_piece: Option<(TopoName, Fingerprint)>,
@@ -214,8 +216,14 @@ pub struct ViewState {
     pub hovered_snap_pick: Option<SnapPick>,
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
-    /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
-    pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
+    /// Profiles of the sketches shown in the 3D view, each kept until the one of its changed sketch is found.
+    pub sketch_profiles: Shared<
+        Vec<(
+            Uuid,
+            Sketch,
+            std::sync::Arc<modeling_module::profile::Profile>,
+        )>,
+    >,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.

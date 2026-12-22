@@ -39,6 +39,7 @@ pub mod sketch_memo;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
+pub mod sketch_regions;
 pub mod state;
 pub mod value_handle;
 
@@ -210,6 +211,39 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             "sketch_definition".to_string(),
         )
         .unwrap();
+
+    let region_sources_node = graph
+        .add_node(
+            sketch_regions::RegionSourcesNode {
+                data_uuid: self.data_uuid,
+            },
+            "region_sources".to_string(),
+        )
+        .unwrap();
+    let sketch_regions_node = graph
+        .add_node(
+            sketch_regions::SketchRegionsNode {
+                data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
+            },
+            "sketch_regions".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(model_node.output(), region_sources_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            region_sources_node.output(),
+            sketch_regions_node.input_sources(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            sketch_regions_node.output(),
+            sketch_overlay_node.input_regions(),
+        )
+        .expect("just created the nodes");
 
     let images_node = graph
         .add_node(

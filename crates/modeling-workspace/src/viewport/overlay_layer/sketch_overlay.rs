@@ -552,7 +552,7 @@ pub(super) fn build_overlay_buffers(
     let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
     // Fills recompute on commit only, so they lag live drags: hide them
     // until the drag lands instead of showing stale shapes.
-    let region_meshes: &[crate::viewport::sketch_overlay::RegionMesh] =
+    let region_meshes: &[crate::viewport::sketch_regions::RegionMesh] =
         if state.tools.drag_preview.is_empty() {
             active.region_meshes.as_deref().unwrap_or_default()
         } else {
@@ -561,8 +561,8 @@ pub(super) fn build_overlay_buffers(
     for mesh in region_meshes {
         let base = region_vertices.len() as u32;
         let start = region_indices.len() as u32;
-        region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
-        region_indices.extend(mesh.indices.iter().map(|i| i + base));
+        region_vertices.extend(mesh.fill.vertices.iter().map(|p| Vertex { pos: *p }));
+        region_indices.extend(mesh.fill.indices.iter().map(|i| i + base));
         let picked = state
             .view
             .picked_regions
