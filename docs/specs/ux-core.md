@@ -419,8 +419,12 @@ suggestion bar can never disagree with the toolbar.
 - Enter keeps what was typed and ends the typing. Enter with nothing
   typed finishes the dialog like Accept, so Enter twice types and
   finishes. The sketch is the exception: Enter with nothing typed stays in it.
-- Tab keeps what was typed and moves typing to the step's next number,
-  from the last back to the first. The ready outline moves along.
+  With the keyboard's ring on another control than Cancel Enter does the same
+  (`steps.md`, Keyboard).
+- Tab keeps what was typed and moves the keyboard's ring to the dialog's
+  next control (`steps.md`, Keyboard). Typing goes to the number with the
+  ring, else to the next number after it, from the last back to the first.
+  The ready outline shows which.
 - Esc while typing puts back the value the number had, one rung of the
   Esc ladder before the others, and leaves no undo step, so an unchanged
   dialog still closes on the next Esc. When the draft changed otherwise
@@ -870,7 +874,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   a number (2.4.1) opens no search, also before that number's field has
   the focus. Keys typed right after them go into the search field, also
   before it has the focus. The Projects page keeps both keys for its own
-  search fields. While the Export dialog lets only Undo and Redo through
+  search fields. While the keyboard's ring shows in a dialog, Space presses
+  its control instead (`steps.md`, Keyboard), and S still opens the search
+  and takes the ring away. While the Export dialog lets only Undo and Redo through
   (export.md), neither opens a search, so no tool starts beside it.
 - A Search button with a magnifier opens it too: on Medium and Compact
   right before `All tools`, on Wide at the right end of the toolbar,
@@ -1266,8 +1272,8 @@ The second round:
 The third round:
 
 21. A number takes typing right after its tool opens (2.4.1): digits, `.`
-    and `-` start typing it, letters stay shortcuts, Tab moves to the next
-    number, Enter applies and Enter again finishes, Esc drops the typing.
+    and `-` start typing it, letters stay shortcuts, Tab moves on through the
+    dialog and typing with it to the next number, Enter applies and Enter again finishes, Esc drops the typing.
 22. The value box shows no snap step.
 
 ## Open questions

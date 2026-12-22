@@ -1,7 +1,7 @@
 # Step dialogs: Esc, status block, undo and previews
 
 Scope: what every dialog shares, in a Part and an Assembly: how Esc backs
-out, the status block with its errors, warnings and info lines, why a
+out, how the keyboard reaches its buttons, the status block with its errors, warnings and info lines, why a
 fillet, chamfer, revolve or shell fails, the Revolve extent, the Datum
 types, undo inside and outside a draft and how a draft previews.
 Typing into a dialog's numbers is in `ux-core.md` section 2.4.1, how
@@ -36,6 +36,70 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   once no dialog, menu or selection (a selected row of the Design tree or
   the Parameters panel too) takes it, Esc returns to the present
   (`history.md`).
+
+- While the keyboard's ring shows (Keyboard below), Esc takes it away
+  before all of this. In a dialog that covers the page, like Delete, Esc
+  closes the dialog at once.
+
+## Keyboard
+
+- Tab moves a ring through the open dialog in the order it is drawn, Shift+Tab
+  back, around the end and the start (`icara::focus::step`). It visits
+  everything that takes a press or a value: buttons, choices, check boxes,
+  number fields, the pick fields with their Clear, and the footer.
+  A greyed one is passed over. What the ring reaches scrolls into view.
+- Accept comes before Cancel, also while it is greyed, so Tab after the last
+  number never leads to the button that discards the step.
+- Tab starts after the number that takes typing (`ux-core.md` 2.4.1), or
+  after the field with the caret. Without a number it starts at the top.
+- Space presses the control with the ring, which stays there, so another
+  Space presses again.
+- Enter depends on the dialog:
+  - With an Accept (steps, joints, the tools inside a sketch), Enter accepts
+    wherever the ring is, so a number, Tab, Enter does what it does without a
+    ring. Only on Cancel it cancels. On a number it keeps what was typed, else
+    accepts. While Accept is greyed Enter does nothing.
+  - The Sketch and Section dialogs have an Accept or Finish that Enter doesn't
+    press without a ring (`ux-core.md` 2.4.1). There Enter only presses with
+    the ring on one of the two buttons of the footer. In a small window the
+    popover of the sketch's chip has no Finish, so there Enter presses the
+    control with the ring like Space.
+  - Without an Accept (a Delete question, Export, Measure, Interference, the
+    Insert picker), Enter presses the control with the ring like Space.
+- With the ring, a held Space or Enter acts once, also when its press closed
+  the dialog.
+- A row of choices that touch, like Add, Subtract and New body, is one stop.
+  Tab enters it at the chosen one, Left, Right, Home and End move the ring
+  along it, and only Space chooses, since each choice is an undo step and a
+  rebuild.
+- On a number, Space opens the field with its text selected, and a digit, `.`
+  or `-` replaces the number right away. Backspace and Delete do nothing
+  there, so they never delete what is selected in the view. A text field gets
+  the caret from Tab.
+- A digit typed while the ring is on something else goes to the next number
+  after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
+  with a button between them. The field opens with the digit itself, so a
+  Space or Enter typed right after it is part of the typing.
+- Without a ring everything works as before: Space opens the tool search,
+  letters start tools and Enter accepts. `S` opens the search also with a
+  ring, which then goes away.
+- Only the keyboard shows a ring. A click, a tap or a drag anywhere takes it
+  away, and so do typing into a field and closing the dialog. The next Tab
+  starts anew, also in the same dialog opened again.
+- The ring belongs to the control's name. When its control goes away or turns
+  into another, the ring goes too, and the next Tab goes on from its place. It
+  never moves onto a neighbor by itself.
+- Tab stays in the open dialog. Where a dialog covers the page (a Delete
+  question), it stays in that one. While a menu, the pick list or a question
+  is open, neither Tab, Enter nor a digit reaches the dialog under it. The
+  toolbar, the panels, menus and the rows of the Insert picker are not
+  reached yet.
+- While a shape is being drawn in a sketch, Tab, Shift+Tab and digits belong
+  to its sizes (`sketch.md`), not to the dialog.
+- The ring is 2 px in `icara::theme::FOCUS`, a dark blue at least 3 to 1
+  against every background it lies on, with a 1 px white line inside for
+  buttons filled in ink or blue. The number that takes typing keeps its thin
+  light blue outline, so both can show.
 
 ## The status block
 
