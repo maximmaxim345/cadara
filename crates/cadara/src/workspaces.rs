@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::tabs::Tab;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
 use part_workspace::PartWorkspace;
@@ -162,7 +163,7 @@ impl App {
             Request::FileError(error) => {
                 let on = self
                     .tab()
-                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.data));
+                    .map_or(ErrorOn::Shell, |tab| ErrorOn::Tab(tab.shown()));
                 self.report_error_on(error, on);
             }
             Request::Thumbnails => {
@@ -172,8 +173,9 @@ impl App {
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
             Request::Notice(text) => {
-                let tab = self.tab().map(|tab| tab.data);
-                if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
+                let tab = self.tab().map(Tab::shown);
+                if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab.as_ref())
+                {
                     self.file_error = None;
                 }
                 self.show_notice(text);

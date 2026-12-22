@@ -6,14 +6,14 @@ use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
 /// Where a file error shows and what ends it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
     /// Every page, until dismissed or replaced.
     Shell,
-    /// The tab of this data, until its next notice or its closing.
-    Tab(project::DataId),
+    /// The tab showing this, until its next notice or its closing.
+    Tab(crate::tabs::Shown),
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
 }
@@ -972,8 +972,8 @@ impl App {
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
-            .map(|shown| shown.data);
-        if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
+            .map(crate::tabs::Tab::shown);
+        if matches!(tab, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
             return None;
         }
         // The message wraps before the close button, which a narrow window would squeeze out.

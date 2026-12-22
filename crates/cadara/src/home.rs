@@ -950,6 +950,19 @@ impl App {
                 tab.path.clone_from(&to);
             }
         }
+        let on_error = match &mut self.file_error {
+            Some((_, _, crate::project_io::ErrorOn::Tab(on))) => Some(on),
+            _ => None,
+        };
+        let on_notice = self
+            .shell_notice
+            .as_mut()
+            .and_then(|notice| notice.2.as_mut());
+        for shown in on_error.into_iter().chain(on_notice) {
+            if shown.path == from {
+                shown.path.clone_from(&to);
+            }
+        }
         self.preview_guards.rename(from, &to);
         self.move_thumbnails(from, &to);
         self.home.expanded = std::mem::take(&mut self.home.expanded)

@@ -67,7 +67,7 @@ struct App {
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
-    shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
+    shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.

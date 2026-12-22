@@ -63,7 +63,7 @@ pub struct ItemDrag {
     /// The cursor is over the listing of the page.
     pub over_page: bool,
     /// Data of the document tab under the cursor, and when the cursor entered it.
-    pub over_tab: Option<(project::DataId, iced::time::Instant)>,
+    pub over_tab: Option<(crate::tabs::Shown, iced::time::Instant)>,
     /// The cursor is over the free view of the document on screen.
     pub over_view: bool,
     /// A finger's long press picked the row up, so its menu closes once it moves.

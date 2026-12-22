@@ -54,7 +54,22 @@ pub struct Host {
 /// The camera of an assembly, and whether it is orthographic.
 pub type HostCamera = (modeling_workspace::viewport::camera::Camera, bool);
 
+/// What a tab shows: the project folder and the data edited, since a copy of a project holds
+/// the same data ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub path: PathBuf,
+    pub data: project::DataId,
+}
+
 impl Tab {
+    pub fn shown(&self) -> Shown {
+        Shown {
+            path: self.path.clone(),
+            data: self.data,
+        }
+    }
+
     /// The document and data the tab belongs to: its assembly's while it edits a part in place.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
         self.host
@@ -322,7 +337,7 @@ impl App {
         for index in (0..self.tabs.len()).rev() {
             if self.tabs[index].path == path {
                 let closing = self.tabs.remove(index);
-                self.drop_messages_of(closing.data);
+                self.drop_messages_of(&closing.shown());
                 if let Some(active) = &mut self.active_doc {
                     if *active > index {
                         *active -= 1;
@@ -387,8 +402,12 @@ impl App {
         }
         let home = closed.home().1;
         drop(closed);
-        self.drop_messages_of(closing_data);
-        self.drop_messages_of(home);
+        for data in [closing_data, home] {
+            self.drop_messages_of(&Shown {
+                path: closing_path.clone(),
+                data,
+            });
+        }
         if let Some(active) = &mut self.active_doc {
             if *active > index {
                 *active -= 1;
@@ -398,15 +417,15 @@ impl App {
         self.release_unused_projects();
     }
 
-    /// Drops the error and the notice of the tab of `data`, so they don't show when it opens again.
-    fn drop_messages_of(&mut self, data: project::DataId) {
-        if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if on == data) {
+    /// Drops the error and the notice of the tab showing `closed`, so they don't show when it opens again.
+    fn drop_messages_of(&mut self, closed: &Shown) {
+        if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if on == closed) {
             self.file_error = None;
         }
         if self
             .shell_notice
             .as_ref()
-            .is_some_and(|(_, _, on)| *on == Some(data))
+            .is_some_and(|(_, _, on)| on.as_ref() == Some(closed))
         {
             self.shell_notice = None;
         }

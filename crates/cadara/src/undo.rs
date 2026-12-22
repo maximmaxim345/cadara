@@ -1,5 +1,6 @@
 //! Undo and redo of the document on screen.
 
+use crate::tabs::Tab;
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -55,7 +56,7 @@ impl App {
 
     pub(crate) fn show_notice(&mut self, text: String) {
         let until = Instant::now() + notice_time(&text, NOTICE_TIME);
-        self.shell_notice = Some((text, until, self.tab().map(|tab| tab.data)));
+        self.shell_notice = Some((text, until, self.tab().map(Tab::shown)));
     }
 
     pub(crate) fn drop_expired_notice(&mut self) {
@@ -79,7 +80,7 @@ impl App {
         let text = self
             .shell_notice
             .as_ref()
-            .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
+            .filter(|(_, _, tab)| *tab == self.tab().map(Tab::shown))
             .map(|(text, _, _)| text.clone())
             .or(notice)
             .map(|text| {

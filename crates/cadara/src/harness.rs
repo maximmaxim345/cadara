@@ -1494,7 +1494,7 @@ impl ShellHarness {
         self.app
             .shell_notice
             .as_ref()
-            .filter(|(_, _, tab)| *tab == self.app.tab().map(|tab| tab.data))
+            .filter(|(_, _, tab)| *tab == self.app.tab().map(crate::tabs::Tab::shown))
             .map(|(text, _, _)| text.clone())
     }
 
