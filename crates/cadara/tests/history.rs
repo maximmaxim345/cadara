@@ -522,6 +522,7 @@ fn exported(shell: &mut ShellHarness) -> Option<usize> {
         .projects_dir()
         .join(format!("{}.step", uuid::Uuid::new_v4()));
     shell.workspace_msg(&format!("export:step:{}", file.display()));
+    shell.finish_export();
     let text = std::fs::read_to_string(file).ok()?;
     Some(text.matches("MANIFOLD_SOLID_BREP(").count())
 }
@@ -550,6 +551,7 @@ fn every_file_of_an_export_is_named_with_the_date_of_its_point() {
     let folder = shell.projects_dir().join("files");
     std::fs::create_dir(&folder).unwrap();
     shell.workspace_msg(&format!("export:step:{}", folder.display()));
+    shell.finish_export();
     let mut names: Vec<String> = std::fs::read_dir(&folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())

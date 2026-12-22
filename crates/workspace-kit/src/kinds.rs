@@ -414,6 +414,7 @@ trait Dispatch {
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn end(&mut self) -> Option<String>;
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -517,6 +518,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn end(&mut self) -> Option<String> {
+        Workspace::end(self)
     }
 
     #[cfg(debug_driver)]
@@ -746,6 +751,11 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    /// Ends the workspace though its tab stays, returning what the notice of it adds.
+    pub fn end(&mut self) -> Option<String> {
+        self.workspace.end()
     }
 
     #[cfg(debug_driver)]

@@ -34,6 +34,7 @@ pub enum ExportMessage {
 impl PartWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
+            ExportMessage::Open(_) | ExportMessage::OpenDxf(_) if self.exporting() => {}
             ExportMessage::Open(part) => {
                 let selected =
                     part.map_or_else(|| self.selected_parts(&cx.read()), |part| vec![part]);
@@ -59,26 +60,20 @@ impl PartWorkspace {
                     dialog.update(message);
                 }
             }
-            ExportMessage::Save => {
-                if let Some(dialog) = self.export.take() {
-                    self.save_export(cx, dialog, None);
-                }
-            }
+            ExportMessage::Save => self.save_export(cx, None, false),
+            #[cfg(debug_driver)]
+            ExportMessage::SaveTo(..) if self.exporting() => {}
             #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {
-                let open = self.export.take();
-                let was_open = open.is_some();
-                let mut dialog = open.unwrap_or_else(|| {
+                let alone = self.export.is_none();
+                let mut dialog = self.export.take().unwrap_or_else(|| {
                     ExportDialog::new(Vec::new(), self.picked_outline(&cx.read()), cx.export_stamp)
                 });
                 dialog.choices.format = format;
-                self.save_export(cx, dialog, Some(path));
-                let closed = self.export.take_if(|_| !was_open);
-                if let Some(error) = closed.as_ref().and_then(ExportDialog::failed) {
-                    cx.request(workspace::Request::FileError(error.to_owned()));
-                }
+                self.export = Some(dialog);
+                self.save_export(cx, Some(path), alone);
             }
-            ExportMessage::Close => self.export = None,
+            ExportMessage::Close => ExportDialog::cancel(&mut self.export),
         }
     }
 
@@ -192,20 +187,28 @@ impl PartWorkspace {
             .collect()
     }
 
-    /// Writes the parts `dialog` checks to `to`, or where the user says, or downloads them in
-    /// the browser.
-    fn save_export(
-        &mut self,
-        cx: &mut Cx<'_>,
-        dialog: ExportDialog,
-        to: Option<std::path::PathBuf>,
-    ) {
-        let output = self.export_output(&cx.read(), &dialog);
-        let (dialog, request) = dialog.save(output, to);
-        self.export = dialog;
-        if let Some(request) = request {
+    /// Starts to write the parts the open dialog checks to `to`, or where the user says, or to
+    /// download them in the browser.
+    fn save_export(&mut self, cx: &Cx<'_>, to: Option<std::path::PathBuf>, alone: bool) {
+        if let Some(mut dialog) = self.export.take_if(|dialog| !dialog.running()) {
+            dialog.save(self.export_output(&cx.read(), &dialog), to, alone);
+            self.export = Some(dialog);
+        }
+    }
+
+    /// Takes the end of an export that ran, and closes the dialog once nothing is left to export.
+    pub(crate) fn land_export(&mut self, cx: &mut Cx<'_>) {
+        if let Some(request) = ExportDialog::land(&mut self.export) {
             cx.request(request);
         }
+        if self.export.is_some() && !self.exporting() && self.nothing_to_export(&cx.read()) {
+            self.export = None;
+        }
+    }
+
+    /// Whether the open dialog runs an export.
+    fn exporting(&self) -> bool {
+        self.export.as_ref().is_some_and(ExportDialog::running)
     }
 
     /// The checked parts, named as the Parts panel names them.

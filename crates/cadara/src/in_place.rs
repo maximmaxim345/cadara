@@ -115,6 +115,7 @@ impl App {
         let part = tab.data;
         tab.document = host.document;
         tab.data = host.data;
+        let ended = tab.workspace.end();
         tab.workspace = host.workspace;
         host.viewport.set_bounds(tab.viewport.bounds());
         tab.viewport = host.viewport;
@@ -129,7 +130,8 @@ impl App {
             let view = self.project_view.clone();
             self.tabs[index].viewport.update(view);
         }
-        self.tabs[index].notice = notice;
+        let notice: Vec<String> = notice.into_iter().chain(ended).collect();
+        self.tabs[index].notice = (!notice.is_empty()).then(|| notice.join(" "));
         self.show_tab_notice();
         log::debug!("editing {part:?} in place ended");
     }

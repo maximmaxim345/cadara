@@ -2451,6 +2451,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "serde",
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",

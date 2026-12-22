@@ -2,16 +2,23 @@
 
 mod dialog;
 pub mod files;
+mod job;
 mod outline;
+pub mod remote;
 
 pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use job::finish_files;
+pub use job::{running, Progress};
+#[cfg(target_arch = "wasm32")]
+pub use job::{Away, AWAY};
 pub use outline::{Outline, OutlineCache, OutlineError, Picked};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
 use occara::step::{Content, Location, Product, IDENTITY};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Format {
     #[default]
     Step,
@@ -54,7 +61,7 @@ impl Format {
 }
 
 /// The files an export of several parts writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Files {
     /// Every part in one file.
     #[default]
@@ -63,7 +70,7 @@ pub enum Files {
 }
 
 /// What an Export dialog writes besides which solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Choices {
     pub format: Format,
     pub refinement: Refinement,
@@ -98,6 +105,15 @@ pub enum ExportError {
         file: String,
         source: std::io::Error,
     },
+    #[error("The export was stopped.")]
+    Stopped,
+    #[error("Something went wrong inside CADara.")]
+    Crashed,
+    /// What an export another instance of the program ran said.
+    #[error("{0}")]
+    Remote(String),
+    #[error("A solid could not be handed to the export: {0}")]
+    Shapes(#[from] occara::shape::OperationError),
     #[error("The zip file could not be made: {0}")]
     Archive(#[from] zip::result::ZipError),
     #[cfg(target_arch = "wasm32")]
@@ -266,30 +282,37 @@ fn source_product(
     bundle(name, bodies)
 }
 
-/// Writes `product` to `path` as `choices` say, returning the file's name.
+/// Writes `product` to `path` as `choices` say, returning the file's name. A file already there
+/// stays as it was unless the export makes the whole new one.
 ///
 /// # Errors
-/// Returns [`ExportError`] when the file can't be written.
+/// Returns [`ExportError`] when the file can't be written or `progress` was stopped.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write(
     product: &Product,
     choices: Choices,
     path: &std::path::Path,
+    progress: &Progress,
 ) -> Result<String, ExportError> {
-    write_file(path, &bytes(product, choices)?)
+    write_file(path, &bytes(product, choices, progress)?, progress)
 }
 
 /// Writes `bytes` to `path`, returning the file's name.
 #[cfg(not(target_arch = "wasm32"))]
-fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<String, ExportError> {
-    std::fs::write(path, bytes)?;
+fn write_file(
+    path: &std::path::Path,
+    bytes: &[u8],
+    progress: &Progress,
+) -> Result<String, ExportError> {
+    files::replace(path, bytes, progress)?;
     Ok(path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned()))
 }
 
-/// The file of `product` in the format `choices` names.
-fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
+/// The file of `product` in the format `choices` names, unless `progress` is stopped.
+fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
+    progress.go_on()?;
     let triangles = |shape: &Shape, location: &Location| {
         Triangles::of(shape, choices.refinement).map(|mesh| mesh.placed(location))
     };
@@ -297,13 +320,17 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         ShadedTriangles::of(shape, choices.refinement).map(|mesh| mesh.placed(location))
     };
     Ok(match choices.format {
-        Format::Step => occara::step::write(product)?,
+        Format::Step => {
+            let file = occara::step::write(product)?;
+            progress.made_one();
+            file
+        }
         Format::Stl => {
-            let parts = named_meshes(product, triangles)?;
+            let parts = named_meshes(product, triangles, progress)?;
             mesh_export::stl(&parts.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         }
-        Format::ThreeMf => mesh_export::three_mf(&named_meshes(product, triangles)?),
-        Format::Obj => mesh_export::obj(&named_meshes(product, shaded)?),
+        Format::ThreeMf => mesh_export::three_mf(&named_meshes(product, triangles, progress)?),
+        Format::Obj => mesh_export::obj(&named_meshes(product, shaded, progress)?),
         Format::Dxf => return Err(ExportError::NoOutline),
     })
 }
@@ -312,45 +339,32 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
 fn named_meshes<T>(
     product: &Product,
     mesh: impl Fn(&Shape, &Location) -> Result<T, TrianglesError>,
+    progress: &Progress,
 ) -> Result<Vec<(String, T)>, ExportError> {
     product
         .parts()
         .into_iter()
-        .map(|(location, name, shape)| Ok((name.to_owned(), mesh(shape, &location)?)))
+        .map(|(location, name, shape)| {
+            progress.go_on()?;
+            let mesh = mesh(shape, &location)?;
+            progress.made_one();
+            Ok((name.to_owned(), mesh))
+        })
         .collect()
 }
 
-/// Asks where to save the file `stem` and writes what `make` makes there, or downloads it in the browser, naming the file made.
-///
-/// # Errors
-/// Returns [`ExportError`] when `make` fails or the file can not be written.
-fn save(
-    stem: &str,
-    format: Format,
-    make: impl FnOnce() -> Result<Vec<u8>, ExportError>,
-) -> Result<Option<String>, ExportError> {
-    let file_name = format!("{stem}.{}", format.extension());
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let extensions: &[&str] = if format == Format::Step {
-            &["step", "stp"]
-        } else {
-            &[format.extension()]
-        };
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(format.label(), extensions)
-            .set_file_name(&file_name)
-            .save_file()
-        else {
-            return Ok(None);
-        };
-        write_file(&path, &make()?).map(Some)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        crate::ui::download::offer(&file_name, &make()?)?;
-        Ok(Some(file_name))
-    }
+/// Asks where to save the file `stem`, `None` when the user closes the picker.
+#[cfg(not(target_arch = "wasm32"))]
+fn ask_file(stem: &str, format: Format) -> Option<std::path::PathBuf> {
+    let extensions: &[&str] = if format == Format::Step {
+        &["step", "stp"]
+    } else {
+        &[format.extension()]
+    };
+    rfd::FileDialog::new()
+        .add_filter(format.label(), extensions)
+        .set_file_name(format!("{stem}.{}", format.extension()))
+        .save_file()
 }
 
 /// The model an export reads once a build away from the page made it, so exporting never waits for a build.

@@ -1,7 +1,7 @@
 //! The Export dialog of a Part and an Assembly with several parts, and the files it writes.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -107,6 +107,7 @@ fn add_boxes(part: &mut WorkspaceHarness, parts: u32) {
 
 fn save(workspace: &mut WorkspaceHarness, to: &Path) {
     workspace.msg(&format!("export:stl:{}", to.display()));
+    workspace.finish_export();
 }
 
 fn click(workspace: &mut WorkspaceHarness, text: &str) {
@@ -165,11 +166,13 @@ fn obj_says_its_unit_and_keeps_the_parts_apart_in_one_file_or_a_file_each() {
     assert!(part.ui_text(note).is_some());
     click(&mut part, "Part 2");
     part.msg(&format!("export:obj:{}", folder.file("two.obj").display()));
+    part.finish_export();
     assert_eq!(objects("two.obj"), ["Part_1", "Part_3"]);
 
     part.msg("export");
     part.msg("exportfiles:each");
     part.msg(&format!("export:obj:{}", folder.0.display()));
+    part.finish_export();
     assert_eq!(
         folder.names(),
         ["Part 1.obj", "Part 2.obj", "Part 3.obj", "two.obj"]
@@ -290,6 +293,7 @@ fn files_the_folder_has_are_replaced_only_after_asking() {
 
     save(&mut part, &folder.0);
     click(&mut part, "Replace");
+    part.finish_export();
     assert!(!part.has_dialog());
     assert_eq!(folder.names(), ["Part 1.stl", "Part 2.stl", "notes.txt"]);
     assert_eq!(shells(&folder.file("Part 2.stl")), [SECOND]);
@@ -377,6 +381,7 @@ fn one_instance_of_several_goes_into_a_step_file_named_after_it_inside_too() {
     assert!(assembly.ui_text("Writes Box 3.step.").is_some());
     let file = folder.file("one.step");
     assembly.msg(&format!("export:step:{}", file.display()));
+    assembly.finish_export();
 
     let bytes = std::fs::read(&file).unwrap();
     let text = String::from_utf8_lossy(&bytes);
@@ -489,4 +494,212 @@ fn a_low_window_keeps_what_export_writes_over_the_footer() {
             }
         }
     }
+}
+
+/// A pipe that holds an export into it until it is read, at the latest when this is dropped. Made
+/// after the harness, whose end waits for the export, it lets a failed test end.
+#[cfg(unix)]
+struct Pipe(PathBuf);
+
+#[cfg(unix)]
+impl Pipe {
+    fn new(folder: &Folder) -> Self {
+        let pipe = folder.file("pipe.stl");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        Self(pipe)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        written_until_the_end(&self.0);
+    }
+}
+
+/// What every export into `pipe` writes until none runs.
+#[cfg(unix)]
+fn written_until_the_end(pipe: &Path) -> Vec<u8> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut pipe = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(pipe)
+        .unwrap();
+    let mut written = Vec::new();
+    while workspace_kit::export::running() {
+        // Nothing is there yet while the export still meshes.
+        let _ = pipe.read_to_end(&mut written);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let _ = pipe.read_to_end(&mut written);
+    written
+}
+
+#[cfg(unix)]
+fn wait_for_exports() {
+    while workspace_kit::export::running() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_export_says_so_and_cancel_stops_it_and_leaves_the_dialog_open() {
+    let folder = Folder::new();
+    let mut part = boxes(3);
+    let pipe = Pipe::new(&folder);
+    part.msg("export");
+    click(&mut part, "Part 1");
+    part.msg(&format!("export:stl:{}", pipe.0.display()));
+    let says_so = |part: &mut WorkspaceHarness| {
+        (0..60).any(|s| {
+            let line = format!("Exporting pipe.stl, body 2 of 2, {s} s");
+            part.ui_text(&line).is_some()
+        })
+    };
+    let start = std::time::Instant::now();
+    while !says_so(&mut part) {
+        assert!(start.elapsed().as_secs() < 60, "the dialog never says so");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    click(&mut part, "None");
+    assert!(part.ui_text("Parts, 2 of 3").is_some(), "takes no choice");
+    let second = folder.file("second.stl");
+    part.msg(&format!("export:stl:{}", second.display()));
+    click(&mut part, "Cancel");
+    let writes = "Writes Untitled 1.stl, its 2 parts in one mesh.";
+    assert!(part.ui_text(writes).is_some());
+    assert!(part.ui_text("Parts, 2 of 3").is_some() && !says_so(&mut part));
+
+    assert!(written_until_the_end(&pipe.0).is_empty());
+    part.finish_export();
+    assert!(part.has_dialog());
+    assert!(part.take_notices().is_empty());
+    assert!(!second.exists(), "one export at a time");
+    save(&mut part, &second);
+    assert_eq!(shells(&second), [SECOND, THIRD]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_dxf_export_says_so_and_cancel_stops_it() {
+    let folder = Folder::new();
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("finish");
+    part.msg("escape");
+    part.msg("row:0");
+    let pipe = Pipe::new(&folder);
+    part.msg("export");
+    part.msg(&format!("export:dxf:{}", pipe.0.display()));
+    let start = std::time::Instant::now();
+    while !(0..60).any(|s| {
+        let line = format!("Exporting pipe.stl, {s} s");
+        part.ui_text(&line).is_some()
+    }) {
+        assert!(start.elapsed().as_secs() < 60, "the dialog never says so");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    click(&mut part, "STL");
+    click(&mut part, "Cancel");
+    let writes = "Writes Untitled 1 Sketch 1.dxf in millimeters at full size.";
+    assert!(part.ui_text(writes).is_some());
+    assert!(written_until_the_end(&pipe.0).is_empty());
+    part.finish_export();
+    assert!(part.has_dialog() && part.take_notices().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_writes_the_parts_of_its_start_though_an_undo_took_them() {
+    let folder = Folder::new();
+    let mut part = boxes(1);
+    let pipe = Pipe::new(&folder);
+    part.msg("export");
+    part.msg(&format!("export:stl:{}", pipe.0.display()));
+    part.msg("undo");
+    assert!(part.has_dialog(), "it still shows the export");
+    let copy = folder.file("copy.stl");
+    std::fs::write(&copy, std::fs::read(&pipe.0).unwrap()).unwrap();
+    part.finish_export();
+    assert_eq!(shells(&copy), [FIRST]);
+    assert!(!part.has_dialog());
+    let notice = part.take_notices().pop();
+    assert_eq!(notice.as_deref(), Some("Exported pipe.stl"));
+}
+
+/// The shell showing an Assembly in the first tab.
+#[cfg(unix)]
+fn assembly_tab() -> ShellHarness {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    shell
+}
+
+#[cfg(unix)]
+#[test]
+fn closing_the_tab_stops_its_export() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    shell.msg("closetab:1");
+    assert!(written_until_the_end(&pipe.0).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_that_ends_with_the_placement_edited_in_place_says_so() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let view = shell.project_view().unwrap();
+    let assembly = shell.tab_data().unwrap();
+    let data = view.open_data_by_id::<assembly_module::AssemblyModule>(assembly);
+    let second = data.unwrap().persistent.instances()[1].id;
+    shell.workspace_msg("partinplace:1");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    let pipe = Pipe::new(&folder);
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    // As another person's change or a merge does.
+    shell.change_assembly(
+        assembly,
+        assembly_module::assembly::AssemblyTransaction::RemoveInstance(second),
+    );
+    shell.settle();
+    let notice =
+        "Untitled 1 (2) was removed, so editing in place ended. The export of pipe.stl stopped.";
+    assert_eq!(shell.notice().as_deref(), Some(notice));
+    assert!(written_until_the_end(&pipe.0).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_ends_while_another_tab_shows_and_its_own_says_so_later() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    shell.msg("newdoc");
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    assert!(std::fs::read(&pipe.0).unwrap().len() > 84);
+    wait_for_exports();
+    shell.settle();
+    assert_eq!(shell.notice(), None);
+    shell.msg("tab:1");
+    shell.settle();
+    assert_eq!(shell.notice().as_deref(), Some("Exported pipe.stl"));
 }

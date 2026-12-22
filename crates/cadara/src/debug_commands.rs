@@ -23,6 +23,10 @@ const WAIT_DEFAULT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What a line waits for before it runs.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a line waits for each of them or not"
+)]
 struct LineWait {
     /// How long it waits at most.
     limit: std::time::Duration,
@@ -32,6 +36,8 @@ struct LineWait {
     refined: bool,
     /// Whether it also waits for the view to know the plane of the sketch being edited.
     sketch: bool,
+    /// Whether it also waits for exports, which a line looking at the app shows running.
+    export: bool,
 }
 
 /// What `line` waits for, `None` for lines that run at once.
@@ -42,6 +48,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
         camera,
         refined: false,
         sketch,
+        export: false,
     };
     match words.next()? {
         "shot" | "dump" | "meshdump" | "timing" => Some(builds(false, false)),
@@ -54,6 +61,7 @@ fn line_wait(line: &str) -> Option<LineWait> {
             camera: true,
             refined: true,
             sketch: false,
+            export: true,
         }),
         "move" | "press" | "release" | "rpress" | "rrelease" | "click" => match words.next() {
             Some("sketch") => Some(builds(true, true)),
@@ -135,20 +143,21 @@ impl App {
         iced::Task::batch(tasks)
     }
 
-    /// What still runs that the debug driver's `wait` waits for.
+    /// What still runs that the debug driver's `wait` waits for, besides exports.
     pub(crate) fn debug_busy(&self) -> Vec<String> {
         self.still_running(LineWait {
             limit: std::time::Duration::from_secs(5),
             camera: true,
             refined: false,
             sketch: false,
+            export: false,
         })
     }
 
     /// What still runs that a waiting line waits for: background builds, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
-    /// a ray traced view refining and the plane of the sketch being edited.
+    /// a ray traced view refining, the plane of the sketch being edited and exports.
     fn still_running(&self, wait: LineWait) -> Vec<String> {
         let mut running = Vec::new();
         if !self.model_cache.idle() {
@@ -169,6 +178,9 @@ impl App {
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        if wait.export && workspace_kit::export::running() {
+            running.push("an export".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {

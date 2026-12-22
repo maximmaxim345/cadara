@@ -103,6 +103,7 @@ fn read(text: &str) -> Drawing {
 fn export(workspace: &mut WorkspaceHarness) -> Option<String> {
     let path = std::env::temp_dir().join(format!("cadara-{}.dxf", uuid::Uuid::new_v4()));
     workspace.msg(&format!("export:dxf:{}", path.display()));
+    workspace.finish_export();
     let text = std::fs::read_to_string(&path).ok();
     let _ = std::fs::remove_file(&path);
     text

@@ -77,6 +77,11 @@ pub trait Workspace {
     fn point_changed(&mut self, _cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The workspace ends though its tab stays, as when the part edited in place is gone. Returns
+    /// what the notice of it adds about work that ended too.
+    fn end(&mut self) -> Option<String> {
+        None
+    }
     /// The data has an open draft the recovery file keeps, read without an open tab.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.

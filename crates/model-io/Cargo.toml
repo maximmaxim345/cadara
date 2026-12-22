@@ -20,6 +20,7 @@ glam.workspace = true
 nalgebra.workspace = true
 flate2.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 model-cache.workspace = true

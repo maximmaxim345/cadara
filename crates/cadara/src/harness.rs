@@ -488,6 +488,15 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.refresh();
+        self.settle();
+    }
+
     /// Hands `message` to the workspace on screen, as the shell routes a workspace's message.
     pub fn send(&mut self, message: WorkspaceMessage) {
         let _ = self.with_workspace(|workspace, lend| workspace.update(lend, message));
@@ -1803,6 +1812,15 @@ impl ShellHarness {
             .unwrap_or_else(|| panic!("the workspace on screen has no message `{name}`"));
         let _ = self.app.refresh();
         self.run_task(task.map(crate::Message::Workspace));
+        self.frame();
+    }
+
+    /// Waits until the export that runs ended, then lets the dialog take its end.
+    pub fn finish_export(&mut self) {
+        while workspace_kit::export::running() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.run(crate::Message::ModelLanded);
         self.frame();
     }
 
