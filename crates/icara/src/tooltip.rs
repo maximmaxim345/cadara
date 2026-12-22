@@ -10,32 +10,54 @@ pub fn tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    placed_tooltip(content, tip, iced::widget::tooltip::Position::Bottom)
+    crate::touch_tip::touch_tip(hover_tip(
+        content,
+        tip,
+        iced::widget::tooltip::Position::Bottom,
+    ))
 }
 
 /// A [`tooltip`] right of `content`, for a dialog row whose tip would cover the controls below it or the panels left of the dialog.
+///
+/// Where the window has no room there, as in a bottom sheet, it opens above `content`, or below it at the top of the window.
 pub fn side_tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    placed_tooltip(content, tip, iced::widget::tooltip::Position::Right)
+    crate::touch_tip::touch_tip_beside(
+        hover_tip(content, tip, iced::widget::tooltip::Position::Right),
+        TIP_GAP,
+    )
 }
 
-fn placed_tooltip<'a, Message: 'a>(
+/// The whole `name` right of `content`, which shows it cut, or over `content` where the window has no room there.
+pub(crate) fn name_tooltip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    name: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    crate::touch_tip::touch_tip(hover_tip(
+        content,
+        name,
+        iced::widget::tooltip::Position::Right,
+    ))
+}
+
+/// Space between a tip and what it is about.
+const TIP_GAP: f32 = 4.0;
+
+fn hover_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
     position: iced::widget::tooltip::Position,
-) -> Element<'a, Message> {
-    crate::touch_tip::touch_tip(
-        iced::widget::tooltip(
-            content,
-            container(text(tip).size(TEXT_SMALL))
-                .style(panel_style)
-                .padding([4, 8]),
-            position,
-        )
-        .gap(4),
+) -> iced::widget::Tooltip<'a, Message> {
+    iced::widget::tooltip(
+        content,
+        container(text(tip).size(TEXT_SMALL))
+            .style(panel_style)
+            .padding([4, 8]),
+        position,
     )
+    .gap(TIP_GAP)
 }
 
 /// Small outlined label that follows the cursor, naming what is under it.
