@@ -99,7 +99,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors or its position,
   and that warning stays while a pick field turns the preview off. Each
-  Looks right keeps the picks of its own warning.
+  Looks right keeps the picks of its own warning. On an Extrude that turned
+  to the other side of its profile it stores that side (`sketch.md`
+  section 7).
 - Hovering an error that names a picked edge ("Edge 2") draws that edge
   hovered, also over the field's picks (`Inbox::named`),
   until the pointer leaves the line, the line goes, the dialog closes, an
