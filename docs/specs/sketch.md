@@ -104,7 +104,7 @@ In sketch mode the header replaces the Document and Create groups with:
  Draw                                             Modify                      Constrain
 ┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
 │ Select Line Rect Circle Arc Slot Poly Point  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Fix        │
+│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Collin Fix │
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -209,7 +209,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
 | Concentric | 2 circles/arcs | 1 circle/arc |
 | Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
-| Parallel / Perpendicular | 2 lines | 1 line |
+| Parallel / Collinear / Perpendicular | 2 lines | 1 line |
 | Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
@@ -241,6 +241,22 @@ From a selection it is the point selected last, and the bar's tile names it
 Horizontal and Vertical need 1 line or 2 points, Fix 1 pick, Midpoint 2 or 3, Symmetric 3, all others 2. Equal and
 Horizontal/Vertical accept more than the minimum when geometry comes first
 (Fusion applies Horizontal to every selected line), and so does Fix.
+
+### Collinear
+
+Collinear (`SketchConstraint::Collinear`) puts two lines on one endless line.
+They still slide along it, turn with it and keep their own lengths. One of
+the two may be an axis or a projected edge.
+
+- It takes a line's direction and its place across it. Lines whose
+  directions already agree (two Horizontal ones, sides of two rectangles)
+  take it for the place alone, lines that already touch at a point (an end
+  in common, an end on the other line) for the direction alone. Neither
+  counts as over defined, also when the lines only meet or line up after it.
+- Lines the other constraints already put on one line refuse it with
+  "Already collinear", and Parallel on two Collinear lines says "Already
+  parallel".
+- Drawing and dragging never add it (`drag-constrain.md` section 1).
 
 ### Fix
 
@@ -595,10 +611,10 @@ Visibility:
   endpoints as hollow dots.
 
 Placement: 16 px glyph plates near the entity midpoint, offset 10 px from the
-curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel,
+curve, grouped per entity in a row (`⊥ ∥ =`). Pair glyphs (Parallel, Collinear,
 Perpendicular, Equal, Tangent, Concentric, Symmetric) appear on each of their entities.
 
-Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Perpendicular `⊥`,
+Glyphs: Horizontal `⎯`, Vertical `|`, Parallel `∥`, Collinear two bars on one line, Perpendicular `⊥`,
 Tangent `⌒`, Concentric `◎`, Equal `=`, Midpoint `△` over a dot, Symmetric `⇹`, Point on curve
 `•` on the curve, Fix a padlock. Existing `glyph_button` look (no chrome until hovered).
 

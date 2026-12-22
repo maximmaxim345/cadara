@@ -553,7 +553,7 @@ constraints) have their own checks.
 | Three sketch points | Midpoint (the tile names the point between) |
 | Two points and a line | Symmetric, Construction, Delete |
 | Two lines and a third line or axis | Symmetric, Equal |
-| Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete |
+| Two sketch lines | The constraint that fits best first (Perpendicular near 90°, Parallel near 0°, else Angle), then Equal, then the other of the two, then Construction, Delete. For two lines about in line, unless it would collapse a line between them: Collinear, Equal, Parallel, Delete, Construction |
 | A line and a circle or arc | Tangent, Distance (from the line to the center), Construction, Delete |
 | Two circles or arcs | Concentric, Equal, Distance (center to center) |
 | A point and a line | Coincident, Midpoint, Distance |
