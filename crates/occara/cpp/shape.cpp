@@ -27,6 +27,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
+#include <BRepOffset_MakeOffset.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
@@ -912,6 +913,60 @@ ShapeList ShapeOperation::unremoved_faces() const {
     }
   }
   return list;
+}
+
+namespace {
+// The offset maker as a `BRepBuilderAPI_MakeShape`. It lists what a face, edge or corner became as
+// generated from it, which is what the history of the other makers calls modified.
+class FaceOffset : public BRepBuilderAPI_MakeShape {
+public:
+  FaceOffset(const TopoDS_Shape &solid, const ShapeList &faces,
+             double distance) {
+    offset.Initialize(solid, 0.0, 1.e-4, BRepOffset_Skin, false, false,
+                      GeomAbs_Intersection);
+    for (const auto &face : faces.shapes) {
+      offset.SetOffsetOnFace(TopoDS::Face(face.shape), distance);
+    }
+    offset.MakeOffsetShape();
+    if (offset.IsDone() && !offset.Shape().IsNull()) {
+      myShape = offset.Shape();
+      Done();
+    }
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &) override {
+    myGenerated.Clear();
+    return myGenerated;
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Modified(const TopoDS_Shape &sub) override {
+    images.Clear();
+    for (const TopoDS_Shape &image : offset.Generated(sub)) {
+      if (image.ShapeType() == sub.ShapeType()) {
+        images.Append(image);
+      }
+    }
+    return images;
+  }
+
+  bool IsDeleted(const TopoDS_Shape &sub) override {
+    return Modified(sub).IsEmpty();
+  }
+
+private:
+  BRepOffset_MakeOffset offset;
+  NCollection_List<TopoDS_Shape> images;
+};
+} // namespace
+
+ShapeOperation ShapeOperation::offset_faces(const Shape &solid,
+                                            const ShapeList &faces,
+                                            double distance) {
+  ShapeOperation op;
+  op.maker = std::make_unique<FaceOffset>(solid.shape, faces, distance);
+  return op;
 }
 
 ShapeOperation ShapeOperation::extrude(const Face &face,

@@ -334,6 +334,9 @@ struct ShapeOperation {
   static ShapeOperation remove_faces(const Shape &solid, const ShapeList &faces);
   // The faces `remove_faces` left in the solid. Empty for other makers.
   ShapeList unremoved_faces() const;
+  // `solid` with `faces` moved along their outward normals, the faces around them following.
+  static ShapeOperation offset_faces(const Shape &solid, const ShapeList &faces,
+                                     double distance);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

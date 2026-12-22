@@ -614,6 +614,17 @@ impl Shape {
         )))
     }
 
+    /// This solid with `faces` moved by `distance` along their outward normals, the faces around them grown or cut to follow.
+    /// Every face, edge and corner counts as modified into the one it became.
+    #[must_use]
+    pub fn offset_faces_op(&self, faces: &[Self], distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_offset_faces_op(
+            &self.0,
+            &shape_list(faces),
+            distance,
+        ))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
