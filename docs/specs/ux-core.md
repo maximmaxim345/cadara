@@ -281,8 +281,8 @@ only navigate once a pen was seen".
   (never the origin or the axes) and only with Select armed, in a Part
   faces and edges, in an Assembly whole parts (`selected_parts`). While a
   field picks, the box always adds its picks to that field, the picks of a
-  field taking several (edges, faces, regions, curves, sketch points, for
-  Profiles planar faces and regions), and the sketch pattern dialog's
+  field taking several (edges, faces, regions, curves, sketch points, whole
+  parts, for Profiles planar faces and regions), and the sketch pattern dialog's
   Curves field passes over what it can't copy. No box takes anything while
   Plane, Axis, Snaps, Measure or Calibrate pick.
 - Cmd drag (Ctrl off macOS) from empty space draws a box without the hold.
@@ -561,6 +561,7 @@ constraints) have their own checks.
 | Any other sketch selection | Construction, Delete |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
+| Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
 | One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |

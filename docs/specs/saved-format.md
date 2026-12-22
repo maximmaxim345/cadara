@@ -91,7 +91,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -103,6 +103,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, the assembly module only: exploded views (`Assembly::explosions`,
+    `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
+    Explode dialog, `assembly.md` section 12). Version 2 reads unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -553,8 +556,10 @@ message:
   a parameter, a circle and a slot (`sketch-offset`), four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), and a Part and an Assembly with two
-  named views each, saved as format version 2 (`named-views`), all in
+  that can't hold (`joint-conflict`), a Part and an Assembly with two named
+  views each (`named-views`) and an Assembly with three exploded views, one
+  with steps whose part was deleted (`exploded-views`), both saved as format
+  version 2, all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
