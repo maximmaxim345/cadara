@@ -1492,7 +1492,9 @@ handle's box and a sketch tool's drawn size of one number use. The Width
 x Height of a rectangle too small for its own pills keeps its own pill
 (`crates/part-workspace/src/draw_size.rs` `joined_size_layer`), which shows both numbers and
 types into one of them. `pointer.rs` and `system_keyboard.rs` keep
-thread locals. Few tests cover it.
+thread locals. `rows_in_view.rs` builds only the rows of a long list that its
+scrollable shows, as the unfolded rows of a placed assembly need, which may
+hold a thousand parts. Few tests cover the crate.
 
 ### 3.11 `occara` and `opencascade-sys`
 
