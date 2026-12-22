@@ -9,11 +9,14 @@ use modeling_module::operation::sketch_solve::{
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::too_busy_for_regions;
 use modeling_module::topo::name::CurveFragmentKey;
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
 
-use super::{inference::ModelSnaps, plane_pick, sketch_mode::tessellate_entity};
+use super::{
+    inference::ModelSnaps, path_line::path_line, plane_pick, sketch_mode::tessellate_entity,
+};
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
 
@@ -60,9 +63,9 @@ fn run(&self, sketch: &Sketch) -> SketchDefinition {
 pub struct SketchDrawData {
     pub sketch: Option<ActiveSketchDraw>,
     /// World-space polylines of every sketch that is not being edited,
-    /// so finished sketches stay visible in the 3D view.
+    /// so finished sketches stay visible in the 3D view, and of every 3D path.
     pub idle_curves: Vec<Vec<glam::Vec3>>,
-    /// Sketch step and entity of each idle curve.
+    /// Sketch step and entity of each idle curve, a 3D path step twice.
     pub idle_curve_ids: Vec<(Uuid, Uuid)>,
     /// Whether each idle curve is a construction curve.
     pub idle_construction: Vec<bool>,
@@ -76,6 +79,8 @@ pub struct SketchDrawData {
     pub datum_planes: Vec<[glam::Vec3; 4]>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
+    /// The step whose dialog is open. A 3D path draws through the model meanwhile.
+    pub drafted: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -135,6 +140,7 @@ fn run(
     let active_id = session.active_sketch;
     let persistent = data_view.persistent();
     let hidden = session.hidden_steps(persistent.steps());
+    let drafted = session.draft.as_ref().map(|d| d.item.id);
 
     // Finished sketches stay visible as world-space curves, unless the
     // user hid them from the tree.
@@ -146,8 +152,7 @@ fn run(
     let mut idle_lone: Vec<(Uuid, Uuid)> = Vec::new();
     let mut regions_hidden: Vec<Uuid> = Vec::new();
     for step in persistent.steps() {
-        let drafted = session.draft.as_ref().is_some_and(|d| d.item.id == step.id);
-        if Some(step.id) == active_id || drafted || hidden.contains(&step.id) {
+        if [active_id, drafted].contains(&Some(step.id)) || hidden.contains(&step.id) {
             continue;
         }
         let modeling_module::operation::ModelingOperation::Sketch(sk) = &step.operation else {
@@ -173,14 +178,12 @@ fn run(
             }
         }
     }
-    let half = plane_pick::datum_half(mesh);
-    let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
-    for (id, frame) in &mesh.datum_frames {
-        if hidden.contains(id) {
-            continue;
-        }
-        datum_planes.push(plane_pick::quad(frame, half));
+    for (id, line) in shown_paths(&model.0, &hidden, drafted) {
+        idle_curves.push(line);
+        idle_curve_ids.push((id, id));
+        idle_construction.push(false);
     }
+    let datum_planes = datum_quads(mesh, &hidden);
     let datum_for_idle = datum_planes.clone();
     let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
@@ -193,6 +196,7 @@ fn run(
         idle_lone,
         datum_planes: datum_for_idle,
         regions_hidden,
+        drafted,
     };
 
     let Some(step_id) = active_id else {
@@ -231,7 +235,28 @@ fn run(
         idle_points: Vec::new(),
         idle_lone: Vec::new(),
         datum_planes,
+        drafted,
     }
+}
+
+/// The 3D paths not in `hidden`, and the one being edited also when it is hidden.
+fn shown_paths<'a>(
+    model: &'a BuiltModel,
+    hidden: &'a BTreeSet<Uuid>,
+    drafted: Option<Uuid>,
+) -> impl Iterator<Item = (Uuid, Vec<glam::Vec3>)> + 'a {
+    (model.paths.iter())
+        .filter(move |(id, _)| !hidden.contains(id) || drafted == Some(*id))
+        .map(|(id, path)| (*id, path_line(path)))
+}
+
+/// Corner quads of the datum planes not in `hidden`.
+fn datum_quads(mesh: &RichMesh, hidden: &BTreeSet<Uuid>) -> Vec<[glam::Vec3; 4]> {
+    let half = plane_pick::datum_half(mesh);
+    (mesh.datum_frames.iter())
+        .filter(|(id, _)| !hidden.contains(id))
+        .map(|(_, frame)| plane_pick::quad(frame, half))
+        .collect()
 }
 
 impl ActiveSketchDraw {

@@ -27,6 +27,7 @@ pub mod reference_images;
 mod rendering;
 pub use overlay_layer::AXIS_COLORS;
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
+pub mod path_line;
 pub mod pattern_handles;
 pub mod ruler;
 pub mod scene_nodes;

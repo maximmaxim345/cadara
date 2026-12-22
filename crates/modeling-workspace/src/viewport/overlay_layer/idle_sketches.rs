@@ -55,7 +55,7 @@ pub(super) fn idle_through_strokes(
         .idle_curve_ids
         .iter()
         .enumerate()
-        .filter(|(_, (step, _))| state.sees_through(*step))
+        .filter(|(_, (step, _))| state.sees_through(*step) || sketch.drafted == Some(*step))
         .map(|(i, id)| {
             let stroke = if state.view.picked_curves.contains(id) {
                 Stroke::Selected
