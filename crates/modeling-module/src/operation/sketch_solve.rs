@@ -4,7 +4,7 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
-use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
+use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom, NUDGES};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
@@ -2086,7 +2086,7 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
                 Moving {
                     id,
                     at,
-                    nudged: at,
+                    nudged: Vec::new(),
                     motions,
                 },
             )
@@ -2096,20 +2096,28 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
         .iter()
         .filter_map(|(_, m)| Some((m.id, slide(m.motions.iter().copied())?)))
         .collect();
-    let mix = nudge(
-        free.iter().map(|(_, m)| &m.motions[..]),
-        determined.directions(),
-        extent,
-    );
-    let Some(nudged) = sys.nudged(&determined, &mix) else {
+    let mut solved = false;
+    for turn in NUDGES {
+        let mix = nudge(
+            free.iter().map(|(_, m)| &m.motions[..]),
+            determined.directions(),
+            extent,
+            turn,
+        );
+        let Some(nudged) = sys.nudged(&determined, &mix) else {
+            continue;
+        };
+        solved = true;
+        for (h, m) in &mut free {
+            let (x, y) = nudged.point(*h);
+            m.nudged.push(Point2D::new(x, y));
+        }
+    }
+    if !solved {
         return SketchFreedom {
             slides,
             groups: Vec::new(),
         };
-    };
-    for (h, m) in &mut free {
-        let (x, y) = nudged.point(*h);
-        m.nudged = Point2D::new(x, y);
     }
     let moving: Vec<Moving> = free.into_iter().map(|(_, m)| m).collect();
     SketchFreedom {

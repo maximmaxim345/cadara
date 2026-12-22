@@ -173,8 +173,8 @@ In sketch mode the header replaces the Document and Create groups with:
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.
   - Only while it shows does the sketch work out how its free points move
-    (the solver's null space at the solved sketch, and one more solve that
-    tells real groups from points that only stay apart to first order), so
+    (the solver's null space at the solved sketch, and two more solves that
+    tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its

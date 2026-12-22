@@ -33,11 +33,11 @@ pub struct SketchFreedom {
     pub groups: Vec<FreeGroup>,
 }
 
-/// A free point at `at`, with its velocity along each of an orthonormal basis of the directions the sketch can still move in, and where it lands after [`nudge`].
+/// A free point at `at`, with its velocity along each of an orthonormal basis of the directions the sketch can still move in, and where it lands after each of the [`NUDGES`] that solves.
 pub(crate) struct Moving {
     pub id: Uuid,
     pub at: Point2D,
-    pub nudged: Point2D,
+    pub nudged: Vec<Point2D>,
     pub motions: Vec<(f64, f64)>,
 }
 
@@ -49,8 +49,10 @@ const ONE_DIRECTION: f64 = 1e-8;
 const RIGID: f64 = 1e-6;
 /// How far [`nudge`] moves the fastest free point, as a share of the sketch's extent.
 const NUDGE: f64 = 1e-2;
+/// Turns between the shares of one direction and the next, for each [`nudge`], two since one can leave a joint that folds almost straight.
+pub(crate) const NUDGES: [f64; 2] = [0.618_033_988_749_895, 0.414_213_562_373_095];
 /// A distance that changes after [`nudge`] by more than this share of the square of how far its ends moved apart, over the distance, is not fixed.
-const BENDS: f64 = 0.1;
+const BENDS: f64 = 1e-3;
 /// Lengths up to this share of the sketch's size count as zero, above the solver's precision.
 const NOISE: f64 = 1e-9;
 
@@ -60,10 +62,11 @@ pub(crate) fn nudge<'a>(
     motions: impl Iterator<Item = &'a [(f64, f64)]>,
     directions: usize,
     extent: f64,
+    turn: f64,
 ) -> Vec<f64> {
     // Uneven shares, so no combination of the directions cancels out by the symmetry of the sketch.
     let mix: Vec<f64> = (1..=directions)
-        .map(|k| 0.5 + (k as f64 * 0.618_033_988_749_895).fract())
+        .map(|k| 0.5 + (k as f64 * turn).fract())
         .collect();
     let fastest = motions
         .map(|velocities| {
@@ -121,23 +124,23 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
 
 /// Whether no motion of the sketch changes the distance between `a` and `b`, in a sketch of `size`.
 ///
-/// Every motion keeping it to first order is not enough, since points sliding square to the line between them do too, so the distance must also stay after the nudge.
+/// Every motion keeping it to first order is not enough, since points sliding square to the line between them do too, so the distance must also stay after every nudge.
 fn fixed_distance(a: &Moving, b: &Moving, size: f64) -> bool {
     let (dx, dy) = (a.at.x - b.at.x, a.at.y - b.at.y);
     let distance = math::hypot(dx, dy);
     let apart = distance > NOISE * size;
-    let moved = (
-        a.nudged.x - a.at.x - (b.nudged.x - b.at.x),
-        a.nudged.y - a.at.y - (b.nudged.y - b.at.y),
-    );
-    let change = (math::hypot(a.nudged.x - b.nudged.x, a.nudged.y - b.nudged.y) - distance).abs();
-    let bend = if apart {
-        BENDS * math::mul_add(moved.0, moved.0, moved.1 * moved.1) / distance
-    } else {
-        0.0
+    let stays = |(to_a, to_b): (&Point2D, &Point2D)| {
+        let (x, y) = (to_a.x - to_b.x, to_a.y - to_b.y);
+        let moved = (x - dx, y - dy);
+        let bend = if apart {
+            BENDS * math::mul_add(moved.0, moved.0, moved.1 * moved.1) / distance
+        } else {
+            0.0
+        };
+        (math::hypot(x, y) - distance).abs() <= math::mul_add(NOISE, size, bend)
     };
-    // The nudge rejects most pairs in one step, before the check of every direction.
-    change <= math::mul_add(NOISE, size, bend)
+    // The nudges reject most pairs in one step, before the check of every direction.
+    a.nudged.iter().zip(&b.nudged).all(stays)
         && a.motions.iter().zip(&b.motions).all(|(va, vb)| {
             let (vx, vy) = (va.0 - vb.0, va.1 - vb.1);
             if apart {
