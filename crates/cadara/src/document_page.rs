@@ -5,6 +5,7 @@ use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
+use icara::focus::Part;
 use icara::shield;
 use iced::widget::{column, container, row, space};
 use iced::Length::Fill;
@@ -146,7 +147,9 @@ impl App {
             (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
-            banner.or(notice),
+            banner
+                .or(notice)
+                .map(|notice| self.page_part(Part::View, notice)),
         ];
         let mut middle = Some(bar_among_buttons(
             page,
@@ -160,12 +163,13 @@ impl App {
             None
         } else {
             let buttons = (page.small() && !page.panels)
-                .then(|| self.floating_column(page, &history, None, false).into());
+                .then(|| self.floating_column(page, &history, None, false));
             self.timeline(page, buttons)
         };
         let collapsed_timeline = (page.history && sheet_shown)
             .then(|| self.collapsed_timeline(page))
-            .flatten();
+            .flatten()
+            .map(|timeline| self.page_part(Part::View, timeline));
         let floating = (floating_shown && !floating_lifted && !page.history)
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
         let lifted_floating = (floating_shown && floating_lifted)
@@ -217,9 +221,11 @@ impl App {
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain(
                 [
-                    timeline,
+                    timeline.map(|timeline| self.page_part(Part::View, timeline)),
                     self.history_tag(page, place),
-                    panels.view_controls.map(map),
+                    panels
+                        .view_controls
+                        .map(|controls| self.page_part(Part::View, map(controls))),
                     dialog,
                     floating,
                     drawer,
@@ -238,6 +244,16 @@ impl App {
 }
 
 impl App {
+    /// `content` as the `part` of the document on screen the keyboard's ring stays in.
+    pub(crate) fn page_part<'a>(
+        &self,
+        part: Part,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let page = icara::dialog::key_of(&self.tab().map(|tab| tab.data));
+        icara::focus::part(content, part, page)
+    }
+
     /// The suggestion bar as its own layer at the bottom of the free area,
     /// else for the floating buttons on Compact and Phone.
     fn suggestion_bar(
@@ -279,11 +295,13 @@ impl App {
             },
             shape,
         ));
+        let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
-                shield(icara::tool_strip(strip, shape.width(), |tool, at| {
+                let strip = icara::tool_strip(strip, shape.width(), |tool, at| {
                     Message::OpenMenu(ShellMenu::Strip(tool), at)
-                }))
+                });
+                self.page_part(Part::Toolbar, shield(strip))
             });
             return (
                 None,
@@ -313,7 +331,9 @@ impl App {
         lift_buttons: bool,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
         let side = icara::share_column(
-            std::iter::once(self.doc_title()).chain(side).collect(),
+            std::iter::once(self.page_part(Part::Title, self.doc_title()))
+                .chain(side)
+                .collect(),
             1,
             SIDE_MAIN_SHARE,
             SIDE_PANEL_FLOOR,
@@ -360,12 +380,9 @@ impl App {
                 bottom: workspace_kit::view_frame::COLUMN_MARGIN,
             })
         } else {
-            container(shield(icara::panel_button(
-                false,
-                icara::PanelButton::Floating,
-                Message::TogglePanels,
-            )))
-            .padding(iced::Padding {
+            let button =
+                icara::panel_button(false, icara::PanelButton::Floating, Message::TogglePanels);
+            container(self.page_part(Part::Title, shield(button))).padding(iced::Padding {
                 top: PANEL_TOP + TITLE_INSET,
                 left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
                 right: 0.0,
@@ -481,7 +498,7 @@ impl App {
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
         history_only: bool,
-    ) -> iced::widget::Column<'a, Message> {
+    ) -> iced::Element<'a, Message> {
         let inert = |element| {
             if history_only {
                 icara::inert(element)
@@ -498,10 +515,11 @@ impl App {
             Some(Middle::Between(element)) => (Some(element), None),
             None => (None, None),
         };
-        column![]
+        let column = column![]
             .push(above)
             .push(self.floating_row(page, history, middle, history_only))
-            .spacing(FLOATING_GAP)
+            .spacing(FLOATING_GAP);
+        self.page_part(Part::View, column)
     }
 
     /// The row of [`App::floating_buttons`] spanning the width it gets, with
@@ -515,13 +533,14 @@ impl App {
     ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let back = self.in_place_names().map(|(_, assembly)| {
-            shield(icara::floating_button(
+            let button = icara::floating_button(
                 iced::widget::text(format!("‹ {assembly}"))
                     .size(icara::theme::TEXT_BODY)
                     .wrapping(iced::widget::text::Wrapping::None),
                 false,
                 Some(Message::BackToHost),
-            ))
+            );
+            shield(button.name("Back to the assembly"))
         });
         let beside = if history.finish.is_some() {
             crate::layout::FINISH_WIDTH
@@ -542,12 +561,15 @@ impl App {
             left.into()
         };
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
-            let button = |glyph, enabled: bool, message| {
-                shield(icara::floating_button(
-                    icara::icon(glyph, 20.0, icara::theme::INK),
-                    false,
-                    enabled.then_some(message),
-                ))
+            let button = |name, glyph, enabled: bool, message| {
+                shield(
+                    icara::floating_button(
+                        icara::icon(glyph, 20.0, icara::theme::INK),
+                        false,
+                        enabled.then_some(message),
+                    )
+                    .name(name),
+                )
             };
             let finish = history.finish.clone().map(|finish| {
                 let label = row![
@@ -556,10 +578,13 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center);
-                let finish = shield(icara::floating_ink_button(
-                    label,
-                    history.can_finish.then_some(Message::Workspace(finish)),
-                ));
+                let finish = shield(
+                    icara::floating_ink_button(
+                        label,
+                        history.can_finish.then_some(Message::Workspace(finish)),
+                    )
+                    .name("Finish"),
+                );
                 if history_only {
                     icara::inert(finish)
                 } else {
@@ -568,8 +593,18 @@ impl App {
             });
             row![]
                 .push(finish)
-                .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
-                .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
+                .push(button(
+                    "Undo",
+                    icara::Icon::Undo,
+                    history.can_undo,
+                    Message::Undo,
+                ))
+                .push(button(
+                    "Redo",
+                    icara::Icon::Redo,
+                    history.can_redo,
+                    Message::Redo,
+                ))
                 .spacing(8)
         });
         let row = row![left].spacing(8).align_y(iced::Alignment::End);

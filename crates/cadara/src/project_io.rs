@@ -985,7 +985,8 @@ impl App {
             icara::icon_pill_button(
                 icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
-            ),
+            )
+            .name("Dismiss the message"),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);

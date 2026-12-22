@@ -169,6 +169,8 @@ enum Message {
     Escape,
     /// Tab no workspace takes: moves the keyboard's ring one stop on.
     StepRing(icara::focus::Direction),
+    /// Moves the keyboard's ring to the next part of the page, or back and forth with a dialog.
+    JumpRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
     Home(home::HomeMessage),
@@ -427,6 +429,7 @@ impl App {
             Message::StepRing(direction) => {
                 return icara::focus::step(direction, None, false).discard();
             }
+            Message::JumpRing(direction) => return icara::focus::jump(direction).discard(),
             Message::OpenMenu(target, position) => {
                 if let Some(tab) = self.tab_mut() {
                     tab.menu = Some((target, position));

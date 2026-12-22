@@ -701,6 +701,24 @@ impl App {
             .tab_strip
             .first
             .min(entries.len().saturating_sub(fitting));
+        // The ring on the outermost tab in view brings the one beyond it in, with room for a tab
+        // in between so it doesn't scroll back and forth.
+        let count = entries.len();
+        let beyond = |index: usize| {
+            let end = start + fitting;
+            if fitting < 3 {
+                None
+            } else if index == start && start > 0 {
+                Some(false)
+            } else {
+                (index + 1 == end && end < count).then_some(true)
+            }
+        };
+        let names: Vec<String> = entries.iter().map(|entry| entry.0.clone()).collect();
+        let alike = |index: usize| {
+            let before = names[..index].iter();
+            before.filter(|name| **name == names[index]).count()
+        };
         let mut tabs = iced::widget::row![].spacing(TAB_GAP);
         let row_dragged = self.home.drag.as_ref().is_some_and(|d| d.moved);
         for (index, (name, kept, tip, active, preview)) in
@@ -717,7 +735,10 @@ impl App {
             .width(width)
             .drop_target(target == Some(index))
             .on_enter(Message::Tab(TabMessage::Enter(index)))
-            .on_exit(Message::Tab(TabMessage::Exit(index)));
+            .on_exit(Message::Tab(TabMessage::Exit(index)))
+            .on_key_press(Message::Tab(TabMessage::Jump(index + 1)))
+            .alike(alike(index))
+            .on_ring_maybe(beyond(index).map(|later| Message::Tab(TabMessage::Scroll(later))));
             // Tips would cover the dragged row and the reason a tab refuses it.
             tabs = tabs.push(if row_dragged {
                 tab.into()
@@ -815,6 +836,7 @@ impl App {
                      active: bool,
                      slot: usize,
                      close: Option<usize>| {
+            let label_name = name.clone();
             let names = iced::widget::column![text(name).size(icara::theme::TEXT_ROW)]
                 .push(place.map(|place| {
                     container(icara::ellipsized_middle(place, icara::theme::TEXT_SMALL)).style(
@@ -835,6 +857,7 @@ impl App {
                 })
                 .padding([icara::density::padding(6.0, 18.0), 8.0])
                 .width(Fill)
+                .name(label_name)
                 .on_press(Message::Tab(TabMessage::Jump(slot)));
             row![icara::finger_tap(pick)]
                 .push(close.map(|index| {
@@ -881,13 +904,17 @@ impl App {
             iced::widget::stack![
                 mouse_area(container(space()).width(Fill).height(Fill))
                     .on_press(Message::Tab(TabMessage::ToggleSwitcher)),
-                container(icara::shield(list))
-                    .align_bottom(Fill)
-                    .padding(iced::Padding {
-                        left,
-                        bottom,
-                        ..iced::Padding::ZERO
-                    }),
+                container(icara::shield(icara::focus::dropdown(
+                    list,
+                    0,
+                    Message::Tab(TabMessage::ToggleSwitcher),
+                )))
+                .align_bottom(Fill)
+                .padding(iced::Padding {
+                    left,
+                    bottom,
+                    ..iced::Padding::ZERO
+                }),
             ]
             .into(),
         )
