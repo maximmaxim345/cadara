@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3 (Part only): folders of the Design tree (section 15). Version 2 args
+    and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -1105,6 +1107,115 @@ module that does not have it:
 
 The `modules` header counts the module of every `CreateData`,
 `EnsureData`, `Transaction`, `UserTransaction` and `Resolve` `args`.
+
+## 15. Folders of the Design tree
+
+What the user sees of them is in `design-panel.md` (Folders).
+
+### 15.1 What is stored
+
+- `PersistentData::folders` lists each folder as `Folder { id, name, steps }`,
+  `steps` being the ids of the steps in it. The order of the steps stays in
+  `PersistentData::steps` alone. The list is left out while it is empty, so
+  a part without folders reads and saves as before.
+- New changes (`ModelingTransaction`):
+  - `Group { id, name, steps }` makes a folder of `steps`, all steps from
+    the first to the last selected one.
+  - `RenameFolder { id, new_name }`.
+  - `Ungroup { id, name }`, the name for the history like `Delete`'s.
+  - `MoveFolder { id, before, steps }` moves the folder before the step
+    `before`, `None` moves it to the end. `steps` are those it held when the
+    change was made. The steps it holds when the change applies move, and
+    those of `steps` that are in another folder by then, which come back into
+    it. One of `steps` that is in no folder stays where it is. When the
+    folder is gone, all of `steps` move.
+- `Reorder` and `Create` gain `folder: Option<Uuid>`, left out when `None`:
+  the folder the step goes into. `Reorder` with the place a step already has
+  changes only its folder. A new step gets the folder the marker stands
+  inside when it is accepted, so a kept draft stores nothing new.
+- Suppress and Delete of a folder are one entry holding one `Suppress` or
+  `Delete` per step, so a step someone else puts into the folder meanwhile
+  is neither suppressed nor deleted.
+- `PersistentUserData::collapsed_folders` holds the ids of the folders this
+  user collapsed (`UserChange::SetFolderCollapsed(id, collapsed)`), written
+  like an eye (section 6).
+
+### 15.2 How changes apply
+
+After every change the steps of a folder are adjacent and a step is in at
+most one folder, whatever was written apart before it:
+
+1. Grouping never moves a step. `Create`, `Reorder`, `Delete` and
+   `MoveFolder` are the only changes that touch the order, and an order that
+   parts a folder is kept and the folders follow it. A later `MoveFolder`
+   takes along what its writer saw in the folder, also a step someone else
+   grouped into another folder meanwhile, but not one taken out of it.
+2. A step that lands between two steps of one folder is in that folder. The
+   steps of a folder moved between two steps of another join that one. Of a
+   folder that is gone the steps move without it: another folder all of
+   whose steps move comes along whole, and they leave one that keeps a step
+   elsewhere.
+3. A step that moves leaves its folder, unless its change names it. A
+   change naming a folder puts the step before `before` when that step is
+   in the folder, else after the folder's last step. An empty folder takes
+   it at `before`, and one that is gone is ignored.
+4. `Group` takes the stretch of the timeline that starts and ends with a
+   listed step and holds the most listed steps after taking off the steps
+   not listed (of equal ones the one with more listed steps, then the
+   first), and every step in it. So a step moved into the group meanwhile
+   joins, and one moved far away stays out. Its steps leave the folders they
+   were in. When one folder has steps on both sides of the stretch, the
+   steps stay in that folder and the new one is empty.
+5. A folder without steps shows nowhere and keeps its id and name, so a step
+   someone else put into it meanwhile still finds it. Only `Ungroup` removes
+   it.
+6. A change naming a missing step or folder does what it does today for a
+   missing step: nothing, and a missing `before` means the end.
+
+The state is a function of the entries in key order like everything else
+(`history-semantics.md` section 4), so every machine holding the same entries
+shows the same folders, and an Undo gives back what was there without its
+entry.
+
+### 15.3 Two people apart
+
+Steps `a` to `h`, folder F of `c d e` unless the first change makes it. Both
+key orders were run for each pair:
+
+| One | The other | Result |
+| --- | --- | --- |
+| groups `c d e` | moves `d` to the end | F holds `c e`, `d` stays at the end |
+| groups `c d e` | moves `h` or adds a step between `c` and `d` | it is in F |
+| groups `c d e` | deletes `d` | F holds `c e` |
+| groups `c d e` | groups `c d e` | one folder with the later name |
+| groups `c d e` | groups `e f g` | `e` is in the later one, both stay |
+| groups `c d e` | groups `b` to `f` | the larger folder |
+| groups `c d e` | groups `d` | F holds `c d e` |
+| groups `c d e` | moves `d` just past `f` | F holds `c e`, or `c e f d` when the group is later |
+| moves F | adds a step in F or drops one into it, also at its end | F at its new place with that step |
+| moves F | takes `d` out | F moves without `d` |
+| moves F before `h` | groups `g h` | F beside a folder of `g`, or its steps in one folder with `g h` when the move is later |
+| moves F before `h` | groups `e f g` | F of `c d e` at its new place, the other folder holds `f g` |
+| groups `c d e` and moves that before `a` | groups `c d e` | `c d e` before `a`, in the folder of the later entry: the move brings them back into its own |
+| moves F | moves F | the later place |
+| moves F before `h` | drops `h` into F | F holds `h`, at its new place or, when the move is later, at its old one |
+| ungroups F | drops a step into F | no folder, the step where it was dropped |
+| ungroups F | moves F | no folder, the steps moved |
+| ungroups F, groups `c d e` as G | moves F | G at the new place |
+| ungroups F, groups `e f g` as G | moves F before `h` | `c d e` there in no folder, G holds `f g` |
+| ungroups F | renames F | no folder |
+| suppresses F | adds a step in F | F holds that step, built |
+| deletes F | adds a step in F | F holds that step, built, at its place or, when the delete is earlier, at the end |
+| takes the last step out of F | drops a step into F | F holds that step |
+| adds a step before `d` in F | deletes `d` or takes it out | the step is in F, at its place or as the last |
+
+Where two results stand in a row, the key order decides which one, the same
+on every machine. A step may end after a step that needed it, as with two
+single moves today, and then shows its error. Nothing is lost: an Undo of
+either change gives the other's result alone.
+
+An older build refuses a log of version 3 (section 2), so no build applies
+these changes by other rules.
 
 ## Branches and history: what the format needs now
 

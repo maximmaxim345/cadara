@@ -428,8 +428,8 @@ items.
 
 ## 8. User state
 
-User state (the camera, sections, shown and hidden steps and parts, the
-open branch) is
+User state (the camera, sections, shown and hidden steps and parts,
+collapsed folders, the open branch) is
 per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
