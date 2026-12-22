@@ -990,11 +990,12 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
     let Some(profile) = modeling_module::profile::shown_profile(id, sketch) else {
         return Vec::new();
     };
-    profile
+    let picks = profile
         .drawn_filled_regions(sketch)
         .into_iter()
         .map(|region| RegionRef::new(region.key.clone(), region.probe))
-        .collect()
+        .collect();
+    sketch.region_picks(id, picks)
 }
 
 /// `prompt` naming the touch word for a finger.

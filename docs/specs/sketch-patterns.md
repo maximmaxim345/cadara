@@ -192,6 +192,10 @@ parameter drives it. References to other removed copies stay missing (the
 step shows its missing region error), which is the only reference that
 breaks.
 
+Every way to a pick records this through `Sketch::region_picks`: a click,
+the selection a tool opens with, Finish and extrude and the single region a
+tool picks itself.
+
 A curve outside the pattern may end inside one copy or cross its edge once
 without dividing it, like a line drawn to the center of one hole. That copy
 still counts as the same region, so the picks follow the count. A pick saved

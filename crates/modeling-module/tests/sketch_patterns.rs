@@ -13,6 +13,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
 use modeling_module::step_error::{ProfileError, StepError, WalkError};
+use modeling_module::tool::sizes::only_region;
 use module::DataSection;
 use sketch_solver::ConstraintState;
 use uuid::Uuid;
@@ -1067,4 +1068,21 @@ fn slots_saved_with_a_line_cutting_one_build_as_before() {
     let mut pd = slot_model(sketch, refs);
     set_count(&mut pd, 5);
     assert!((slot_count(&pd) - 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_only_region_a_tool_picks_itself_follows_the_count() {
+    let mut sketch = Sketch::default();
+    add_rectangle(
+        &mut sketch,
+        21,
+        31,
+        Point2D::new(10.0, 10.0),
+        Point2D::new(14.0, 30.0),
+    );
+    set_pattern_of(&mut sketch, linear(1));
+    let pick = only_region(id(SKETCH), &sketch).unwrap();
+    let mut pd = slot_model(sketch, vec![pick]);
+    set_count(&mut pd, 4);
+    assert!((slot_count(&pd) - 4.0).abs() < 1e-6);
 }
