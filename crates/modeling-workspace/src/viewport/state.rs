@@ -414,6 +414,8 @@ pub struct Inbox {
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     /// The arrows moving parts in the open Explode dialog, set by the application.
     pub arrows: Vec<super::value_handle::ValueHandle>,
+    /// Lines from where the parts of an exploded view stand to where they show, each with a point at every corner, set by the application.
+    pub trails: Vec<Vec<glam::Vec3>>,
     /// The axis field also takes the edges and faces of instances, set by the application.
     pub axis_on_parts: bool,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.

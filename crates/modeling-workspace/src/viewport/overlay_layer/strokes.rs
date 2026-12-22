@@ -7,6 +7,8 @@ use iced::wgpu::{self, util::DeviceExt};
 /// How far strokes move toward the camera, in stroke-width pixels, so
 /// faces meeting the stroked edge do not cover its outer half.
 const DEPTH_OFFSET_PX: f32 = 3.0;
+/// The dash and the dot of a chain line, in parts of the length after which they repeat.
+const CHAIN: [(f32, f32); 2] = [(0.0, 0.54), (0.73, 0.81)];
 
 /// Flat color class of a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,13 +45,15 @@ pub enum Stroke {
     Cut,
     /// Where the sketch plane slices the model.
     Slice,
+    /// The way a part of an exploded view took.
+    Trail,
 }
 
 impl Stroke {
     /// Curve width in logical pixels.
     pub const fn width(self) -> f32 {
         match self {
-            Self::Ruler | Self::Dimension | Self::Slice | Self::Edge => 1.5,
+            Self::Ruler | Self::Dimension | Self::Slice | Self::Edge | Self::Trail => 1.5,
             Self::Cut => 2.25,
             Self::Sketch
             | Self::Free
@@ -116,7 +120,23 @@ impl Segment {
 
     /// Dashes of length `dash` along a polyline, with equal gaps.
     pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
-        if dash <= 0.0 {
+        Self::patterned(points, width, 2.0 * dash, &[(0.0, dash)])
+    }
+
+    /// A long dash and a dot in turn along a polyline, `period` apart.
+    pub fn chained(points: &[glam::Vec3], width: f32, period: f32) -> Vec<Self> {
+        let marks = CHAIN.map(|(from, to)| (from * period, to * period));
+        Self::patterned(points, width, period, &marks)
+    }
+
+    /// `marks` along a polyline, each from and to a length in a pattern that repeats after `period`.
+    fn patterned(
+        points: &[glam::Vec3],
+        width: f32,
+        period: f32,
+        marks: &[(f32, f32)],
+    ) -> Vec<Self> {
+        if period <= 0.0 {
             return Self::polyline(points, width).collect();
         }
         let mut out = Vec::new();
@@ -125,15 +145,15 @@ impl Segment {
         for pair in points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let length = a.distance(b);
-            let first = (at / dash).floor() as i64;
-            let last = ((at + length) / dash).ceil() as i64;
-            for k in (first..last).filter(|k| k % 2 == 0) {
+            let first = (at / period).floor() as i64;
+            let last = ((at + length) / period).ceil() as i64;
+            for (k, (from, to)) in (first..last).flat_map(|k| marks.iter().map(move |m| (k, m))) {
                 #[allow(
                     clippy::cast_precision_loss,
                     reason = "dash counts stay far below f32 precision"
                 )]
-                let (from, to) = (k as f32 * dash, (k + 1) as f32 * dash);
-                let (from, to) = ((from - at).max(0.0), (to - at).min(length));
+                let start = (k as f32).mul_add(period, -at);
+                let (from, to) = ((start + from).max(0.0), (start + to).min(length));
                 if to > from {
                     out.push(Self {
                         a: a.lerp(b, from / length),

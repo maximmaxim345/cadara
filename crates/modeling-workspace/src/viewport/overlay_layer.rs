@@ -37,6 +37,7 @@ mod sketch_overlay;
 mod snap_markers;
 mod stroke_font;
 mod strokes;
+mod trails;
 mod value_handle_mesh;
 mod view_cube;
 
@@ -60,6 +61,7 @@ use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
 use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+use trails::trail_strokes;
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
@@ -138,6 +140,8 @@ pub(super) struct OverlayLayer {
     snap_markers: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
+    /// The ways the parts of an exploded view took, which parts in front hide.
+    trails: Option<StrokeBuffer>,
     /// Calibration points of a reference image, drawn over the model.
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
@@ -352,6 +356,7 @@ impl OverlayLayer {
             sketch: SketchMemo::default(),
             snap_markers: None,
             axes: None,
+            trails: None,
             calibration_marks: None,
             strokes,
             images,
@@ -581,6 +586,7 @@ impl OverlayLayer {
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
+        self.trails = trail_strokes(device, &content.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
         self.images.update(
             device,
@@ -760,6 +766,16 @@ impl OverlayLayer {
                 self.strokes.draw(
                     render_pass,
                     picks,
+                    StrokeDepth::Tested,
+                    false,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
+            if let Some(trails) = &self.trails {
+                self.strokes.draw(
+                    render_pass,
+                    trails,
                     StrokeDepth::Tested,
                     false,
                     |s| self.colors.stroke(s),
