@@ -510,12 +510,10 @@ impl ModelingViewportState {
             return true;
         }
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) = self
-                .view
-                .model
-                .as_ref()
-                .and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
-            {
+            if let Some(found) = self.view.model.as_ref().and_then(|m| {
+                let names = m.0.names.around(&pick.name);
+                names.matching_alike(&pick.name, &pick.fingerprint)
+            }) {
                 return found.fingerprint == *fingerprint;
             }
         }
@@ -525,7 +523,7 @@ impl ModelingViewportState {
         let Some(model) = &self.view.model else {
             return same;
         };
-        let names = &model.0.names;
+        let names = model.0.names.around(&pick.name);
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {

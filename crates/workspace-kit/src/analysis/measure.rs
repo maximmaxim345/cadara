@@ -340,7 +340,7 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
             .iter()
             .find(|o| o.id == *part && o.shown)?
             .placed()
-            .map(|(shape, _)| Target::Part(shape)),
+            .map(|placed| Target::Part(placed.shape.clone())),
         Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
         Pick::Datum(datum) => built
             .datum_frames

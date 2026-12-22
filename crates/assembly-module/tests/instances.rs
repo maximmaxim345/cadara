@@ -4,7 +4,7 @@ use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::placement::Placement;
-use modeling_module::topo::name::{GeometryKey, NameTag, TopoName};
+use modeling_module::topo::name::{Fingerprint, GeometryKey, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
@@ -166,6 +166,70 @@ fn occurrences_keep_the_source_model_and_its_placement() {
     assert!(Arc::ptr_eq(&occurrence.source, &source));
     let corner = occurrence.placement * nalgebra::Point3::new(1.0, 1.0, 1.0);
     assert!((corner - nalgebra::Point3::new(4.0, 1.0, 1.0)).norm() < 1e-9);
+}
+
+/// The names of the faces and edges of `built` with their fingerprints, in the order of its shape.
+fn named(built: &BuiltAssembly) -> Vec<(TopoName, Fingerprint)> {
+    let shape = &built.model.shape;
+    (shape.faces().map(|f| Shape::from_face(&f)))
+        .chain(shape.edges().map(|e| Shape::from_edge(&e)))
+        .map(|sub| {
+            let (name, fingerprint) = built.model.names.live_of(&sub).expect("named");
+            (name.clone(), fingerprint)
+        })
+        .collect()
+}
+
+#[test]
+fn an_instance_that_stays_keeps_its_placed_shape_while_a_moved_one_gets_a_new_one() {
+    let data = data_id();
+    let sources = Fixed::of(&[(data, source_cylinder())]);
+    let at = |x, rotation_deg| {
+        let mut assembly = assembly_of(data, &[(LEG, 0.0, true)]);
+        let mut top = instance(TOP, data, x, false);
+        top.placement.rotation_deg = rotation_deg;
+        assembly.apply(AssemblyTransaction::AddInstance(top));
+        (
+            assembly.build(None, &sources),
+            assembly.build(None, &Fixed::of(&[(data, source_cylinder())])),
+        )
+    };
+    let placed = |built: &BuiltAssembly, index: usize| {
+        built.model.occurrences[index]
+            .placed()
+            .expect("a cylinder can be placed")
+    };
+
+    let (before, _) = at(5.0, [0.0; 3]);
+    let kept = [placed(&before, 0), placed(&before, 1)];
+    for (x, rotation_deg) in [(8.0, [0.0; 3]), (5.0, [0.0, 90.0, 0.0])] {
+        let (after, anew) = at(x, rotation_deg);
+
+        assert!(Arc::ptr_eq(&kept[0], &placed(&after, 0)));
+        assert!(!Arc::ptr_eq(&kept[1], &placed(&after, 1)));
+        assert_eq!(named(&after), named(&anew));
+        assert_ne!(named(&after), named(&before));
+        assert_eq!(bounds(&after.model.shape), bounds(&anew.model.shape));
+    }
+}
+
+#[test]
+fn a_name_is_looked_up_in_the_instance_that_placed_it() {
+    let data = data_id();
+    let assembly = assembly_of(data, &[(LEG, 0.0, true), (TOP, 5.0, false)]);
+    let built = assembly.build(None, &Fixed::of(&[(data, source_cylinder())]));
+    let names = &built.model.names;
+    let top = built.model.occurrences[1].placed().expect("placed");
+    let face = Shape::from_face(&top.shape.faces().next().expect("a face"));
+    let name = top.names.name_of(&face).expect("named");
+
+    assert!(std::ptr::eq(names.around(name), &top.names));
+    // Reading a name of no instance joins the names of all.
+    let mut lost = name.clone();
+    lost.step = Uuid::from_u128(0);
+    assert!(names.around(&lost).resolve(&lost).is_empty());
+    assert_eq!(names.around(name).resolve(name).len(), 1);
+    assert!(names.around(name).name_of(&face).is_some());
 }
 
 #[test]

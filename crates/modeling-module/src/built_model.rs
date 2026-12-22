@@ -1,4 +1,4 @@
-use crate::occurrence::Occurrence;
+use crate::occurrence::{ModelNames, Occurrence, Placements};
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
@@ -6,7 +6,6 @@ use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, Sketc
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
@@ -20,7 +19,7 @@ pub struct BuiltModel {
     pub shape: Shape,
     /// The placed instances inside `shape`, each with its placement.
     pub occurrences: Vec<Occurrence>,
-    pub names: NameRegistry,
+    pub names: ModelNames,
     pub errors: Vec<StepError>,
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.
@@ -42,7 +41,7 @@ pub struct BuiltModel {
     pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
-    /// What a viewer derived from this model, such as its mesh.
+    /// What was derived from this model, such as its mesh.
     pub derived: Derived,
 }
 
@@ -51,11 +50,15 @@ pub trait Derive: Any + Send + Sync {
     fn to_bytes(&self) -> Vec<u8>;
 }
 
-/// What a viewer derived from a model once, kept with it, or the bytes it arrived as.
+/// What a viewer derived from a model once, kept with it, or the bytes it arrived as, and
+/// the model moved to where its instances are placed.
 ///
 /// A clone starts empty, since a model copied to change it no longer looks like what was derived.
 #[derive(Default)]
-pub struct Derived(OnceLock<Kept>);
+pub struct Derived {
+    viewed: OnceLock<Kept>,
+    pub(crate) placements: Placements,
+}
 
 impl Clone for Derived {
     fn clone(&self) -> Self {
@@ -70,17 +73,20 @@ enum Kept {
 
 impl Derived {
     pub(crate) fn read(bytes: Vec<u8>) -> Self {
-        Self(OnceLock::from(Kept::Read(bytes.into())))
+        Self {
+            viewed: OnceLock::from(Kept::Read(bytes.into())),
+            placements: Placements::default(),
+        }
     }
 
     /// Keeps `value`, unless the model holds a derived value already.
     pub fn set(&self, value: impl Derive) {
-        let _ = self.0.set(Kept::Made(Arc::new(value)));
+        let _ = self.viewed.set(Kept::Made(Arc::new(value)));
     }
 
     /// The value kept, or the one `read` makes of the bytes it arrived as, `None` without one of type `T`.
     pub fn get<T: Derive + Clone>(&self, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
-        match self.0.get()? {
+        match self.viewed.get()? {
             Kept::Made(value) => (Arc::clone(value) as Arc<dyn Any + Send + Sync>)
                 .downcast_ref::<T>()
                 .cloned(),
@@ -91,14 +97,14 @@ impl Derived {
     /// The bytes the derived value arrived as, `None` when it was derived here or nothing was.
     #[must_use]
     pub fn bytes(&self) -> Option<Arc<[u8]>> {
-        match self.0.get()? {
+        match self.viewed.get()? {
             Kept::Made(_) => None,
             Kept::Read(bytes) => Some(Arc::clone(bytes)),
         }
     }
 
     pub(crate) fn to_bytes(&self) -> Option<Vec<u8>> {
-        match self.0.get()? {
+        match self.viewed.get()? {
             Kept::Made(value) => Some(value.to_bytes()),
             Kept::Read(bytes) => Some(bytes.to_vec()),
         }
@@ -107,7 +113,7 @@ impl Derived {
 
 impl std::fmt::Debug for Derived {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0.get() {
+        f.write_str(match self.viewed.get() {
             None => "Derived(none)",
             Some(Kept::Made(_)) => "Derived(made)",
             Some(Kept::Read(_)) => "Derived(read)",
