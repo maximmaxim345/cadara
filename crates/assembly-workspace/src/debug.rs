@@ -10,6 +10,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::parameters::ParamMessage;
 
+use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -258,8 +259,9 @@ impl AssemblyWorkspace {
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
-                .filter(|(i, _)| *i == instance.id)
+                .filter(|(i, e)| *i == instance.id && *e == SourceError::Empty)
                 .map(|(_, e)| e.to_string())
+                .chain(self.instance_error(cx, &instance))
                 .collect();
             let bounds = model.as_ref().and_then(|m| {
                 m.0.occurrences
@@ -330,7 +332,7 @@ impl AssemblyWorkspace {
                 .iter()
                 .flat_map(|b| b.joint_errors.iter())
                 .find(|(j, _)| *j == joint.id)
-                .map(|(_, e)| e.to_string());
+                .map(|(_, e)| self.joint_error_text(cx, &joint, e));
             let moved = self
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));

@@ -93,7 +93,7 @@ impl AssemblyWorkspace {
         if built
             .instance_errors
             .iter()
-            .any(|(i, e)| *i == instance.id && *e == SourceError::Empty)
+            .any(|(i, e)| *i == instance.id && *e == SourceError::NothingWithValues)
         {
             return Some(format!(
                 "{} builds nothing with these values.",

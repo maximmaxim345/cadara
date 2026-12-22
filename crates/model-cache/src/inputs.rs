@@ -3,7 +3,7 @@
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
-use assembly_module::build::{SourceError, Sources};
+use assembly_module::build::{BuiltAssembly, Failure, SourceError, Sources};
 use assembly_module::references::insertable;
 use modeling_module::expression::{Parameter, ParameterOverrides};
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
@@ -199,6 +199,15 @@ impl Sources for Inputs<'_> {
         insertable(self.tracked, self.host, data)?;
         self.source(data, overrides)
             .map(|shown| Arc::clone(shown.model()))
+    }
+
+    fn failures(&self, data: DataId) -> Vec<Failure> {
+        let sources = self.sources.borrow();
+        sources
+            .iter()
+            .filter(|((source, _), _)| *source == data)
+            .find_map(|(_, built)| built.as_ref().ok()?.output::<BuiltAssembly>())
+            .map_or_default(|assembly| assembly.failures.clone())
     }
 }
 

@@ -11,7 +11,7 @@ use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
-use modeling_module::step_error::InputError;
+use modeling_module::step_error::{InputError, StepError};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
@@ -33,6 +33,12 @@ pub trait Sources {
         data: DataId,
         overrides: &ParameterOverrides,
     ) -> Result<Arc<BuiltModel>, SourceError>;
+
+    /// What fails inside `data` when it is an assembly, once [`Self::built`] built it.
+    fn failures(&self, data: DataId) -> Vec<Failure> {
+        let _ = data;
+        Vec::new()
+    }
 }
 
 /// Why an instance places nothing.
@@ -46,10 +52,35 @@ pub enum SourceError {
     Loop,
     #[error("The placed part has no design yet. Open it and model it.")]
     Empty,
+    #[error("The placed part doesn't build. Open it to fix it.")]
+    Fails,
+    #[error("The placed part builds nothing with these values. Change its parameters.")]
+    NothingWithValues,
     #[error("The placed body is no longer in its part. Delete the row from the Parts panel.")]
     MissingBody,
     #[error("The part could not be placed there. Try another placement.")]
     Placement,
+}
+
+/// A placed part that fails, or a part placed inside a placed assembly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    /// The instance of the built assembly it lies in.
+    pub instance: Uuid,
+    /// What fails.
+    pub source: DataId,
+    /// The placed assembly holding `source`, `None` for the source of `instance` itself.
+    pub inside: Option<DataId>,
+    /// Whether nothing of `source` is placed, else it lacks what the failed step makes.
+    pub missing: bool,
+    pub reason: FailureReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FailureReason {
+    /// The first step of the part that fails.
+    Step(StepError),
+    Source(SourceError),
 }
 
 /// Why a joint holds nothing.
@@ -72,6 +103,8 @@ pub struct BuiltAssembly {
     /// The placed instances as one compound, `occurrences` holding each instance.
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
+    /// What fails in and below the instances, without the parts that have no design yet.
+    pub failures: Vec<Failure>,
     /// Instances whose part fails at a step only with their overrides, each with that step.
     pub override_failures: Vec<(Uuid, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
@@ -105,6 +138,7 @@ pub(crate) struct AppliedJoint {
 pub struct WrittenAssembly {
     model: ModelIndex,
     instance_errors: Vec<(Uuid, SourceError)>,
+    failures: Vec<Failure>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
@@ -122,6 +156,7 @@ impl BuiltAssembly {
         WrittenAssembly {
             model: writer.model(&self.model),
             instance_errors: self.instance_errors.clone(),
+            failures: self.failures.clone(),
             override_failures: self.override_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
@@ -141,6 +176,7 @@ impl WrittenAssembly {
         Some(BuiltAssembly {
             model: Arc::clone(reader.model(self.model)?),
             instance_errors: self.instance_errors,
+            failures: self.failures,
             override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
@@ -276,6 +312,26 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
     Ok(model)
 }
 
+/// Like [`select`], an error when there is no face to place.
+fn selected_shape(
+    target: &InstanceTarget,
+    built: Arc<BuiltModel>,
+) -> Result<Arc<BuiltModel>, SourceError> {
+    select(target, built).and_then(|model| {
+        let modeled = model.shape.faces().next().is_some();
+        modeled.then_some(model).ok_or(SourceError::Empty)
+    })
+}
+
+/// Whether `instance` has overrides and its part's own values build what it places.
+fn builds_without_overrides(instance: &Instance, sources: &dyn Sources) -> bool {
+    !instance.overrides.is_empty()
+        && sources
+            .built(instance.source, &ParameterOverrides::new())
+            .and_then(|built| selected_shape(&instance.target, built))
+            .is_ok()
+}
+
 /// The first step that fails in `built`, `instance`'s part with its overrides, and not with the part's own values.
 fn override_failure(
     instance: &Instance,
@@ -306,6 +362,9 @@ struct BuildState {
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
+    failures: Vec<Failure>,
+    /// What each instance places.
+    placed: HashMap<Uuid, DataId>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
@@ -322,11 +381,39 @@ impl BuildState {
         {
             self.override_failures.push((instance.id, step));
         }
-        let source = built.and_then(|built| select(&instance.target, built));
+        self.placed.insert(instance.id, instance.source);
+        let step = built.as_ref().ok().and_then(|b| b.errors.first().cloned());
+        let inside = sources.failures(instance.source);
+        let failing = step.is_some() || inside.iter().any(|f| f.missing);
+        let source = built
+            .and_then(|built| selected_shape(&instance.target, built))
+            .map_err(|error| match error {
+                SourceError::Empty | SourceError::MissingBody
+                    if builds_without_overrides(instance, sources) =>
+                {
+                    SourceError::NothingWithValues
+                }
+                SourceError::Empty | SourceError::MissingBody if failing => SourceError::Fails,
+                error => error,
+            });
+        let reason = match (step, &source) {
+            (Some(step), _) => Some(FailureReason::Step(step)),
+            (None, Err(SourceError::Empty | SourceError::Fails) | Ok(_)) => None,
+            (None, Err(error)) => Some(FailureReason::Source(*error)),
+        };
+        self.failures.extend(reason.map(|reason| Failure {
+            instance: instance.id,
+            source: instance.source,
+            inside: None,
+            missing: source.is_err(),
+            reason,
+        }));
+        self.failures.extend(inside.into_iter().map(|f| Failure {
+            instance: instance.id,
+            inside: f.inside.or(Some(instance.source)),
+            ..f
+        }));
         match source {
-            Ok(source) if source.shape.faces().next().is_none() => {
-                self.instance_errors.push((instance.id, SourceError::Empty));
-            }
             Ok(source) => self.occurrences.push(Occurrence {
                 id: instance.id,
                 source,
@@ -544,15 +631,20 @@ impl BuildState {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
-            match occurrence.placed() {
-                Some((placed, placed_names)) => {
-                    shape.add(&placed);
-                    names.push(placed_names);
-                    occurrence.shown = true;
-                }
-                None => self
-                    .instance_errors
-                    .push((occurrence.id, SourceError::Placement)),
+            if let Some((placed, placed_names)) = occurrence.placed() {
+                shape.add(&placed);
+                names.push(placed_names);
+                occurrence.shown = true;
+            } else {
+                let error = SourceError::Placement;
+                self.instance_errors.push((occurrence.id, error));
+                self.failures.push(Failure {
+                    instance: occurrence.id,
+                    source: self.placed[&occurrence.id],
+                    inside: None,
+                    missing: true,
+                    reason: FailureReason::Source(error),
+                });
             }
         }
         BuiltAssembly {
@@ -574,6 +666,7 @@ impl BuildState {
                 derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,
+            failures: self.failures,
             override_failures: self.override_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,

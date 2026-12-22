@@ -90,21 +90,17 @@ impl AssemblyWorkspace {
     }
 
     /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
-    fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+    pub(crate) fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
         let joints = Self::assembly(cx).joints();
-        let own = built
-            .instance_errors
-            .iter()
-            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
-            .map(|(_, e)| e.to_string());
         let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
             let joint = joints
                 .iter()
                 .find(|joint| joint.id == *j && joint.uses(id))?;
-            Some(format!("{} failed: {e}", joint.name))
+            let why = self.joint_error_text(cx, joint, e);
+            Some(format!("{} failed: {why}", joint.name))
         });
         let typed = built
             .input_errors
@@ -113,7 +109,7 @@ impl AssemblyWorkspace {
             .map(|(_, e)| e.to_string());
         let lines: Vec<String> = overridden
             .into_iter()
-            .chain(own)
+            .chain(self.failure_lines(cx, id))
             .chain(typed)
             .chain(of_joints)
             .collect();
@@ -126,7 +122,11 @@ impl AssemblyWorkspace {
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
-            .map(|(_, e)| e.to_string())
+            .and_then(|(_, e)| {
+                let joints = Self::joints(cx);
+                let joint = joints.iter().find(|joint| joint.id == id)?;
+                Some(self.joint_error_text(cx, joint, e))
+            })
             .or_else(|| {
                 built
                     .input_errors
@@ -728,6 +728,10 @@ impl AssemblyWorkspace {
         if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
             return Some(match error {
                 SourceError::Empty => "The part has no design yet".into(),
+                SourceError::Fails => "The part doesn't build, open it to fix it".into(),
+                SourceError::NothingWithValues => {
+                    "The part builds nothing with its parameter values".into()
+                }
                 error => error.to_string(),
             });
         }
