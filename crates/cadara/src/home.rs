@@ -1041,13 +1041,15 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None, 16.0) {
+        let above_buttons =
+            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0;
+        let banner_bottom = if page.small() { above_buttons } else { 16.0 };
+        if let Some(banner) = self.file_error_banner(None, banner_bottom) {
             layers = layers.push(self.in_safe_area(banner));
         }
-        if let Some(list) = self.switcher_list(
-            workspace_kit::view_frame::FLOAT_MARGIN,
-            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
-        ) {
+        if let Some(list) =
+            self.switcher_list(workspace_kit::view_frame::FLOAT_MARGIN, above_buttons)
+        {
             layers = layers.push(self.in_safe_area(list));
         }
         layers.into()

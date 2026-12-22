@@ -83,3 +83,21 @@ fn an_open_project_another_window_saved_with_an_unknown_module_is_kept_as_a_copy
     assert!(banner.ends_with(WAY_OUT), "{banner}");
     assert_eq!(files(&project), before);
 }
+
+#[test]
+fn the_banner_of_the_projects_page_leaves_the_bottom_buttons_of_a_phone_free() {
+    let (shell, project) = saved_part();
+    put_in_an_unknown_module(&project);
+    let mut window = shell.another_window();
+    window.resize(390.0, 844.0);
+    window.msg("openproject:0");
+    let banner = window
+        .text_bounds(&format!("Opening failed. {WAY_OUT}"))
+        .expect("the banner shows");
+    let buttons =
+        844.0 - workspace_kit::view_frame::FLOAT_MARGIN - icara::floating::FLOATING_HEIGHT;
+    assert!(
+        banner.y + banner.height < buttons,
+        "{banner:?} reaches the buttons at {buttons}"
+    );
+}
