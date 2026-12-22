@@ -193,6 +193,7 @@ mod references;
 mod replay;
 mod replica;
 mod resolve;
+mod review;
 mod rules;
 mod saved;
 mod snapshots;
@@ -231,7 +232,7 @@ pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
-pub use hooks::RemapReferences;
+pub use hooks::{FieldWrite, FieldWrites, RemapReferences};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
@@ -240,6 +241,7 @@ pub use read_only::UserStateAt;
 pub use references::DataReferences;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
+pub use review::{ReviewItem, StaleChoice};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;

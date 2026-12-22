@@ -57,7 +57,7 @@ pub struct Snapshot {
     pub held: usize,
     pub states: BTreeMap<Branch, State>,
     pub items: BTreeMap<Branch, Vec<Item>>,
-    /// What the real project shows on each branch, which converges too.
+    /// What the real project shows and reviews on each branch, which converges too.
     pub real: BTreeMap<Branch, String>,
 }
 
@@ -729,7 +729,32 @@ impl Peer {
     }
 
     pub fn items(&self, branch: &str) -> Vec<Item> {
-        self.log.items(branch, &self.log.full_cut())
+        let items = self.log.items(branch, &self.log.full_cut());
+        if self.to_check("items", branch, "") {
+            self.check_items(branch, &items, &self.real_items(branch));
+        }
+        items
+    }
+
+    fn check_items(&self, branch: &str, items: &[Item], reviewed: &[Item]) {
+        assert_eq!(
+            reviewed, items,
+            "{}: the real review of {branch} differs",
+            self.name
+        );
+    }
+
+    fn real_items(&self, branch: &str) -> Vec<Item> {
+        let mut real: Vec<Item> = self
+            .real
+            .0
+            .review_items(&reg(), mirror::branch(branch))
+            .expect("registered")
+            .iter()
+            .map(mirror::item)
+            .collect();
+        real.sort();
+        real
     }
 
     pub fn entries(&self) -> Vec<Entry> {
@@ -938,7 +963,7 @@ impl Peer {
         mirror::in_snapshot(|| self.snapshot_checked())
     }
 
-    /// Computes what the real project shows anew for each peer, since peers with the same
+    /// Computes what the real project shows and reviews anew for each peer, since peers with the same
     /// entries received them in different orders.
     fn snapshot_checked(&self) -> Snapshot {
         let mut snapshot = Snapshot {
@@ -953,15 +978,20 @@ impl Peer {
             let state = self.log.state(&b, &cut);
             let items = self.log.items(&b, &cut);
             let shown = self.history_view(&b);
+            let reviewed = self.real_items(&b);
             if !self.faulty() {
                 self.check_history_view(&b, &state, &shown);
                 self.check_view(&b, &state);
+                self.check_items(&b, &items, &reviewed);
             }
-            // Checked above, so `state` needs not.
+            // Checked above, so `state` and `items` need not.
             self.to_check("state", &b, &self.viewer());
+            self.to_check("items", &b, "");
             // The user state differs by viewer.
             let shown = (shown.documents, shown.data, shown.reports);
-            snapshot.real.insert(b.clone(), format!("{shown:?}"));
+            snapshot
+                .real
+                .insert(b.clone(), format!("{shown:?} {reviewed:?}"));
             snapshot.states.insert(b.clone(), (*state).clone());
             snapshot.items.insert(b, items);
         }
