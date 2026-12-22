@@ -668,14 +668,18 @@ fn a_digit_reaches_the_offset_of_section_and_of_a_sketch() {
 }
 
 #[test]
-fn a_menu_over_a_dialog_keeps_tab_and_enter_from_it() {
+fn a_menu_over_a_dialog_keeps_enter_from_it_until_tab_closes_the_menu() {
     let mut part = extrude();
     part.ui_msg("parammenu:width");
-    for key in ["Tab", "Enter"] {
-        part.ui_key(key);
-        assert_eq!(part.ui_ring(), None, "{key}");
-        assert!(part.has_dialog(), "{key}");
-    }
+    part.ui_key("Enter");
+    assert_eq!(part.ui_ring(), None);
+    assert!(
+        part.has_dialog(),
+        "Enter under an open menu accepts nothing"
+    );
+    part.ui_key("Tab");
+    part.ui_key("Enter");
+    assert!(!part.has_dialog(), "and accepts once the menu is closed");
 }
 
 #[test]
