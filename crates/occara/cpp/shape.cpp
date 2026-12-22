@@ -1086,6 +1086,33 @@ void Edge::endpoints(Vertex &first, Vertex &last) const {
   last.vertex = v2;
 }
 
+bool Edge::ends(double *out) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  TopoDS_Vertex vertices[2];
+  TopExp::Vertices(edge, vertices[0], vertices[1]);
+  if (vertices[0].IsNull() || vertices[1].IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const double parameters[2] = {curve.FirstParameter(), curve.LastParameter()};
+  for (size_t i = 0; i < 2; ++i, out += 7) {
+    gp_Pnt on_curve;
+    gp_Vec tangent;
+    curve.D1(parameters[i], on_curve, tangent);
+    if (tangent.Magnitude() < Precision::Confusion()) {
+      return false;
+    }
+    tangent.Normalize();
+    const gp_Pnt point = BRep_Tool::Pnt(vertices[i]);
+    const double values[7] = {point.X(),   point.Y(),   point.Z(),  tangent.X(),
+                              tangent.Y(), tangent.Z(), BRep_Tool::Tolerance(vertices[i])};
+    std::copy(values, values + 7, out);
+  }
+  return true;
+}
+
 // EdgeIterator
 
 EdgeIterator EdgeIterator::create(const Shape &shape) {

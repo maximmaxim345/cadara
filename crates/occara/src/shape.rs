@@ -1505,6 +1505,30 @@ impl Edge {
             Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
         ))
     }
+
+    /// The first and the last end of the edge's curve, `None` when it has no vertex or no
+    /// direction there.
+    #[must_use]
+    pub fn ends(&self) -> Option<[EdgeEnd; 2]> {
+        let mut out = [0.0; 14];
+        logged(ffi::Edge_ends(&self.0, &mut out))?.then(|| {
+            [0, 7].map(|i| EdgeEnd {
+                point: [out[i], out[i + 1], out[i + 2]],
+                direction: [out[i + 3], out[i + 4], out[i + 5]],
+                tolerance: out[i + 6],
+            })
+        })
+    }
+}
+
+/// Where an edge's curve starts or ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeEnd {
+    pub point: [f64; 3],
+    /// Unit direction the curve runs in there, from its first end to its last.
+    pub direction: [f64; 3],
+    /// How far the kernel lets the curve's end lie from `point`.
+    pub tolerance: f64,
 }
 
 impl Clone for Edge {
