@@ -1833,7 +1833,28 @@ pub struct Wire(pub(crate) cxx::UniquePtr<ffi::Wire>);
 #[error("Failed to build wire: {0}")]
 pub struct WireError(#[from] KernelError);
 
+/// How the end of a [`Wire`] lies to a point.
+#[derive(Debug, Clone)]
+pub struct WireEnd {
+    /// How far the wire runs on past the place nearest to the point, 0 where it ends there or stops
+    /// short of it.
+    pub past: f64,
+    /// The point moved along the wire's direction, level with the end.
+    pub level: geom::Point,
+}
+
 impl Wire {
+    /// The end of the wire that is nearest to `point` along the wire. `None` when the kernel can't
+    /// follow it.
+    #[must_use]
+    pub fn end_by(&self, point: &geom::Point) -> Option<WireEnd> {
+        let mut out = [0.0; 4];
+        logged(ffi::Wire_end_by(&self.0, &point.0, &mut out))?;
+        let [past, x, y, z] = out;
+        let level = geom::Point::new(x, y, z);
+        Some(WireEnd { past, level })
+    }
+
     /// # Errors
     /// Returns [`WireError`] when the edges do not connect into a single wire.
     pub fn new(edges: &[&dyn AddableToWire]) -> Result<Self, WireError> {
@@ -1912,6 +1933,13 @@ impl AddableToWire for Wire {
     }
 }
 
+/// One section of a loft. A point is only allowed as the first or the last one.
+#[derive(Clone, Copy)]
+pub enum LoftSection<'a> {
+    Wire(&'a Wire),
+    Point(&'a Vertex),
+}
+
 pub struct Loft(pub(crate) cxx::UniquePtr<ffi::Loft>);
 
 impl Loft {
@@ -1923,6 +1951,16 @@ impl Loft {
     pub fn add_wires(&mut self, wire: &[&Wire]) -> &mut Self {
         for w in wire {
             ffi::Loft_add_wire(self.0.pin_mut(), &w.0);
+        }
+        self
+    }
+
+    pub fn add_sections(&mut self, sections: &[LoftSection<'_>]) -> &mut Self {
+        for section in sections {
+            match section {
+                LoftSection::Wire(wire) => ffi::Loft_add_wire(self.0.pin_mut(), &wire.0),
+                LoftSection::Point(vertex) => ffi::Loft_add_vertex(self.0.pin_mut(), &vertex.0),
+            }
         }
         self
     }

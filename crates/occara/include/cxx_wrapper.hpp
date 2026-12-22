@@ -1232,6 +1232,13 @@ inline std::unique_ptr<Wire> Wire_transform(const Wire& w, const geom::Transform
     return std::make_unique<Wire>(w.transform(transformation));
 }
 
+// `out` takes how far the wire runs on past the point, then the point level with its end.
+inline void Wire_end_by(const Wire& w, const geom::Point& point, rust::Slice<double> out) {
+    const SpineEnd end = SpineEnd::by(w.wire, point.point);
+    const std::array<double, 4> values{end.past, end.level.X(), end.level.Y(), end.level.Z()};
+    std::copy_n(values.begin(), std::min(out.size(), values.size()), out.begin());
+}
+
 inline void Wire_build_curves_3d(Wire& w) {
     w.build_curves_3d();
 }
@@ -1266,6 +1273,10 @@ inline void Loft_add_wire(Loft& l, const Wire& wire) {
     l.add_wire(wire);
 }
 
+inline void Loft_add_vertex(Loft& l, const Vertex& vertex) {
+    l.add_vertex(vertex);
+}
+
 inline void Loft_ensure_wire_compatibility(Loft& l, bool check) {
     l.ensure_wire_compatibility(check);
 }
@@ -1279,7 +1290,7 @@ inline std::unique_ptr<ShapeList> Loft_modified(const Loft& l, const Shape& sub)
 }
 
 inline std::unique_ptr<ShapeList> Loft_generated(const Loft& l, const Shape& sub) {
-    return std::make_unique<ShapeList>(generated(&l.loft, sub));
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline bool Loft_is_deleted(const Loft& l, const Shape& sub) {

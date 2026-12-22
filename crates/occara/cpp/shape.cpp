@@ -10,8 +10,10 @@
 #include "BRepPrimAPI_MakeCone.hxx"
 #include "BRepPrimAPI_MakeCylinder.hxx"
 #include <BRepBndLib.hxx>
+#include <BRepFill_CompatibleWires.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -1513,19 +1515,94 @@ Loft Loft::clone() const { return *this; }
 
 void Loft::add_wire(const Wire &wire) {
   loft.AddWire(wire.wire);
-  sections++;
+  sections.Append(wire.wire);
+}
+
+void Loft::add_vertex(const Vertex &vertex) {
+  loft.AddVertex(vertex.vertex);
+  sections.Append(vertex.vertex);
 }
 
 void Loft::ensure_wire_compatibility(bool check) {
   loft.CheckCompatibility(check);
+  compatible = check;
+}
+
+// The kernel counts a point as a section of one edge, so it would join the wires by angle and cut their edges.
+void Loft::match_wires_without_points() {
+  NCollection_Sequence<TopoDS_Shape> wires;
+  for (const TopoDS_Shape &section : sections) {
+    if (section.ShapeType() == TopAbs_WIRE) {
+      wires.Append(section);
+    }
+  }
+  if (!compatible || wires.Length() < 2 || wires.Length() == sections.Length()) {
+    return;
+  }
+  // The kernel checks this too, but only after the match.
+  for (const TopoDS_Shape &wire : wires) {
+    for (TopExp_Explorer edges(wire, TopAbs_EDGE); edges.More(); edges.Next()) {
+      const TopoDS_Edge &edge = TopoDS::Edge(edges.Current());
+      double from = 0.0;
+      double to = 0.0;
+      BRep_Tool::Range(edge, from, to);
+      TopoDS_Vertex start, end;
+      TopExp::Vertices(edge, start, end);
+      if (start.IsNull() || end.IsNull() || !std::isfinite(from) || !std::isfinite(to) ||
+          Precision::IsInfinite(from) || Precision::IsInfinite(to)) {
+        throw StdFail_NotDone("a section of the loft has an edge without two ends");
+      }
+    }
+  }
+  BRepFill_CompatibleWires matching(wires);
+  matching.Perform();
+  if (!matching.IsDone()) {
+    throw StdFail_NotDone("BRepFill_CompatibleWires could not match the sections");
+  }
+  BRepOffsetAPI_ThruSections joined(true);
+  joined.CheckCompatibility(false);
+  int next = 1;
+  for (const TopoDS_Shape &section : sections) {
+    if (section.ShapeType() == TopAbs_VERTEX) {
+      joined.AddVertex(TopoDS::Vertex(section));
+      continue;
+    }
+    // Generated counts the edges as they are stored, the faces follow them around the wire.
+    const TopoDS_Wire &wire = TopoDS::Wire(matching.Shape()(next++));
+    BRep_Builder builder;
+    TopoDS_Wire ordered;
+    builder.MakeWire(ordered);
+    for (BRepTools_WireExplorer edge(wire); edge.More(); edge.Next()) {
+      builder.Add(ordered, edge.Current());
+    }
+    ordered.Closed(wire.Closed());
+    joined.AddWire(ordered);
+  }
+  loft = joined;
+  matched = matching.Generated();
 }
 
 Shape Loft::build() {
   // BRepOffsetAPI_ThruSections reads past its sections for fewer than two.
-  if (sections < 2) {
+  if (sections.Length() < 2) {
     throw StdFail_NotDone("BRepOffsetAPI_ThruSections needs at least two sections");
   }
+  match_wires_without_points();
   return built_shape(loft);
+}
+
+ShapeList Loft::generated(const Shape &sub) const {
+  const NCollection_List<TopoDS_Shape> *edges = matched.Seek(sub.shape);
+  if (!edges) {
+    return shape::generated(&loft, sub);
+  }
+  ShapeList list;
+  for (const TopoDS_Shape &edge : *edges) {
+    for (Shape &face : shape::generated(&loft, Shape{edge}).shapes) {
+      list.shapes.push_back(std::move(face));
+    }
+  }
+  return list;
 }
 
 Shape Loft::first_shape() const {

@@ -758,6 +758,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Wire_transform(wire: &Wire, transformation: &Transformation) -> Result<UniquePtr<Wire>>;
         #[namespace = "occara::shape"]
+        fn Wire_end_by(wire: &Wire, point: &Point, out: &mut [f64]) -> Result<()>;
+        #[namespace = "occara::shape"]
         fn Wire_build_curves_3d(wire: Pin<&mut Wire>) -> Result<()>;
 
         // WireBuilder functions
@@ -777,6 +779,8 @@ pub mod ffi {
         fn Loft_clone(loft: &Loft) -> UniquePtr<Loft>;
         #[namespace = "occara::shape"]
         fn Loft_add_wire(loft: Pin<&mut Loft>, wire: &Wire);
+        #[namespace = "occara::shape"]
+        fn Loft_add_vertex(loft: Pin<&mut Loft>, vertex: &Vertex);
         #[namespace = "occara::shape"]
         fn Loft_ensure_wire_compatibility(loft: Pin<&mut Loft>, check: bool);
         #[namespace = "occara::shape"]

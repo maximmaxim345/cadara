@@ -7,7 +7,7 @@ use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::pipe_shell::PipeShell;
-use occara::shape::{Edge, Face, Shape};
+use occara::shape::{Edge, Face, LoftSection, Shape};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -52,7 +52,9 @@ impl WalkState<'_> {
         } else {
             match self.chain_wire(&l.centerline) {
                 Ok(spine) => {
-                    let pipe = PipeShell::loft(&wires, &spine);
+                    let outlines: Vec<LoftSection<'_>> =
+                        wires.iter().map(|w| LoftSection::Wire(w)).collect();
+                    let pipe = PipeShell::loft(&outlines, &spine);
                     let swept: Vec<Vec<Shape>> = sections[0]
                         .boundary_edges
                         .iter()
