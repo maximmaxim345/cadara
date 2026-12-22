@@ -21,11 +21,8 @@ impl HandleTriangles {
     }
 
     fn push(&mut self, corners: [Vec3; 3], color: [f32; 4]) {
-        self.triangles.extend(corners.map(|pos| ColorVertex {
-            pos,
-            color,
-            fade: [0.0; 3],
-        }));
+        self.triangles
+            .extend(corners.map(|pos| ColorVertex { pos, color }));
     }
 
     /// A band `width` wide along `line`.

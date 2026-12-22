@@ -1055,6 +1055,10 @@ nodes (`sketch_overlay.rs`) and reference images.
   a cut first draws it) and the triangles of the shown mesh (`ModelFaces`),
   which the face tints and the veil of sketch mode draw as index ranges.
   `Highlights::of` decides which faces and edges light up.
+  The overlays have one sample per pixel and fade their own edges, since
+  multisampling them would need the surface's depth multisampled too:
+  strokes (`strokes.rs`, `stroke.wgsl`) and lines one physical pixel wide
+  such as the grid (`line_corner` and `line_coverage` in `overlay.wgsl`).
   The view cube draws last, in a pass of its own. `shader.wgsl` holds what
   both stages' shaders share. The rasterizer does not read
   `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped_with_normals` at a

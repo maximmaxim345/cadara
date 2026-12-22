@@ -1,6 +1,8 @@
+use std::ops::Range;
+
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 
-use super::{ColorVertex, Vertex};
+use super::Vertex;
 
 pub(super) fn create_color_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -31,13 +33,21 @@ pub(super) enum OverlayDepth {
     Hidden,
 }
 
+/// What a flat overlay pipeline draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FlatShape {
+    Triangles,
+    /// Pairs of vertices as lines one physical pixel wide, drawn by [`draw_lines`].
+    Lines,
+}
+
 /// Overlay pipeline drawing with a flat color.
 pub(super) fn create_flat_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
+    shape: FlatShape,
     depth: OverlayDepth,
 ) -> wgpu::RenderPipeline {
     let toward_camera = wgpu::DepthBiasState {
@@ -48,7 +58,7 @@ pub(super) fn create_flat_pipeline(
         OverlayDepth::Biased | OverlayDepth::BiasedBlended => (
             wgpu::CompareFunction::LessEqual,
             toward_camera,
-            matches!(depth, OverlayDepth::BiasedBlended)
+            (matches!(depth, OverlayDepth::BiasedBlended) || shape == FlatShape::Lines)
                 .then_some(wgpu::BlendState::ALPHA_BLENDING),
         ),
         OverlayDepth::Hidden => (
@@ -62,18 +72,22 @@ pub(super) fn create_flat_pipeline(
             Some(wgpu::BlendState::ALPHA_BLENDING),
         ),
     };
-    let fragment_entry = if matches!(depth, OverlayDepth::Hidden) {
-        "fs_flat_hidden"
-    } else {
-        "fs_flat"
+    let hidden = matches!(depth, OverlayDepth::Hidden);
+    // Lines move toward the camera in the shader, by pixels.
+    let (vertex_entry, fragment_entry, vertices, bias) = match shape {
+        FlatShape::Triangles => (
+            "vs_main",
+            if hidden { "fs_flat_hidden" } else { "fs_flat" },
+            Vertex::desc(),
+            bias,
+        ),
+        FlatShape::Lines => (
+            "vs_line",
+            if hidden { "fs_line_hidden" } else { "fs_line" },
+            LINE_ENDS,
+            wgpu::DepthBiasState::default(),
+        ),
     };
-    // WebGPU only allows a depth bias on triangles, so lines offset their depth in the shader.
-    let (vertex_entry, bias) =
-        if topology == wgpu::PrimitiveTopology::LineList && bias.constant != 0 {
-            ("vs_edge", wgpu::DepthBiasState::default())
-        } else {
-            ("vs_main", bias)
-        };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("flat overlay"),
         layout: Some(layout),
@@ -81,7 +95,7 @@ pub(super) fn create_flat_pipeline(
             module: shader,
             entry_point: Some(vertex_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[Vertex::desc()],
+            buffers: &[vertices],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
@@ -93,10 +107,7 @@ pub(super) fn create_flat_pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        primitive: wgpu::PrimitiveState {
-            topology,
-            ..wgpu::PrimitiveState::default()
-        },
+        primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: false,
@@ -168,30 +179,30 @@ pub(super) fn create_ghost_pipeline(
     })
 }
 
-/// Alpha-blended pipeline drawing [`ColorVertex`] geometry.
+/// Alpha-blended pipeline drawing with the color its vertices bring.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn create_color_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
     depth_compare: wgpu::CompareFunction,
     depth_write_enabled: bool,
-    vertex_entry: &str,
+    vertices: wgpu::VertexBufferLayout<'_>,
+    [vertex_entry, fragment_entry]: [&str; 2],
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("color lines"),
+        label: Some("colored overlay"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some(vertex_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[ColorVertex::desc()],
+            buffers: &[vertices],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_color"),
+            entry_point: Some(fragment_entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -199,10 +210,7 @@ pub(super) fn create_color_pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        primitive: wgpu::PrimitiveState {
-            topology,
-            ..wgpu::PrimitiveState::default()
-        },
+        primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled,
@@ -216,9 +224,31 @@ pub(super) fn create_color_pipeline(
     })
 }
 
-pub(super) fn color_buffer(
+/// Pairs of [`Vertex`]es, each drawn as one line.
+const LINE_ENDS: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 2 * size_of::<Vertex>() as wgpu::BufferAddress,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+};
+
+/// Draws the lines between the pairs of `vertices` in `buffer` with a [`FlatShape::Lines`]
+/// pipeline.
+pub(super) fn draw_lines(
+    render_pass: &mut wgpu::RenderPass<'_>,
+    pipeline: &wgpu::RenderPipeline,
+    color: &wgpu::BindGroup,
+    buffer: &wgpu::Buffer,
+    vertices: Range<u32>,
+) {
+    render_pass.set_pipeline(pipeline);
+    render_pass.set_vertex_buffer(0, buffer.slice(..));
+    render_pass.set_bind_group(1, color, &[]);
+    render_pass.draw(0..6, vertices.start / 2..vertices.end / 2);
+}
+
+pub(super) fn color_buffer<T: bytemuck::Pod>(
     device: &wgpu::Device,
-    vertices: &[ColorVertex],
+    vertices: &[T],
     label: &str,
 ) -> Option<(wgpu::Buffer, u32)> {
     #[allow(clippy::cast_possible_truncation)]

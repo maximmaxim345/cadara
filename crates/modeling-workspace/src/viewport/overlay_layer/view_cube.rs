@@ -126,7 +126,6 @@ fn quad(triangles: &mut Vec<ColorVertex>, corners: [Vec3; 4], color: [f32; 4]) {
         triangles.push(ColorVertex {
             pos: corners[i],
             color,
-            fade: [0.0; 3],
         });
     }
 }

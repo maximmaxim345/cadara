@@ -35,8 +35,8 @@ const PREVIEW_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.55];
 /// Material a previewed draft adds or removes, and its edges.
 const GHOST_ADD_COLOR: [f32; 4] = [0.30, 0.70, 0.35, 0.30];
 const GHOST_SUB_COLOR: [f32; 4] = [0.85, 0.30, 0.25, 0.30];
-const GHOST_ADD_EDGE_COLOR: [f32; 4] = [0.18, 0.48, 0.22, 0.9];
-const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.65, 0.18, 0.14, 0.9];
+const GHOST_ADD_EDGE_COLOR: [f32; 4] = [0.162, 0.432, 0.198, 1.0];
+const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.585, 0.162, 0.126, 1.0];
 /// What overlapping parts share, stronger than removed material since parts always hide it.
 const INTERFERENCE_COLOR: [f32; 4] = [0.85, 0.20, 0.15, 0.85];
 const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
@@ -44,11 +44,11 @@ const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill and outline.
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
-const DATUM_EDGE_COLOR: [f32; 4] = [0.35, 0.45, 0.60, 0.9];
+const DATUM_EDGE_COLOR: [f32; 4] = [0.315, 0.405, 0.54, 1.0];
 /// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
 const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
 const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
-const PLANE_EDGE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.9];
+const PLANE_EDGE_COLOR: [f32; 4] = [0.27, 0.495, 0.81, 1.0];
 /// The plane a plane field holds, `SELECTED_COLOR` tint.
 const PLANE_PICKED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.30];
 /// Ground grid lines and the colored world axes on it.
