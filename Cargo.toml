@@ -50,6 +50,7 @@ assembly-module = { path = "crates/assembly-module" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
+view-lines = { path = "crates/view-lines" }
 storage = { path = "crates/storage" }
 scene = { path = "crates/scene" }
 modules = { path = "crates/modules" }

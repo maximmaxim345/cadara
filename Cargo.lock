@@ -2453,6 +2453,7 @@ dependencies = [
  "project",
  "thiserror 2.0.21",
  "uuid",
+ "view-lines",
  "wasm-bindgen-test",
  "wasm-libc",
 ]

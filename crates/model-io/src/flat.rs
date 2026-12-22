@@ -111,12 +111,14 @@ impl Flat {
         let mut layers = vec![Layer {
             name: CUT,
             color: LayerColor::Plain,
+            dashed: false,
             paths: &self.cut,
         }];
         if !self.pockets.is_empty() {
             layers.push(Layer {
                 name: POCKET,
                 color: LayerColor::Blue,
+                dashed: false,
                 paths: &self.pockets,
             });
         }
