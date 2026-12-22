@@ -142,6 +142,24 @@ After every boolean whose result becomes the body (`fuse_into_body`,
 on the solids the boolean produced, never on other bodies, and remap names through its history. occara gains the call with its history,
 never throwing.
 
+OCCT's merge writes into the edges it gets and, where it can't build a
+merged face, leaves what it wrote on the faces it keeps. The result shares
+those edges with the body before the step, so the merge runs on a copy, and
+the body takes only the merged faces and edges from it, each merged face on
+a surface of its own. Every other face, edge and vertex stays the one the
+boolean made. The merged body has to pass the checks of a boolean's body
+(`docs/specs/steps.md`), else the boolean's result stays unmerged, and its
+edges get back the tolerances and curves they had before the merge. The
+kernel's checks refuse some merged round bodies that are fine and whose
+merged faces and edges saved picks name. When they refuse the merged body
+and pass the unmerged one, the merged one still stands if both hold the same
+volume, the unmerged one passes the checks of a boolean's body too and every
+merged face draws whole. A Combine's merged body also has to draw its merged
+faces whole when the kernel's checks pass it, and to keep the volume within
+0.1 %. A Join or Cut whose merged body doesn't keep it measures what its bodies
+share, since the unmerged body can be the broken one, and the merged one stands
+when it holds the volume that leaves.
+
 When two named faces merge, the merged face carries both names. `name_of`
 returns the older one (registration order), so new picks store the older
 name and old picks of either name still resolve. Seam edges between them are

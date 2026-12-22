@@ -157,6 +157,27 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A profile reaching at most 1e-6 mm past its axis, as a point drawn onto
   the axis with snapping off does, builds as if it ended on the axis, with
   no bore.
+- An Extrude, Revolve, Sweep, Loft, Hole, Pattern or Combine checks the
+  body its boolean gives (a Coil checks more, `docs/specs/coil.md`). An add
+  leaves no less than the larger of body and tool and no more than both
+  together, a cut takes away no more than its tools hold, within 0.1 % (not
+  checked for a Combine or for bodies that overlap each other). Every new
+  face draws whole: its triangles cover its area within 10 % and a strip
+  0.01 mm wide along its boundary. A large face counts as whole when coarse
+  triangles cover it that well, and is meshed at 0.01 mm when they don't.
+- A body whose merged faces fail this keeps them unmerged. One that fails it
+  unmerged too is made once more with gaps and overlaps up to 0.0001 mm taken
+  as touching. Such a second body can lose a tool, so its volume also has to
+  agree with what a boolean of its own finds the tools share with the body,
+  within 0.5 % of the tools (not checked where the 0.1 % above isn't). When
+  that fails too, a first body whose new faces don't draw whole still counts
+  if the kernel's checks pass and its volume agrees in the same way.
+  Otherwise the step fails with its message for a failed boolean and the body
+  before it stays, without a preview of what the step would have added.
+- A body that didn't draw whole before the step, or a tool that doesn't, is
+  not held to this, so the steps after it still build.
+- "This cut would remove the whole body." only shows when the tools hold at
+  least the volume of the body, which counts what bodies share only once.
 - A shell hollows only the solid holding the opened faces and fails when
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
