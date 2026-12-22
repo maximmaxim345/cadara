@@ -300,7 +300,7 @@ impl AssemblyWorkspace {
     }
 
     /// Ends the hold of a draft whose preview crashed the app, once it changed, and shows its preview again.
-    fn end_preview_hold(&self, cx: &mut Cx<'_>) {
+    pub(crate) fn end_preview_hold(&self, cx: &mut Cx<'_>) {
         let shown = Self::shown_model(&cx.read());
         if !cx
             .shared
@@ -434,7 +434,7 @@ impl AssemblyWorkspace {
         self.number_target = None;
         self.focused_number = None;
         self.typed_number = None;
-        self.offset_box = None;
+        self.typed_box = None;
         self.typed_overrides.clear();
         self.typed_override = None;
         self.batch.end();
@@ -454,7 +454,7 @@ impl AssemblyWorkspace {
                 self.pattern_dialog = None;
             }
             self.numbers.clear();
-            self.offset_box = None;
+            self.typed_box = None;
             self.typed_overrides.clear();
             self.end_preview_hold(cx);
             if let Some(field) = self.field {

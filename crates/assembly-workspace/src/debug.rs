@@ -15,6 +15,7 @@ use assembly_module::joint::{JointAxis, JointKind, Snap};
 use assembly_module::tool::pattern::{PatternField, PatternType};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_handle::HandleTarget;
 use nalgebra::{Isometry3, Vector3};
 
 /// Each number typed as an expression, as `label=text`.
@@ -181,7 +182,13 @@ impl AssemblyWorkspace {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
             "flip" => Message::Draft(DraftMessage::ToggleFlip),
-            "offsetbox" => Message::Draft(DraftMessage::EditOffsetBox),
+            "offsetbox" => Message::Draft(DraftMessage::EditBox(Number::Offset)),
+            "patbox" => Message::Draft(DraftMessage::EditBox(match arg {
+                "count" => Number::Count,
+                "spacing" => Number::Spacing,
+                "angle" => Number::Angle,
+                _ => return None,
+            })),
             "value" if section => {
                 let (_, text) = arg.split_once('=').unwrap_or(("", arg));
                 Message::SectionOffset(text.into())
@@ -268,6 +275,42 @@ impl AssemblyWorkspace {
             "openparams" => Message::OpenParamsPanel,
             _ => return None,
         })
+    }
+
+    /// Lists the handles of the open Pattern dialog, where a drag should press each and where its
+    /// box sits.
+    fn dump_pattern_handles(
+        &self,
+        cx: &ViewCx<'_>,
+        lines: &mut Vec<String>,
+        state: &ModelingViewportState,
+    ) {
+        let boxes = self.pattern_boxes_at(cx);
+        for handle in &modeling_workspace::viewport::pattern_handles::drawn(state) {
+            let HandleTarget::Pattern(value) = handle.target else {
+                continue;
+            };
+            let grab = state.view.camera.world_to_screen(
+                handle.at(handle.value).to_array().map(f64::from),
+                cx.viewport.bounds(),
+            );
+            let number = crate::pattern_handles::number_of(value);
+            let value_box = boxes.iter().find(|(n, _)| Some(*n) == number);
+            lines.push(format!(
+                "debug dump pattern handle: {}={} grab={:?} hover={} drag={} box={:?} editing={}",
+                value.label(),
+                handle.value,
+                grab.map(|at| (at.x.round(), at.y.round())),
+                state.tools.pattern_handle_hover == Some(handle.target),
+                state
+                    .tools
+                    .value_drag
+                    .as_ref()
+                    .is_some_and(|d| d.handle.target == handle.target),
+                value_box.map(|(_, at)| (at.x.round(), at.y.round())),
+                number.is_some_and(|n| self.typing_in_box(n)),
+            ));
+        }
     }
 
     /// The lines the debug driver logs for `command`.
@@ -487,8 +530,9 @@ impl AssemblyWorkspace {
                 "debug dump offset box: {:?} editing={}",
                 self.offset_box_at(cx)
                     .map(|(center, value, _)| (center, value)),
-                self.offset_box.is_some(),
+                self.typing_in_box(Number::Offset),
             ));
+            self.dump_pattern_handles(cx, &mut lines, state);
             lines.push(format!(
                 "debug dump handles: joint={:?} hover={:?} lock={:?}",
                 state.inbox.joint_handles.map(|h| h.instance),

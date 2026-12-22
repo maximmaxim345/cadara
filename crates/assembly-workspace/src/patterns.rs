@@ -351,7 +351,11 @@ impl AssemblyWorkspace {
 
     /// What the dialog keeps beside its draft, read off a draft that came back from the recovery
     /// file or in a reopened tab.
-    fn kept_pattern_dialog(&mut self, cx: &ViewCx<'_>, built: &BuiltAssembly) -> &PatternDialog {
+    pub(crate) fn kept_pattern_dialog(
+        &mut self,
+        cx: &ViewCx<'_>,
+        built: &BuiltAssembly,
+    ) -> &PatternDialog {
         self.pattern_dialog
             .get_or_insert_with(|| Self::tool(cx).kept_pattern_dialog(built))
     }

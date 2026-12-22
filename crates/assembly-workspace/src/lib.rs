@@ -21,6 +21,7 @@ mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
+mod pattern_handles;
 mod patterns;
 mod picker;
 mod suggestions;
@@ -79,8 +80,10 @@ pub struct AssemblyWorkspace {
     typed_number: Option<dialogs::Number>,
     /// The text of what the draft held for `typed_number` when typing into it started.
     typed_from: Option<String>,
-    /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
-    offset_box: Option<String>,
+    /// The number whose value box in the view is typed into, with its text when typing started.
+    typed_box: Option<(dialogs::Number, String)>,
+    /// The live drag of a handle of the open Pattern dialog.
+    pattern_drag: Option<assembly_module::tool::pattern::PatternDialog>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
@@ -138,7 +141,8 @@ impl AssemblyWorkspace {
             numbers: BTreeMap::new(),
             typed_number: None,
             typed_from: None,
-            offset_box: None,
+            typed_box: None,
+            pattern_drag: None,
             number_target: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),

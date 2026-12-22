@@ -241,6 +241,17 @@ impl InstancePatternKind {
         }
     }
 
+    /// Degrees from one place of a circular pattern to the next, `None` for another kind.
+    #[must_use]
+    pub fn step_deg(&self) -> Option<f64> {
+        match self {
+            Self::Circular {
+                count, angle_deg, ..
+            } => Some(angle_deg / f64::from(gaps(*angle_deg, (*count).max(2)))),
+            Self::Linear { .. } | Self::Holes { .. } => None,
+        }
+    }
+
     /// The numbers the kind has, in the order of its dialog.
     #[must_use]
     pub const fn numbers(&self) -> &'static [Number] {
@@ -301,12 +312,8 @@ impl InstancePatternKind {
                 Translation3::from(direction.into_inner() * (f64::from(index) * spacing)).into()
             }
             Self::Circular { angle_deg, .. } => {
-                let gaps = if angle_deg.abs() < 360.0 - 1e-9 {
-                    count - 1
-                } else {
-                    count
-                };
-                let angle = (angle_deg * f64::from(index) / f64::from(gaps)).to_radians();
+                let gaps = f64::from(gaps(*angle_deg, count));
+                let angle = (angle_deg * f64::from(index) / gaps).to_radians();
                 Isometry3::rotation_wrt_point(
                     UnitQuaternion::from_axis_angle(&direction, angle),
                     origin,
@@ -314,6 +321,15 @@ impl InstancePatternKind {
             }
         };
         Ok((1..count).map(|i| (CopyKey::Index(i), motion(i))).collect())
+    }
+}
+
+/// How many steps `angle_deg` splits into for `count` places: a full turn closes on the first.
+fn gaps(angle_deg: f64, count: u32) -> u32 {
+    if angle_deg.abs() < 360.0 - 1e-9 {
+        count - 1
+    } else {
+        count
     }
 }
 

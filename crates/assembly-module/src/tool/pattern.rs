@@ -13,6 +13,7 @@ use crate::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
 use crate::tool::ItemTool;
 use modeling_module::expression::{Expression, Units};
 use modeling_module::holes::Hole;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::pattern::WorldAxis;
 use nalgebra::{Point3, Unit, Vector3};
 use std::collections::HashSet;
@@ -187,6 +188,35 @@ pub fn selected_pattern(selected: &[Uuid], built: &BuiltAssembly) -> Option<Uuid
         .then_some(pattern)
 }
 
+/// What a pattern of `parts` copies to each of its places: those of them `built` places and the
+/// copies of the patterns among them.
+fn copied<'b>(parts: &'b [Uuid], built: &'b BuiltAssembly) -> impl Iterator<Item = &'b Occurrence> {
+    let copies = built.copies.iter().filter(|c| parts.contains(&c.pattern));
+    let copies: HashSet<Uuid> = copies.map(|c| c.id).collect();
+    let occurrences = built.model.occurrences.iter();
+    occurrences.filter(move |o| parts.contains(&o.id) || copies.contains(&o.id))
+}
+
+/// The corners of the boxes around what a pattern of `parts` copies, as `built` places it.
+#[must_use]
+pub fn copied_corners(parts: &[Uuid], built: &BuiltAssembly) -> Vec<Point3<f64>> {
+    copied(parts, built)
+        .filter_map(|o| Some((o.placement, o.source.bounding_box()?)))
+        .flat_map(|(placement, (min, max))| {
+            (0..8).map(move |corner| {
+                placement
+                    * Point3::from(std::array::from_fn(|axis| {
+                        if corner >> axis & 1 == 0 {
+                            min[axis]
+                        } else {
+                            max[axis]
+                        }
+                    }))
+            })
+        })
+        .collect()
+}
+
 /// One and a half times the size of `parts` along `direction`, in whole millimeters from 1 up,
 /// so copies never start inside each other. `None` when `built` places none of them.
 #[must_use]
@@ -195,30 +225,12 @@ pub fn spacing_along(
     direction: Unit<Vector3<f64>>,
     built: &BuiltAssembly,
 ) -> Option<f64> {
-    let copied = |id: Uuid| {
-        parts.contains(&id)
-            || built
-                .copies
-                .iter()
-                .any(|c| c.id == id && parts.contains(&c.pattern))
-    };
-    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-    for occurrence in built.model.occurrences.iter().filter(|o| copied(o.id)) {
-        let Some((min, max)) = occurrence.source.bounding_box() else {
-            continue;
-        };
-        for corner in 0..8 {
-            let corner = Point3::from(std::array::from_fn(|axis| {
-                if corner >> axis & 1 == 0 {
-                    min[axis]
-                } else {
-                    max[axis]
-                }
-            }));
-            let along = (occurrence.placement * corner).coords.dot(&direction);
-            (low, high) = (low.min(along), high.max(along));
-        }
-    }
+    let (low, high) = copied_corners(parts, built)
+        .iter()
+        .map(|corner| corner.coords.dot(&direction))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), along| {
+            (low.min(along), high.max(along))
+        });
     let spacing = (high - low) * 1.5;
     (spacing.is_finite() && spacing > 1e-3).then(|| {
         if spacing >= 1.0 {
@@ -745,6 +757,19 @@ impl ItemTool<'_> {
                 )],
             )
         })
+    }
+
+    /// The highest count the drafted pattern takes, by what it copies in `built` to each place.
+    #[must_use]
+    pub fn most_places(&self, built: &BuiltAssembly) -> u32 {
+        let each = self.pattern().map_or(1, |pattern| {
+            let mut filled = built.each_place.iter();
+            filled
+                .find(|(id, _)| *id == pattern.id)
+                .map_or_else(|| copied(&pattern.parts, built).count(), |(_, each)| *each)
+        });
+        let each = u32::try_from(each).unwrap_or(MAX_COPIES).max(1);
+        (MAX_COPIES / each + 1).min(MAX_COPIES)
     }
 
     /// What blocks Accept of the drafted pattern, reading the errors of `built`, a build with the

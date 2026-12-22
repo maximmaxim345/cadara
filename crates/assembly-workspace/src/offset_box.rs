@@ -1,17 +1,16 @@
-//! The value box beside the tip of the open joint's offset arrow: it reads the Offset with its
-//! sign, and a click types into it.
+//! The value box beside the tip of the open joint's offset arrow, which reads the Offset with its
+//! sign, and typing into a value box.
 
 use crate::boundary::{DraftMessage, Message};
 use crate::dialogs::{Number, UNITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::JointHandle;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::Read;
 
-/// The text field of the box while it is typed into.
-const OFFSET_BOX_FIELD: &str = "joint-offset-box";
+/// The text field of the box typed into.
+const BOX_FIELD: &str = "value-box";
 
 impl AssemblyWorkspace {
     /// The box's center in the view, the offset it shows and the limit a drag holds it at, while the offset arrow shows.
@@ -49,7 +48,7 @@ impl AssemblyWorkspace {
         let (value, held) = dragged.unwrap_or((offset, ""));
         // The side is chosen for the box without the limit, so it grows away from the tip
         // rather than hopping to the other side when the drag reaches a limit.
-        let width = self.offset_value_box(value, "").width();
+        let width = self.number_box(Number::Offset, value, "").width();
         let half = workspace_kit::value_box::half(width);
         let (low, high) =
             workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
@@ -70,7 +69,7 @@ impl AssemblyWorkspace {
         let center = side.map_or_else(
             || workspace_kit::view_frame::clear_spot(spots, half, &covers, low, high),
             |side| {
-                let width = self.offset_value_box(value, held).width();
+                let width = self.number_box(Number::Offset, value, held).width();
                 let range =
                     workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
                 workspace_kit::value_box::beside_tip(tip, direction, width, range)[side]
@@ -79,31 +78,47 @@ impl AssemblyWorkspace {
         Some((center, value, held))
     }
 
-    /// The box reading `value` and the limit `held` names, or the text typed into it.
-    fn offset_value_box(&self, value: f64, held: &'static str) -> icara::ValueBox<'_, Message> {
-        let unit = UNITS.suffix(Unit::Millimeter);
-        if self.offset_box.is_some() {
+    /// The box of `number` reading `value` and the limit `held` names, or the text typed into it.
+    pub(crate) fn number_box(
+        &self,
+        number: Number,
+        value: f64,
+        held: &'static str,
+    ) -> icara::ValueBox<'_, Message> {
+        let unit = UNITS.suffix(number.unit());
+        if self.typing_in_box(number) {
             return icara::ValueBox::typing(
-                Number::Offset.label(),
-                OFFSET_BOX_FIELD,
-                self.numbers
-                    .get(&Number::Offset)
-                    .cloned()
-                    .unwrap_or_default(),
+                number.label(),
+                BOX_FIELD,
+                self.numbers.get(&number).cloned().unwrap_or_default(),
                 unit,
-                |text| Message::Draft(DraftMessage::Number(Number::Offset, text)),
-                Message::Draft(DraftMessage::CommitOffsetBox),
-                Message::Draft(DraftMessage::CancelOffsetBox),
+                move |text| Message::Draft(DraftMessage::Number(number, text)),
+                Message::Draft(DraftMessage::CommitBox),
+                Message::Draft(DraftMessage::CancelBox),
             );
         }
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
-            Number::Offset.label(),
-            workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
+            number.label(),
+            workspace_kit::ui::numbers::value_text(UNITS, number.unit(), value),
             unit,
-            Message::Draft(DraftMessage::EditOffsetBox),
+            Message::Draft(DraftMessage::EditBox(number)),
         )
         .note(held)
+    }
+
+    /// Whether the box of `number` is typed into.
+    pub(crate) fn typing_in_box(&self, number: Number) -> bool {
+        matches!(self.typed_box, Some((n, _)) if n == number)
+    }
+
+    /// Whether `number` shows a box beside its handle, which then takes typing.
+    pub(crate) fn has_box(&self, cx: &ViewCx<'_>, number: Number) -> bool {
+        if number == Number::Offset {
+            self.offset_box_at(cx).is_some()
+        } else {
+            self.has_pattern_box(cx, number)
+        }
     }
 
     /// The box beside the tip of the offset arrow, while the arrow shows.
@@ -113,39 +128,39 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         let (center, value, held) = self.offset_box_at(cx)?;
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset);
-        let value_box = self.offset_value_box(value, held).ready(ready);
+        let value_box = self.number_box(Number::Offset, value, held).ready(ready);
         let width = value_box.width();
         Some(workspace_kit::value_box::placed(center, width, value_box))
     }
 
-    /// Turns the box into a text field holding the offset, `text` replacing it when given.
-    pub(crate) fn edit_offset_box(
+    /// Turns the box of `number` into a text field holding it, `text` replacing it when given.
+    pub(crate) fn edit_box(
         &mut self,
         cx: &mut Cx<'_>,
+        number: Number,
         text: Option<String>,
     ) -> iced::Task<Message> {
-        let original = self.number_text(&cx.read(), Number::Offset);
-        if self.offset_box.is_none() {
-            self.offset_box = Some(original.clone());
+        let original = self.number_text(&cx.read(), number);
+        if !self.typing_in_box(number) {
+            self.typed_box = Some((number, original.clone()));
         }
         self.focused_number = None;
         let Some(text) = text else {
-            self.numbers.insert(Number::Offset, original);
-            return icara::system_keyboard::focus(OFFSET_BOX_FIELD)
-                .chain(iced::widget::operation::select_all(OFFSET_BOX_FIELD));
+            self.numbers.insert(number, original);
+            return icara::system_keyboard::focus(BOX_FIELD)
+                .chain(iced::widget::operation::select_all(BOX_FIELD));
         };
-        self.note_typing(&cx.read(), Number::Offset);
-        self.type_number(cx, Number::Offset, text);
+        self.note_typing(&cx.read(), number);
+        self.type_number(cx, number, text);
         cx.request(workspace::Request::ShowDialogInputs);
-        icara::system_keyboard::focus(OFFSET_BOX_FIELD).chain(
-            iced::widget::operation::move_cursor_to_end(OFFSET_BOX_FIELD),
-        )
+        icara::system_keyboard::focus(BOX_FIELD)
+            .chain(iced::widget::operation::move_cursor_to_end(BOX_FIELD))
     }
 
-    /// Esc in the box puts back the offset it held when typing started.
-    pub(crate) fn cancel_offset_box(&mut self, cx: &mut Cx<'_>) {
-        if let Some(original) = self.offset_box.take() {
-            self.type_number(cx, Number::Offset, original);
+    /// Esc in a box puts back the number it held when typing started.
+    pub(crate) fn cancel_box(&mut self, cx: &mut Cx<'_>) {
+        if let Some((number, original)) = self.typed_box.take() {
+            self.type_number(cx, number, original);
         }
         self.typed_number = None;
     }

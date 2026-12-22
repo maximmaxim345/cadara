@@ -612,7 +612,7 @@ impl AssemblyWorkspace {
             .ready(
                 self.focused_number.is_none()
                     && self.typing_target(cx) == Some(number)
-                    && (number != Number::Offset || self.offset_box_at(cx).is_none()),
+                    && !self.has_box(cx, number),
             )
             .invalid(error.is_some())
             .note(note)
@@ -721,12 +721,12 @@ impl AssemblyWorkspace {
         let Some(number) = self.typing_target(&cx.read()) else {
             return iced::Task::none();
         };
-        if number == Number::Offset && self.offset_box_at(&cx.read()).is_some() {
-            let text = match (&self.offset_box, self.numbers.get(&number)) {
-                (Some(_), Some(typed)) => format!("{typed}{text}"),
+        if self.has_box(&cx.read(), number) {
+            let text = match (self.typing_in_box(number), self.numbers.get(&number)) {
+                (true, Some(typed)) => format!("{typed}{text}"),
                 _ => text,
             };
-            return self.edit_offset_box(cx, Some(text));
+            return self.edit_box(cx, number, Some(text));
         }
         let text = match self.numbers.get(&number) {
             Some(typed) if self.focused_number == Some(number) => format!("{typed}{text}"),

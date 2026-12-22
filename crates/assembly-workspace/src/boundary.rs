@@ -102,12 +102,12 @@ pub enum DraftMessage {
     Suggest(Number, workspace_kit::parameters::Suggestion),
     /// Enter in a number field: keeps a typed value, else accepts the dialog.
     Submit,
-    /// A click on the value box of the joint's offset arrow.
-    EditOffsetBox,
-    /// Enter or a press outside the offset box keeps what was typed.
-    CommitOffsetBox,
-    /// Esc in the offset box.
-    CancelOffsetBox,
+    /// A click on the value box of a number beside its handle in the view.
+    EditBox(Number),
+    /// Enter or a press outside the box keeps what was typed.
+    CommitBox,
+    /// Esc in the box.
+    CancelBox,
     /// Esc in the dialog field of a number.
     CancelTyping(Number),
     /// Tab outside widgets that take it.
@@ -492,13 +492,13 @@ impl AssemblyWorkspace {
                 }
                 self.accept_draft(cx);
             }
-            DraftMessage::EditOffsetBox => return self.edit_offset_box(cx, None),
-            DraftMessage::CommitOffsetBox => {
-                self.offset_box = None;
+            DraftMessage::EditBox(number) => return self.edit_box(cx, number, None),
+            DraftMessage::CommitBox => {
+                self.typed_box = None;
                 self.typed_number = None;
                 self.apply_typed_numbers(cx);
             }
-            DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
+            DraftMessage::CancelBox => self.cancel_box(cx),
             DraftMessage::CancelTyping(number) => self.cancel_typing(cx, number),
             DraftMessage::TabKey => {
                 if let Some(task) = self.tab_in_parameter() {
@@ -564,6 +564,7 @@ impl AssemblyWorkspace {
     fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
+            || self.cancel_pattern_drag(cx)
             || self.cancel_manipulator_drag(cx)
             || workspace_kit::box_select::cancel_box(cx.viewport)
         {
@@ -1090,6 +1091,7 @@ impl AssemblyWorkspace {
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
                 container(self.offset_box_layer(cx)).into(),
+                container(self.pattern_box_layer(cx)).into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis
@@ -1149,6 +1151,7 @@ impl AssemblyWorkspace {
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
+        self.apply_pattern_drag(cx);
         self.drop_stale_part_drag(cx);
         self.apply_offset_drop(cx);
         self.drop_typed_offset_under_drag(&cx.read());
@@ -1176,6 +1179,7 @@ impl AssemblyWorkspace {
         self.sync_pattern_field(cx);
         self.sync_joint_draft(cx);
         self.sync_pattern_view(&cx.read());
+        self.sync_pattern_handles(&cx.read());
         self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_manipulator(&cx.read());
@@ -1186,7 +1190,11 @@ impl AssemblyWorkspace {
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
-                .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
+                .is_some_and(|s| {
+                    s.tools.part_drag.is_some()
+                        || s.tools.manipulator_drag.is_some()
+                        || s.tools.value_drag.is_some()
+                });
         self.analysis
             .sync_interference(cx.viewport, dragging, drafting);
         let key = (
@@ -1484,6 +1492,7 @@ impl Workspace for AssemblyWorkspace {
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);
+        self.cancel_pattern_drag(cx);
         if self.confirm_delete.is_none() {
             self.undo_redo(cx, redo)
         } else {

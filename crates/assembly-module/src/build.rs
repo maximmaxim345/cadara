@@ -91,6 +91,8 @@ pub struct BuiltAssembly {
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// The copies the patterns placed, in the order of the model's occurrences.
     pub copies: Vec<PlacedCopy>,
+    /// How many parts each pattern copies to a place, with those it copies from places left out.
+    pub(crate) each_place: Vec<(Uuid, usize)>,
     /// Patterns that place no copies.
     pub pattern_errors: Vec<(Uuid, PatternError)>,
     /// Patterns whose axis was found by its position instead of its name, which may be the wrong one.
@@ -128,6 +130,7 @@ pub struct WrittenAssembly {
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     copies: Vec<PlacedCopy>,
+    each_place: Vec<(Uuid, usize)>,
     pattern_errors: Vec<(Uuid, PatternError)>,
     pattern_warnings: Vec<Uuid>,
     input_errors: Vec<(Uuid, InputError)>,
@@ -148,6 +151,7 @@ impl BuiltAssembly {
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
             copies: self.copies.clone(),
+            each_place: self.each_place.clone(),
             pattern_errors: self.pattern_errors.clone(),
             pattern_warnings: self.pattern_warnings.clone(),
             input_errors: self.input_errors.clone(),
@@ -170,6 +174,7 @@ impl WrittenAssembly {
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             copies: self.copies,
+            each_place: self.each_place,
             pattern_errors: self.pattern_errors,
             pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
@@ -367,6 +372,8 @@ struct BuildState {
     /// Placed instances in list order, then the copies.
     occurrences: Vec<Occurrence>,
     copies: Vec<PlacedCopy>,
+    /// See [`BuiltAssembly::each_place`].
+    each_place: Vec<(Uuid, usize)>,
     pattern_errors: Vec<(Uuid, PatternError)>,
     pattern_warnings: Vec<Uuid>,
     /// Parts a filled pattern read, each with the name of the pattern. Nothing moves them later.
@@ -646,6 +653,7 @@ impl BuildState {
                 taken.push(CopyKey::Hole(hole));
             }
         }
+        self.each_place.push((pattern.id, going.len()));
         let copies = places.len() * going.len();
         if copies > MAX_COPIES as usize {
             return Err(match pattern.kind {
@@ -865,6 +873,7 @@ impl BuildState {
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             copies: self.copies,
+            each_place: self.each_place,
             pattern_errors: self.pattern_errors,
             pattern_warnings: self.pattern_warnings,
             input_errors: self.input_errors,
