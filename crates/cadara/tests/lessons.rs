@@ -942,3 +942,119 @@ impl Player {
         );
     }
 }
+
+/// A new user on the Projects page, in a window that shows all of it.
+fn on_the_projects_page() -> ShellHarness {
+    let mut shell = ShellHarness::first_launch();
+    shell.resize(1280.0, 1400.0);
+    shell.settle_page();
+    shell
+}
+
+/// Clicks the text `label` of the Projects page.
+fn click(shell: &mut ShellHarness, label: &str) {
+    let at = shell
+        .text_bounds(label)
+        .unwrap_or_else(|| panic!("no `{label}` in {:?}", shell.texts()));
+    shell.page_click(at.center());
+}
+
+fn top(shell: &ShellHarness, label: &str) -> f32 {
+    shell.text_bounds(label).expect("the heading shows").y
+}
+
+/// The projects lessons lie in, newest lesson first.
+fn lesson_projects(shell: &ShellHarness) -> Vec<String> {
+    let open = shell.saved_lessons().open;
+    open.into_iter().map(|lesson| lesson.path).collect()
+}
+
+#[test]
+fn start_in_the_learning_center_puts_every_lesson_part_in_one_project() {
+    let _serial = serial();
+    let mut shell = on_the_projects_page();
+    assert!(top(&shell, "Learning Center") < top(&shell, "Recent projects"));
+    click(&mut shell, "Start");
+    assert_eq!(shell.lesson(), at_step(0));
+    assert!(!shell.saved_lessons().offer);
+    shell.msg("lesson:done");
+    shell.msg("home");
+    shell.settle_page();
+    assert!(top(&shell, "Learning Center") > top(&shell, "Collections"));
+    click(&mut shell, "Start");
+    assert_eq!(shell.lesson(), at_step(0));
+    assert_eq!(lesson_projects(&shell), ["Lessons"]);
+    shell.msg("home");
+    shell.msg(&format!("openproject:{}", shell.project_index("Lessons")));
+    shell.settle_page();
+    let texts = shell.texts();
+    for name in ["Key tag", "Key tag 2"] {
+        assert!(texts.iter().any(|text| text == name), "{name} in {texts:?}");
+    }
+}
+
+#[test]
+fn continue_opens_the_part_the_lesson_was_left_in() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.plays(1);
+    let shell = &mut player.shell;
+    shell.driver_msg("finish");
+    shell.msg("lesson:hide");
+    shell.msg("newdoc");
+    shell.settle_page();
+    assert_eq!(shell.lesson(), "none");
+    shell.quit();
+    shell.restart();
+    shell.resize(1280.0, 1400.0);
+    shell.settle_page();
+    click(shell, "Continue at 2/7");
+    assert_eq!(shell.lesson(), at_step(1));
+    assert!(shell.lesson_card().is_some());
+    assert_eq!(lesson_projects(shell).len(), 1);
+}
+
+#[test]
+fn a_finished_lesson_starts_again_in_a_new_part() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.plays(7);
+    let shell = &mut player.shell;
+    shell.resize(1280.0, 1400.0);
+    shell.msg("home");
+    shell.msg("nav:0");
+    shell.settle_page();
+    assert!(shell.text_bounds("Finished").is_some());
+    click(shell, "Start again");
+    assert_eq!(shell.lesson(), at_step(0));
+    assert_eq!(lesson_projects(shell).len(), 2);
+}
+
+#[test]
+fn the_project_of_the_lessons_is_followed_and_made_again_once_deleted() {
+    let _serial = serial();
+    let mut shell = on_the_projects_page();
+    shell.msg("lesson:open");
+    shell.msg("lesson:done");
+    shell.msg("home");
+    shell.msg(&format!("renameproject:{}", shell.project_index("Lessons")));
+    shell.msg("draft:Tags");
+    shell.msg("submitdraft");
+    shell.msg("lesson:open");
+    assert_eq!(lesson_projects(&shell), ["Tags"]);
+
+    shell.msg("home");
+    shell.msg(&format!("delproject:{}", shell.project_index("Tags")));
+    shell.msg("confirmdelproject");
+    assert_eq!(shell.saved_lessons().project, None);
+    shell.msg("newproject:Personal");
+    shell.msg("home");
+    let mine = shell.project_index("New project");
+    shell.msg(&format!("renameproject:{mine}"));
+    shell.msg("draft:Lessons");
+    shell.msg("submitdraft");
+    shell.msg("lesson:open");
+    shell.settle_page();
+    assert_eq!(shell.lesson(), at_step(0));
+    assert_eq!(lesson_projects(&shell), ["Lessons (2)"]);
+}

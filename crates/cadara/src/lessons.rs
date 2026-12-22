@@ -4,6 +4,7 @@
 //! reaching a step's goal counts, and only what passes is saved in the library state.
 
 mod card;
+mod list;
 mod text;
 
 use crate::{home, App, Message};
@@ -23,6 +24,7 @@ const RESIZED: u64 = 10;
 
 pub struct Lesson {
     pub id: &'static str,
+    icon: icara::Icon,
     pub steps: &'static [Step],
 }
 
@@ -61,6 +63,7 @@ enum Guide {
 /// The first lesson: a plate with a hole and two round corners.
 const KEY_TAG: Lesson = Lesson {
     id: "key-tag",
+    icon: icara::Icon::KeyTag,
     steps: &[
         Step {
             id: "start-sketch",
@@ -113,6 +116,8 @@ fn lesson(id: &str) -> Option<&'static Lesson> {
 pub enum LessonMessage {
     /// Starts this lesson in the part on screen.
     Start(&'static str),
+    /// Goes on with this lesson where it was left, or starts it in a new part.
+    Open(&'static str),
     /// Closes the offer for good.
     Decline,
     /// Leaves the step on screen open and goes on.
@@ -137,6 +142,7 @@ pub fn debug_message(name: &str) -> Option<LessonMessage> {
     Some(match name {
         "offer" => LessonMessage::Offer,
         "start" => LessonMessage::Start(FIRST.id),
+        "open" => LessonMessage::Open(FIRST.id),
         "decline" => LessonMessage::Decline,
         "skip" => LessonMessage::Skip,
         "hide" => LessonMessage::Hide,
@@ -394,14 +400,16 @@ impl App {
                 open.seen.contains(step.id)
             })
             .collect();
+        let current = current(lesson, &open, &done);
+        open.step = current.map(|(at, _)| lesson.steps[at].id.to_owned());
         if open != before {
-            let (seen, size_um) = (open.seen.clone(), open.size_um);
-            self.change_open_lesson(|open| {
-                open.seen.extend(seen.iter().cloned());
-                open.size_um = size_um;
+            self.change_open_lesson(|saved| {
+                saved.seen.extend(open.seen.iter().cloned());
+                saved.size_um = open.size_um;
+                saved.step.clone_from(&open.step);
             });
         }
-        let Some((at, again)) = current(lesson, &open, &done) else {
+        let Some((at, again)) = current else {
             if !self.lessons.state.done.contains_key(lesson.id) {
                 let now = storage::layout::now_secs();
                 self.change_lessons(|state| {
@@ -435,6 +443,7 @@ impl App {
             seen: std::collections::BTreeSet::new(),
             skipped: std::collections::BTreeSet::new(),
             passed: std::collections::BTreeSet::new(),
+            step: None,
             size_um: None,
             hidden: false,
         };
@@ -452,6 +461,11 @@ impl App {
             LessonMessage::Start(id) => {
                 if let Some(lesson) = lesson(id) {
                     self.start_lesson(lesson);
+                }
+            }
+            LessonMessage::Open(id) => {
+                if let Some(lesson) = lesson(id) {
+                    self.enter_lesson(lesson);
                 }
             }
             #[cfg(debug_driver)]

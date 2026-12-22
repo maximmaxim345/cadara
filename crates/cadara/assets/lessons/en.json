@@ -5,6 +5,14 @@
     "accept": "Show me",
     "decline": "No thanks"
   },
+  "list": {
+    "title": "Learning Center",
+    "time": "About {minutes} minutes",
+    "done": "Finished",
+    "start": "Start",
+    "go_on": "Continue at {step}",
+    "again": "Start again"
+  },
   "skip": "Skip",
   "done": "Done",
   "hints": {
@@ -32,6 +40,8 @@
   "lessons": {
     "key-tag": {
       "title": "Key tag",
+      "summary": "Your first part: draw it, make it solid, change it.",
+      "minutes": 5,
       "steps": {
         "start-sketch": {
           "title": "Start a sketch",

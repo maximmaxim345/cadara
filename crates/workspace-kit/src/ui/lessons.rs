@@ -16,6 +16,8 @@ pub struct LessonsState {
     pub offer: bool,
     /// Lessons under way, newest first.
     pub open: Vec<OpenLesson>,
+    /// The project the Learning Center puts new lessons in, relative to the projects root.
+    pub project: Option<String>,
     /// Seconds since the epoch each finished lesson was finished at.
     pub done: BTreeMap<String, u64>,
 }
@@ -37,6 +39,9 @@ pub struct OpenLesson {
     /// Steps skipped again at the end.
     #[serde(default)]
     pub passed: BTreeSet<String>,
+    /// The step last on screen, `None` before the first and at the end.
+    #[serde(default)]
+    pub step: Option<String>,
     /// The longer side, in micrometers, of the first solid's sketch as the solid was made.
     #[serde(default)]
     pub size_um: Option<u64>,

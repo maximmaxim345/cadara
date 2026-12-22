@@ -17,6 +17,7 @@ pub fn texts() -> &'static Texts {
 #[derive(Debug, Deserialize)]
 pub struct Texts {
     pub offer: Offer,
+    pub list: List,
     pub skip: String,
     pub done: String,
     /// Lines above a step's text while the user is somewhere the text doesn't fit.
@@ -32,9 +33,24 @@ pub struct Offer {
     pub decline: String,
 }
 
+/// The Learning Center on the Projects page.
+#[derive(Debug, Deserialize)]
+pub struct List {
+    pub title: String,
+    /// How long a lesson takes, `{minutes}` standing for the number.
+    pub time: String,
+    pub done: String,
+    pub start: String,
+    /// The step a lesson goes on at, `{step}` standing for its number and the count.
+    pub go_on: String,
+    pub again: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LessonText {
     pub title: String,
+    pub summary: String,
+    pub minutes: u32,
     pub steps: BTreeMap<String, StepText>,
     pub end: StepText,
 }
