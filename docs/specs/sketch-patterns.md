@@ -49,7 +49,7 @@ dimensioned against, which is required.
 
 ```rust
 pub struct SketchPattern {
-    /// Drawn lines, circles and arcs to copy.
+    /// Lines, circles, arcs and projected edges to copy.
     pub sources: Vec<Uuid>,
     pub kind: PatternKind,
 }
@@ -229,12 +229,11 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
 - Picking follows the selection field rules: clicks go to the active field.
   Curves toggle, the line and center fields hold one pick and end picking
   once a click fills them, like a step dialog's `End face`. Invalid picks are
-  ignored and the prompt blinks: copies and projected edges as curves,
-  each with a notice saying why and what to do (draw curves over a
-  projected edge, pick the curves a copy copies), the pattern's own
-  curves or any copy as line or center. A curve drawn on a projected edge takes a click on them,
-  also in a region click (`Profile::tracing`), the projection a click
-  beside it. A center click on a
+  ignored and the prompt blinks: copies as curves, with a notice to pick
+  the curves they copy, the pattern's own curves or any copy as line or
+  center. Projected edges are curves like drawn ones (section 6). A curve
+  drawn on a projected edge takes a click on them, also in a region click
+  (`Profile::tracing`), the projection a click beside it. A center click on a
   point of the pattern's own curves takes another point on the same spot
   instead, so a circle centered on a projected corner turns about the corner
   (`SketchPattern::center_pick`).
@@ -266,12 +265,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   the same curves as the clicked one (two halves of a projected face split
   by one line) keeps none. Hovering a region highlights the
   curves bounding it, which is what a click adds, while a click that
-  removes may keep some of them or take more, as above. A click that adds curves while projected edges
-  no drawn curve covers bound the region too says in a notice how many
-  projected edges it left out and to draw curves over them. A region
-  bounded only by copies and projected edges shows no hover and is an
-  invalid pick with the notice of the first of them, and so is a click
-  that changes nothing.
+  removes may keep some of them or take more, as above. A region
+  bounded only by copies shows no hover and is an invalid pick with their
+  notice, and so is a click that changes nothing.
 - Preselection: curves selected before pressing a button fill `Curves`, and
   the next field becomes active. Selected curves `Curves` refuses stay out
   and the dialog opens with the notice of the first of them. For Mirror a selected construction line
@@ -418,12 +414,65 @@ presses there before the source's own points.
 Left out: framing the scene when a typed value reaches under a panel, and
 handles on a selected pattern outside its dialog.
 
+## 6. Projected edges as sources
+
+A projected line, arc or circle is a source of every pattern, alone, in a
+chain, in a region or in a box, together with drawn curves or without them.
+Its copies stay linked: when the model under the projection changes, the
+projection moves and the copies follow.
+
+- When copies exist: the stored sketch names the edge, never where it lies,
+  so it holds no copies of a projected source. The walk makes them once it
+  resolved the edge (`Sketch::place_on_projections`), and so does the
+  sketch shown while editing (`Sketch::with_projections`). The stored
+  sketch still knows their ids (`Sketch::pattern_copies`), so constraints,
+  regions and later steps that name a copy are kept.
+- Ids: the copies of a projection's ends derive from the points that
+  projection would have of its own (`projected_point_ids`), also where it
+  shares a corner's point with another projection
+  (`ProjectedPoints::copy_points`). Which projection puts a shared corner there
+  changes as edges and corners are projected or deleted, the ids of the
+  copies do not. The copy of the curve derives from the stored projection.
+  So the names of faces, edges and regions built from the copies last as
+  long as the projection and the pattern do. Projecting the same edge again
+  after deleting it makes new ids, like drawing a curve again.
+- A lost projection (its step deleted, suppressed or rolled back, or its
+  edge gone) fails the sketch as before ("A projected edge or point is no
+  longer in the model. ..."), and its copies are missing with it, while the
+  pattern, its other copies and the constraints on the missing ones stay
+  stored. In an offset the two neighbors of a missing copy also lose the
+  corner they shared with it and end open there. Once the edge is back so
+  are they, under the same ids. "Delete lost projections"
+  removes the source with its copies and their constraints, and the
+  pattern when it copied nothing else.
+- Edges of other kinds: Project refuses an edge that becomes an ellipse or
+  a spline on the sketch plane, with "This edge projects to a curve that
+  is not a line, circle or arc, which a sketch can't hold.", so none can
+  be picked. A source whose edge turns into one later fails the sketch
+  with those words and has no copy until the edge is a line, arc or circle
+  again. An edge seen end on has no copy either.
+- Constraints and dimensions: a copy of a projection stands as fixed as the
+  projection. Drawn geometry can be constrained to it and dimensioned from
+  it and follows it, a drag of it moves nothing, a dimension between two
+  such copies is added driven, and a constraint that would have to move the
+  projection is refused like one on the projection itself.
+- One curve over another: a drawn curve along all of a projected edge
+  stands for it in clicks, boxes, chains and regions, and of two
+  projections of one edge the first does (`Sketch::covering`), so a chain
+  never branches between them.
+- Construction: a projection made construction makes its copies
+  construction.
+- Files: nothing stored is new, but a build from before this drops
+  projected sources from a pattern it loads. The Part module's version went
+  up with it, so such a build refuses the file instead
+  (`docs/specs/saved-format.md` section 2).
+
 ## Out of scope
 
 - Suppressing single instances, and dissolving a pattern into plain geometry.
 - Patterns of copies (nesting) and copies as sources. The derived ids would
   support it later by reconciling patterns in list order.
-- Points alone, projected edges and the axes as sources.
+- Points alone and the axes as sources.
 - Pattern values as dimensions in the sketch (they drag through the
   dialog's handles, section 5).
 - Hole centers following a count: holes store positions, not references.
@@ -449,8 +498,8 @@ handles on a selected pattern outside its dialog.
 7. Two circles picked into one linear pattern of count 4: `dump` shows 6
    copies. A click inside a rectangle while Curves picks fills it with the
    rectangle's four lines, a second click empties it. A click inside a
-   projected face with nothing drawn in it blinks the prompt and says to
-   draw curves over its edges.
+   projected face with nothing drawn in it fills it with the face's
+   projected edges the same way.
 8. `msg editpat:<n>` on a circular pattern shows "Circular" without the Type
    segment, and `msg spattern:linear` leaves it circular.
 

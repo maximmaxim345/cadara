@@ -589,7 +589,8 @@ constraints) have their own checks.
   drawn), it picks only the regions inside the filled regions of the drawn
   curves alone: ribs drawn on a projected edge or a circle drawn in a
   projected face extrude alone, and a rectangle drawn around a projected
-  face extrudes whole. An Offset copy draws a wall beside its source,
+  face extrudes whole. A projected edge an Offset copies counts as drawn
+  too. An Offset copy draws a wall beside its source,
   also for a tool opened by hand, judged per region by a point inside
   it: a region inside an outward copy's closed loop of an outline and
   outside that outline is filled when it lies inside an even number of
