@@ -1,4 +1,5 @@
-//! A linkage drag gives the same bits on every platform, as recorded here natively.
+//! A linkage drag and a loop that closes give the same bits on every platform, as recorded here
+//! natively.
 
 use assembly_module::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
@@ -99,4 +100,93 @@ fn a_drag_through_a_loop_gives_the_recorded_bits() {
     let bits: Vec<[u64; 4]> = sides.iter().map(|side| side.map(f64::to_bits)).collect();
 
     assert_eq!(bits, RECORDED, "{sides:?}");
+}
+
+/// The values at which five bars in one line fold to close their loop, those with the first one
+/// turned and those where a limit stops it, as bits.
+const CLOSED: [[u64; 6]; 3] = [
+    [
+        0x3ff0_5801_24de_689f,
+        0x3fb2_b17b_8b66_c179,
+        0xbff4_0000_0000_0000,
+        0xbff4_0000_0000_0000,
+        0xbff1_797d_24dc_07c7,
+        0xc003_fb32_23a3_9989,
+    ],
+    [
+        0x3ff3_3333_3333_3333,
+        0xbfbb_ab16_d33f_835c,
+        0xbff4_0000_0000_0000,
+        0xbff2_a820_9677_4e35,
+        0xbff0_d7ae_5926_680d,
+        0xc003_03a6_94cf_3da2,
+    ],
+    [
+        0x3feb_a6e8_a3fa_a860,
+        0x3fc6_1702_e7a7_4dd2,
+        0xbff4_0000_0000_0000,
+        0xbff4_0000_0000_0000,
+        0xbff3_ffe3_1c60_a341,
+        0xc005_b4c7_36b7_32ab,
+    ],
+];
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loop_that_closes_gives_the_recorded_bits() {
+    wasm_libc::init();
+    let pin = |x: f64, y: f64| Isometry3::translation(x, y, 0.0);
+    let unknown = |on| Unknown {
+        on,
+        turns: true,
+        range: [-1.25, 1.25],
+        held: false,
+    };
+    let links = (0_u8..5).map(|i| {
+        let at = pin(30.0 * f64::from(i), 0.0);
+        Link {
+            parent: usize::from(i),
+            before: at,
+            after: at.inverse(),
+        }
+    });
+    let bars = Mechanism::new(
+        links.collect(),
+        (0..5)
+            .map(On::Link)
+            .chain([On::Closing(0)])
+            .map(unknown)
+            .map(|unknown| Unknown {
+                range: match unknown.on {
+                    On::Closing(_) => [f64::NEG_INFINITY, f64::INFINITY],
+                    On::Link(_) => unknown.range,
+                },
+                ..unknown
+            })
+            .collect(),
+        vec![Closing {
+            bodies: [5, 0],
+            frames: [pin(150.0, 0.0), pin(40.0, 0.0)],
+        }],
+        150.0,
+    );
+
+    // Bars in one line fold, then the first one turned takes the others along, as far as the
+    // limit of another one lets them.
+    let straight = [0.0; 6];
+    let folded = bars.closed(&straight, &[], &[], 8);
+    let folded = folded.expect("the bars reach the end");
+    let mut unknowns = bars.unknowns().to_vec();
+    unknowns[0].held = true;
+    let held = bars.with_unknowns(unknowns);
+    let mut to = folded.clone();
+    to[0] = 1.2;
+    let turned = held.settle(&folded, &to).expect("the others follow");
+    to[0] = 0.5;
+    let stopped = held.reach(&folded, &to);
+
+    for (values, recorded) in [&folded, &turned, &stopped].into_iter().zip(CLOSED) {
+        assert!(held.apart(values) < 1e-8);
+        let bits: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
+        assert_eq!(bits, recorded, "{values:?} {bits:#x?}");
+    }
 }
