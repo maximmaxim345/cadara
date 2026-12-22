@@ -48,11 +48,11 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
-| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI. Nothing uses it yet |
+| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
@@ -128,6 +128,7 @@ flowchart TD
     workspace-kit --> storage
     workspace-kit --> module
     workspace-kit --> occara
+    workspace-kit --> view-lines
     modeling-workspace --> workspace
     modeling-workspace --> model-cache
     modeling-workspace --> model-mesh
@@ -151,10 +152,12 @@ flowchart TD
     model-cache --> project
     model-cache --> occara
     model-cache --> model-mesh
+    model-cache --> view-lines
     storage --> project
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
+    model-io --> view-lines
     scene --> model-mesh
     scene --> modeling-module
     model-mesh --> modeling-module
@@ -1301,7 +1304,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   OBJ writers are in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file
   imports as in `crates/model-io/src/step_import.rs` (`add_document`).
-  A DXF holds no parts but the face or sketch picked when the dialog opened:
+  A DXF holds the face or sketch picked when the dialog opened, or a view of
+  the checked parts. For a view `export/drawing.rs` asks the model cache for
+  the lines (section 3.14) while the dialog shows, and
+  `crates/model-io/src/view.rs` puts them on layers. For a pick
   `export/outline.rs` finds it in the model, `crates/model-io/src/flat.rs`
   reads its outline and which openings go through, `flat/sheet/check.rs`
   compares the finished paths with the solid and says where they differ, and
@@ -1428,8 +1434,8 @@ keyboard, and saves when the page hides (`hides`, `Message::PageHidden`,
 `App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
-it to stop a build. The worker only builds, so the web greys Interference
-(section 3.8).
+it to stop a build. The worker also works out the lines of views (section
+3.14), and nothing else, so the web greys Interference (section 3.8).
 
 The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
@@ -1573,7 +1579,27 @@ each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
 sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
 lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
-shows. Nothing uses the crate yet. A DXF export of a view and drawings are to.
+shows. The DXF export of a view uses it, and drawings are to.
+
+`ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
+lines of bodies or placed instances of a built model where the cache builds,
+reading a part that stands in several places once. It gives an `AskedLines`
+that holds them once they are there. Dropping it stops the work. One async
+loop (`LinesTask::run`) serves all three places, asking its caller every few
+milliseconds whether to go on:
+
+- natively on a thread through `Background`, which wakes the app when done
+- on the web in the project's worker: `Replica::lines` takes the changes of
+  the view like a build request, and `serve_lines` in
+  `crates/cadara/src/worker.rs` lets other messages in between two slices, so
+  a build or a word to stop never waits for the whole view
+- where asked, in a cache without either
+
+The lines cross from the worker as JSON. A worker that dies while someone
+waits for lines takes them with it (`LinesError::CutOff`), and the builds
+that waited are sent again without one being blamed
+(`ModelCache::replica_died`). Only reading the triangles of one solid can't
+stop halfway.
 
 - **Steps** (`src/work.rs`). Project the vertices, collect the triangles
   that can hide something, put them in a flat grid (`grid.rs`), collect the
@@ -2421,7 +2447,7 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `ShadedTriangles`,
   `stl`, `three_mf`, `obj`), `model_io::flat` and `model_io::dxf` for a flat
-  face or a sketch, `occara::step::write` and `model_io::measure`.
+  face or a sketch, `view_lines` and `model_io::view` for a view, `occara::step::write` and `model_io::measure`.
 - Import: `model_io::step_import::add_document` records a STEP file as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh

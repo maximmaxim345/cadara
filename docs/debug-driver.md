@@ -1035,8 +1035,13 @@ in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
 Cancel, `msg export:<step|stl|3mf|obj|dxf>:<path>`
 writes that file right away with the open dialog's other choices, without a
 dialog the shown parts in one file, then a notice names the file ("Exported
-Untitled 1.stl"). `dxf` writes the selected flat face or sketch. In the open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the
-format, `msg exportpart:<n>` clicks the checkbox of the n-th part of its
+Untitled 1.stl"). `dxf` writes the selected flat face or sketch, with
+neither the view from the top, for whose lines it waits up to 5 s. In the
+open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the format,
+`msg exportcontents:<selection|view>`,
+`msg exportview:<top|bottom|front|back|left|right>` and
+`msg exporthidden:<on|off>` what a DXF file holds (`shot` and `wait` wait for
+the lines of the view), `msg exportpart:<n>` clicks the checkbox of the n-th part of its
 list, counted from 0, `msg exportparts:<all|none>` presses `All` or `None`
 and `msg exportfiles:<one|each>` picks `One file` or `One file per part`.
 With one file per part `msg export:<format>:<path>` takes the folder to

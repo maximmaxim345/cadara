@@ -1,7 +1,7 @@
 # Export
 
 Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ, and a flat
-face or a sketch as DXF, from the
+face, a sketch or a view as DXF, from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
 export in `attachments-and-step-import.md`.
@@ -143,19 +143,25 @@ On the web:
 
 ## DXF
 
-A DXF file holds flat outlines at full size, for a laser cutter, a router or
-another CAD tool. CADara writes these files and does not read them.
+A DXF file holds flat lines at full size, for a laser cutter, a router, a
+drawing or another CAD tool. CADara writes these files and does not read
+them.
 
-What it writes is what was selected before the dialog opened:
+With DXF chosen `Contents` says what the file holds: `Selection`, what was
+selected before the dialog opened, or `View`, parts seen from a side. It
+starts on `Selection` when a flat face or a sketch was selected, else on
+`View`. A Part without a body has no `Contents` and writes the selection.
+
+### Selection
 
 - One flat face, or one sketch by its row in the Design tree or by its
   regions, curves or points in the view. In an Assembly one flat face of a
   placed part.
-- With DXF chosen the dialog lists no parts and has no `Save as` and no
-  Refinement. It shows the face with its size and holes ("120 x 80 mm, 4
+- The dialog lists no parts and has no `Save as` and no Refinement. It
+  shows the face with its size and holes ("120 x 80 mm, 4
   holes") or the sketch with its name and size, then its notes, and says
   "Writes Plate.dxf in millimeters at full size."
-- Without a face or sketch the format can still be chosen. Export is greyed
+- Without a face or sketch `Selection` can still be chosen. Export is greyed
   and the line above it says what to do: "Select a flat face or a sketch,
   then open Export again." A curved face and a selection of several say so
   in the same place. In an Assembly it says "Click a part, then a flat face
@@ -175,7 +181,7 @@ What it writes is what was selected before the dialog opened:
   several, after the instance in an Assembly, and after the document and the
   sketch for a sketch ("Lamp Sketch 1.dxf").
 
-What the file holds:
+What the file of a face or sketch holds:
 
 - Lines, circles and arcs as such, one after another around each closed
   outline. Any other curve, like an ellipse or a spline, becomes short lines
@@ -244,6 +250,40 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   note about the other side. The export stays possible. Something small that no
   such point meets is not found. A small chamfer around the other side and a
   drilled pocket beyond a groove that splits the face are not said.
+
+### View
+
+- `View from` offers `Top`, `Bottom`, `Front`, `Back`, `Left` and `Right`,
+  the sides the view cube names, and starts on `Top`. `Hidden lines` is
+  `Off` or `On` and starts on `Off`.
+- The view shows the checked parts, chosen as for the other formats
+  ("Choosing parts" above), instances where the Assembly places them. All go
+  into one file, so there is no `Save as`.
+- The lines are worked out while the dialog stays usable. It says "Working
+  out the lines…" with Export greyed, mostly for less than a second, then
+  what Export writes: "Writes Lamp Top.dxf, 120 x 80 mm at full size."
+  Another side, format or part, Cancel and Esc stop the work.
+- The file is named like one file of the checked parts ("One file or one file
+  per part" above) and after the side ("Lamp Top.dxf").
+- The layer `VISIBLE` holds the edges in sight and the outlines of round
+  faces, such as the sides of a cylinder. With hidden lines on, the gray
+  layer `HIDDEN` holds those behind material, dashed. A line on top of
+  another is written once, the visible one first.
+- An edge where two faces run into each other smoothly, as beside a fillet,
+  is left out unless it is the outline.
+- Straight lines, circles and arcs are written as such. Ellipses and the
+  outlines of other surfaces become short lines about 0.01 mm off, without a
+  note.
+- Right on the sheet is +X seen from the front, the top and below, -X from
+  behind, -Y from the left and +Y from the right. Up is +Z, +Y from the top
+  and -Y from below. The origin is that of the model.
+- A hidden line can end up to 1.4 mm early where a rim runs behind its own
+  part.
+- When the web worker fails while it works on a view the dialog says "Working
+  out the lines of the view was cut off. Choose the view again." Pressing any
+  choice of the view, also the active one, starts over.
+- A line whose position the kernel could not give fails the export with "A
+  line of the drawing has no valid position." and makes no file.
 
 ## Assemblies
 
