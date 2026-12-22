@@ -110,6 +110,54 @@ fn dependents_read_the_last_output_until_the_work_lands() {
     assert!(!cache.pending());
 }
 
+/// Multiplies by ten in the background, zero until the first work lands.
+#[derive(Debug, Clone, PartialEq)]
+struct ZeroFirst;
+
+#[node(ZeroFirst)]
+fn run(&self, value: &usize) -> Background<usize> {
+    let value = *value;
+    Background::new(move || value * 10).or(0)
+}
+
+#[test]
+fn a_stand_in_shows_until_the_first_work_lands() {
+    let queue = Arc::new(Queue::default());
+    let mut graph = ComputeGraph::new();
+    let source = graph
+        .add_node(TestNodeConstant::new(3), "source".to_string())
+        .unwrap();
+    let slow = graph.add_node(ZeroFirst, "slow".to_string()).unwrap();
+    let sum = graph
+        .add_node(TestNodeAddition::new(), "sum".to_string())
+        .unwrap();
+    graph.connect(source.output(), slow.input_value()).unwrap();
+    graph.connect(slow.output(), sum.input_a()).unwrap();
+    graph.connect(source.output(), sum.input_b()).unwrap();
+    let mut spawns = ComputationContext::new();
+    spawns.set_spawner(Arc::clone(&queue) as Arc<dyn Spawn>);
+    let compute = |output: OutputPort<usize>,
+                   context: Option<&ComputationContext>,
+                   cache: Option<&mut ComputationCache>| {
+        let options = ComputationOptions { context };
+        graph.compute_with(output, &options, cache).unwrap()
+    };
+
+    let mut cache = ComputationCache::new();
+    assert_eq!(compute(sum.output(), Some(&spawns), Some(&mut cache)), 3);
+    assert!(cache.pending());
+    queue.run_all();
+    assert_eq!(compute(sum.output(), Some(&spawns), Some(&mut cache)), 33);
+    assert!(!cache.pending());
+
+    // Nothing takes a landing here, so the work runs at once.
+    let mut fresh = ComputationCache::new();
+    assert_eq!(compute(slow.output(), Some(&spawns), Some(&mut fresh)), 30);
+    assert_eq!(compute(sum.output(), Some(&spawns), None), 33);
+    let mut fresh = ComputationCache::new();
+    assert_eq!(compute(sum.output(), None, Some(&mut fresh)), 33);
+}
+
 #[test]
 fn work_waiting_for_a_newer_state_never_runs() {
     let (slow, queue, mut cache) = (

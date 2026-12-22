@@ -1652,15 +1652,34 @@ impl ComputeGraph {
                 // Execute the node and store the result
                 let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
                 let mut output_values = current_node.node.run(&input);
-                if let [NodeOutput::Background(_)] = output_values.as_slice() {
-                    let Some(NodeOutput::Background(job)) = output_values.pop() else {
+                if let [NodeOutput::Background(..)] = output_values.as_slice() {
+                    let Some(NodeOutput::Background(job, stand_in)) = output_values.pop() else {
                         unreachable!("matched above");
                     };
+                    // The compute hands the asked for output back, so its work would land nowhere.
+                    let stand_in =
+                        stand_in.filter(|_| cache.is_some() && node_index != output_node_index);
                     match (spawner, computed_results.get_mut(&current_node.handle)) {
                         (Some(spawner), Some(entry)) => {
                             entry.node = current_node.node.clone();
                             entry.inputs = input_generations;
                             entry.runs.request(job, spawner);
+                            continue;
+                        }
+                        (Some(spawner), None) if stand_in.is_some() => {
+                            store_outputs(
+                                computed_results,
+                                generation,
+                                current_node,
+                                node_changed,
+                                input_generations,
+                                stand_in.map(|output| *output).into_iter().collect(),
+                            )?;
+                            computed_results
+                                .get_mut(&current_node.handle)
+                                .expect("stored just above")
+                                .runs
+                                .request(job, spawner);
                             continue;
                         }
                         (None, Some(entry)) => entry.runs = background::Runs::default(),
@@ -2083,8 +2102,9 @@ pub enum NodeOutput {
     ///
     /// The comparison will be used to detect changes when running with a cache.
     Comparable(Box<dyn SendSyncPartialEqAny>),
-    /// Returned for a [`Background`] output, whose job gives one of the others.
-    Background(Job),
+    /// Returned for a [`Background`] output, whose job gives one of the others, with the output
+    /// that stands in while the node has no last one.
+    Background(Job, Option<Box<Self>>),
 }
 
 impl NodeOutput {
@@ -2093,7 +2113,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().type_id(),
             Self::Comparable(a) => a.as_ref().type_id(),
-            Self::Background(job) => job.type_id(),
+            Self::Background(job, _) => job.type_id(),
         }
     }
     #[must_use]
@@ -2101,7 +2121,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a.as_ref().as_any(),
             Self::Comparable(a) => a.as_ref().as_any(),
-            Self::Background(job) => job,
+            Self::Background(job, _) => job,
         }
     }
     #[must_use]
@@ -2109,7 +2129,7 @@ impl NodeOutput {
         match self {
             Self::Opaque(a) => a,
             Self::Comparable(a) => a.into_send_sync(),
-            Self::Background(job) => Box::new(job),
+            Self::Background(job, _) => Box::new(job),
         }
     }
 }
