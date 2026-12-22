@@ -1698,6 +1698,15 @@ impl Face {
         .then_some(out)
     }
 
+    /// Points on the curve of `edge` along its polyline on the face: `per` for each segment,
+    /// starting with the segment's first point, then the last point. Empty when the face isn't
+    /// triangulated or `edge` doesn't bound it.
+    #[must_use]
+    pub fn edge_curve_points(&self, edge: &Edge, per: usize) -> Vec<[f64; 3]> {
+        logged(ffi::Face_edge_curve_points(&self.0, &edge.0, per))
+            .map_or_default(|points| points.as_slice().as_chunks().0.to_vec())
+    }
+
     /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.
     #[must_use]
     pub fn is_seam(&self, edge: &Edge) -> bool {

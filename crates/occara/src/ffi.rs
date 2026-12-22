@@ -265,6 +265,8 @@ pub mod ffi {
         type SameDomainUnion;
         #[namespace = "occara::shape"]
         type MappedMesh;
+        #[namespace = "occara::shape"]
+        type HiddenLines;
 
         // Vertex functions
         #[namespace = "occara::shape"]
@@ -726,6 +728,12 @@ pub mod ffi {
             out: &mut [f64],
         ) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Face_edge_curve_points(
+            face: &Face,
+            edge: &Edge,
+            per: usize,
+        ) -> Result<UniquePtr<CxxVector<f64>>>;
+        #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Face_is_spline(face: &Face) -> Result<bool>;
@@ -841,6 +849,24 @@ pub mod ffi {
         fn MappedMesh_edge_starts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
         fn MappedMesh_edge_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
+
+        #[namespace = "occara::shape"]
+        fn HiddenLines_of(
+            shape: &Shape,
+            right: &[f64],
+            up: &[f64],
+            deflection: f64,
+        ) -> Result<UniquePtr<HiddenLines>>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_points(lines: &HiddenLines) -> &CxxVector<f64>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_starts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_counts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_kinds(lines: &HiddenLines) -> &CxxVector<u8>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_hidden(lines: &HiddenLines) -> &CxxVector<u8>;
 
         #[namespace = "occara::step"]
         type StepModel;

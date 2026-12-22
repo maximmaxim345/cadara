@@ -26,6 +26,7 @@ members = [
   "crates/wasm-libc",
   "crates/replay-check",
   "crates/shots",
+  "crates/view-lines",
 ]
 resolver = "2"
 
@@ -131,4 +132,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.matrixmultiply]
+opt-level = 3
+
+# A slice of the lines of a view should be as short in a dev build.
+[profile.dev.package.view-lines]
 opt-level = 3

@@ -29,8 +29,9 @@ Contents:
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
-`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
-`crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
+`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
+`crates/model-io/tests/step_import.rs` and
+`crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
 the browser.
 
 | Crate | Owns |
@@ -51,6 +52,7 @@ the browser.
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
+| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI. Nothing uses it yet |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
@@ -157,6 +159,7 @@ flowchart TD
     scene --> modeling-module
     model-mesh --> modeling-module
     model-mesh --> occara
+    view-lines --> occara
     assembly-module --> modeling-module
     assembly-module --> project
     assembly-module --> module
@@ -1562,6 +1565,52 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 Every bound is a count of entries or the lifetime of what holds them, never
 bytes. Nothing in the code knows how much memory the device has.
 
+### 3.14 Lines of a view (`crates/view-lines`)
+
+`Solid::read` copies the triangles, normals, faces and edges of one body out
+of the kernel, once for all directions and places. `Work` takes such solids,
+each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
+sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
+lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
+an edge, a smooth edge or an outline, and with the one edge or face it
+shows. Nothing uses the crate yet. A DXF export of a view and drawings are to.
+
+- **Steps** (`src/work.rs`). Project the vertices, collect the triangles
+  that can hide something, put them in a flat grid (`grid.rs`), collect the
+  candidates (`edges.rs`, `outlines.rs`), cut each where a nearer triangle
+  hides it (`cut.rs`), drop what lies on a line that counts more
+  (`doubles.rs`) and write the rest as curves (`join.rs`), joined where they
+  go on within one edge or face. `Work::advance` asks its caller after every
+  fraction of a millisecond whether to stop, and goes on where it stopped.
+- **Placement.** Each solid gets a `Sheet`, the sheet's directions turned back
+  into its own coordinates. So a moved part, an exploded view or the same part
+  twice needs nothing read again.
+- **Options.** Smooth edges and hidden lines that are off are left out before
+  doubles are dropped, so a caller asks for what it shows and doesn't filter:
+  a smooth edge that is on takes the place of a hidden edge below it.
+- **Exact curves.** Straight edges, circles and the outlines of cylinders,
+  cones and balls are drawn from their formula. Other edges follow the
+  kernel's curve (`Face::edge_curve_points`), other outlines the triangles
+  and their normals.
+- **Tolerance.** An edge lies on the triangles of its own faces, so a
+  triangle hides only what lies behind its plane by more than a slack: 0.0001 mm
+  within a solid, whose triangles share their corners, and between two
+  solids how far both sets of triangles were measured to lie off. A line on
+  the brink of its face is tested a small step outside it.
+- **Same everywhere.** The same `Solid` gives the same lines on every
+  platform: trigonometry comes from `libm` (`src/math.rs`) and `clippy.toml`
+  refuses the platform's. What `Solid::read` gets from the kernel, the
+  triangles, axes and points on curves, differs between platforms.
+- **Known limits.** All lengths are absolute: a gap or dash below 0.05 mm is
+  dropped, and so is one of two lines closer than 0.005 mm plus how far their
+  chords lie off, up to about 0.03 mm for round ones. On a part of a tenth of
+  a millimeter that shows.
+- **The kernel's routine** (`occara::hidden_lines`, `HLRBRep_Algo`) is only
+  there for `tests/kernel.rs` to compare with, which lists the kernel's
+  known mistakes. It can't be stopped, takes many seconds on a coil and
+  shows lines through parts that touch. `tests/opposite.rs` needs neither the
+  kernel nor a record: a view from the other side draws the same lines.
+
 ## 4. Rules that hold everywhere
 
 **Saved versus session.** Saved: the log (persistent and user transactions
@@ -1627,8 +1676,8 @@ baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver` and
-`occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
+`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`,
+`view-lines` and `occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
 only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
 their topology, and meshing writes triangulations into it (onto edges by
@@ -1977,6 +2026,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - STL, 3MF, OBJ and DXF files, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
+- The lines of a view: `crates/view-lines/tests/`.
 - Kernel calls: `crates/occara/tests/`.
 
 **Tests.** A regression test in the `tests/` of the crate that owns the
@@ -2342,7 +2392,7 @@ edge preview and overlays on a depth image are in `overlay_depth.rs`.
 the assembly dialogs, whose inputs are there for Extrude and the Joint.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
-`model-mesh`, `scene`, `storage`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`model-mesh`, `scene`, `storage`, `view-lines`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/part-workspace` and `crates/assembly-workspace`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).

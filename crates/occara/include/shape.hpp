@@ -230,6 +230,9 @@ struct Face {
   bool edge_ends(const Edge &edge, double *out) const;
   // The direction the face's boundary runs along `edge` at its vertex `vertex`, in `out`.
   bool edge_tangent(const Edge &edge, const Vertex &vertex, double *out) const;
+  // `per` points of the edge's curve for each segment of its polyline on this face, then the
+  // last point. Empty when the face holds no such polyline.
+  std::vector<double> edge_curve_points(const Edge &edge, std::size_t per) const;
   // Whether the face lies on both sides of `edge`, like a cylinder along its seam.
   bool is_seam(const Edge &edge) const;
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
