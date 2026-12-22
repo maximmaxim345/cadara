@@ -15,6 +15,13 @@ const TANGENT_COS: f64 = 1.0 - 1e-6;
 /// A curve end: where it lies and the unit direction pointing out of the curve there.
 type End = (Point2D, (f64, f64));
 
+/// A curve of a path, walked from its `near` end to its `far` end.
+struct Walked {
+    curve: Uuid,
+    near: End,
+    far: End,
+}
+
 impl Sketch {
     /// `entity` and the drawn lines and arcs joined to it end to end tangentially, in order
     /// along the chain. A chain stops at a corner, at an end shared by more than one other
@@ -116,12 +123,31 @@ impl Sketch {
         if curves.len() < 2 {
             return Ok(curves.to_vec());
         }
+        let (path, joined) = self.end_to_end(curves).ok_or(PathError::Gap)?;
+        if path
+            .windows(2)
+            .any(|pair| !continues(pair[0].far, pair[1].near))
+        {
+            return Err(PathError::Corner);
+        }
+        if !joined {
+            return Err(PathError::Gap);
+        }
+        let (first, last) = (&path[0], &path[path.len() - 1]);
+        if meets(last.far, first.near) && !continues(last.far, first.near) {
+            return Err(PathError::Corner);
+        }
+        Ok(path.iter().map(|walked| walked.curve).collect())
+    }
+
+    /// `curves` walked end to end from a free end, or from the first curve's start when they close,
+    /// and whether the walk took all of them. `None` when an end joins more than one other or a
+    /// curve has no ends.
+    fn end_to_end(&self, curves: &[Uuid]) -> Option<(Vec<Walked>, bool)> {
         let ends: Vec<(Uuid, [End; 2])> = curves
             .iter()
             .map(|id| Some((*id, self.curve_ends(*id)?)))
-            .collect::<Option<_>>()
-            .ok_or(PathError::Gap)?;
-        let meets = |a: End, b: End| a.0.distance(b.0) <= JOIN_DISTANCE;
+            .collect::<Option<_>>()?;
         let meeting = |p: End| {
             ends.iter()
                 .flat_map(|(_, e)| e)
@@ -129,41 +155,33 @@ impl Sketch {
                 .count()
         };
         if ends.iter().flat_map(|(_, e)| e).any(|p| meeting(*p) > 2) {
-            return Err(PathError::Gap);
+            return None;
         }
-        let (first, start, mut at) = ends
+        let walked = |curve: Uuid, near: End, far: End| Walked { curve, near, far };
+        let mut path = vec![ends
             .iter()
             .find_map(|(id, [a, b])| match (meeting(*a), meeting(*b)) {
-                (1, _) => Some((*id, None, *b)),
-                (_, 1) => Some((*id, None, *a)),
+                (1, _) => Some(walked(*id, *a, *b)),
+                (_, 1) => Some(walked(*id, *b, *a)),
                 _ => None,
             })
-            .unwrap_or((ends[0].0, Some(ends[0].1[0]), ends[0].1[1]));
-        let mut path = vec![first];
-        while let Some((id, near, far)) = ends.iter().find_map(|(id, [a, b])| {
-            if path.contains(id) {
+            .unwrap_or_else(|| walked(ends[0].0, ends[0].1[0], ends[0].1[1]))];
+        while let Some(next) = ends.iter().find_map(|(id, [a, b])| {
+            let at = path[path.len() - 1].far;
+            if path.iter().any(|walked| walked.curve == *id) {
                 None
             } else if meets(*a, at) {
-                Some((*id, *a, *b))
+                Some(walked(*id, *a, *b))
             } else if meets(*b, at) {
-                Some((*id, *b, *a))
+                Some(walked(*id, *b, *a))
             } else {
                 None
             }
         }) {
-            if !continues(at, near) {
-                return Err(PathError::Corner);
-            }
-            path.push(id);
-            at = far;
+            path.push(next);
         }
-        if path.len() < ends.len() {
-            return Err(PathError::Gap);
-        }
-        match start {
-            Some(start) if !continues(at, start) => Err(PathError::Corner),
-            _ => Ok(path),
-        }
+        let joined = path.len() == ends.len();
+        Some((path, joined))
     }
 
     /// The start and end of a line or arc, `None` for other entities.
@@ -189,6 +207,10 @@ impl Sketch {
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }
     }
+}
+
+fn meets(a: End, b: End) -> bool {
+    a.0.distance(b.0) <= JOIN_DISTANCE
 }
 
 /// Whether a curve starting at `next` carries on from `end` without a corner.
