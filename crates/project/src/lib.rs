@@ -170,6 +170,7 @@
 #![warn(clippy::pedantic)]
 
 mod attachment;
+mod beside;
 mod branch;
 mod branches;
 mod checkpoint;
@@ -213,6 +214,7 @@ use std::sync::Arc;
 
 // Public reexports
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
     BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError, NoBranchState,
@@ -241,7 +243,9 @@ pub use oplog::{Change, LogEntry, LogPayload};
 pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
 pub use read_only::UserStateAt;
-pub use receive::{Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK};
+pub use receive::{
+    Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
+};
 pub use references::DataReferences;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
@@ -769,6 +773,7 @@ impl Project {
         Self {
             uuid,
             given_root: self.given_root.filter(|_| uuid == self.uuid),
+            received: receive::Received::default(),
             private: private::Private {
                 access: Access::Edit,
                 ..self.private.clone()
@@ -1410,9 +1415,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.reset_session();
-            if !self.private.held {
-                self.private.changes.clear();
-            }
+            self.take_private_of(user);
         }
         self.user = user;
         self.name = name;

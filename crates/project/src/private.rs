@@ -9,13 +9,14 @@ use crate::data::DataId;
 use crate::module_data::{ErasedData, ModuleRegistry};
 use crate::oplog::{Change, LogPayload};
 use crate::receive::MAX_CLOCK;
-use crate::user::SessionId;
+use crate::user::{SessionId, UserId};
 use crate::{BranchId, Project, ProjectViewError};
 use log::error;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// What a project may write into the log it shares.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Access {
     /// Everything: a project of this install, or a guest's while the host lets them edit.
     #[default]
@@ -39,10 +40,15 @@ const CLOCK_ROOM: u64 = 16;
 /// User state kept beside the log.
 #[derive(Clone, Debug, Default)]
 pub struct Private {
+    /// Moves with every change to the other fields.
+    pub mark: u64,
     pub access: Access,
     pub changes: Vec<PrivateChange>,
     /// Whether user state made now stays beside the log whatever the access.
     pub held: bool,
+    /// What the file beside the log held for a user other than the one this project writes as while
+    /// user state is held, since they may turn out to be the user of this install.
+    pub stored: Option<(UserId, Vec<PrivateChange>)>,
     /// How many of `changes` a read only copy was made with.
     pub copied: usize,
 }
@@ -78,6 +84,7 @@ impl Project {
         if access != self.private.access {
             self.reset_session();
             self.private.access = access;
+            self.private.mark += 1;
         }
     }
 
@@ -98,12 +105,36 @@ impl Project {
     /// kept for the open branch is written, and what was kept for another with the next entry
     /// written on it, so it is lost when that branch is not opened again before closing.
     pub fn hold_user_state(&mut self, held: bool) {
-        self.private.held = held;
+        if held != self.private.held {
+            self.private.held = held;
+            self.private.mark += 1;
+        }
+        if !held {
+            self.private.stored = None;
+        }
         let open = self.branch;
         if !self.keeps_private() && self.private.changes.iter().any(|p| p.shows_on(open)) {
             let session = self.ensure_session();
             self.write_private(session);
         }
+    }
+
+    /// Hands the user state kept beside the log over to `user`, whom this project writes as from
+    /// now on: what is held becomes theirs, on top of what the file beside the log held for them.
+    pub(crate) fn take_private_of(&mut self, user: UserId) {
+        if !self.private.held {
+            self.private.changes.clear();
+        }
+        if let Some((_, stored)) = self.private.stored.take_if(|(of, _)| *of == user) {
+            self.private.changes.splice(0..0, stored);
+        }
+        self.private.mark += 1;
+    }
+
+    /// Whether user state made now waits until [`Project::hold_user_state`] lets go of it.
+    #[must_use]
+    pub const fn user_state_held(&self) -> bool {
+        self.private.held
     }
 
     /// Whether user state waits beside the log to be written once it is no longer held.
@@ -130,6 +161,7 @@ impl Project {
     /// Keeps the user transaction `change` beside the log, for `branch` or every branch.
     pub(crate) fn keep_private_on(&mut self, branch: Option<BranchId>, change: Change) {
         self.private.changes.push(PrivateChange { branch, change });
+        self.private.mark += 1;
     }
 
     /// Writes the user state kept beside the log that shows on the open branch as one entry of
@@ -143,6 +175,7 @@ impl Project {
             .into_iter()
             .partition::<Vec<_>, _>(|private| private.shows_on(open));
         self.private.changes = kept;
+        self.private.mark += 1;
         if !due.is_empty() {
             let due = due.into_iter().map(|private| private.change).collect();
             let entry = self.new_entry(session, None, LogPayload::UserState(due));
