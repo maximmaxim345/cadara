@@ -561,17 +561,7 @@ impl PartWorkspace {
                     bounds,
                 )
             });
-        dimension_layout::layout(
-            sketch,
-            &state.tools.drag_preview,
-            &state.tools.drag_radii,
-            f64::from(world_per_px),
-            &state.inbox.dimension_widths,
-            dimension_layout::pill_height_px(state.inbox.touch_density),
-            state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
-            &covered,
-            &state.tools.dimension_spots,
-        )
+        dimension_layout::shown(&state, sketch, f64::from(world_per_px), &covered)
     }
 
     /// Holds the value of dimension `id` under the cursor until the button or finger comes up.

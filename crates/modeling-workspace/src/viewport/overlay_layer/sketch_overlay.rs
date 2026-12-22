@@ -440,17 +440,7 @@ fn dimension_strokes(
 ) -> Vec<(Stroke, Vec<Segment>)> {
     let sketch = &active.sketch;
     let pill_height = dimension_layout::pill_height_px(state.inbox.touch_density);
-    let values = dimension_layout::layout(
-        sketch,
-        &state.tools.drag_preview,
-        &state.tools.drag_radii,
-        f64::from(world_per_px),
-        &state.inbox.dimension_widths,
-        pill_height,
-        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
-        covered,
-        &state.tools.dimension_spots,
-    );
+    let values = dimension_layout::shown(state, sketch, f64::from(world_per_px), covered);
     let covered = &with_values(covered, &values, f64::from(world_per_px), state);
     let mut out: Vec<(Stroke, Vec<Segment>)> = values
         .into_iter()
