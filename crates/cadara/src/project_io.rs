@@ -834,7 +834,8 @@ impl App {
     /// Offers the archive of the project at `path`: a save dialog natively, a download in the browser.
     pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
-        let file_name = format!("{}.cadara", workspace_kit::ui::library::project_name(path));
+        let name = workspace_kit::ui::library::project_name(path);
+        let file_name = workspace_kit::export::file_name(&name, "cadara");
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
