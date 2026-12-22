@@ -285,7 +285,7 @@ impl<Message: Clone> ToolGroup<Message> {
                     return mark(crate::hit_area(button));
                 }
                 let on_open = on_open.clone();
-                let chevron = iced::widget::button(
+                let chevron = crate::button(
                     container(inline_icon(Icon::ChevronDown, 10.0)).center_y(iced::Length::Fill),
                 )
                 .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))

@@ -1,13 +1,13 @@
 //! The tool gallery: every toolbar group with every tool, as tiles.
 
-use crate::button::Look;
+use crate::button::{button, Button, Look};
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
     armed_style, button_style, ACCENT, DIMMED_INK, DISABLED_INK, RADIUS_MD, TEXT_CAPTION,
     TEXT_TINY, TOOL_ICON,
 };
 use crate::toolbar::{Fit, Tool, ToolGroup};
-use iced::widget::{button, column, container, stack, text};
+use iced::widget::{column, container, stack, text};
 use iced::{Alignment, Element, Length};
 
 /// Narrowest width of a tile.
@@ -34,7 +34,7 @@ fn tile<'a, Message: Clone + 'a>(
     note: Option<String>,
     look: Look,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     let lines: Element<'a, Message> = match note {
         Some(note) => column![
             clipped(text(label).size(TEXT_CAPTION)),

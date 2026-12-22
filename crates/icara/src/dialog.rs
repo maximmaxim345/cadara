@@ -1,5 +1,6 @@
 //! Step and tool dialogs, which float beside the panels or lie as a sheet along a window edge.
 
+use crate::button::button;
 use crate::floating::{bottom_sheet_style, drawer_style};
 use crate::icon::{inline_icon, Icon};
 use crate::panel::{footed_panel, footer_bar, footer_button, hairline, heading, FOOTER_CORNER};
@@ -7,7 +8,7 @@ use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
-use iced::widget::{button, column, container, mouse_area, row, scrollable, space, text};
+use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
 use iced::{Element, Length};
 
 /// How a bottom sheet shows its inputs.
