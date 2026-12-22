@@ -1,7 +1,7 @@
 //! Times what a user waits for on the workloads 0.1 promises: rebuilds of
 //! saved parts, hover, clicks, box selection and orbiting through the real
-//! viewport pipeline in a 1440 x 900 view, sketches of 50 to 300 curves, and
-//! part drags in assemblies.
+//! viewport pipeline in a 1440 x 900 view, sketches of 50 to 300 curves,
+//! part drags in assemblies and logs of 1,000 and 10,000 entries.
 //!
 //! `cargo bench -p cadara --bench perf -- [filter] [extra.cadara ...]` prints
 //! the median, the 90th percentile and the slowest sample of each case whose
@@ -21,7 +21,10 @@ use iced::{keyboard, mouse, Point, Rectangle};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::expression::Parameter;
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
@@ -31,7 +34,7 @@ use modeling_module::operation::sketch_solve::{
     classify_typed, sketch_definition, solve_sketch, typed_moves,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::snap::SnapGeometry;
@@ -39,7 +42,9 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use module::DataSection;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use project::{
+    BranchId, ChangeBuilder, DataId, LogEntry, ModuleRegistry, Project, ProjectView, UserId,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -131,6 +136,29 @@ fn main() {
         if wanted(&filter, &name) {
             assembly_drags(&mut table, &name, &load(&path));
         }
+    }
+    for entries in [1_000, 10_000] {
+        if wanted(&filter, &format!("log one writer {entries}")) {
+            one_writer(&mut table, entries);
+        }
+        for behind in [0, 1] {
+            let name = format!("log two writers {entries} behind {behind}");
+            if wanted(&filter, &name) {
+                let first = renamed_parameter();
+                two_writers(&mut table, &name, &first, long_session, entries, behind);
+            }
+        }
+    }
+    let name = "log two writers 5000 on 200 parameters";
+    if wanted(&filter, name) {
+        two_writers(
+            &mut table,
+            name,
+            &many_parameters(),
+            set_one_of_many,
+            5_000,
+            1,
+        );
     }
     table.print();
 }
@@ -1087,6 +1115,162 @@ fn sketch_project(name: &str, sketch: &Sketch) -> (Project, DataId) {
     project.apply_changes(cb, &reg).expect("the sketch applies");
     write(name, &project);
     (project, id)
+}
+
+/// A part with a sketch, an extrude and a parameter somebody renamed.
+fn renamed_parameter() -> (Project, DataId) {
+    let (mut project, part) = sketch_project("log", &Sketch::default());
+    let operation = ModelingOperation::Extrude(extrude(
+        1,
+        ExtrudeExtent::Blind { depth: 10.0 },
+        ExtrudeMode::Add,
+    ));
+    let reg = modules::registry();
+    let view = project.create_view(&reg).expect("the part replays");
+    for args in [
+        create(2, "Extrude 1", operation),
+        ModelingTransaction::SetParameter(Parameter::new("w", "10")),
+        ModelingTransaction::RenameParameter {
+            from: "w".into(),
+            to: "width".into(),
+        },
+    ] {
+        write_entry(&mut project, &view, part, &reg, args);
+    }
+    (project, part)
+}
+
+/// The edit `n` of a long session: mostly values, and every 30 edits a step made and deleted.
+fn long_session(n: u32) -> ModelingTransaction {
+    let step = u128::from(10 + n / 30);
+    match n % 30 {
+        10 => create(step, "Sketch", ModelingOperation::Sketch(Sketch::default())),
+        29 => ModelingTransaction::Delete(Delete {
+            id: Uuid::from_u128(step),
+            name: "Sketch".into(),
+        }),
+        k if k % 2 == 0 => {
+            ModelingTransaction::SetParameter(Parameter::new("width", (10 + n % 7).to_string()))
+        }
+        _ => ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(2),
+            change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: f64::from(5 + n % 9),
+            })),
+        },
+    }
+}
+
+/// A part with 200 parameters.
+fn many_parameters() -> (Project, DataId) {
+    let (mut project, part) = renamed_parameter();
+    let reg = modules::registry();
+    let view = project.create_view(&reg).expect("the part replays");
+    for n in 0..200 {
+        write_entry(&mut project, &view, part, &reg, set_one_of_many(n));
+    }
+    (project, part)
+}
+
+/// Sets one of 200 parameters after the other.
+fn set_one_of_many(n: u32) -> ModelingTransaction {
+    let name = format!("p{}", n % 200);
+    ModelingTransaction::SetParameter(Parameter::new(name, n.to_string()))
+}
+
+/// Writes `args` as one entry, for a `view` that can be older than the project.
+fn write_entry(
+    project: &mut Project,
+    view: &ProjectView,
+    part: DataId,
+    reg: &ModuleRegistry,
+    args: ModelingTransaction,
+) {
+    let mut cb = ChangeBuilder::from(view);
+    view.open_data_by_id::<ModelingModule>(part)
+        .expect("the part is there")
+        .apply_persistent(args, &mut cb);
+    project
+        .apply_changes_in(cb, part, reg)
+        .expect("an edit applies");
+}
+
+/// Opens the project of one long session, draws after each further edit and reads its history.
+fn one_writer(table: &mut Table, entries: u32) {
+    let reg = modules::registry();
+    let (mut project, part) = renamed_parameter();
+    let view = project.create_view(&reg).expect("the part replays");
+    for n in 0..entries {
+        write_entry(&mut project, &view, part, &reg, long_session(n));
+    }
+    let name = format!("log one writer {entries}");
+    open_log(table, &name, &project, &reg);
+    let edits = (entries..entries + 60).map(|n| {
+        write_entry(&mut project, &view, part, &reg, long_session(n));
+        time(|| project.create_view(&reg).expect("an edit replays")).1
+    });
+    let edits = edits.collect();
+    table.add(format!("{name}: edit"), edits);
+    let history = time(|| project.history(&reg).expect("the log has a history"));
+    table.add(format!("{name}: history"), vec![history.1]);
+    let lost = time(|| {
+        project
+            .lost_edits(&reg, BranchId::main())
+            .expect("it replays")
+    });
+    table.add(format!("{name}: lost edits"), vec![lost.1]);
+}
+
+/// Opens a copy of `project` as a file does.
+fn open_log(table: &mut Table, name: &str, project: &Project, reg: &ModuleRegistry) {
+    let opens = (0..5).map(|_| {
+        let opened = clone_project(project, reg);
+        time(|| opened.create_view(reg).expect("the log replays")).1
+    });
+    table.add(format!("{name}: open"), opens.collect());
+}
+
+/// Two people write `edit` to the `part` of `first` in turns. Each draws what the other wrote as
+/// it arrives, the last `behind` entries of the other still on their way.
+fn two_writers(
+    table: &mut Table,
+    name: &str,
+    (first, part): &(Project, DataId),
+    edit: impl Fn(u32) -> ModelingTransaction,
+    entries: u32,
+    behind: usize,
+) {
+    let reg = modules::registry();
+    let mut peers = [1, 2].map(|user| {
+        let mut peer = first.fork_replica(UserId::from_uuid(Uuid::from_u128(user)));
+        peer.start_session();
+        peer
+    });
+    let view = first.create_view(&reg).expect("the part replays");
+    let mut sent = [1, 0].map(|other: usize| peers[other].log().last().cloned());
+    let mut waiting: [Vec<LogEntry>; 2] = [Vec::new(), Vec::new()];
+    let mut drawn = Vec::new();
+    for n in 0..entries {
+        let writer = (n % 2) as usize;
+        let peer = &mut peers[writer];
+        let ready = waiting[writer].len().saturating_sub(behind);
+        let arrived: Vec<LogEntry> = sent[writer]
+            .take()
+            .into_iter()
+            .chain(waiting[writer].drain(..ready))
+            .collect();
+        let held = peer.log().len();
+        let delivery = peer.receive(&arrived, &reg);
+        assert_eq!(delivery.refused, 0, "a peer writes valid entries");
+        assert_eq!(peer.log().len(), held + arrived.len(), "none waits");
+        if n + 100 >= entries {
+            drawn.push(time(|| peer.create_view(&reg).expect("an entry replays")).1);
+        }
+        write_entry(peer, &view, *part, &reg, edit(n));
+        waiting[1 - writer].extend(peer.log().last().cloned());
+    }
+    table.add(format!("{name}: received"), drawn);
+    open_log(table, name, &peers[0], &reg);
 }
 
 fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
