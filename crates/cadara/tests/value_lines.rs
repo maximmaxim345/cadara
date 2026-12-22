@@ -156,6 +156,24 @@ fn the_lines_of_a_dimension_run_to_the_field_typing_it_on_top_of_the_bar() {
 }
 
 #[test]
+fn the_length_a_selected_line_offers_shows_on_top_of_the_bar_and_the_finish_button() {
+    // The line lies under the bar, then under the Finish button right of it.
+    for right in [0.0, 70.0] {
+        let mut part = phone_sketch(Point2D::new(-right, 25.0));
+        selected_line(&mut part);
+
+        let shown = value(&mut part, "40 mm  +");
+        let bar = bar_top(&part);
+        assert!(
+            shown.center_y() + 22.0 <= bar + 0.5,
+            "{shown:?} above {bar}"
+        );
+        let (_, line, _) = lines(&part, Measure::Length).remove(0);
+        assert_on_line(shown, line, "the offered length");
+    }
+}
+
+#[test]
 fn the_arc_of_an_angle_keeps_running_through_its_value() {
     let mut part = phone_sketch(Point2D::new(0.0, 0.0));
     let bar = bar_top(&part);
