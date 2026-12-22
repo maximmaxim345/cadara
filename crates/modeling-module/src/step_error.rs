@@ -297,6 +297,8 @@ pub enum ProfileError {
     ZeroAngle,
     #[error(transparent)]
     Axis(#[from] AxisError),
+    #[error(transparent)]
+    Point(#[from] PointError),
     #[error("The axis must run parallel to the plane of the regions. Pick another axis.")]
     AxisAcrossPlane,
     #[error("The profile crosses the axis. Pick an axis beside the profile, or a profile on one side of it.")]
@@ -573,7 +575,7 @@ pub enum HoleError {
     SinkTooDeep,
 }
 
-/// Why a datum plane at an angle or midway does not build.
+/// Why a datum plane other than an offset one does not build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum DatumError {
     #[error(transparent)]
@@ -584,6 +586,22 @@ pub enum DatumError {
     AxisAcrossBase,
     #[error(transparent)]
     SecondPlane(PlaneError),
+    #[error(transparent)]
+    Point(PointError),
+    #[error("Two of the points are at the same place. Pick another point in place of one.")]
+    SamePoint,
+    #[error("The three points lie on one line. Pick a point off that line in place of one.")]
+    PointsOnLine,
+    #[error(transparent)]
+    Line(AxisError),
+    #[error("The point lies on the line. Pick a point beside it.")]
+    PointOnLine,
+    #[error("The cylinder is no longer in the model. Pick another round face.")]
+    MissingCylinder,
+    #[error("The face is not a cylinder. Pick a cylindrical face, like the wall of a hole.")]
+    NotCylinder,
+    #[error("The cylinder runs straight through the plane it is measured from. Pick a plane along the cylinder.")]
+    BaseAcrossCylinder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

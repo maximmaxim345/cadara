@@ -2,18 +2,19 @@
 
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
-use crate::operation::datum::DatumKind;
+use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
+use crate::operation::point::PointRef;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    PatternError, PlaneError, PointError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -50,6 +51,7 @@ impl ModelingOperation {
             Self::Revolve(revolve) => revolve.axis.as_ref(),
             Self::Datum(datum) => match &datum.kind {
                 DatumKind::Angle { axis, .. } => axis.as_ref(),
+                DatumKind::LineAndPoint { line, .. } => line.as_ref(),
                 _ => None,
             },
             Self::Pattern(
@@ -63,6 +65,12 @@ impl ModelingOperation {
         let mut sketches = self.consumed_sketches();
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
             sketches.push(*sketch);
+        }
+        if let Self::Datum(datum) = self {
+            sketches.extend(datum.kind.points().iter().filter_map(|point| match point {
+                PointRef::SketchPoint { sketch, .. } => Some(*sketch),
+                _ => None,
+            }));
         }
         sketches
     }
@@ -105,22 +113,7 @@ impl ModelingOperation {
                     topo_refs(edge, &mut refs);
                 }
             }
-            Self::Datum(datum) => {
-                plane_refs(&datum.base, &mut refs);
-                match &datum.kind {
-                    DatumKind::Offset => {}
-                    DatumKind::Angle { axis, .. } => {
-                        if let Some(axis) = axis {
-                            axis_refs(&axis.reference, &mut refs);
-                        }
-                    }
-                    DatumKind::Midway { second } => {
-                        if let Some(second) = second {
-                            plane_refs(second, &mut refs);
-                        }
-                    }
-                }
-            }
+            Self::Datum(datum) => datum_refs(datum, &mut refs),
             Self::ReferenceImage(image) => plane_refs(&image.plane, &mut refs),
             Self::Hole(hole) => {
                 match &hole.points {
@@ -176,6 +169,33 @@ impl ModelingOperation {
     }
 }
 
+fn datum_refs<'a>(datum: &'a DatumPlane, refs: &mut Refs<'a>) {
+    if datum.kind.reads_base() {
+        plane_refs(&datum.base, refs);
+    }
+    for point in datum.kind.points() {
+        point_refs(point, refs);
+    }
+    match &datum.kind {
+        DatumKind::Offset | DatumKind::Points { .. } => {}
+        DatumKind::Angle { axis, .. } | DatumKind::LineAndPoint { line: axis, .. } => {
+            if let Some(axis) = axis {
+                axis_refs(&axis.reference, refs);
+            }
+        }
+        DatumKind::Midway { second } => {
+            if let Some(second) = second {
+                plane_refs(second, refs);
+            }
+        }
+        DatumKind::Tangent { face, .. } => {
+            if let Some(face) = face {
+                topo_refs(face, refs);
+            }
+        }
+    }
+}
+
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
 fn coil_sketch(coil: &Coil) -> Option<Uuid> {
     coil.profile
@@ -219,10 +239,18 @@ impl ModelingOperation {
                 SketchError::Plane(PlaneError::MissingFace).into()
             }
             Self::Datum(datum) => match &datum.kind {
-                _ if on(&datum.base) => PlaneError::MissingFace.into(),
+                kind if kind.reads_base() && on(&datum.base) => PlaneError::MissingFace.into(),
                 DatumKind::Angle { .. } => DatumError::Axis(AxisError::MissingEdge).into(),
                 DatumKind::Midway { .. } => DatumError::SecondPlane(PlaneError::MissingFace).into(),
                 DatumKind::Offset => PlaneError::MissingFace.into(),
+                DatumKind::Points { .. } => DatumError::Point(PointError::MissingVertex).into(),
+                DatumKind::LineAndPoint { point, .. }
+                    if point.as_ref().and_then(PointRef::topology) == Some(reference) =>
+                {
+                    DatumError::Point(PointError::MissingVertex).into()
+                }
+                DatumKind::LineAndPoint { .. } => DatumError::Line(AxisError::MissingEdge).into(),
+                DatumKind::Tangent { .. } => DatumError::MissingCylinder.into(),
             },
             Self::ReferenceImage(_) => PlaneError::MissingFace.into(),
             Self::Hole(hole) if on(&hole.plane) => HoleError::Plane(PlaneError::MissingFace).into(),
@@ -277,7 +305,9 @@ impl ModelingOperation {
                 refs.extend(edges);
             }
             Self::Datum(datum) => {
-                plane_refs_mut(&mut datum.base, &mut refs);
+                if datum.kind.reads_base() {
+                    plane_refs_mut(&mut datum.base, &mut refs);
+                }
                 match &mut datum.kind {
                     DatumKind::Offset => {}
                     DatumKind::Angle { axis, .. } => {
@@ -285,6 +315,16 @@ impl ModelingOperation {
                             axis_refs_mut(&mut axis.reference, &mut refs);
                         }
                     }
+                    DatumKind::Points { points, .. } => {
+                        refs.extend(points.iter_mut().filter_map(point_ref_mut));
+                    }
+                    DatumKind::LineAndPoint { line, point, .. } => {
+                        if let Some(line) = line {
+                            axis_refs_mut(&mut line.reference, &mut refs);
+                        }
+                        refs.extend(point.as_mut().and_then(point_ref_mut));
+                    }
+                    DatumKind::Tangent { face, .. } => refs.extend(face.as_deref_mut()),
                     DatumKind::Midway { second } => {
                         if let Some(second) = second {
                             plane_refs_mut(second, &mut refs);
@@ -451,6 +491,22 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
         AxisRef::Datum(id) => refs.steps.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
         AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
+    }
+}
+
+fn point_refs<'a>(point: &'a PointRef, refs: &mut Refs<'a>) {
+    match point {
+        PointRef::Vertex(reference) | PointRef::CircleCenter(reference) => {
+            topo_refs(reference, refs);
+        }
+        PointRef::SketchPoint { sketch, .. } => refs.steps.push(*sketch),
+    }
+}
+
+fn point_ref_mut(point: &mut PointRef) -> Option<&mut TopoRef> {
+    match point {
+        PointRef::Vertex(reference) | PointRef::CircleCenter(reference) => Some(reference),
+        PointRef::SketchPoint { .. } => None,
     }
 }
 

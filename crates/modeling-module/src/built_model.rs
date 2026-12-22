@@ -32,6 +32,9 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Points on the datum planes made through some or along a cylinder, which a view draws them
+    /// out to.
+    pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
     /// The connected solids of the own body with their identities, oldest

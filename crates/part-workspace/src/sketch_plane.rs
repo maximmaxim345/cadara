@@ -350,6 +350,11 @@ impl PartWorkspace {
             Self::plane_candidate_label(cx, state.view.plane_hover.as_ref()?)
         } else if self.active_field == Some(PickField::Axis) {
             Self::axis_label(cx, &state.view.axis_hover.as_ref()?.reference())
+        } else if matches!(
+            self.active_field,
+            Some(PickField::Points | PickField::Point)
+        ) {
+            Self::point_label(cx, &state.view.point_hover.as_ref()?.pick.reference()?)
         } else {
             return None;
         };

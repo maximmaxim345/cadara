@@ -15,6 +15,7 @@ use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
+    datum::DatumKind,
     extrude::ExtrudeMode,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
@@ -588,6 +589,12 @@ impl PartWorkspace {
                     "debug dump snap under cursor: {snap:?} filled={near}"
                 ));
             }
+            if let Some(point) = &s.view.point_hover {
+                lines.push(format!("debug dump point under cursor: {:?}", point.at));
+            }
+            if !s.inbox.held_points.is_empty() {
+                lines.push(format!("debug dump held points: {:?}", s.inbox.held_points));
+            }
             for snap in &s.view.picked_snaps {
                 lines.push(format!("debug dump picked snap: {:?}", snap.point));
             }
@@ -866,6 +873,9 @@ impl PartWorkspace {
                 "offset" => crate::params::DatumType::Offset,
                 "angle" => crate::params::DatumType::Angle,
                 "midway" => crate::params::DatumType::Midway,
+                "points" => crate::params::DatumType::Points,
+                "edgepoint" => crate::params::DatumType::EdgeAndPoint,
+                "tangent" => crate::params::DatumType::Tangent,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
@@ -891,6 +901,14 @@ impl PartWorkspace {
                 }) =>
             {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+            }
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(&d.item.operation, ModelingOperation::Datum(datum)
+                        if matches!(datum.kind, DatumKind::Points { .. } | DatumKind::Tangent { .. }))
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipDatum)
             }
             "flip"
                 if Self::draft(cx)
@@ -1129,6 +1147,9 @@ impl PartWorkspace {
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,
                     "secondplane" => PickField::SecondPlane,
+                    "points" => PickField::Points,
+                    "point" => PickField::Point,
+                    "cylinder" => PickField::Cylinder,
                     "path" => PickField::Path,
                     "guide" => PickField::GuideRail,
                     "sections" => PickField::Sections,

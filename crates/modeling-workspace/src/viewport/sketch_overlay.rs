@@ -173,14 +173,11 @@ fn run(
             }
         }
     }
-    let half = plane_pick::datum_half(mesh);
-    let mut datum_planes: Vec<[glam::Vec3; 4]> = Vec::new();
-    for (id, frame) in &mesh.datum_frames {
-        if hidden.contains(id) {
-            continue;
-        }
-        datum_planes.push(plane_pick::quad(frame, half));
-    }
+    let datum_planes: Vec<[glam::Vec3; 4]> = plane_pick::datum_quads(mesh)
+        .into_iter()
+        .filter(|(id, _)| !hidden.contains(id))
+        .map(|(_, quad)| quad)
+        .collect();
     let datum_for_idle = datum_planes.clone();
     let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {

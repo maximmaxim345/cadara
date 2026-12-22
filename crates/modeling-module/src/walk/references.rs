@@ -58,6 +58,21 @@ impl WalkState<'_> {
         }
     }
 
+    /// Resolves a [`PointRef`] against the model walked so far.
+    pub(super) fn resolve_point(&self, point: &PointRef) -> Result<Point3<f64>, PointError> {
+        point_at(point, &self.names, |sketch, point| {
+            let output = self
+                .sketch_outputs
+                .get(sketch)
+                .ok_or(PointError::MissingSketch)?;
+            let at = output
+                .sketch
+                .point_position(*point)
+                .ok_or(PointError::MissingPoint)?;
+            Ok(point3(&output.frame.lift(at)))
+        })
+    }
+
     /// Resolves an [`Axis`] against the model walked so far.
     pub(super) fn resolve_axis(&self, axis: &Axis) -> Result<geom::Axis, AxisError> {
         let sketch_line = |sketch: &Uuid, entity: &Uuid| {

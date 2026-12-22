@@ -154,7 +154,7 @@ impl PartWorkspace {
         let complete = filled.took
             && PickField::fields(&operation)
                 .into_iter()
-                .all(|f| f.optional() || f.summary(&operation).is_some());
+                .all(|f| f.optional() || !f.waits(&operation));
         if complete {
             ToolFit::Complete {
                 dropped: filled.dropped,

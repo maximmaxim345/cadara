@@ -504,57 +504,43 @@
                       }
                     },
                     "kind": {
-                      "Midway": {
-                        "second": {
-                          "Face": {
-                            "frame_hint": {
-                              "oriented": true,
-                              "origin_hint": [
-                                6.0,
-                                4.0,
-                                8.5
-                              ],
-                              "x_hint": [
-                                1.5,
-                                2.0,
-                                8.0
-                              ]
-                            },
-                            "reference": {
+                      "Points": {
+                        "flip": true,
+                        "points": [
+                          {
+                            "Vertex": {
                               "adjacency": [],
                               "fingerprint": {
                                 "centroid": [
-                                  9.5,
-                                  8.5,
-                                  3.25
+                                  5.75,
+                                  9.25,
+                                  6.5
                                 ],
                                 "geometry": {
-                                  "Torus": {
-                                    "axis": [
-                                      6.5,
-                                      3.75,
-                                      8.75
-                                    ],
-                                    "major": 7.25,
-                                    "minor": 5.5
+                                  "Plane": {
+                                    "normal": [
+                                      9.0,
+                                      7.25,
+                                      1.5
+                                    ]
                                   }
                                 },
-                                "size": 0.75
+                                "size": 4.25
                               },
                               "name": {
-                                "kind": "Edge",
+                                "kind": "Face",
                                 "parents": [],
-                                "step": "5214f3e5-02c7-45bc-cbc5-a052d9ca2437",
-                                "tag": "ChamferFace"
-                              },
-                              "selector": {
-                                "Fragment": {
-                                  "index": 3
+                                "step": "993a7ee8-13cc-a3b0-b39b-fb03095bd6f7",
+                                "tag": {
+                                  "Twin": {
+                                    "index": 3
+                                  }
                                 }
-                              }
+                              },
+                              "selector": "All"
                             }
                           }
-                        }
+                        ]
                       }
                     },
                     "offset": 5.0
@@ -4480,6 +4466,267 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "764625b4-8aa4-ada3-1886-ebd4075eec38",
+                "name": "f13ca39551ac34cad014c2d3816fd9838716d6d21030f9f043fac90eea460134",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Face": {
+                        "frame_hint": {
+                          "oriented": true,
+                          "origin_hint": [
+                            1.5,
+                            7.25,
+                            4.5
+                          ],
+                          "x_hint": [
+                            2.75,
+                            5.25,
+                            0.5
+                          ]
+                        },
+                        "reference": {
+                          "adjacency": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "224064b7-2ce3-dd5c-76d9-2fe49a2acde6",
+                              "tag": {
+                                "ExtrudeCap": {
+                                  "region": {
+                                    "boundary": [],
+                                    "ordinal": 2,
+                                    "sketch": "c0278337-aa1e-192f-d910-f74b9c538edd"
+                                  },
+                                  "side": "End"
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              3.5,
+                              7.75,
+                              7.75
+                            ],
+                            "geometry": "Unknown",
+                            "size": 1.75
+                          },
+                          "name": {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "87af6e7f-69a0-d03a-ee2f-88cc5b74df1a",
+                            "tag": {
+                              "ExtrudeCap": {
+                                "region": {
+                                  "boundary": [],
+                                  "ordinal": 2,
+                                  "sketch": "b8502122-287e-7c4c-a4c7-f4959b5013b4"
+                                },
+                                "side": "Start"
+                              }
+                            }
+                          },
+                          "selector": "Single"
+                        }
+                      }
+                    },
+                    "kind": {
+                      "Tangent": {
+                        "along": [
+                          9.0,
+                          4.25,
+                          7.5
+                        ],
+                        "angle": 7.25,
+                        "face": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              0.75,
+                              1.75,
+                              9.5
+                            ],
+                            "geometry": "OtherSurface",
+                            "size": 2.75
+                          },
+                          "name": {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "1c656287-cd1c-cf6c-5171-c8a347bcadf2",
+                            "tag": "ChamferFace"
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 1
+                            }
+                          }
+                        },
+                        "flip": true
+                      }
+                    },
+                    "offset": 1.75
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "413a075b-a6a9-e3a4-a301-deb8352ed963",
+                "name": "c014fb48ffdb73360dff64dbe83997093f7b334bc552a0822bdd326954233920",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "World": "XZ"
+                    },
+                    "kind": {
+                      "LineAndPoint": {
+                        "along": [
+                          3.5,
+                          2.25,
+                          8.0
+                        ],
+                        "line": {
+                          "flip": false,
+                          "reference": {
+                            "SketchLine": {
+                              "entity": "7ded5ce5-9fda-54a2-ce5c-dd09f9f2888b",
+                              "sketch": "10ad76b2-45cb-8d88-2fe9-8c53d3347893"
+                            }
+                          }
+                        },
+                        "point": null
+                      }
+                    },
+                    "offset": 0.75
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "77130062-8f68-e062-c968-77a85e066922",
+                "name": "a9c38848f667bef0fc3fac857676002265f7e284c1b3f7bbfd718b6f0462fd9a",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "Datum": "923f3e3d-580d-925b-bd3e-43326cec7fbf"
+                    },
+                    "kind": {
+                      "Points": {
+                        "flip": true,
+                        "points": [
+                          {
+                            "SketchPoint": {
+                              "point": "3644829e-fcb4-48df-403f-b93b8a58f78e",
+                              "sketch": "4f1a7ca9-f21f-80c1-b851-f0688903af80"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "offset": 0.5
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "3f24fe3e-a15a-289d-7921-7343f8991b8c",
+                "name": "2130fa74df2d2a51843980be9f7680959fa1598dd252c8115195cb149824363b",
+                "operation": {
+                  "Datum": {
+                    "base": {
+                      "World": "XZ"
+                    },
+                    "kind": {
+                      "LineAndPoint": {
+                        "along": [
+                          8.5,
+                          2.25,
+                          2.25
+                        ],
+                        "line": {
+                          "flip": false,
+                          "reference": {
+                            "Face": {
+                              "adjacency": [],
+                              "fingerprint": {
+                                "centroid": [
+                                  9.75,
+                                  1.25,
+                                  0.5
+                                ],
+                                "geometry": {
+                                  "Cylinder": {
+                                    "axis": [
+                                      7.25,
+                                      3.0,
+                                      3.75
+                                    ],
+                                    "radius": 2.5
+                                  }
+                                },
+                                "size": 0.5
+                              },
+                              "name": {
+                                "kind": "Edge",
+                                "parents": [],
+                                "step": "9d018d72-baf0-c102-a6c7-72b2bb952000",
+                                "tag": {
+                                  "ExtrudeCap": {
+                                    "region": {
+                                      "boundary": [],
+                                      "ordinal": 3,
+                                      "sketch": "3effaf3a-68f1-66c8-6d4e-caa060aa3605"
+                                    },
+                                    "side": "End"
+                                  }
+                                }
+                              },
+                              "selector": "Single"
+                            }
+                          }
+                        },
+                        "point": {
+                          "CircleCenter": {
+                            "adjacency": [],
+                            "fingerprint": {
+                              "centroid": [
+                                2.75,
+                                5.25,
+                                6.25
+                              ],
+                              "geometry": "Point",
+                              "size": 2.25
+                            },
+                            "name": {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "fbf1908a-5810-cc0e-fc0d-b81b0d3e2e16",
+                              "tag": {
+                                "Imported": {
+                                  "body": 3,
+                                  "index": 3
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          }
+                        }
+                      }
+                    },
+                    "offset": 5.0
+                  }
+                },
+                "part_number": 1,
                 "suppressed": false
               }
             ],

@@ -566,6 +566,7 @@ impl BuildState {
                 sketch_frames: Vec::new(),
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),
+                datum_reach: Vec::new(),
                 images: Vec::new(),
                 bodies: Vec::new(),
                 unpreviewed_bodies: None,

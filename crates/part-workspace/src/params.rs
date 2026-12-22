@@ -14,7 +14,7 @@ use crate::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
-    datum::{DatumKind, NEW_ANGLE},
+    datum::{DatumKind, DatumPlane, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -65,6 +65,10 @@ pub enum DatumType {
     Offset,
     Angle,
     Midway,
+    /// Through three points.
+    Points,
+    EdgeAndPoint,
+    Tangent,
 }
 
 impl DatumType {
@@ -73,6 +77,9 @@ impl DatumType {
             DatumKind::Offset => Self::Offset,
             DatumKind::Angle { .. } => Self::Angle,
             DatumKind::Midway { .. } => Self::Midway,
+            DatumKind::Points { .. } => Self::Points,
+            DatumKind::LineAndPoint { .. } => Self::EdgeAndPoint,
+            DatumKind::Tangent { .. } => Self::Tangent,
         }
     }
 
@@ -85,6 +92,21 @@ impl DatumType {
                 angle: NEW_ANGLE,
             },
             Self::Midway => DatumKind::Midway { second: None },
+            Self::Points => DatumKind::Points {
+                points: Vec::new(),
+                flip: false,
+            },
+            Self::EdgeAndPoint => DatumKind::LineAndPoint {
+                line: None,
+                point: None,
+                along: None,
+            },
+            Self::Tangent => DatumKind::Tangent {
+                face: None,
+                angle: 0.0,
+                flip: false,
+                along: None,
+            },
         }
     }
 }
@@ -128,6 +150,8 @@ pub enum DraftMessage {
     SetAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
+    /// Faces the drafted datum the other way, a Tangent one from the cylinder's other side.
+    FlipDatum,
     /// Runs the drafted Distance extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
@@ -245,6 +269,15 @@ impl PartWorkspace {
             DraftMessage::FlipAxis => self.edit_draft(cx, |op| {
                 if let Some(axis) = crate::selection::axis_of_mut(op) {
                     axis.flip = !axis.flip;
+                }
+            }),
+            DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Points { flip, .. } | DatumKind::Tangent { flip, .. },
+                    ..
+                }) = op
+                {
+                    *flip = !*flip;
                 }
             }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
