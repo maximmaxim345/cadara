@@ -161,6 +161,7 @@ flowchart TD
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
+    assembly-module --> sketch-solver
     modeling-module --> project
     modeling-module --> module
     modeling-module --> occara
@@ -787,7 +788,12 @@ kept in `BuiltModel::holes`, which a web worker sends along. A joint on a
 copy waits until the pattern placing it is filled. From then on the parts
 the pattern read (`BuildState::followed`) hold still like grounded ones, so
 no later joint moves a part from under its copies. `src/freedom.rs`
-says what a part may still do. Sources are read through the `Sources`
+says what a part may still do, found once per build. A part on a loop drags
+by `LinkageDrag` (`src/linkage.rs`): it turns the loop into bodies, joint
+values and closing joints for `src/mechanism.rs`, which moves the values
+toward the cursor and closes the loop after each small step, knows no
+shapes and gives the same bits on every platform. The drag stores the
+values, so the build has no loop left to solve. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
 
