@@ -22,6 +22,7 @@ use scene::clip::Clip;
 
 mod axes;
 mod colors;
+mod flat_pattern;
 mod ghosts;
 mod grid;
 mod idle_sketches;
@@ -43,6 +44,7 @@ mod view_cube;
 use axes::axis_strokes;
 use colors::Colors;
 pub use colors::AXIS_COLORS;
+use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
 use grid::grid_lines;
 use idle_sketches::Fill;
@@ -138,6 +140,8 @@ pub(super) struct OverlayLayer {
     snap_markers: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
+    /// The part laid flat.
+    flat_pattern: FlatStrokes,
     /// Calibration points of a reference image, drawn over the model.
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
@@ -352,6 +356,7 @@ impl OverlayLayer {
             sketch: SketchMemo::default(),
             snap_markers: None,
             axes: None,
+            flat_pattern: FlatStrokes::default(),
             calibration_marks: None,
             strokes,
             images,
@@ -579,6 +584,8 @@ impl OverlayLayer {
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
+        self.flat_pattern
+            .update(device, content.state.inbox.flat_pattern.as_ref());
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
         self.images.update(
             device,
@@ -764,11 +771,14 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
-            if let Some(axes) = &self.axes {
+            for lines in [&self.axes, &self.flat_pattern.strokes]
+                .into_iter()
+                .flatten()
+            {
                 for depth in [StrokeDepth::Hidden, StrokeDepth::Tested] {
                     self.strokes.draw(
                         render_pass,
-                        axes,
+                        lines,
                         depth,
                         false,
                         |s| self.colors.stroke(s),

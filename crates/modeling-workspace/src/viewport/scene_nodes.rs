@@ -357,7 +357,14 @@ pub fn run(
     let session = part
         .as_ref()
         .map_or(&empty_session, |part| *part.session_data());
-    state.view.scene_bounds = scene.bounds;
+    let flat = state.inbox.flat_pattern.clone();
+    let flat_bounds = flat.as_ref().and_then(|flat| flat.bounds());
+    state.view.scene_bounds = match (scene.bounds, flat_bounds) {
+        (Some((low, high)), Some((flat_low, flat_high))) => {
+            Some((low.min(flat_low), high.max(flat_high)))
+        }
+        (scene, flat) => scene.or(flat),
+    };
     state.tools.regions_slow = sketch
         .sketch
         .as_ref()
@@ -485,6 +492,13 @@ pub fn run(
     }
     if state.tools.pick_list.is_none() {
         navigate(&mut state, &event.event);
+        // The flat pattern is framed with the scene.
+        let with_flat = flat
+            .filter(|_| state.inbox.fit_if_covered.is_some())
+            .map(|flat| {
+                let flat = flat.outline.iter().flatten();
+                scene.points.iter().chain(flat).copied().collect::<Vec<_>>()
+            });
         // Data of other modules shows its drafts in its own session, which the application waits for.
         fit_if_covered(
             &mut state,
@@ -493,7 +507,7 @@ pub fn run(
                 .as_ref()
                 .is_none_or(|drawn| drawn == model && model.1),
             |step| part.is_none() || session.draft.as_ref().map(|d| d.item.id) == Some(step),
-            &scene.points,
+            with_flat.as_deref().unwrap_or(&scene.points),
             &scene.points[scene.changed.clone()],
             event.bounds,
         );

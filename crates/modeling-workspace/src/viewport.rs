@@ -9,6 +9,7 @@ pub mod camera;
 pub mod constrain;
 pub mod curve_drag;
 pub mod dimension_layout;
+pub mod flat_lines;
 pub mod gesture;
 pub mod inference;
 pub mod joint_handle;
