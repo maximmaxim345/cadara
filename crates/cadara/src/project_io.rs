@@ -357,6 +357,16 @@ impl App {
         let joined = project::Project::load(stored, &reg)
             .map_err(|e| e.to_string())
             .and_then(|loaded| {
+                // An entry the merge leaves out would be lost with the next write, so try it first.
+                let mut trial = project.fork_replica(project::UserId::local());
+                trial
+                    .merge_remote(&loaded.project, &reg)
+                    .map_err(|e| e.to_string())?;
+                let held: std::collections::HashSet<_> =
+                    trial.log().iter().map(project::LogEntry::key).collect();
+                if !loaded.project.log().iter().all(|e| held.contains(&e.key())) {
+                    return Err("Some of its changes do not fit the rest of the project.".into());
+                }
                 project
                     .merge_remote(&loaded.project, &reg)
                     .map(|()| loaded.upgraded)

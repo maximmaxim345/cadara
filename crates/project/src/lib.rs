@@ -189,6 +189,7 @@ mod oplog;
 mod private;
 mod project;
 mod read_only;
+mod receive;
 mod references;
 mod replay;
 mod replica;
@@ -232,12 +233,13 @@ pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
-pub use hooks::{FieldWrite, FieldWrites, RemapReferences};
+pub use hooks::{FieldWrite, FieldWrites, RemapReferences, TakenHistory, TakesHistories};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
 pub use read_only::UserStateAt;
+pub use receive::{Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK};
 pub use references::DataReferences;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
@@ -453,6 +455,11 @@ pub struct Project {
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
     private: private::Private,
+    /// Entries received whose history has not arrived and the refused keys, kept beside the file
+    /// and outside the format.
+    received: receive::Received,
+    /// What breaks a rule of the stored form in the file this project was loaded from.
+    load_reports: Vec<receive::LoadReport>,
     /// The root of fixed ids a host gave this guest, used until the log records one.
     given_root: Option<uuid::Uuid>,
     /// Writes entries without `seen`, as format version 1 did, for tests of old logs.
@@ -487,6 +494,8 @@ impl Default for Project {
             log: Vec::default(),
             heads: BTreeSet::new(),
             private: private::Private::default(),
+            received: receive::Received::default(),
+            load_reports: Vec::new(),
             given_root: None,
             version_1_writer: false,
             shared_data: HashMap::default(),
@@ -721,6 +730,8 @@ impl Project {
                 held: self.private.held,
                 ..private::Private::default()
             },
+            received: self.received.clone(),
+            load_reports: Vec::new(),
             given_root: self.given_root,
             version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
@@ -1367,6 +1378,13 @@ impl Project {
     #[must_use]
     pub const fn user(&self) -> UserId {
         self.user
+    }
+
+    /// What breaks a rule of the stored form in the file this project was loaded from, each
+    /// reported once: the project loads and replays such entries as written.
+    #[must_use]
+    pub fn load_reports(&self) -> &[LoadReport] {
+        &self.load_reports
     }
 
     /// Writes entries without `seen`, as builds of format version 1 did. For tests of old logs.

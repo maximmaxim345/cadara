@@ -331,7 +331,7 @@ fn a_refused_entry_is_kept_reported_once_and_not_sent_again() {
     a.tick_to(10);
     let k8 = a.set_num(E1, DEPTH, 8);
     send(&a, &mut c);
-    let bad = set_depth(Key::new(9, "W"), vec![k8.clone()], 12);
+    let bad = set_depth(Key::new(k8.clock + 2, "W"), vec![k8.clone()], 12);
     for _ in 0..3 {
         c.receive(std::slice::from_ref(&bad));
     }

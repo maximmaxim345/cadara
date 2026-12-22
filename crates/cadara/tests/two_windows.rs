@@ -124,3 +124,46 @@ fn an_older_window_meeting_an_upgraded_log_keeps_its_edits_as_a_copy() {
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket older"));
 }
+
+#[test]
+fn a_log_with_an_entry_whose_history_is_missing_stays_and_the_edits_go_to_a_copy() {
+    let mut window = ShellHarness::new();
+    window.resize(1280.0, 800.0);
+    window.msg("newproject:Personal");
+    window.msg("newdoc");
+    window.msg("save");
+    let root = window.projects_dir().to_path_buf();
+    let log = storage::layout::log_path(&root.join("New project"));
+
+    let mut body: serde_json::Value =
+        serde_json::from_str(&stored_body(&root.join("New project"))).expect("JSON");
+    let entries = body["log"].as_array_mut().expect("a log");
+    let mut stranger = entries.last().expect("an entry").clone();
+    let clock = stranger["lamport"].as_u64().expect("a clock");
+    stranger["lamport"] = (clock + 2).into();
+    stranger["seen"] = serde_json::json!([[clock + 1, "5e550000-0000-4000-8000-000000000001"]]);
+    entries.push(stranger);
+    let other = project::format::encode(&serde_json::to_vec(&body).expect("JSON"));
+    std::fs::write(&log, &other).expect("the project folder is writable");
+
+    rename_document(&mut window, "Bracket_here");
+    window.msg("save");
+    assert!(
+        std::fs::read(&log).expect("saved") == other,
+        "the log holding what the window can not take in stays"
+    );
+    assert!(window
+        .file_banner()
+        .is_some_and(|banner| banner.contains("can't join")));
+    let copies: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
+        .expect("the projects folder lists")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("New project ("))
+        })
+        .collect();
+    assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
+    assert!(stored_body(&copies[0]).contains("Bracket here"));
+}

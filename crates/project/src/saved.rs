@@ -67,7 +67,8 @@ impl Project {
     }
 
     /// Loads a project saved by [`Project::to_bytes`], for the local user, on Main and without a
-    /// session.
+    /// session. What breaks a rule of the stored form is in [`Project::load_reports`], and the
+    /// project still loads.
     ///
     /// # Errors
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
@@ -107,6 +108,14 @@ impl Project {
         };
         project.rebuild_heads();
         project.rebuild_clock();
+        project.load_reports =
+            crate::receive::load_reports(&project.log, project.unrecorded_root());
+        for report in &project.load_reports {
+            log::warn!(
+                "The project {} breaks a rule of its stored form: {report:?}",
+                project.uuid
+            );
+        }
         Ok(Loaded {
             project,
             upgraded: !current,
