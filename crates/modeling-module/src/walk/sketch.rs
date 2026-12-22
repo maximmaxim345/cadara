@@ -4,11 +4,13 @@ use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
 use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
+use crate::operation::sketch_solve::{apply_solution, solve_typed};
 use crate::step_error::{DatumError, ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
+use sketch_solver::SolveStatus;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -205,21 +207,34 @@ impl WalkState<'_> {
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
-        if solve && !out.constraints.is_empty() {
-            let solved = crate::operation::sketch_solve::solve_typed(&out);
-            if solved.status == sketch_solver::SolveStatus::Converged {
-                crate::operation::sketch_solve::apply_solution(&mut out, &solved);
-            } else if sketch.has_projections() {
-                self.fail(step, SketchError::ProjectionsUnsolved);
-            } else {
-                self.fail(step, SketchError::Unsolved);
-            }
+        out.place_on_projections();
+        if solve && !out.constraints.is_empty() && !solve_moved(&mut out) {
+            self.fail(
+                step,
+                if sketch.has_projections() {
+                    SketchError::ProjectionsUnsolved
+                } else {
+                    SketchError::Unsolved
+                },
+            );
         }
         out
     }
+}
+
+/// Solves `sketch` after its projections or values moved, `false` when its constraints don't converge.
+fn solve_moved(sketch: &mut Sketch) -> bool {
+    let joins = sketch.projected_offset_plans();
+    let mut solve = || {
+        let solved = solve_typed(sketch);
+        let converged = solved.status == SolveStatus::Converged;
+        if converged {
+            apply_solution(sketch, &solved);
+        }
+        converged.then(|| sketch.projected_offset_plans())
+    };
+    // A drawn curve that followed a moved projection joins it in an offset only once solved.
+    solve().is_some_and(|after| after == joins || solve().is_some())
 }
 
 /// Projected points closer than this are one, every projection of a model vertex lands on the same spot.

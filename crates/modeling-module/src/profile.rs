@@ -203,7 +203,7 @@ impl std::hash::Hash for RegionRef {
 
 /// Resolved geometry of one sketch entity, parametrized for splitting.
 #[derive(Debug, Clone, Copy)]
-enum EntityGeom {
+pub(crate) enum EntityGeom {
     /// Parameter t in [0, 1].
     Line { a: Point2D, b: Point2D },
     /// Parameter is the ccw angle offset from `start`, in [0, sweep].
@@ -483,7 +483,7 @@ impl VertexInterner {
 }
 
 /// Resolves an entity to parametric geometry, skipping dangling or degenerate ones.
-fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
+pub(crate) fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
     let pos = |id: &Uuid| sketch.point_position(*id);
     match entity {
         SketchEntity::Line { start, end } => {
@@ -518,6 +518,14 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
         // The walk replaces projected edges with lines before profiles run.
         SketchEntity::Projected { .. } => None,
     }
+}
+
+/// Whether curve `over` runs along all of curve `under`.
+pub(crate) fn runs_along(over: &EntityGeom, under: &EntityGeom) -> bool {
+    (0..=4u32).all(|quarter| {
+        let at = under.point_at(under.param_end() * f64::from(quarter) / 4.0);
+        over.touch_param(at).is_some()
+    })
 }
 
 /// A split point's parameter with every cut there and the order of that cut.
@@ -1237,11 +1245,18 @@ impl Profile {
 
     /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none.
     ///
-    /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them.
+    /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them, and when an Offset copies it, so its copy draws a wall beside it.
     /// Both read Offset copies as [`Profile::offset_filled_regions`] does.
     #[must_use]
     pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
-        let drawn = |id: Uuid| !sketch.construction.contains(&id) && !sketch.is_projected(id);
+        let offset = |id: Uuid| {
+            sketch.patterns.iter().any(|(_, pattern)| {
+                matches!(pattern.kind, PatternKind::Offset { .. }) && pattern.sources.contains(&id)
+            })
+        };
+        let drawn = |id: Uuid| {
+            !sketch.construction.contains(&id) && (!sketch.is_projected(id) || offset(id))
+        };
         let ends: Vec<Point2D> = sketch
             .entities
             .iter()

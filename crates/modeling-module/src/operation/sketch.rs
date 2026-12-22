@@ -1175,9 +1175,7 @@ impl Sketch {
             );
             *entity = resolved.clone();
         }
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
+        out.place_on_projections();
         out
     }
 

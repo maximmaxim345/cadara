@@ -477,7 +477,7 @@ fn deleting_a_projected_edge_drops_constraints_on_its_points() {
 }
 
 #[test]
-fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
+fn a_region_pick_on_a_shown_face_sketch_takes_its_projected_edges() {
     let mut pd = prism(unit_square());
     let mut face = sketch(
         vec![(60, 0.5, 0.5)],
@@ -512,10 +512,8 @@ fn a_region_pick_on_a_shown_face_sketch_takes_no_projected_edges() {
         kind: PatternKind::Mirror { axis: Y_AXIS },
     };
     assert!(pattern.toggle_region(&shown, &profile, &around));
-    assert_eq!(pattern.sources, [id(61)]);
-    let mut left = pattern.region_left_out(&shown, &profile, &around);
-    left.sort();
-    assert_eq!(left, [id(50), id(51), id(52), id(53)]);
+    pattern.sources.sort();
+    assert_eq!(pattern.sources, [id(50), id(51), id(52), id(53), id(61)]);
 }
 
 #[test]
@@ -564,9 +562,6 @@ fn a_region_pick_takes_a_drawn_line_lying_on_a_projected_edge() {
     assert!(pattern.toggle_region(&shown, &profile, &around));
     pattern.sources.sort();
     assert_eq!(pattern.sources, [id(70), id(71), id(72)]);
-    assert!(pattern
-        .region_left_out(&shown, &profile, &around)
-        .is_empty());
 }
 
 /// A face sketch on the unit cube's bottom with its four edges projected and `drawn` added.
@@ -587,7 +582,7 @@ fn shown_face_sketch(points: Vec<(u128, f64, f64)>, drawn: Vec<(u128, SketchEnti
 }
 
 #[test]
-fn a_click_in_the_other_half_a_line_splits_a_projected_face_into_drops_the_line() {
+fn clicks_in_both_halves_a_line_splits_a_projected_face_into_pick_each_edge_once() {
     let shown = shown_face_sketch(
         vec![(60, 0.0, 0.5), (61, 1.0, 0.5)],
         vec![(
@@ -612,9 +607,16 @@ fn a_click_in_the_other_half_a_line_splits_a_projected_face_into_drops_the_line(
         kind: PatternKind::Mirror { axis: Y_AXIS },
     };
     assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
-    assert_eq!(pattern.sources, [id(70)]);
+    let sorted = |pattern: &SketchPattern| {
+        let mut sources = pattern.sources.clone();
+        sources.sort();
+        sources
+    };
+    assert_eq!(sorted(&pattern), [id(50), id(51), id(53), id(70)]);
     assert!(pattern.toggle_region(&shown, &profile, &half(0.75)));
-    assert!(pattern.sources.is_empty());
+    assert_eq!(sorted(&pattern), [id(50), id(51), id(52), id(53), id(70)]);
+    assert!(pattern.toggle_region(&shown, &profile, &half(0.25)));
+    assert_eq!(sorted(&pattern), [id(51), id(52), id(53), id(70)]);
 }
 
 /// The projected face sketch with closed polygons of lines through the corners drawn, points numbered from 60 and lines from 80.
@@ -906,7 +908,7 @@ fn projections_meeting_at_a_model_vertex_share_its_point() {
 }
 
 #[test]
-fn a_projected_edge_between_shared_corners_is_no_pattern_source() {
+fn a_projected_edge_between_shared_corners_is_a_pattern_source() {
     let (ids, walked) = cube_with_projections(
         &[
             &[(0.0, 0.0), (1.0, 0.0)],
@@ -921,7 +923,7 @@ fn a_projected_edge_between_shared_corners_is_no_pattern_source() {
         kind: PatternKind::Mirror { axis: Y_AXIS },
     };
     assert_eq!(walked.points.len(), 4);
-    assert!(!pattern.can_copy(&walked, ids[3]));
+    assert!(pattern.can_copy(&walked, ids[3]));
 }
 
 /// The point projection `p` puts at `at`.

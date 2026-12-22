@@ -272,7 +272,7 @@ fn translate_pattern_points(
     for (pattern_id, pattern) in &sketch.patterns {
         // A polygon centered on an earlier pattern's copy gets its corners once that copy has a handle.
         translate_polygon_corners(sketch, sys, points);
-        let sources = pattern.source_points(sketch);
+        let sources = pattern.copied_points(sketch);
         let copy = |source: Uuid, index: u32| copy_id(*pattern_id, source, index);
         match &pattern.kind {
             PatternKind::Linear { first, second } => {
@@ -289,8 +289,8 @@ fn translate_pattern_points(
                 let (columns, rows) = row_counts(first, second.as_ref());
                 for i in 0..columns {
                     for j in 0..rows {
-                        for source in &sources {
-                            let Some(&base) = points.get(source) else {
+                        for (source, point) in &sources {
+                            let Some(&base) = points.get(point) else {
                                 continue;
                             };
                             let handle = match (j, across) {
@@ -330,8 +330,8 @@ fn translate_pattern_points(
                 };
                 let step = PatternKind::circular_step(*count, *angle, *spread);
                 for index in pattern.kind.instances() {
-                    for source in &sources {
-                        if let Some(&base) = points.get(source) {
+                    for (source, point) in &sources {
+                        if let Some(&base) = points.get(point) {
                             let handle =
                                 sys.add_rotated_point(base, center, f64::from(index) * step);
                             points.insert(copy(*source, index), handle);
@@ -343,8 +343,8 @@ fn translate_pattern_points(
                 let Some(axis) = line_handles(sketch, points, *axis) else {
                     continue;
                 };
-                for source in &sources {
-                    if let Some(&base) = points.get(source) {
+                for (source, point) in &sources {
+                    if let Some(&base) = points.get(point) {
                         points.insert(copy(*source, 1), sys.add_mirrored_point(base, axis));
                     }
                 }
@@ -1208,10 +1208,12 @@ fn connected(sketch: &Sketch, seeds: &[Uuid]) -> Sketch {
     let groups = Groups::new(sketch, |_, _| true);
     let roots: HashSet<Uuid> = seeds.iter().filter_map(|id| groups.root(*id)).collect();
     let inside = |id: &Uuid| groups.root(*id).is_some_and(|r| roots.contains(&r));
+    let projected = sketch.projected_points();
     let mut sub = sketch.clone();
     sub.points.retain(|(id, p)| p.fixed || inside(id));
+    // A walked sketch holds a projected edge as a line, arc or circle, and its copies are only told apart from drawn ones by the edges it shares corners with.
     sub.entities
-        .retain(|(id, e)| matches!(e, SketchEntity::Projected { .. }) || inside(id));
+        .retain(|(id, e)| projected.resolves(*id, e) || inside(id));
     sub.constraints.retain(|(_, c)| c.refs().iter().any(inside));
     sub.patterns.retain(|(_, p)| p.sources.iter().any(inside));
     sub.polygons

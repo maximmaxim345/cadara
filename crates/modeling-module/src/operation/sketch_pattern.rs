@@ -17,7 +17,7 @@ pub const MAX_INSTANCES: u32 = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SketchPattern {
-    /// Drawn lines, circles and arcs to copy.
+    /// Lines, circles, arcs and projected edges to copy.
     pub sources: Vec<Uuid>,
     pub kind: PatternKind,
 }
@@ -399,24 +399,16 @@ impl SketchPattern {
             .collect();
     }
 
-    /// Whether the pattern may copy `id`: a drawn line, circle or arc that is no copy and none of its references.
+    /// Whether the pattern may copy `id`: a line, circle or arc, drawn or resolved from a projected edge, that is no copy and none of its references.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
         let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
             return false;
         };
-        // A walked sketch shows a projected edge as a curve on points of projections.
-        let projected = |p: &Uuid| {
-            sketch
-                .entities
-                .iter()
-                .any(|(e, _)| projected_point_ids(*e).contains(p))
-        };
         matches!(
             entity,
             SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
-        ) && !entity.points().iter().any(projected)
-            && sketch.pattern_copy(id).is_none()
+        ) && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
     }
 
@@ -474,15 +466,16 @@ impl SketchPattern {
         boundary: &[CurveFragmentKey],
     ) -> Vec<Uuid> {
         let mut curves: Vec<Uuid> = Vec::new();
+        let coverings = sketch.coverings();
         for key in boundary {
-            let curve = if self.can_copy(sketch, key.entity) {
-                Some(key.entity)
-            } else {
+            let own = Some(key.entity).filter(|c| self.can_copy(sketch, *c));
+            let drawn = own.filter(|c| !coverings.is_projection(*c)).or_else(|| {
                 profile
                     .tracing(sketch, key)
                     .into_iter()
-                    .find(|c| self.can_copy(sketch, *c))
-            };
+                    .find(|c| self.can_copy(sketch, *c) && !coverings.is_projection(*c))
+            });
+            let curve = drawn.or_else(|| own.map(|c| coverings.of(c).unwrap_or(c)));
             for curve in curve.map_or_default(|c| self.copy_set(sketch, c)) {
                 if !curves.contains(&curve) {
                     curves.push(curve);
@@ -490,30 +483,6 @@ impl SketchPattern {
             }
         }
         curves
-    }
-
-    /// The projected edges bounding a region with `boundary` that no drawn curve over them stands for, each once.
-    #[must_use]
-    pub fn region_left_out(
-        &self,
-        sketch: &Sketch,
-        profile: &Profile,
-        boundary: &[CurveFragmentKey],
-    ) -> Vec<Uuid> {
-        let mut left: Vec<Uuid> = Vec::new();
-        for key in boundary {
-            if sketch.is_projected(key.entity)
-                && !self.can_copy(sketch, key.entity)
-                && !profile
-                    .tracing(sketch, key)
-                    .into_iter()
-                    .any(|c| self.can_copy(sketch, c))
-                && !left.contains(&key.entity)
-            {
-                left.push(key.entity);
-            }
-        }
-        left
     }
 
     /// Adds the curves bounding a region of `profile` it may copy, or removes them once it copies each, keeping those of the other regions it copies whole. Which regions it copies whole is judged without the copies of every pattern, so the strip between a curve and its copy keeps nothing and another pattern's copy crossing a picked region drops it whole. `false` when the pick changes nothing.
@@ -572,27 +541,53 @@ impl SketchPattern {
         self.sources != before
     }
 
-    /// Point ids of the sources, each once. An offset copies no centers.
+    /// Points of the sources, each once. An offset copies no centers.
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
-        for source in &self.sources {
-            let entity = sketch.entity(*source);
-            let own = match (&self.kind, entity) {
-                (
-                    PatternKind::Offset { .. },
-                    Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }),
-                ) => vec![start, end],
-                (PatternKind::Offset { .. }, _) => vec![],
-                (_, entity) => entity.map_or_default(|e| e.points()),
-            };
-            for point in own {
-                if !points.contains(&point) {
-                    points.push(point);
-                }
+        for (_, point) in self.copied_points(sketch) {
+            if !points.contains(&point) {
+                points.push(point);
             }
         }
         points
+    }
+
+    /// The points of the sources, each with the id its copies derive from (`ProjectedPoints::copy_points`). A projected edge without its curve lists every point one can have.
+    pub(crate) fn copied_points(&self, sketch: &Sketch) -> Vec<(Uuid, Uuid)> {
+        let offset = matches!(self.kind, PatternKind::Offset { .. });
+        let points = |entity: &SketchEntity| match entity {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } if offset => {
+                vec![*start, *end]
+            }
+            _ if offset => vec![],
+            entity => entity.points(),
+        };
+        let projected = sketch.projected_points();
+        let mut copied: Vec<(Uuid, Uuid)> = Vec::new();
+        for source in &self.sources {
+            let own = match sketch.entity(*source) {
+                Some(SketchEntity::Projected { .. }) => projected_point_ids(*source)
+                    .into_iter()
+                    .take(if offset { 2 } else { 3 })
+                    .map(|p| (p, p))
+                    .collect(),
+                Some(entity) => {
+                    let at = points(&entity);
+                    points(&projected.copy_points(*source, entity))
+                        .into_iter()
+                        .zip(at)
+                        .collect()
+                }
+                None => vec![],
+            };
+            for (key, point) in own {
+                if copied.iter().all(|(k, _)| *k != key) {
+                    copied.push((key, point));
+                }
+            }
+        }
+        copied
     }
 
     /// The point a center pick on `picked` takes: `picked` unless it is a source point or a copy, else another point on its spot that is neither.
@@ -673,7 +668,11 @@ impl Sketch {
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
         let mut out = Vec::new();
         for (pattern_id, pattern) in &self.patterns {
-            let points = pattern.source_points(self);
+            let points: Vec<Uuid> = pattern
+                .copied_points(self)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
             for index in pattern.kind.instances() {
                 for source in points.iter().chain(&pattern.sources) {
                     out.push((
@@ -693,20 +692,34 @@ impl Sketch {
     /// The pattern copy `id` was derived as, whether or not its instance still exists.
     fn decode_copy(&self, id: Uuid) -> Option<PatternCopy> {
         self.patterns.iter().find_map(|(pattern_id, pattern)| {
-            pattern
-                .source_points(self)
-                .into_iter()
-                .chain(pattern.sources.iter().copied())
-                .find_map(|source| {
-                    let index = u32::try_from(id.as_u128() ^ copy_base(*pattern_id, source))
-                        .ok()
-                        .filter(|index| *index != 0)?;
-                    Some(PatternCopy {
-                        pattern: *pattern_id,
-                        source,
-                        index,
-                    })
+            let decode = |source: Uuid| {
+                let index = u32::try_from(id.as_u128() ^ copy_base(*pattern_id, source))
+                    .ok()
+                    .filter(|index| *index != 0)?;
+                Some(PatternCopy {
+                    pattern: *pattern_id,
+                    source,
+                    index,
                 })
+            };
+            if let Some(copy) = pattern.sources.iter().copied().find_map(decode) {
+                return Some(copy);
+            }
+            // Telling projected sources apart reads the whole sketch, so only for an id that fits one of their points.
+            let fits = |source: &Uuid| {
+                let drawn = self.entity(*source).map_or_default(|e| e.points());
+                projected_point_ids(*source)
+                    .into_iter()
+                    .chain(drawn)
+                    .any(|point| decode(point).is_some())
+            };
+            if !pattern.sources.iter().any(fits) {
+                return None;
+            }
+            pattern
+                .copied_points(self)
+                .into_iter()
+                .find_map(|(key, _)| decode(key))
         })
     }
 
@@ -728,13 +741,16 @@ impl Sketch {
         self.decode_copy(id).map(|copy| copy.pattern)
     }
 
-    /// Whether `id` is a point of the sketch or of one of its projected edges.
+    /// Whether `id` is a point of the sketch, of one of its projected edges or of a copy of one.
     pub(crate) fn has_point(&self, id: Uuid) -> bool {
         self.point_position(id).is_some()
             || self.entities.iter().any(|(e, entity)| {
                 matches!(entity, SketchEntity::Projected { .. })
                     && projected_point_ids(*e).contains(&id)
             })
+            || self
+                .pattern_copy(id)
+                .is_some_and(|copy| self.awaits_projection(copy.source))
     }
 
     /// The end points of line `id`, `None` while it has no position.
@@ -846,10 +862,7 @@ impl Sketch {
         let copies = self.pattern_copies();
         let construction: Vec<Uuid> = copies
             .iter()
-            .filter(|(id, copy)| {
-                self.construction.contains(&copy.source)
-                    && self.entities.iter().any(|(i, _)| i == id)
-            })
+            .filter(|(_, copy)| self.construction.contains(&copy.source))
             .map(|(id, _)| *id)
             .collect();
         let generated: HashSet<Uuid> = copies.into_iter().map(|(id, _)| id).collect();
@@ -872,11 +885,12 @@ impl Sketch {
             .enumerate()
             .map(|(at, (id, _))| (*id, at))
             .collect();
+        let projected = self.projected_points();
         for pattern_id in patterns {
             let Some(pattern) = self.pattern(*pattern_id).cloned() else {
                 continue;
             };
-            let points = pattern.source_points(self);
+            let points = pattern.copied_points(self);
             let offset = pattern.offset_plan(self).map(|plan| {
                 let placed = plan.positions(self);
                 (plan, placed)
@@ -887,12 +901,12 @@ impl Sketch {
                     source,
                     index,
                 };
-                for source in &points {
+                for (source, point) in &points {
                     let id = copy_id(*pattern_id, *source, index);
                     let from = point_at
-                        .get(source)
+                        .get(point)
                         .map(|&at| self.points[at].1.pos)
-                        .or_else(|| self.point_position(*source));
+                        .or_else(|| self.point_position(*point));
                     let placed = match &offset {
                         Some((_, placed)) => placed.get(source).copied(),
                         None => from.and_then(|p| self.pattern_place(&pattern.kind, index, p)),
@@ -903,18 +917,21 @@ impl Sketch {
                             stored.pos = pos;
                         }
                         stored.fixed = false;
-                    } else {
+                    } else if let Some(pos) = placed.or(from) {
+                        // Projected sources have no position and no copies until the walk resolves them.
                         point_at.insert(id, self.points.len());
-                        // Projected sources have no position until the walk resolves them.
-                        let pos = placed.or(from).unwrap_or_default();
                         self.points.push((id, SketchPoint { pos, fixed: false }));
                     }
                 }
                 for source in &pattern.sources {
-                    let Some(entity) = entity_at.get(source).map(|&at| self.entities[at].1.clone())
+                    let Some(entity) = entity_at
+                        .get(source)
+                        .map(|&at| self.entities[at].1.clone())
+                        .filter(|e| !matches!(e, SketchEntity::Projected { .. }))
                     else {
                         continue;
                     };
+                    let entity = projected.copy_points(*source, entity);
                     let id = copy_id(*pattern_id, *source, index);
                     let entity = match &offset {
                         Some((plan, _)) => offset_entity(&entity, plan, &copy(*source)),
@@ -962,23 +979,15 @@ impl Sketch {
 
     /// Drops missing or copied sources, then patterns without sources or with a missing reference.
     fn prune_patterns(&mut self, before: &HashSet<Uuid>) {
-        let drawn: HashSet<Uuid> = self
+        let curves: HashSet<Uuid> = self
             .entities
             .iter()
-            .filter(|(id, e)| {
-                !before.contains(id)
-                    && matches!(
-                        e,
-                        SketchEntity::Line { .. }
-                            | SketchEntity::Circle { .. }
-                            | SketchEntity::Arc { .. }
-                    )
-            })
+            .filter(|(id, e)| !before.contains(id) && e.projected_vertex(*id).is_none())
             .map(|(id, _)| *id)
             .collect();
         let mut patterns = std::mem::take(&mut self.patterns);
         for (_, pattern) in &mut patterns {
-            pattern.sources.retain(|s| drawn.contains(s));
+            pattern.sources.retain(|s| curves.contains(s));
         }
         patterns.retain(|(_, pattern)| {
             !pattern.sources.is_empty()
