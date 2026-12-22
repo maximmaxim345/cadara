@@ -710,8 +710,16 @@ inline std::unique_ptr<Shape> SameDomainUnion_shape(const SameDomainUnion& u) {
     return std::make_unique<Shape>(Shape{u.result});
 }
 
-inline bool SameDomainUnion_is_refused(const SameDomainUnion& u) {
-    return u.is_refused();
+inline bool SameDomainUnion_is_refused(const SameDomainUnion& u, FaceVolumes& volumes) {
+    return u.is_refused(volumes);
+}
+
+inline std::unique_ptr<FaceVolumes> FaceVolumes_create() {
+    return std::make_unique<FaceVolumes>();
+}
+
+inline double FaceVolumes_volume(FaceVolumes& volumes, const Shape& s) {
+    return volumes.volume(s.shape);
 }
 
 inline void SameDomainUnion_put(const SameDomainUnion& u, bool merged) {

@@ -95,7 +95,7 @@ impl WalkState<'_> {
             return;
         };
         let (gone, new) = (removed.volume(), added.volume());
-        let mismatch = (before.volume() - gone + new - self.body.volume()).abs();
+        let mismatch = (self.volume_of(before) - gone + new - self.volume_of(&self.body)).abs();
         if mismatch > 1e-3f64.mul_add(gone + new, 1e-9) {
             return;
         }

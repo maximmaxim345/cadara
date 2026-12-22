@@ -12,6 +12,7 @@
 
 use crate::error::logged;
 use crate::{ffi, geom, KernelError};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
@@ -1218,10 +1219,11 @@ impl SameDomainUnion {
     /// Whether the kernel's checks pass the shape and refuse the merged one. They refuse some merged
     /// shapes that are fine, and also `true` when they cannot run.
     #[must_use]
-    pub fn is_refused(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_ok_and(|unified| logged(ffi::SameDomainUnion_is_refused(unified)).unwrap_or(true))
+    pub fn is_refused(&self, volumes: &FaceVolumes) -> bool {
+        self.0.as_ref().is_ok_and(|unified| {
+            let mut volumes = volumes.0.borrow_mut();
+            logged(ffi::SameDomainUnion_is_refused(unified, volumes.pin_mut())).unwrap_or(true)
+        })
     }
 
     /// Takes back the tolerances and curves the merged faces need of the edges and vertices they share
@@ -1273,6 +1275,35 @@ impl fmt::Debug for SameDomainUnion {
 // SAFETY: Safe because the underlying C++ type contains no thread-local state
 // and all internal data is properly encapsulated.
 unsafe impl Send for SameDomainUnion {}
+
+/// Volumes of shapes that share faces, each face measured once. A volume is summed anew from the
+/// shares of its faces, so its rounding doesn't grow with the shapes measured before.
+pub struct FaceVolumes(RefCell<cxx::UniquePtr<ffi::FaceVolumes>>);
+
+impl FaceVolumes {
+    /// The volume [`Shape::volume`] gives, up to the rounding of its sum.
+    #[must_use]
+    pub fn volume(&self, shape: &Shape) -> f64 {
+        let mut volumes = self.0.borrow_mut();
+        logged(ffi::FaceVolumes_volume(volumes.pin_mut(), &shape.0)).unwrap_or(0.0)
+    }
+}
+
+impl Default for FaceVolumes {
+    fn default() -> Self {
+        Self(RefCell::new(ffi::FaceVolumes_create()))
+    }
+}
+
+impl fmt::Debug for FaceVolumes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FaceVolumes").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for FaceVolumes {}
 
 pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
 

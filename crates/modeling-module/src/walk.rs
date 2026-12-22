@@ -13,12 +13,13 @@ use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
 use occara::shape::{
-    Compound, CurveType, Edge, OperationError, PointState, SameDomainUnion, Shape, ShapeHistory,
-    ShapeOperation,
+    Compound, CurveType, Edge, FaceVolumes, OperationError, PointState, SameDomainUnion, Shape,
+    ShapeHistory, ShapeOperation,
 };
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use uuid::Uuid;
 
 mod cache;
@@ -396,8 +397,7 @@ struct WalkState<'a> {
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
     preview_bodies: Option<Vec<crate::body::Body>>,
-    /// The shapes whose volume was measured last, each with that volume.
-    measured: Vec<(Shape, f64)>,
+    volumes: Rc<FaceVolumes>,
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
@@ -431,39 +431,20 @@ impl<'a> WalkState<'a> {
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
-            measured: Vec::new(),
+            volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
         }
     }
 
-    /// The volume of `shape`, measured again only when it isn't among the shapes measured last.
-    fn volume_of(&mut self, shape: &Shape) -> f64 {
-        let known = self
-            .measured
-            .iter()
-            .find(|(known, _)| known.is_equal(shape));
-        if let Some((_, volume)) = known {
-            return *volume;
-        }
-        let volume = shape.volume();
-        self.note_volume(shape.clone(), volume);
-        volume
-    }
-
-    fn note_volume(&mut self, shape: Shape, volume: f64) {
-        // The body before and after a step and its tools.
-        const KEPT: usize = 6;
-        if self.measured.len() == KEPT {
-            self.measured.remove(0);
-        }
-        self.measured.push((shape, volume));
+    fn volume_of(&self, shape: &Shape) -> f64 {
+        self.volumes.volume(shape)
     }
 
     /// The reached solids fused into one from their boolean `arguments` when two of them overlap, and the volume
     /// of the body that counts their overlap once, `None` when their fuse fails.
     fn judged_body(
-        &mut self,
+        &self,
         arguments: Option<&overlaps::Arguments>,
         untouched: &[Shape],
     ) -> Option<(Option<Shape>, f64)> {
@@ -472,17 +453,16 @@ impl<'a> WalkState<'a> {
             return Some((None, self.volume_of(&body)));
         };
         let united = united(&arguments.shapes)?;
-        let volume = united_volume(&united, untouched)?;
+        let volume = united_volume(&self.volumes, &united, untouched)?;
         Some((Some(united), volume))
     }
 
-    /// Makes the body the one a checked boolean accepted, with the tool's `names` and the volume it measured.
+    /// Makes the body the one a checked boolean accepted, with the tool's `names`.
     fn take_checked<H: ShapeHistory>(&mut self, names: NameRegistry, checked: Checked<H>) {
         self.names.merge(names);
         for (history, made) in checked.history() {
             self.names.apply_history(history, made);
         }
-        self.note_volume(checked.body.clone(), checked.volume);
         self.body = checked.body;
     }
 
@@ -587,10 +567,11 @@ impl<'a> WalkState<'a> {
             compound_of(&reached)
         };
         let arguments = self.overlaps.arguments(&reached);
+        let tools = std::slice::from_ref(&tool);
         let fuse = |fuzzy: Option<f64>| {
             let op = match (&arguments, fuzzy) {
                 (None, None) => target.fuse_op(&tool),
-                (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(&tool), fuzzy),
+                (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(tools, fuzzy),
                 (Some(arguments), fuzzy) => fuse_overlapping(&arguments.shapes, &tool, fuzzy),
             };
             let fused = op.shape()?;
@@ -601,6 +582,7 @@ impl<'a> WalkState<'a> {
         };
         let previewed = self.preview_step == Some(step);
         let body = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
         let checked = if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
@@ -609,13 +591,9 @@ impl<'a> WalkState<'a> {
             let samples = ToolSamples::new(&check, &body);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
-            let shared = Shared::new(
-                union.as_ref().unwrap_or(&target),
-                std::slice::from_ref(&tool),
-                tool_volume,
-            );
+            let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
             let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let volume = solid_volume(made)?;
+                let volume = solid_volume(&volumes, made)?;
                 let pieces = made.solids().len().saturating_sub(untouched.len());
                 let sound = volume > body_volume.max(tool_volume) - slack
                     && volume <= body_volume + tool_volume + slack
@@ -640,15 +618,17 @@ impl<'a> WalkState<'a> {
                 judge,
                 defect,
                 None,
+                &volumes,
                 OperationError::Invalid,
             )?
         } else {
             let balance = arguments.is_none().then(|| Balance {
                 adds: true,
                 body: self.volume_of(&body),
-                shared: Shared::new(&target, std::slice::from_ref(&tool), self.volume_of(&tool)),
+                shared: Shared::new(&target, tools, self.volume_of(&tool)),
             });
-            let sound = Sound::new(vec![target.clone(), tool.clone()], &untouched, balance);
+            let inputs = vec![target.clone(), tool.clone()];
+            let sound = Sound::new(inputs, &untouched, balance, &volumes);
             // The preview of an addition shows the tool, so its model keeps the faces unmerged.
             let before = (!previewed).then_some(&body);
             sound.checked(fuse, before, OperationError::Invalid)?
@@ -693,6 +673,7 @@ impl<'a> WalkState<'a> {
         check: Option<Check>,
     ) -> Result<(), CutError> {
         let body = self.body.clone();
+        let volumes = Rc::clone(&self.volumes);
         let body_volume = self.volume_of(&body);
         let tool_volume = check.as_ref().map_or_else(
             || tools.iter().map(|tool| self.volume_of(tool)).sum(),
@@ -713,7 +694,7 @@ impl<'a> WalkState<'a> {
         let can_remove_all = || {
             // The volume of the body counts what its solids share once for each of them.
             let once = |arguments: &overlaps::Arguments| {
-                united_volume(&united(&arguments.shapes)?, &untouched)
+                united_volume(&volumes, &united(&arguments.shapes)?, &untouched)
             };
             let volume = arguments.as_ref().and_then(once).unwrap_or(body_volume);
             volume <= tool_volume * (1.0 + 1e-6)
@@ -757,18 +738,8 @@ impl<'a> WalkState<'a> {
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
             let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let total = solid_volume(made)?;
-                // The pieces of solids that overlapped each other still overlap, so they count once.
-                let volume = if let Some(arguments) = &arguments {
-                    let pieces = changed_solids(made, &untouched);
-                    if pieces.is_empty() {
-                        untouched.iter().map(Shape::volume).sum()
-                    } else {
-                        united_volume(&arguments.united(&pieces)?, &untouched)?
-                    }
-                } else {
-                    total
-                };
+                let total = solid_volume(&volumes, made)?;
+                let volume = volume_left(&volumes, arguments.as_ref(), made, &untouched)?;
                 let sound = volume <= body_volume + slack
                     && volume > body_volume - tool_volume - slack
                     && made.is_valid()
@@ -781,7 +752,15 @@ impl<'a> WalkState<'a> {
             };
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
-            checked_boolean(run, Some(&body), judge, defect, None, CutError::Kernel)?
+            checked_boolean(
+                run,
+                Some(&body),
+                judge,
+                defect,
+                None,
+                &volumes,
+                CutError::Kernel,
+            )?
         } else {
             let balance = arguments.is_none().then(|| Balance {
                 adds: false,
@@ -789,7 +768,7 @@ impl<'a> WalkState<'a> {
                 shared: Shared::new(&target, tools, tool_volume),
             });
             let inputs = [std::slice::from_ref(&target), tools].concat();
-            let sound = Sound::new(inputs, &untouched, balance);
+            let sound = Sound::new(inputs, &untouched, balance, &volumes);
             sound.checked(cut, Some(&body), CutError::Kernel)?
         };
         self.preview_cuts(step, tools);
@@ -998,6 +977,24 @@ impl Check {
     }
 }
 
+/// The volume a cut of the boolean `arguments` left in `made`. The pieces of solids that overlapped each other
+/// still overlap, so they count once.
+fn volume_left(
+    volumes: &FaceVolumes,
+    arguments: Option<&overlaps::Arguments>,
+    made: &Shape,
+    untouched: &[Shape],
+) -> Option<f64> {
+    let Some(arguments) = arguments else {
+        return solid_volume(volumes, made);
+    };
+    let pieces = changed_solids(made, untouched);
+    if pieces.is_empty() {
+        return Some(untouched.iter().map(|solid| volumes.volume(solid)).sum());
+    }
+    united_volume(volumes, &arguments.united(&pieces)?, untouched)
+}
+
 /// How far the volume a checked boolean adds or removes may lie from what its tool's samples
 /// estimate, as a share of the tool's volume.
 const ESTIMATE_TOLERANCE: f64 = 0.04;
@@ -1067,10 +1064,10 @@ impl<'a> ToolSamples<'a> {
 
 /// The summed volume of the solids of `shape`, `None` when it has none or one without volume.
 /// The kernel's checks can crash on a solid without volume, so they run only after this.
-fn solid_volume(shape: &Shape) -> Option<f64> {
-    let volumes: Vec<f64> = shape.solids().iter().map(Shape::volume).collect();
-    (!volumes.is_empty() && volumes.iter().all(|volume| *volume > 0.0))
-        .then(|| volumes.iter().sum())
+fn solid_volume(volumes: &FaceVolumes, shape: &Shape) -> Option<f64> {
+    let solids = shape.solids();
+    let sizes: Vec<f64> = solids.iter().map(|solid| volumes.volume(solid)).collect();
+    (!sizes.is_empty() && sizes.iter().all(|size| *size > 0.0)).then(|| sizes.iter().sum())
 }
 
 /// How far the volume a checked boolean adds or removes may lie from what its tools share with the body,
@@ -1107,7 +1104,7 @@ impl<'a> Shared<'a> {
         if shape.solids().is_empty() {
             return Some(0.0);
         }
-        let volume = solid_volume(&shape)?;
+        let volume = solid_volume(&FaceVolumes::default(), &shape)?;
         shape.is_valid().then_some(volume)
     }
 
@@ -1160,22 +1157,20 @@ struct Checked<H = ShapeOperation> {
     result: Shape,
     merge: Option<SameDomainUnion>,
     body: Shape,
-    volume: f64,
 }
 
 impl<H> Checked<H> {
-    /// The `merged` body with its volume, or `result` with its own.
-    fn new(op: H, result: Shape, merged: Result<(SameDomainUnion, Shape, f64), f64>) -> Self {
-        let (merge, body, volume) = match merged {
-            Ok((merge, body, volume)) => (Some(merge), body, volume),
-            Err(volume) => (None, result.clone(), volume),
-        };
+    /// The `merged` body, or `result`.
+    fn new(op: H, result: Shape, merged: Option<(SameDomainUnion, Shape)>) -> Self {
+        let (merge, body) = merged.map_or_else(
+            || (None, result.clone()),
+            |(merge, body)| (Some(merge), body),
+        );
         Self {
             op,
             result,
             merge,
             body,
-            volume,
         }
     }
 }
@@ -1205,6 +1200,7 @@ fn checked_boolean<E, H>(
     judge: impl Fn(&Shape, Option<f64>) -> Option<f64>,
     defect: impl Fn(&Shape) -> bool,
     draws: Option<&dyn Fn(&Shape) -> bool>,
+    volumes: &FaceVolumes,
     broken: E,
 ) -> Result<Checked<H>, E> {
     // The body the boolean made with `fuzzy` gives, and whether it has a defect, which only a body not
@@ -1219,7 +1215,7 @@ fn checked_boolean<E, H>(
                         draws(&body)
                             && judge(&result, fuzzy).is_some_and(|plain| same_volume(plain, volume))
                     };
-                    let passes = || !merge.is_refused();
+                    let passes = || !merge.is_refused(volumes);
                     // The kernel's checks are quick on simple edges and can take seconds on others.
                     let [first, second]: [&dyn Fn() -> bool; 2] = if has_simple_edges(&body) {
                         [&passes, &agrees]
@@ -1229,11 +1225,11 @@ fn checked_boolean<E, H>(
                     first() || second()
                 })
             };
-            if let Some(volume) = judge(&body, fuzzy).filter(|volume| stands(*volume)) {
+            if judge(&body, fuzzy).is_some_and(stands) {
                 let defective = defect(&body);
-                let merged = (merge, body, volume);
+                let merged = (merge, body);
                 if !defective {
-                    return Ok(Some((Checked::new(op, result, Ok(merged)), false)));
+                    return Ok(Some((Checked::new(op, result, Some(merged)), false)));
                 }
                 merged.0.undo();
                 flawed = (!clean).then_some(merged);
@@ -1242,16 +1238,14 @@ fn checked_boolean<E, H>(
             }
         }
         let plain = judge(&result, fuzzy)
-            .map(|volume| (volume, defect(&result)))
-            .filter(|(_, defective)| !clean || !defective);
+            .map(|_| defect(&result))
+            .filter(|defective| !clean || !defective);
         Ok(match (plain, flawed) {
-            (Some((_, true)) | None, Some(merged)) => {
+            (Some(true) | None, Some(merged)) => {
                 merged.0.redo();
-                Some((Checked::new(op, result, Ok(merged)), true))
+                Some((Checked::new(op, result, Some(merged)), true))
             }
-            (Some((volume, defective)), _) => {
-                Some((Checked::new(op, result, Err(volume)), defective))
-            }
+            (Some(defective), _) => Some((Checked::new(op, result, None), defective)),
             (None, None) => None,
         })
     };
@@ -1285,6 +1279,7 @@ struct Sound<'a> {
     untouched: &'a [Shape],
     /// `None` when the volume says nothing, as where solids that overlap each other count twice.
     balance: Option<Balance<'a>>,
+    volumes: &'a FaceVolumes,
     inputs_draw: OnceCell<bool>,
     /// Whether each face judged so far draws whole, by its identity, with the face so that it stays the only one.
     drawn: RefCell<HashMap<u64, (Shape, bool)>>,
@@ -1326,11 +1321,17 @@ impl Balance<'_> {
 }
 
 impl<'a> Sound<'a> {
-    fn new(inputs: Vec<Shape>, untouched: &'a [Shape], balance: Option<Balance<'a>>) -> Self {
+    fn new(
+        inputs: Vec<Shape>,
+        untouched: &'a [Shape],
+        balance: Option<Balance<'a>>,
+        volumes: &'a FaceVolumes,
+    ) -> Self {
         Self {
             inputs,
             untouched,
             balance,
+            volumes,
             inputs_draw: OnceCell::new(),
             drawn: RefCell::default(),
         }
@@ -1349,6 +1350,7 @@ impl<'a> Sound<'a> {
             |made, fuzzy| self.volume(made, fuzzy),
             |made| !self.draws(made),
             Some(&|made| self.draws(made)),
+            self.volumes,
             broken,
         )
     }
@@ -1358,14 +1360,10 @@ impl<'a> Sound<'a> {
     /// So does one made with `fuzzy`, which can take a whole tool as touching.
     fn volume(&self, made: &Shape, fuzzy: Option<f64>) -> Option<f64> {
         let solids = changed_solids(made, self.untouched);
-        let volumes: Vec<f64> = solids.iter().map(Shape::volume).collect();
-        let volume = match volumes[..] {
-            [volume] if self.untouched.is_empty() => volume,
-            _ => made.volume(),
-        };
+        let volume = self.volumes.volume(made);
         let balance = self.balance.as_ref();
         let agrees = || balance.is_none_or(|balance| balance.agrees(volume, fuzzy));
-        let sound = volumes.iter().all(|volume| *volume > 0.0)
+        let sound = solids.iter().all(|solid| self.volumes.volume(solid) > 0.0)
             && balance.is_none_or(|balance| balance.allows(volume))
             && if self.draws(made) {
                 fuzzy.is_none() || agrees()
@@ -1447,8 +1445,9 @@ fn same_volume(plain: f64, merged: f64) -> bool {
 fn sound_boolean(
     run: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), OperationError>,
     inputs: Vec<Shape>,
+    volumes: &FaceVolumes,
 ) -> Result<Checked, OperationError> {
-    Sound::new(inputs, &[], None).checked(run, None, OperationError::Invalid)
+    Sound::new(inputs, &[], None, volumes).checked(run, None, OperationError::Invalid)
 }
 
 /// How far the volume of a boolean's result may pass its bounds, as a share of the larger one.
@@ -1489,12 +1488,15 @@ fn unify_same_domain(
     names: &mut NameRegistry,
     result: Shape,
     before: &Shape,
+    volumes: &FaceVolumes,
     agrees: impl FnOnce(f64) -> bool,
 ) -> Shape {
     let Some((union, unified)) = merge_faces(&result, before) else {
         return result;
     };
-    if !merge_is_sound(&result, &unified, before, agrees, || union.is_refused()) {
+    if !merge_is_sound(&result, &unified, before, volumes, agrees, || {
+        union.is_refused(volumes)
+    }) {
         union.undo();
         return result;
     }
@@ -1510,10 +1512,11 @@ fn merge_is_sound(
     result: &Shape,
     unified: &Shape,
     before: &Shape,
+    volumes: &FaceVolumes,
     agrees: impl FnOnce(f64) -> bool,
     refused: impl FnOnce() -> bool,
 ) -> bool {
-    let (plain, merged) = (result.volume(), unified.volume());
+    let (plain, merged) = (volumes.volume(result), volumes.volume(unified));
     let draws = draws_whole(unified, [result]);
     (draws && same_volume(plain, merged))
         || ((draws || !draws_whole(result, [before]))
@@ -1581,9 +1584,9 @@ fn united(solids: &[Shape]) -> Option<Shape> {
 }
 
 /// The volume of `united` and the `untouched` solids beside it.
-fn united_volume(united: &Shape, untouched: &[Shape]) -> Option<f64> {
-    let rest: f64 = untouched.iter().map(Shape::volume).sum();
-    solid_volume(united).map(|volume| volume + rest)
+fn united_volume(volumes: &FaceVolumes, united: &Shape, untouched: &[Shape]) -> Option<f64> {
+    let rest: f64 = untouched.iter().map(|solid| volumes.volume(solid)).sum();
+    solid_volume(volumes, united).map(|volume| volume + rest)
 }
 
 /// `made` with the `untouched` solids of the body beside it.
@@ -1669,13 +1672,14 @@ fn scaled_vector(d: &Direction, s: f64) -> Vector {
 
 /// Checks with what the kernel makes handed in, for tests of answers no known model gets from it.
 pub mod internal {
-    use super::Shape;
+    use super::{FaceVolumes, Shape};
 
     /// Whether a Combine that should leave the volume `right` takes `unified` for `result` when the kernel's
     /// checks pass it.
     #[must_use]
     pub fn takes_merged(result: &Shape, unified: &Shape, before: &Shape, right: f64) -> bool {
         let agrees = |volume: f64| super::same_volume(right, volume);
-        super::merge_is_sound(result, unified, before, agrees, || false)
+        let volumes = FaceVolumes::default();
+        super::merge_is_sound(result, unified, before, &volumes, agrees, || false)
     }
 }
