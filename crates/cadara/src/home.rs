@@ -461,8 +461,12 @@ impl App {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
                     let recent = self.home_listing.recent_documents.clone();
-                    self.load_thumbnails(recent.iter().map(|(_, document, _)| *document));
-                    self.load_data_thumbnails(recent.iter().filter_map(|(_, _, data)| *data));
+                    for (path, document, data) in &recent {
+                        match data {
+                            Some(data) => self.load_data_thumbnail(path, *data),
+                            None => self.load_thumbnail(path, *document),
+                        }
+                    }
                 }
             }
             HomeMessage::DragEnter(item, folder) => {
@@ -947,6 +951,7 @@ impl App {
             }
         }
         self.preview_guards.rename(from, &to);
+        self.move_thumbnails(from, &to);
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(path, folder)| (if path == from { to.clone() } else { path }, folder))
@@ -1438,7 +1443,7 @@ impl App {
         };
         let aside = p.last_edited().map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
-            |d| self.document_preview(d.id, 72.0, 48.0),
+            |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
         );
         let footer =
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);

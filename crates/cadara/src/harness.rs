@@ -1542,6 +1542,38 @@ impl ShellHarness {
         let _ = self.app.close_window(iced::window::Id::unique());
     }
 
+    /// Imports the `.cadara` archive `bytes` of a file named `name`, as picking it in Import does.
+    pub fn import_project(&mut self, name: &str, bytes: &[u8]) {
+        self.app
+            .import_project_bytes(std::path::Path::new(name), bytes);
+        self.frame();
+    }
+
+    /// Renders every thumbnail the shell asked for, as its worker does in a window.
+    pub fn render_thumbnails(&mut self) {
+        self.app.render_waiting_thumbnails();
+    }
+
+    /// The pixels of the thumbnail the shell holds for `document` of the project in the folder
+    /// `project`.
+    ///
+    /// # Panics
+    /// Panics when the projects folder holds no such project or document.
+    #[must_use]
+    pub fn thumbnail(&self, project: &str, document: &str) -> Option<Vec<u8>> {
+        let path = self.root.join(project);
+        let card = self.app.home_listing.project(&path).expect("it is listed");
+        let document = card
+            .documents
+            .iter()
+            .find(|entry| entry.name == document)
+            .expect("the project holds the document");
+        match self.app.thumbnails.handle(&path, document.primary)? {
+            iced::widget::image::Handle::Rgba { pixels, .. } => Some(pixels.to_vec()),
+            _ => None,
+        }
+    }
+
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();

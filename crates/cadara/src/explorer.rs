@@ -1085,7 +1085,7 @@ impl Tree<'_> {
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Document(icara::thumbnail(
-                self.app.thumbnails.handle(part.data).as_ref(),
+                self.app.thumbnails.handle(self.path, part.data).as_ref(),
                 PART.icon(),
                 64.0,
                 40.0,
@@ -1259,7 +1259,7 @@ impl Tree<'_> {
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
-        let preview = self.app.document_preview(id, 64.0, 40.0);
+        let preview = self.app.document_preview(self.path, id, 64.0, 40.0);
         let lead = if listed || self.inline_parts(id).is_empty() {
             icara::RowLead::Document(preview)
         } else {

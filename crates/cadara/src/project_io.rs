@@ -92,13 +92,15 @@ impl App {
             &self.home_listing,
             &open,
         );
-        let latest: Vec<project::DocumentId> = self
+        let latest: Vec<_> = self
             .home_listing
             .projects
             .iter()
-            .filter_map(|p| p.last_edited().map(|d| d.id))
+            .filter_map(|p| Some((p.path.clone(), p.last_edited()?.id)))
             .collect();
-        self.load_thumbnails(latest);
+        for (path, document) in latest {
+            self.load_thumbnail(&path, document);
+        }
     }
 
     /// Moves the project at `path` to the front of the recents.
@@ -912,6 +914,7 @@ impl App {
             self.report_file_error(format!("Import failed. {e}"));
             return;
         }
+        self.forget_thumbnails(&target);
         self.rescan();
         self.open_project_file(&target);
     }

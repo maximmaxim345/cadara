@@ -76,7 +76,7 @@ impl App {
                     .shared
                     .get_mut(&tab.workspace.kind().module())
                     .expect("every kind of an open tab has its shared state"),
-                thumbnails: self.thumbnails.handles(),
+                thumbnails: self.thumbnails.handles(&tab.path),
                 loading: !self.loading_attachments.is_empty(),
                 shown: self.active_tab == home::ActiveTab::Document,
                 layout,
@@ -136,7 +136,7 @@ impl App {
                 .shared
                 .get(&tab.workspace.kind().module())
                 .expect("every kind of an open tab has its shared state"),
-            thumbnails: self.thumbnails.handles(),
+            thumbnails: self.thumbnails.handles(&tab.path),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.page().layout(),

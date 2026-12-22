@@ -318,6 +318,7 @@ impl App {
         }
         self.open_projects
             .retain(|open| open.autosave.path() != path);
+        self.forget_thumbnails(path);
         for index in (0..self.tabs.len()).rev() {
             if self.tabs[index].path == path {
                 let closing = self.tabs.remove(index);
@@ -604,7 +605,7 @@ impl App {
             .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
         icara::thumbnail(
-            self.thumbnails.handle(data).as_ref(),
+            self.thumbnails.handle(&tab.path, data).as_ref(),
             Kind::placeholder(kind),
             26.0,
             16.0,
