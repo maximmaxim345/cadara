@@ -66,13 +66,14 @@ impl CacheValidator {
     ///
     /// This effectively determines if a cache based on these accesses is still valid when comparing
     /// a previous project state (`old_view`) to a potentially updated one (`new_view`).
+    /// It never is between two projects, while a read only copy counts as the project it copies.
     ///
     /// # Returns
     /// `true` if the cache is still valid, and `false` otherwise.
     #[must_use]
     #[expect(clippy::too_many_lines)]
     pub fn is_cache_valid(&self, old_view: &ProjectView, new_view: &ProjectView) -> bool {
-        if old_view.uuid != new_view.uuid {
+        if old_view.origin() != new_view.origin() {
             return false;
         }
         for e in &self.0 {

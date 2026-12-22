@@ -663,14 +663,21 @@ fn the_tag_keeps_the_point_on_screen_after_a_stop_outside_a_step() {
 fn the_tag_names_a_point_passed_on_the_way_while_its_model_shows() {
     let _serial = serial();
     let mut shell = part_holding_its_builds();
-    shell.msg("historypoint:2");
-    shell.settle_view();
+    shell.msg("present");
+    for _ in 0..4 {
+        add_datum(&mut shell);
+    }
+    shell.land_builds();
+    shell.msg("history");
+    // The present built and kept neither point.
     shell.msg("historypoint:3");
+    shell.settle_view();
+    shell.msg("historypoint:7");
     shell.settle_view();
     shell.land_first_build(|shell| {
         shell.settle_view();
         assert!(
-            has(&shell.history_dump(), "on screen change 2 "),
+            has(&shell.history_dump(), "on screen change 3 "),
             "{:?}",
             shell.history_dump()
         );
@@ -679,9 +686,53 @@ fn the_tag_names_a_point_passed_on_the_way_while_its_model_shows() {
         // The passed point stays named when the one behind it never lands.
         shell.msg("build:stop");
         shell.settle_view();
-        assert!(has(&shell.history_dump(), "on screen change 2 "));
+        assert!(has(&shell.history_dump(), "on screen change 3 "));
         assert!(tag(shell).ends_with(" did not build\""), "{}", tag(shell));
     });
+}
+
+/// How many models are kept for points visited.
+fn kept_models(shell: &ShellHarness) -> usize {
+    let dump = shell.history_dump();
+    let (_, rest) = dump
+        .last()
+        .and_then(|line| line.split_once("keeps "))
+        .expect("the last line counts them");
+    let (count, _) = rest.split_once(' ').expect("a count and its unit");
+    count.parse().expect("a count")
+}
+
+#[test]
+fn visited_points_stay_kept_until_the_last_tab_of_the_project_leaves_history() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:3");
+    shell.land_builds();
+    // The one on screen counts among those of the present until another takes its place.
+    shell.msg("historypoint:present");
+    shell.settle_view();
+    let kept = kept_models(&shell);
+    assert!(kept > 0);
+    shell.msg("tab:1");
+    shell.msg("history");
+    shell.land_builds();
+    shell.msg("closetab:1");
+    shell.msg("tab:1");
+    assert_eq!(kept_models(&shell), kept, "another tab still browses them");
+    shell.msg("historypoint:present");
+    shell.land_builds();
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 0);
+
+    shell.msg("present");
+    shell.msg("history");
+    shell.land_builds();
+    assert_eq!(kept_models(&shell), 0);
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    assert_eq!(shell.builds_held(), 1, "let go of with History");
+    shell.land_builds();
 }
 
 #[test]

@@ -19,7 +19,7 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
     Change, DataId, EntryDescription, EntryKind, History, LogKey, ModuleRegistry, Project,
-    ProjectSource, ProjectView, Relation, UserStateAt,
+    ProjectView, Relation, UserStateAt,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -104,9 +104,9 @@ pub struct HistoryMode {
     selected: usize,
     /// The point whose model is on screen.
     on_screen: usize,
-    /// The points selected since that one, with the project ids of their copies: the model of
-    /// one passed on the way can land and show before the selected one's.
-    asked: Vec<(usize, uuid::Uuid)>,
+    /// The points selected since that one, with the views of their copies: the model of one
+    /// passed on the way can land and show before the selected one's.
+    asked: Vec<(usize, Arc<ProjectView>)>,
     landing: Landing,
     /// The camera and view settings still to take over from the tab's own viewport.
     carry: bool,
@@ -144,7 +144,7 @@ impl HistoryMode {
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
     fn take(&mut self, point: usize, (project, view, since): (Project, Arc<ProjectView>, usize)) {
-        self.asked.push((point, view.uuid()));
+        self.asked.push((point, Arc::clone(&view)));
         self.project = project;
         self.view = view;
         self.since = since;
@@ -157,7 +157,7 @@ impl HistoryMode {
         let drawn = self
             .asked
             .iter()
-            .rposition(|(_, copy)| cache.built_from(model, *copy, data));
+            .rposition(|(_, view)| cache.is_shown(model, view, data));
         if let Some(drawn) = drawn {
             self.on_screen = self.asked[drawn].0;
             self.asked.drain(..drawn);
@@ -640,6 +640,13 @@ impl App {
             tab.viewport = viewport;
         }
         tab.menu = None;
+        let path = tab.path.clone();
+        let browsed = |tab: &crate::tabs::Tab| tab.path == path && tab.history.is_some();
+        if !self.tabs.iter().any(browsed) {
+            if let Some(cache) = self.model_cache_of(&path) {
+                cache.release_copies();
+            }
+        }
         if active {
             self.gallery = None;
             self.tool_search = None;
@@ -1110,6 +1117,12 @@ impl App {
                 point.label,
             )
         }));
+        let kept = self.model_cache.copies().held();
+        lines.push(format!(
+            "debug dump history: keeps {} models of points visited, about {} kB",
+            kept.count,
+            kept.bytes / 1024,
+        ));
         lines
     }
 }

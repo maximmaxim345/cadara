@@ -7,6 +7,7 @@
 //! which the page then checks against its own views like a build of its own.
 
 use crate::background::{Failed, Running};
+use crate::copies::Size;
 use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
@@ -180,11 +181,14 @@ impl ModelCache {
             return false;
         };
         drop(running);
-        let walking = run.walking();
+        let (walking, released) = (run.walking(), run.released());
         let (view, mut next) = run.into_views();
-        let landed = reply.is_some_and(|reply| self.insert_reply(&view, key, reply).is_ok());
-        if !landed {
-            if let Some(step) = walking.filter(|_| reply.is_none()) {
+        // A copy opened since may show the state a released build made.
+        let unwanted = released && !next.as_ref().is_some_and(|next| next.is_read_only_copy());
+        let taken =
+            reply.is_some_and(|reply| unwanted || self.insert_reply(&view, key, reply).is_ok());
+        if !taken {
+            if let Some(step) = walking.filter(|_| reply.is_none() && !released) {
                 if !self.crashed().insert(step) {
                     self.halts().insert(step, Halt::Crashed);
                 }
@@ -194,7 +198,11 @@ impl ModelCache {
                 if let Some(link) = reply.and(self.remote.as_ref()) {
                     link.remote.restart();
                 }
-                self.fail(&view, key);
+                if !released {
+                    self.failed()
+                        .insert(key, Failed::on(&self.kinds, &view, key));
+                }
+                self.resend_waiting();
             }
         }
         if let Some(next) = next.filter(|next| self.cached(next, key).is_none()) {
@@ -224,12 +232,15 @@ impl ModelCache {
     /// Ends the replica while a request for `data` waits, and sends every
     /// request again to a new one, without the step the one it served
     /// walked, or without that request when it walked none or a read only
-    /// copy asked for it last.
+    /// copy asked for it last. A build only closed copies asked for goes too,
+    /// and what waits behind it counts as served.
     pub(crate) fn stop_remote(&self, link: &Link, data: DataId) {
         let mut running = self.running();
-        if !running.keys().any(|(running, _)| *running == data) {
+        let waits = |(key, run): (&(DataId, Build), &Running)| key.0 == data && run.wanted();
+        if !running.iter().any(waits) {
             return;
         }
+        running.retain(|_, run| run.skip_released());
         let Some((&key, served)) = served_entry(&running) else {
             return;
         };
@@ -327,19 +338,13 @@ impl ModelCache {
         self.notify_landed();
     }
 
-    /// Notes the failure of `key` on `view` and sends the requests still waiting to the new replica.
-    fn fail(&self, view: &Arc<ProjectView>, key: (DataId, Build)) {
-        self.failed()
-            .insert(key, Failed::on(&self.kinds, view, key));
-        self.resend_waiting();
-    }
-
     /// Sends every request still waiting to a new replica.
     fn resend_waiting(&self) {
         if let Some(link) = &self.remote {
             *link.sent() = None;
         }
         let mut running = self.running();
+        running.retain(|_, run| run.skip_released());
         let waiting: Vec<_> = running
             .iter()
             .filter(|(_, run)| run.request().is_some())
@@ -405,23 +410,26 @@ impl ModelCache {
                 .map(|key| Some((*key, resolved.get(key)?.clone())))
                 .collect();
             let looped = landed.looped || sources.is_none();
-            entries.entry(landed.key).or_default().insert(
-                0,
-                Entry {
-                    view: Arc::clone(view),
-                    validator: landed.validator,
-                    sources: sources.unwrap_or_default(),
-                    reads: landed.reads.into(),
-                    looped,
-                    outer: landed.outer,
-                    value: value.clone(),
-                    used: self.clock.fetch_add(1, Ordering::Relaxed),
-                },
-            );
+            let entry = Entry {
+                view: Arc::clone(view),
+                validator: landed.validator,
+                sources: sources.unwrap_or_default(),
+                reads: landed.reads.into(),
+                looped,
+                outer: landed.outer,
+                size: Arc::new(Size::of(&value)),
+                value: value.clone(),
+                used: 0,
+                own_used: None,
+                copy_used: None,
+            };
+            entries.entry(landed.key).or_default().insert(0, entry);
+            let own = self.used_by_project(view);
+            crate::use_entry(&mut entries, landed.key, 0, crate::now(), own);
             resolved.insert(landed.key, value);
         }
-        crate::drop_oldest(&mut entries);
         drop(entries);
+        self.stored();
         if resolved.contains_key(&requested) {
             Ok(())
         } else {
@@ -461,7 +469,7 @@ impl Replica {
         Self {
             view: None,
             cache: ModelCache {
-                meshes_for_page: true,
+                for_page: true,
                 ..ModelCache::new(kinds)
             },
             report: None,

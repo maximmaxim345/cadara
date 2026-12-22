@@ -1650,6 +1650,14 @@ impl ShellHarness {
         assert!(build.join().expect("the build lands"), "a build was held");
     }
 
+    /// How many builds are held back since [`Self::hold_builds`].
+    #[must_use]
+    pub fn builds_held(&self) -> usize {
+        self.held.as_ref().map_or(0, |held| {
+            held.work.lock().expect("no held work panics").len()
+        })
+    }
+
     /// Runs the builds held back and tells the shell they landed, without drawing a frame.
     pub fn land_undrawn(&mut self) {
         if let Some(held) = &self.held {

@@ -23,6 +23,7 @@ type Purpose = (Option<DocumentId>, String);
 #[derive(Debug, Serialize, Deserialize)]
 struct Head {
     uuid: uuid::Uuid,
+    copy_of: Option<uuid::Uuid>,
     user: UserId,
     /// Every data some section of which changed, whole.
     data: Vec<(DataId, Arc<ErasedData>)>,
@@ -82,6 +83,7 @@ impl ProjectView {
         ViewChanges {
             head: Head {
                 uuid: self.uuid,
+                copy_of: self.copy_of,
                 user: self.user,
                 data,
                 removed,
@@ -159,12 +161,13 @@ impl ViewChanges {
             attachments: Arc::default(),
             references: reg.reference_fns(),
             uuid: head.uuid,
-            read_only_copy: false,
+            copy_of: head.copy_of,
             reports: Vec::new(),
             fixed: HashMap::new(),
         });
         view.user = head.user;
         view.uuid = head.uuid;
+        view.copy_of = head.copy_of;
         for id in &head.removed {
             view.data.remove(id);
         }
