@@ -1351,7 +1351,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 Widgets and theme, depending only on iced. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
-suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
+suggestion bar, `pinned.rs` (controls on points of the view, the nearest
+takes a press), `reveal.rs` (scrolls a list to an item), and touch helpers (`pointer.rs`, `hit_area.rs`,
 `finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
