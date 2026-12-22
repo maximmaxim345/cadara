@@ -120,7 +120,7 @@ impl WalkState<'_> {
                             "The path doesn't reach the profile's plane, so the sweep runs \
                                   along a moved copy of it. Pick a path that starts at the profile."
                                 .into(),
-                        accept: None,
+                        accept: vec![],
                         pick_again: Some(ProfileError::MissingPath.into()),
                     });
                 }

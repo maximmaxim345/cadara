@@ -82,7 +82,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: "The profile crosses itself, check its dimensions.".into(),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
@@ -94,7 +94,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: OFFSET_TOO_LARGE.into(),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }

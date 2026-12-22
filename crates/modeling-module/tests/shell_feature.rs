@@ -645,6 +645,7 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

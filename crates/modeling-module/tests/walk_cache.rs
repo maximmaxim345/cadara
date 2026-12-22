@@ -209,6 +209,7 @@ fn a_finished_draft_builds_without_its_preview() {
                 part_number: None,
                 expressions: Vec::new(),
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

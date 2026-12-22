@@ -326,7 +326,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message: format!("{noun} {} {what}.", instances.join(", ")),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }

@@ -13,8 +13,9 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError,
+    HoleError, MoveError, PatternError, PlaneError, ProfileError, ShellError, SketchError,
+    WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -248,6 +249,34 @@ impl ModelingOperation {
                 reference.clone_from(to);
             }
         }
+    }
+
+    /// The bodies each field of this operation holds, with the failure naming that field.
+    pub(crate) fn body_fields(&self) -> Vec<(&[BodyId], WalkError)> {
+        match self {
+            Self::Move(moved) => vec![(moved.body.as_slice(), MoveError::MissingBody.into())],
+            Self::Combine(combine) => vec![
+                (
+                    combine.target.as_slice(),
+                    CombineError::MissingTarget.into(),
+                ),
+                (&combine.tools, CombineError::MissingTool.into()),
+            ],
+            Self::Pattern(pattern) => match pattern.source() {
+                PatternSource::Bodies { bodies, .. } => {
+                    vec![(bodies, PatternError::MissingBody.into())]
+                }
+                PatternSource::Features(_) => vec![],
+            },
+            _ => vec![],
+        }
+    }
+
+    /// The bodies this operation picks.
+    #[must_use]
+    pub fn bodies(&self) -> Vec<&BodyId> {
+        let fields = self.body_fields();
+        fields.into_iter().flat_map(|(bodies, _)| bodies).collect()
     }
 
     /// Puts the id `now` gives in place of each body this operation picks, `None` keeping it.

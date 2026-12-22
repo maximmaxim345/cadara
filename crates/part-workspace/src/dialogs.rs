@@ -39,7 +39,7 @@ impl PartWorkspace {
         let Some(step_id) = self.selected_step else {
             return;
         };
-        let Some(tx) = cx
+        let Some(txs) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
@@ -47,20 +47,21 @@ impl PartWorkspace {
                 s.outbox
                     .step_warnings
                     .iter()
-                    .filter_map(|w| w.accept.as_ref().filter(|_| w.step == step_id))
+                    .filter(|w| w.step == step_id && !w.accept.is_empty())
                     .nth(n)
-                    .cloned()
+                    .map(|w| w.accept.clone())
             })
         else {
             return;
         };
-        if Self::drafting(&cx.read(), step_id) {
+        let drafting = Self::drafting(&cx.read(), step_id);
+        if drafting || Self::draft(&cx.read()).is_none() {
             Self::commit(cx, |data, cb| {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-                data.apply_session(SessionChange::EditDraft(tx), cb);
+                if drafting {
+                    data.apply_session(SessionChange::CheckpointDraft, cb);
+                }
+                crate::draft::record_edits(data, cb, drafting, txs);
             });
-        } else if Self::draft(&cx.read()).is_none() {
-            Self::commit_tx(cx, tx);
         }
     }
 
@@ -159,10 +160,9 @@ impl PartWorkspace {
             .into_iter()
             .filter(|w| !Self::hides_warning(cx, &w.message))
         {
-            let accept = warning
-                .accept
-                .as_ref()
-                .and_then(|_| accepts.next())
+            let accept = (!warning.accept.is_empty())
+                .then(|| accepts.next())
+                .flatten()
                 .map(Message::AcceptRepair);
             let line = match warning
                 .pick_again

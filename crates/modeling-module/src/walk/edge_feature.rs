@@ -367,7 +367,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message,
-            accept: None,
+            accept: vec![],
             pick_again: Some(error),
         });
     }
@@ -393,7 +393,7 @@ impl WalkState<'_> {
                 } else {
                     format!("{smooth} picked edges join their faces smoothly and stay as they are.")
                 },
-                accept: None,
+                accept: vec![],
                 pick_again: Some(feature.smooth_edge_error()),
             });
         }
@@ -402,7 +402,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: feature.crossing_warning().into(),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }

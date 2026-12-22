@@ -197,7 +197,8 @@ impl PartWorkspace {
                     }
                     T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
-                    | T::ReplaceReferences { step_id: id, .. } => Some(*id),
+                    | T::ReplaceReferences { step_id: id, .. }
+                    | T::MarkPieces { step_id: id, .. } => Some(*id),
                     T::SetUnits(_) => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))

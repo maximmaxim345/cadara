@@ -238,7 +238,42 @@ impl NameRegistry {
     /// their oldest names, which later features on one solid leave alone.
     pub(crate) fn rank(&self, solid: &Shape) -> Vec<usize> {
         let positions = self.positions();
-        let mut rank: Vec<usize> = solid
+        let mut rank: Vec<usize> = self
+            .held_by(solid)
+            .into_iter()
+            .map(|index| positions[index])
+            .collect();
+        rank.sort_unstable();
+        rank.dedup();
+        rank
+    }
+
+    /// The names of [`Self::rank`] with their positions, as `solid` held them before
+    /// [`Self::separate_solids`] ran for `step`.
+    pub(crate) fn ranked_before(&self, step: Uuid, solid: &Shape) -> Vec<(usize, &TopoName)> {
+        let positions = self.positions();
+        let mut ranked: Vec<(usize, &TopoName)> = self
+            .held_by(solid)
+            .into_iter()
+            .map(|index| {
+                let (name, _) = &self.entries[index];
+                let shared = name
+                    .parents
+                    .first()
+                    .filter(|_| name.step == step && matches!(name.tag, NameTag::SplitPiece { .. }))
+                    .and_then(|shared| self.by_name.get(shared));
+                let index = shared.copied().unwrap_or(index);
+                (positions[index], &self.entries[index].0)
+            })
+            .collect();
+        ranked.sort_unstable_by_key(|(position, _)| *position);
+        ranked.dedup_by_key(|(position, _)| *position);
+        ranked
+    }
+
+    /// Positions in `entries` of the names on the faces of `solid`.
+    fn held_by(&self, solid: &Shape) -> Vec<usize> {
+        solid
             .faces()
             .flat_map(|f| {
                 let face = Shape::from_face(&f);
@@ -250,13 +285,9 @@ impl NameRegistry {
                     .filter(move |&index| {
                         self.entries[index].1.iter().any(|s| s.shape.is_same(&face))
                     })
-                    .map(|index| positions[index])
                     .collect::<Vec<_>>()
             })
-            .collect();
-        rank.sort_unstable();
-        rank.dedup();
-        rank
+            .collect()
     }
 
     /// Renames the subshapes of every name that lie on other solids of

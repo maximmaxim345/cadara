@@ -541,6 +541,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

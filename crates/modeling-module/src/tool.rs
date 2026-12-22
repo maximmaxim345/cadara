@@ -37,6 +37,8 @@ pub mod extrude;
 pub mod hole;
 pub mod sizes;
 
+use crate::body::{BodyId, PieceMark};
+use crate::built_model::BuiltModel;
 use crate::expression::{Expression, ExpressionError, Parameter};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
@@ -154,6 +156,7 @@ impl<'a> StepTool<'a> {
                 part_number,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(before),
             preview: true,
@@ -268,6 +271,48 @@ impl<'a> StepTool<'a> {
             .into_iter()
             .map(|change| ModelingTransaction::Edit { step_id, change })
             .collect()
+    }
+
+    /// [`Self::edits`], with the marks of the bodies `operation` holds in `model`. A body the draft
+    /// newly holds or that is in `picked` is marked as it is now, the others keep their mark.
+    #[must_use]
+    pub fn marked_edits(
+        &self,
+        operation: &ModelingOperation,
+        model: &BuiltModel,
+        picked: &[BodyId],
+    ) -> Vec<ModelingTransaction> {
+        let mut edits = self.edits(operation);
+        let Some(draft) = self.draft() else {
+            return edits;
+        };
+        let held = draft.item.operation.bodies();
+        if picked.is_empty() && operation.bodies() == held {
+            return edits;
+        }
+        let marks: Vec<PieceMark> = operation
+            .bodies()
+            .into_iter()
+            .filter_map(|id| {
+                if picked.contains(id) || !held.contains(&id) {
+                    model.piece_mark(id)
+                } else {
+                    draft
+                        .item
+                        .piece_marks
+                        .iter()
+                        .find(|m| m.body == *id)
+                        .cloned()
+                }
+            })
+            .collect();
+        if marks != draft.item.piece_marks {
+            edits.push(ModelingTransaction::MarkPieces {
+                step_id: draft.item.id,
+                marks,
+            });
+        }
+        edits
     }
 
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the

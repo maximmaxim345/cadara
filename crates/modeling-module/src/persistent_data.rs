@@ -1,4 +1,4 @@
-use crate::body::BodyId;
+use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
@@ -34,6 +34,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// What tells the picked pieces of cut bodies from the pieces beside them, none for a body
+    /// picked before version 3 stored it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub piece_marks: Vec<PieceMark>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +125,7 @@ impl Step {
                     self.operation.replace_reference(from, to);
                 }
             }
+            ModelingTransaction::MarkPieces { marks, .. } => self.piece_marks = marks,
             ModelingTransaction::SetExpression {
                 input,
                 expression,
@@ -337,6 +342,7 @@ impl DataSection for PersistentData {
                         part_number: c.part_number,
                         expressions: vec![],
                         suppressed: false,
+                        piece_marks: vec![],
                     },
                 );
             }

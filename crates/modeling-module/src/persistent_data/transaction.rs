@@ -1,4 +1,4 @@
-use crate::body::BodyId;
+use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
@@ -56,6 +56,11 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
     },
+    /// Sets what tells the picked pieces of cut bodies from the pieces beside them.
+    MarkPieces {
+        step_id: Uuid,
+        marks: Vec<PieceMark>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,7 +104,8 @@ impl ModelingTransaction {
         match self {
             Self::Edit { step_id, .. }
             | Self::SetExpression { step_id, .. }
-            | Self::ReplaceReferences { step_id, .. } => Some(*step_id),
+            | Self::ReplaceReferences { step_id, .. }
+            | Self::MarkPieces { step_id, .. } => Some(*step_id),
             Self::Create(_)
             | Self::Delete(_)
             | Self::Rename(_)
@@ -148,6 +154,13 @@ impl ModelingTransaction {
                     ..
                 },
             ) => step_id == earlier_step && input == earlier_input,
+            (
+                Self::MarkPieces { step_id, .. },
+                Self::MarkPieces {
+                    step_id: earlier_step,
+                    ..
+                },
+            ) => step_id == earlier_step,
             _ => false,
         }
     }
@@ -171,7 +184,7 @@ impl ModelingTransaction {
             Self::RenameParameter { .. } => "Rename parameter",
             Self::DeleteParameter { .. } => "Delete parameter",
             Self::SetUnits(_) => "Set units",
-            Self::ReplaceReferences { .. } => "Accept repair",
+            Self::ReplaceReferences { .. } | Self::MarkPieces { .. } => "Accept repair",
         }
         .into()
     }
