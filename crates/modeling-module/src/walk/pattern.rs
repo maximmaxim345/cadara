@@ -357,13 +357,15 @@ impl WalkState<'_> {
             return Some(Vec::new());
         }
         let before = self.body.clone();
-        let mass_before = before.volume();
+        let mass_before = self.volume_of(&before);
         if self.subtract_from_body(step, &copies, names, None).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
+        let after = self.body.clone();
+        let removed = mass_before - self.volume_of(&after);
         #[allow(clippy::cast_precision_loss)]
-        if mass_before - self.body.volume() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
+        if removed >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
             return Some(Vec::new());
         }
         let full = deltas.sub_mass * (1.0 - 1e-3);
@@ -415,7 +417,8 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     continue;
                 }
-                let before = body.mass.unwrap_or_else(|| self.body.volume());
+                let whole = self.body.clone();
+                let before = body.mass.unwrap_or_else(|| self.volume_of(&whole));
                 if self
                     .subtract_from_body(step, std::slice::from_ref(&copy), names, None)
                     .is_err()
@@ -423,7 +426,8 @@ impl WalkState<'_> {
                     self.fail(step, PatternError::Boolean);
                     return None;
                 }
-                let after = self.body.volume();
+                let cut = self.body.clone();
+                let after = self.volume_of(&cut);
                 fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
                 body.mass = Some(after);
                 body.solids = None;
