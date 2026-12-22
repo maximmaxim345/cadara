@@ -336,9 +336,9 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
-inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
+inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s, bool triangles) {
     std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
+    BinTools::Write(s.shape, out, triangles, false, BinTools_FormatVersion_CURRENT);
     const std::string bytes = out.str();
     rust::Vec<std::uint8_t> result;
     result.reserve(bytes.size());

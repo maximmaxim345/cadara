@@ -216,7 +216,15 @@ impl Shape {
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+        Ok(ffi::Shape_write_binary(&self.0, true).map_err(KernelError::from)?)
+    }
+
+    /// [`Self::write_binary`] without the triangulation, for a reader that meshes anew.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary_untriangulated(&self) -> Result<Vec<u8>, OperationError> {
+        Ok(ffi::Shape_write_binary(&self.0, false).map_err(KernelError::from)?)
     }
 
     /// Reads what [`Self::write_binary`] of the same build wrote.
