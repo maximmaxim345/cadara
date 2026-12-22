@@ -4,7 +4,7 @@
 #![allow(clippy::cognitive_complexity)]
 #![allow(clippy::cast_possible_truncation)]
 
-//! STL and 3MF files of built solids, the quantities Measure shows and STEP files imported as
+//! STL, 3MF and OBJ files of built solids, the quantities Measure shows and STEP files imported as
 //! documents, made without a UI crate.
 
 pub mod measure;
