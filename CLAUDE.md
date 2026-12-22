@@ -144,7 +144,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
-- **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
+- **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, the reading of DXF drawings, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
@@ -387,6 +387,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
 - `duplicate.md`: duplicating a Part or Assembly document, what the copy holds and what it leaves behind
+- `dxf-import.md`: importing the lines, arcs and circles of a DXF file into a sketch
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face or a sketch

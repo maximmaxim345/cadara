@@ -47,7 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces and sketches, the reading of DXF drawings, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -89,6 +89,7 @@ flowchart TD
     part-workspace --> modeling-workspace
     part-workspace --> workspace
     part-workspace --> model-cache
+    part-workspace --> model-io
     part-workspace --> assembly-module
     part-workspace --> modeling-module
     part-workspace --> icara
@@ -1304,6 +1305,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   compares the finished paths with the solid and says where they differ, and
   `crates/model-io/src/dxf.rs` writes layers of plane curves (`path2.rs`)
   and knows no faces, so a drawing can use it too.
+  `drawing_import.rs` of `part-workspace` brings a DXF into a sketch:
+  `dxf/read.rs` reads the file into layers of the same curves, `dxf/sketched.rs`
+  joins their ends into sketch points and lines, and the dialog writes them
+  into the draft of the open sketch, which is also their preview.
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the

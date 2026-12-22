@@ -40,6 +40,9 @@ the saved view in `saved-format.md` section 6.
   sketch Offset handle, frame the same way when its copies reach under a
   panel, the suggestion bar or out of the view, zooming out when they don't
   fit at the user's zoom (`PartWorkspace::request_sketch_fit`).
+- The preview of a DXF import (`dxf-import.md`) frames the same way after each
+  choice and when its dialog closes, and also when the sketch shows in less than half of the free area both
+  ways, unless the user chose the zoom.
 - A Joint draft that gets both snaps moves the view only when the moved
   part reaches under a panel or out of the view: it pans the scene into the
   free area when it fits there, frames it at a zoom framing chose, else

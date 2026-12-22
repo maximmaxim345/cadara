@@ -121,6 +121,8 @@ In sketch mode the header replaces the Document and Create groups with:
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
 - `Project` keeps its name with tooltip "Project model edges into this sketch".
+- `Import DXF`, last in the Modify group, brings a drawing's lines, arcs and
+  circles into the sketch (`dxf-import.md`).
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
 - No `Finish sketch` button and no loose sketch name in the header. The name

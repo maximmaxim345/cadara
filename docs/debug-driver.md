@@ -975,6 +975,16 @@ dump in place parameter: length: Leg 2 (this one) uses 80 mm`). Back in
 the Assembly, `dump` logs each instance whose part keeps a draft
 (`debug dump kept draft: Leg 2 under Leg`).
 
+## DXF import
+
+`msg dxf:<path>` imports the DXF file at `path` into the open sketch, without
+the file picker, or into a new one that then takes `msg plane:<xy|yz|xz>`.
+`msg drawingunit:<mm|cm|m|in|ft>` (or the name of the unit the file is in) and
+`msg drawingplace:<file|centered>` set the dialog's unit and position,
+`msg drawinglayer:<name>` checks or unchecks a layer, and `msg accept` and
+`msg cancel` close it. `dump` logs its choices, how many points, curves and
+loose ends come in, and what stops Accept (`debug dump drawing:`).
+
 ## Reference images
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
