@@ -109,6 +109,7 @@ impl BoxMode {
             | PickMode::Regions
             | PickMode::Profiles
             | PickMode::Curves
+            | PickMode::CurvesAndEdges
             | PickMode::Points) => Some(Self::Field(mode)),
             PickMode::Off
             | PickMode::Plane
@@ -127,7 +128,10 @@ impl BoxMode {
     }
 
     const fn edges(self) -> bool {
-        matches!(self, Self::Select | Self::Field(PickMode::Edges))
+        matches!(
+            self,
+            Self::Select | Self::Field(PickMode::Edges | PickMode::CurvesAndEdges)
+        )
     }
 }
 
@@ -191,7 +195,12 @@ impl BoxDrag {
                     Some(Target::Sketch(pick))
                 });
             }
-            (BoxMode::Field(kind @ (PickMode::Curves | PickMode::Points)), _) => {
+            (
+                BoxMode::Field(
+                    kind @ (PickMode::Curves | PickMode::CurvesAndEdges | PickMode::Points),
+                ),
+                _,
+            ) => {
                 for shown in sketches {
                     let step = shown.step_id;
                     sketch_items(
@@ -200,9 +209,10 @@ impl BoxDrag {
                         &shown.sketch,
                         &shown.frame,
                         |pick| match (kind, pick) {
-                            (PickMode::Curves, SketchPick::Entity(id)) => {
-                                Some(Target::Curve(step, id))
-                            }
+                            (
+                                PickMode::Curves | PickMode::CurvesAndEdges,
+                                SketchPick::Entity(id),
+                            ) => Some(Target::Curve(step, id)),
                             (PickMode::Points, SketchPick::Point(id)) => {
                                 Some(Target::Point(step, id))
                             }

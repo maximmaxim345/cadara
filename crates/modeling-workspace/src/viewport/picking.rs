@@ -441,7 +441,7 @@ impl<'a> Probe<'a> {
 }
 
 /// Screen distance under which two edges count as drawn over each other.
-const OVERLAP_PX: f32 = 0.5;
+pub(super) const OVERLAP_PX: f32 = 0.5;
 
 /// Slack around [`Probe::reach`] for rounding between world and screen space.
 const BLOCKER_MARGIN_PX: f32 = 2.0;

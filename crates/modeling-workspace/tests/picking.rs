@@ -3056,6 +3056,43 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
 }
 
 #[test]
+fn the_pick_list_of_a_path_field_offers_edges_without_their_face() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.98, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let state = ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::CurvesAndEdges,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    };
+    let under = candidates(&state, &[], &mesh, at, test_bounds());
+    assert!(!under.is_empty());
+    assert!(
+        (under.iter())
+            .all(|c| matches!(c, PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Edge)),
+        "{under:?}"
+    );
+}
+
+#[test]
 fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
     use model_mesh::mesh_cache::SharedModel;
     use modeling_workspace::viewport::scene_nodes::UpdateStateNode;

@@ -5,7 +5,9 @@ use super::shared::Shared;
 use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
-    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
+    picking::{
+        face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit, OVERLAP_PX,
+    },
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
@@ -106,6 +108,19 @@ pub(super) fn model_hit(
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
         PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
             .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity)),
+        // The nearer of the two on screen, the curve where it is drawn over an edge.
+        PickMode::CurvesAndEdges => {
+            let radius = state.edge_pick_radius();
+            let edge = near_edges(mesh, camera, position, bounds, clip, radius)
+                .into_iter()
+                .find(|edge| edge.hit.name.tag != NameTag::Inserted);
+            let radius = edge.as_ref().map_or(CURVE_PICK_PX, |edge| {
+                CURVE_PICK_PX.min(edge.distance + OVERLAP_PX)
+            });
+            curve_hit(sketches, camera, position, bounds, radius)
+                .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity))
+                .or_else(|| edge.map(|edge| ModelHit::Pick(edge.hit)))
+        }
         PickMode::Points => {
             if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
