@@ -967,7 +967,7 @@ impl AssemblyWorkspace {
                         .map(|menu| menu.map(Message::Analysis))
                 }),
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
-                .or_else(|| Self::part_drag_label(cx)),
+                .or_else(|| self.part_drag_label(cx)),
         ];
         let dialog = self.export_dialog().or_else(|| {
             self.draft_dialog(cx)
@@ -1078,7 +1078,7 @@ impl AssemblyWorkspace {
         self.drop_stale_part_drag(cx);
         self.apply_offset_drop(cx);
         self.drop_typed_offset_under_drag(&cx.read());
-        Self::apply_part_drag(cx);
+        self.apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         if std::mem::take(&mut self.joined_fit) {
@@ -1103,7 +1103,7 @@ impl AssemblyWorkspace {
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let drafting = Self::draft(&cx.read()).is_some();
-        let dragging = Self::session(&cx.read()).drag.is_some()
+        let dragging = !Self::session(&cx.read()).drag.is_empty()
             || cx
                 .viewport
                 .state

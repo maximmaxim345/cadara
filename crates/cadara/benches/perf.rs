@@ -1491,7 +1491,7 @@ fn drag_frame(
         Motion::Free => {
             let instance = free()?;
             Some(Box::new(move |step| {
-                AssemblySessionChange::Drag(Some(DraftItem::Instance(shifted(&instance, step))))
+                AssemblySessionChange::Drag(vec![DraftItem::Instance(shifted(&instance, step))])
             }))
         }
         Motion::Turn => {
@@ -1499,7 +1499,7 @@ fn drag_frame(
             Some(Box::new(move |step| {
                 let mut turned = joint.clone();
                 turned.angle_deg += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(turned)])
             }))
         }
         Motion::Slide => {
@@ -1512,7 +1512,7 @@ fn drag_frame(
                     JointAxis::Z => 2,
                 };
                 slid.offset[along] += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(slid)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(slid)])
             }))
         }
         Motion::Move => {

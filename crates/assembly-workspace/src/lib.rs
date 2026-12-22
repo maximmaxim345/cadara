@@ -100,6 +100,8 @@ pub struct AssemblyWorkspace {
     joined_fit: bool,
     /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
+    /// The live drag of a part through the loops that hold it.
+    linkage: Option<drag::LinkageDragged>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
     params: parameters::ParamsUi,
@@ -140,6 +142,7 @@ impl AssemblyWorkspace {
             joined_fit: false,
             history_fit: None,
             handle_draft: None,
+            linkage: None,
             animation: None,
             params: parameters::ParamsUi::default(),
         }

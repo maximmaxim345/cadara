@@ -13,6 +13,7 @@ mod inline_part;
 pub mod interference;
 pub mod joint;
 mod joint_solver;
+pub mod linkage;
 pub mod mechanism;
 pub mod number;
 mod own_document;
