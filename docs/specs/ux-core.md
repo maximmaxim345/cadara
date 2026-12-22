@@ -534,8 +534,8 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
-| Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Measure, Fillet its edges |
+| Several flat faces | Extrude, Shell with these faces open, Measure (two faces), Fillet their edges |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
@@ -565,6 +565,9 @@ constraints) have their own checks.
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
 
+- Fillet its edges shows only while one of the faces has a sharp edge, so
+  a face whose edges are all rounded doesn't offer it, and for flat faces
+  it comes last.
 - A greyed tile that has a reason gives it as its tip, as the row menu
   does (`Edit in place` on a placed assembly).
 - A line already held horizontal or vertical gets neither Horizontal nor
