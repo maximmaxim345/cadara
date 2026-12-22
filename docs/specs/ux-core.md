@@ -493,7 +493,7 @@ suggestion bar can never disagree with the toolbar.
   too). Slots without a tile draw dashed. On Phone the label is a line
   above four equal tiles.
 - It is drawn in every document while no dialog (a step's, the sketch
-  pattern's, Section, Insert, Move, Joint) and no Measure is open. It never
+  pattern's, Section, Flat pattern, Insert, Move, Joint) and no Measure is open. It never
   hides for a selection, a drag, a menu or the pick list. During a drag it
   is greyed and takes no presses.
 - The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
@@ -540,7 +540,7 @@ constraints) have their own checks.
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
-| A body (Parts row) | Move, Pattern, Hide |
+| A body (Parts row) | Move, Pattern, Flat pattern, Hide |
 | Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
 | Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |

@@ -128,6 +128,7 @@ pub enum Message {
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
     DialogResized(iced::Size),
     Export(export::ExportMessage),
+    FlatPattern(crate::flat_pattern::FlatMessage),
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
@@ -219,6 +220,7 @@ impl PartWorkspace {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
             Message::Select => {
+                self.close_flat_pattern(&cx.read());
                 let measured = self.analysis.measuring();
                 if !self.analysis.disarm(cx.viewport) {
                     self.notify(workspace_kit::history::KEEPS_CHANGES.into());
@@ -267,6 +269,7 @@ impl PartWorkspace {
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
+            Message::FlatPattern(message) => self.update_flat_pattern(cx, message),
             Message::DialogResized(size) => cx.shared.dialog_height = size.height,
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
@@ -275,30 +278,35 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
+    fn section_dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<icara::Dialog<'a, Message>> {
+        self.analysis.section_dialog(
+            |plane| Self::section_plane_label(cx, plane),
+            self.number_field(
+                cx,
+                Field::SectionOffset,
+                "Offset",
+                self.analysis.section_offset_input().unwrap_or_default(),
+                None,
+                None,
+            ),
+            Message::Analysis,
+        )
+    }
+
     /// The document page's layers of the part on screen.
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
 
         let bar = self.suggestion_bar(cx);
-        let section = || {
-            self.analysis.section_dialog(
-                |plane| Self::section_plane_label(cx, plane),
-                self.number_field(
-                    cx,
-                    Field::SectionOffset,
-                    "Offset",
-                    self.analysis.section_offset_input().unwrap_or_default(),
-                    None,
-                    None,
-                ),
-                Message::Analysis,
-            )
-        };
         let dialog = self
             .export_dialog(cx)
             .or_else(|| {
-                self.param_dialog(cx).or_else(section).map(|content| {
+                let tool = self
+                    .param_dialog(cx)
+                    .or_else(|| self.section_dialog(cx))
+                    .or_else(|| self.flat_pattern_dialog(cx));
+                tool.map(|content| {
                     workspace::Dialog::measured(
                         content,
                         &self.dialog_key(cx),
@@ -450,7 +458,7 @@ impl Workspace for PartWorkspace {
         let mut subscriptions = vec![iced::event::listen_with(|e, status, _window| {
             event(&e, status)
         })];
-        if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
+        if self.sketch_notice.is_some() || self.prompt_blink.is_some() || self.typing_k_factor() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {

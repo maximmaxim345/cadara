@@ -96,6 +96,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
+- [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
 - STEP import, export as STEP, STL, 3MF and OBJ, flat faces and sketches as DXF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 

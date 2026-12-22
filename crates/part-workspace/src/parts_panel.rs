@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::design_panel::{MenuTarget, RenameTarget, StepMessage, RENAME_FIELD};
+use crate::flat_pattern::FlatMessage;
 use crate::selection::PickField;
 
 use icara::menu_item;
@@ -414,6 +415,15 @@ impl PartWorkspace {
                 (Self::parts(cx).len() > 1)
                     .then(|| Message::Panel(PanelMessage::IsolatePart(part.clone()))),
             ),
+            if Self::draft(cx).is_some() {
+                menu_item("Flat pattern", None).detail("Close the open dialog first")
+            } else {
+                let PartId::Body(body) = part.clone();
+                menu_item(
+                    "Flat pattern",
+                    Some(Message::FlatPattern(FlatMessage::Open(body))),
+                )
+            },
             menu_item(
                 "Export\u{2026}",
                 Some(Message::Export(crate::export::ExportMessage::Open(Some(
@@ -469,6 +479,11 @@ impl PartWorkspace {
                     .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                         s.toggle_measured_body(body);
                     });
+            }
+            PanelMessage::SelectPart(modeling_module::body::PartId::Body(body))
+                if self.flat_pattern.is_some() =>
+            {
+                self.lay_out(&cx.read(), body);
             }
             PanelMessage::SelectPart(modeling_module::body::PartId::Body(body)) => {
                 self.blur_tree();

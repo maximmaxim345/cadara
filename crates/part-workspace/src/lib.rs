@@ -17,6 +17,7 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod flat_pattern;
 mod glyphs;
 mod history;
 mod in_place;
@@ -50,6 +51,8 @@ mod refresh;
 #[cfg(debug_driver)]
 pub use boundary::event;
 pub use boundary::Message;
+#[cfg(debug_driver)]
+pub use flat_pattern::laying_flat;
 
 use std::sync::Arc;
 use uuid::Uuid;
@@ -73,6 +76,8 @@ pub struct PartWorkspace {
     export: Option<export::ExportDialog>,
     /// The outline the Export dialog shows of the picked face or sketch.
     outlines: workspace_kit::export::OutlineCache,
+    /// The open Flat pattern dialog.
+    flat_pattern: Option<flat_pattern::FlatTool>,
     /// Constraint selected via its viewport glyph.
     selected_constraint: Option<Uuid>,
     /// Step whose dialog is open.
@@ -222,6 +227,7 @@ impl PartWorkspace {
             menu_submenu: None,
             export: None,
             outlines: workspace_kit::export::OutlineCache::default(),
+            flat_pattern: None,
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
@@ -316,6 +322,8 @@ pub struct PartSession {
     pub sketch_slice: bool,
     /// Drawing and point drags snap to nothing, for this session.
     pub snap_off: bool,
+    /// The DXF file of a flat pattern has the bend lines, for this session.
+    pub bend_lines: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
 }
@@ -344,6 +352,7 @@ impl PartSession {
             }),
             sketch_slice: true,
             snap_off: false,
+            bend_lines: true,
             preview_guards,
         }
     }

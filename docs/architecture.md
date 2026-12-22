@@ -1311,8 +1311,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   written (`unfold/rim.rs` for the outline). `unfold/share.rs` compares the
   volume with the solid's, less what the notes and doubts tell of. What it doesn't understand is an `UnfoldError`, what may be wrong a
   `Doubt`, both with the faces they are about. Nothing of it is part of a build
-  or of `BuiltModel`. The base face and the K factor of a body are saved with
-  the Part (`modeling_module::flat_pattern`), its flat outline never is.
+  or of `BuiltModel`. The tool (`crates/part-workspace/src/flat_pattern.rs`)
+  runs it on a thread of its own per model, base face and K factor, on the web
+  on the page (`flat_pattern/sheet.rs`), once a typed K factor rests. It hands
+  the view the lines to draw (`Inbox::flat_pattern`, `viewport/flat_lines.rs`)
+  and its dialog (`flat_pattern/dialog.rs`) the texts. It saves and writes only a sheet made from the
+  model as it is now (`ModelCache::shown_built`), never from a stand-in. The
+  choices are saved per body (`modeling_module::flat_pattern`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the

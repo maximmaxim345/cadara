@@ -302,7 +302,8 @@ Rules:
   a Move finds the body it picked: a copy made by a body Pattern keeps them
   when a step on its source moves above the Pattern. Export names the part
   the same way.
-- Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
+- Context menu: `Rename`, `Show`/`Hide`, `Isolate`, `Flat pattern`
+  (`flat-pattern.md`) and `Export…`.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
   part again. It is greyed while the panel lists one part. Later:

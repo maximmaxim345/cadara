@@ -102,10 +102,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, the Part only: how a body is laid flat (`flat_patterns`, set by
-    `SetFlatPattern`). The changes of a Part without any are saved as
-    before, but the header says 3, so a build from before this version
-    refuses every project with a Part that this one saved. Older args and
-    drafts read unchanged.
+    `SetFlatPattern`, `flat-pattern.md`). The changes of a Part without any
+    are saved as before, but the header says 3, so a build from before this
+    version refuses every project with a Part that this one saved. Older
+    args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

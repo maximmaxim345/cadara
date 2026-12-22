@@ -182,7 +182,8 @@ impl PartWorkspace {
             && self.plane_pick.is_none()
             && self.active_field.is_none()
             && !self.analysis.measuring()
-            && !self.analysis.section_shown();
+            && !self.analysis.section_shown()
+            && self.flat_pattern.is_none();
         if offer == self.origin_planes {
             return;
         }

@@ -331,7 +331,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   hiding and showing don't count), the tab opens another draft or the tab
   closes. After that Undo undoes the last change as before. A draft that
   edited a step, joint or placement opens again as that edit.
-- While Section, Measure, Export or an Assembly's Insert picker is open,
+- While Section, Measure, Flat pattern, Export or an Assembly's Insert picker is open,
   Undo undoes the last change as before.
 - Redo after it is the reopened draft's own Redo, so it doesn't cancel the
   draft again: Cancel does.

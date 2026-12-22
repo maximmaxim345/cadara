@@ -1191,6 +1191,12 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        if part_workspace::laying_flat() {
+            while part_workspace::laying_flat() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            self.refresh();
+        }
         if let Some(held) = self.held.clone() {
             // The window lays the page out again after the frame drawn while the mesh lags.
             self.measure_dialog();

@@ -20,6 +20,8 @@ pub struct DialogKey {
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    /// Whether the Flat pattern dialog shows a result, which it frames beside itself.
+    flat_pattern: Option<bool>,
 }
 
 impl PartWorkspace {
@@ -27,7 +29,10 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none()
+            && !self.analysis.section_shown()
+            && self.flat_pattern.is_none()
+        {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -201,13 +206,14 @@ impl PartWorkspace {
             pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            flat_pattern: self.laying_out(),
         }
     }
 
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some();
+        let frames = key.step.is_some() || key.section.is_some() || key.flat_pattern == Some(true);
         let layout = Self::dialog_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
@@ -270,6 +276,7 @@ impl PartWorkspace {
                 return;
             }
             self.selected_step = None;
+            self.close_flat_pattern(cx);
             self.blur_tree();
             if matches!(message, AnalysisMessage::ToggleMeasure) {
                 if Self::session(cx).active_sketch.is_some() {

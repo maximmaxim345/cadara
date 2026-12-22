@@ -7,6 +7,7 @@ use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::starts_number;
 
 use crate::design_panel::StepMessage;
+use crate::flat_pattern::FlatMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
@@ -109,6 +110,16 @@ impl PartWorkspace {
             {
                 let name = self.params.selected.clone().unwrap_or_default();
                 Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
+            }
+            Message::Confirm | Message::Step(StepMessage::AcceptStep)
+                if self.flat_pattern.is_some() =>
+            {
+                self.update_flat_pattern(cx, FlatMessage::Accept);
+                Some(iced::Task::none())
+            }
+            Message::Step(StepMessage::CancelStep) if self.flat_pattern.is_some() => {
+                self.update_flat_pattern(cx, FlatMessage::Cancel);
+                Some(iced::Task::none())
             }
             _ => None,
         }
@@ -278,6 +289,9 @@ impl PartWorkspace {
     /// the open dialog closes. Only Cancel
     /// discards a changed draft, which Esc says. `false` when there was none of them.
     pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) -> bool {
+        if self.escape_flat_pattern(&cx.read()) {
+            return true;
+        }
         if self.analysis.escape_measure(cx.viewport) {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());

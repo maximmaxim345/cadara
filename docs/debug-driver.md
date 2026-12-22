@@ -663,7 +663,9 @@ row and `msg hoverrow:off` takes it away again, `msg eye:<n>` clicks its eye, `m
 or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`
-sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
+sends a tree key. `msg delete` deletes the selected row. `msg rollback:<n>`
+puts the rollback marker below step `n` and `msg rollback:end` at the end.
+`msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
@@ -1043,6 +1045,25 @@ With one file per part `msg export:<format>:<path>` takes the folder to
 write into. When that has files of these names the dialog asks, and
 `msg exportreplace` presses its `Replace`.
 They work the same in an Assembly tab, which exports its instances in place.
+
+`msg flatpattern` presses the Flat pattern tool of a Part and `msg accept` and
+`msg cancel` its buttons. In the open dialog `msg flatpattern:base` presses
+the Base face field, which a face click or `msg part:<n>` then answers,
+`msg flatpattern:largest` its `x`, `msg flatpattern:k:<text>` sets the
+K factor, which counts at once, `msg flatpattern:bendlines:<on|off>` sets
+Bend lines and `msg flatpattern:dxf:<path>` writes the file there without
+asking.
+`msg flatpattern:hover:<n>` rests on the n-th bend and
+`msg flatpattern:hoverline:<n>` on the n-th warning or reason, counted from
+0, `msg flatpattern:unhover` on neither, and `msg flatpattern:select:<n>`
+presses the row of a bend. `dump` logs the part, the choices, whether the
+sheet is `ready` to be saved and exported, its size and bends and the lines
+the dialog shows (`debug dump flat pattern: part="Part 1" base=largest
+picking=false k="0.44" bendlines=true file="Bracket flat pattern" ready=true
+lit=None size="96.52 x 30 mm" thickness=2.000 bends=[90° down radius 2.000]
+lines=[]`), with `file` the name the file picker offers. `shot` and `dump`
+wait for the sheet to be laid flat, but not for a K factor typed into the
+field to count.
 
 ## History
 

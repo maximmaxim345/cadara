@@ -21,8 +21,7 @@ use modeling_module::operation::{
     sweep::SweepOrientation,
     ModelingOperation,
 };
-use modeling_module::session_data::SketchTool;
-use modeling_module::session_data::StepDraft;
+use modeling_module::session_data::{Rollback, SketchTool, StepDraft};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -747,6 +746,7 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                lines.extend(self.flat_pattern_dump(cx));
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
@@ -838,6 +838,7 @@ impl PartWorkspace {
                 "combine" => StepKind::Combine,
                 _ => return None,
             })),
+            "flatpattern" => return Self::flat_pattern_debug(arg),
             "export" => Message::Export(match arg.split_once(':') {
                 None => crate::export::ExportMessage::Open(None),
                 Some((format, path)) => crate::export::ExportMessage::SaveTo(
@@ -991,6 +992,8 @@ impl PartWorkspace {
             "suppress" | "unsuppress" => {
                 Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
             }
+            "rollback" if arg == "end" => Message::Step(StepMessage::SetRollback(Rollback::End)),
+            "rollback" => Message::Step(StepMessage::SetRollback(Rollback::After(nth_step(arg)?))),
             "rename" => Message::Step(StepMessage::StartRename(
                 crate::design_panel::RenameTarget::Step(nth_step(arg)?),
             )),

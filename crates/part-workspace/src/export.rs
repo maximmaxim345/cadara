@@ -84,6 +84,7 @@ impl PartWorkspace {
 
     fn open_export(&mut self, cx: &mut Cx<'_>, dialog: ExportDialog) {
         self.menu = None;
+        self.close_flat_pattern(&cx.read());
         self.export = Some(dialog);
         cx.request(workspace::Request::ShowView);
     }

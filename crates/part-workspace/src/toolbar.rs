@@ -175,7 +175,7 @@ impl PartWorkspace {
             })
         };
         let select = workspace_kit::box_select::select_tool(
-            no_draft && !self.analysis.armed(),
+            no_draft && !self.analysis.armed() && self.flat_pattern.is_none(),
             no_draft.then_some(Message::Select),
             no_draft.then_some(Message::Analysis(AnalysisMessage::BoxSelect)),
             workspace_kit::box_select::waiting(cx.viewport),
@@ -197,6 +197,7 @@ impl PartWorkspace {
                 .tools(open_tip)
                 .into_iter()
                 .map(|tool| tool.map(Message::Analysis))
+                .chain([self.flat_pattern_tool(cx, open_tip)])
                 .collect(),
         );
         [create, inspect]

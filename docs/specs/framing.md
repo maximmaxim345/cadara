@@ -26,7 +26,7 @@ the saved view in `saved-format.md` section 6.
 ## A dialog opening
 
 - A dialog that opens (a step's, the sketch's or its pattern's, Section,
-  Insert, Move, Joint) frames the scene once its size is known, animated
+  Flat pattern with its flat sheet, Insert, Move, Joint) frames the scene once its size is known, animated
   and keeping the view direction, when what the view draws reaches under
   the header, the left column, the dialog or the view cube at their
   measured sizes (`view_frame::covers`, `navigation::fit_if_covered`).

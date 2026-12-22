@@ -3,6 +3,7 @@
 use crate::constraint_tool::constraint_icon;
 use crate::design_panel::{has_eye, StepMessage};
 use crate::export::ExportMessage;
+use crate::flat_pattern::FlatMessage;
 use crate::glyphs::element_name;
 use crate::params::{DatumType, DraftMessage};
 use crate::parts_panel::PanelMessage;
@@ -228,7 +229,10 @@ impl PartWorkspace {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+        !dialog
+            && !self.analysis.measuring()
+            && !self.analysis.section_shown()
+            && self.flat_pattern.is_none()
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.
@@ -341,6 +345,11 @@ impl PartWorkspace {
                 vec![
                     Candidate::Tool(StepKind::Move, "Move"),
                     Candidate::Tool(StepKind::Pattern, "Pattern"),
+                    Candidate::Action(
+                        "Flat pattern".into(),
+                        Icon::FlatPattern,
+                        Message::FlatPattern(FlatMessage::Open(body.clone())),
+                    ),
                     Candidate::Hide(body.clone()),
                 ],
             );

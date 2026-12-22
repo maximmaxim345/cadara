@@ -144,7 +144,8 @@ On the web:
 ## DXF
 
 A DXF file holds flat outlines at full size, for a laser cutter, a router or
-another CAD tool. CADara writes these files and does not read them.
+another CAD tool. CADara writes these files and does not read them. A part
+bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
 
 What it writes is what was selected before the dialog opened:
 

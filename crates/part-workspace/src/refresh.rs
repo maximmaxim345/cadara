@@ -261,6 +261,7 @@ impl PartWorkspace {
         self.request_typed_fit(&cx.read());
         Self::drop_hidden_measured(&cx.read());
         self.analysis.sync_measure(cx.viewport);
+        self.sync_flat_pattern(cx);
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());

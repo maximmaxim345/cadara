@@ -167,6 +167,9 @@ impl App {
         if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
         }
+        if part_workspace::laying_flat() {
+            running.push("a flat pattern".into());
+        }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
         }
