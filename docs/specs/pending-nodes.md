@@ -172,7 +172,7 @@ What the user sees:
   `ModelCache::stop`), and says on a second line what
   Stop does: "Stop leaves this step out until it or a step before it
   changes.", or outside a walk "Stop shows the model from before this
-  change."
+  change." In History it says "Stop keeps the point on screen."
 - Another notice, such as "Press Cancel to discard the changes", shows
   above the build notice for its time (`App::notice`).
 - Stop ends the build and builds again without the step it walked or waited for, which
@@ -181,6 +181,8 @@ What the user sees:
   build on the model before it. The document, an open draft and its undo
   history stay as they were (`Halt`). On the web Stop ends the worker and
   starts a new one.
+- In History (`history.md` section 5) Stop leaves out no step: the build
+  of the selected point fails as a whole and the model on screen stays.
 - A change made while a build runs waits for it, so after an undo the
   notice still names the step the running build walks until it ends or
   is stopped.

@@ -45,10 +45,10 @@ under "Departures".
   - while the Assembly has a draft open, like `Move` and `Ground`,
   - on a placement whose source is missing, with the reason its Parts row
     shows,
-  - where the project shows read only (an old state, or a guest with
-    `View only` access in a live session): the reason that greys every
-    writing tool there. No such state exists yet, so nothing greys it
-    for this reason today.
+  - where the project shows read only (an earlier state in History,
+    `history.md`, or a guest with `View only` access in a live session):
+    the reason that greys every writing tool there. Live sessions do not
+    exist yet.
 - On the suggestion bar the greyed tile gives the same reason as its tip.
 - A placement hidden in the assembly is offered too. It shows while it
   is edited and is hidden again on Back.
@@ -69,6 +69,8 @@ under "Departures".
 - The header holds the Part's toolbar groups, and the history group is
   the Part's: Undo and Redo step the source part's history, its draft's
   while one is open (`steps.md`, Undo).
+- `History` in the title menu is greyed with "Go back to the assembly
+  first": the assembly's History and the part's open from their own tabs.
 - The left column holds the source part's Design, Parts and Parameters
   panels, the same as in its own tab.
 - The view draws the edited placement as the Part's tab draws the part,

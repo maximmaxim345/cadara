@@ -497,14 +497,16 @@ pub trait Workspace {
     /// Undo or redo of the open draft, else of the data's history through
     /// `Context::step_history`, naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
-    /// One level of the Esc ladder.
-    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// One level of the Esc ladder, `false` when nothing was left to back out of.
+    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The tab shows another point in History, whose copy of the project holds an empty session.
+    fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.

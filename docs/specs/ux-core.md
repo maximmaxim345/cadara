@@ -957,7 +957,12 @@ switcher next to the panel button, on the Projects page too (5.6).
 ### 5.4 Document menu and switcher
 
 - The title box keeps its document menu on every size (Rename, the
-  workspace's entries, Show in project) and gets Export. On small screens
+  workspace's entries, Show in project) and gets Export and History
+  (`history.md`). In History the timeline takes the suggestion bar's place,
+  which hides, floating at the bottom on Wide and Medium and as a bottom
+  sheet carrying the floating buttons on Compact and Phone, collapsed to
+  its top row above a dialog's bottom sheet. Its `Tools` opens the gallery
+  with only the tools History allows. On small screens
   the title box sits at the top of the drawer, so the menu is where a
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the

@@ -479,8 +479,20 @@ the file format.
   a module with references (every Assembly edit), from the newest snapshot
   of a line of its own. That line is never shared with views, since the
   light registry keeps the module ids a snapshot's fingerprint checks. It
-  is built whole and not cached, and nothing in the app calls it yet
-  (section 5).
+  is built whole and not cached. The History timeline of the shell builds
+  it when History opens and again when the log grew (section 3.9).
+- `Project::read_only_at` (`read_only.rs`) copies the project right after
+  one entry, a full `LogKey`: the entries up to it in key order, with
+  `UserStateAt::Present` the per user state entries after it, and no
+  session or shared data, so no open draft. The copy has a project id of
+  its own, so nothing planned on one applies to the other, and
+  `carry_view_state` hands what one copy kept for the user to the next,
+  without its session data, where a draft opened in History would live. It
+  replays from a snapshot line kept for copies (`Snapshots::browsing`, by
+  `Upto::Key` in `replay.rs`), so stepping replays the entries between two
+  points and never drops the snapshots the project's own views start from.
+  `ChangeBuilder::writes_log` tells changes that only touch session and
+  shared data from those that write the log.
 - `ChangeBuilder` records changes against a view and is applied with
   `apply_changes` (project scope), `apply_changes_in` (one data's undo
   history) or `apply_user_state` (no undo, `UserState` payload).
@@ -822,7 +834,10 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). The shown model a view got stays the answer
+(`OLDER`, `drop_oldest`). The build the project itself used last stays
+too when read only copies of it (`ProjectView::is_read_only_copy`) used
+later ones, and stands in for the project's next build (`last_used`), so
+browsing History never leaves an earlier model in the present. The shown model a view got stays the answer
 for that view while the kept and running builds stay as they were
 (`answers`, `generation`), so the places of one frame that ask for it,
 each row of the Parts panel among them, check the kept builds once. The
@@ -866,6 +881,8 @@ started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
+A stopped build of a read only copy fails instead of leaving a step out,
+which would leave it out of the project's builds too.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
 and remembered as a failure that never reruns while its inputs hold. On
 wasm a panic aborts the instance: the worker's death is caught by
@@ -1072,8 +1089,20 @@ ladder, enter and leave, a word when the side panels went off screen
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
-open a tab, show a file error, render thumbnails, a notice). Spec:
-`docs/specs/document-kinds.md` section 4.
+open a tab, show a file error, render thumbnails, a notice). With
+`Context::read_only` (a tab in History) `commit` applies only session and
+shared data and turns anything else, and `step_history`, into the notice
+`READ_ONLY`, while `commit_user_state` writes into the copy the tab shows.
+`Workspace::reads_only` names the messages that only read the data
+(Measure, Section, Export, selecting, menus): `WorkspaceState::update`
+(`crates/workspace-kit/src/kinds.rs`) refuses every other message with
+the notice (`Context::refuses`), the
+row menus grey their other entries (`ViewContext::guard_menu`), the
+toolbar, the gallery and the title menu grey them and the shortcuts show
+the notice. `Context::export_stamp` carries the shown point's date and
+time into the name of an exported file, and
+`Workspace::change_name` names one entry's changes as Undo does, for the
+timeline. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
@@ -1177,6 +1206,34 @@ through the parts (`overlay_layer/ghosts.rs`).
   `crates/workspace-kit/src/value_box.rs` places a value box beside the tip
   of its handle, for both workspaces. Spec:
   `docs/specs/ux-core.md` section 5.
+- **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
+  (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
+  copy of the project at the selected point (`Project::read_only_at`), a
+  fresh `WorkspaceState` marked read only and a fresh `Viewport` drawing the
+  copy, while the tab's own workspace and viewport wait in
+  `HistoryMode::present` with their draft, selection and camera untouched,
+  and swap back on `Back to present`, Esc, closing the tab or the window.
+  `with_workspace` and `tab_workspace` lend the copy, so the workspace never
+  sees the project, autosave and the recovery file never see the copy, and
+  the copy is dropped with History. Stepping makes a new copy from the
+  project and keeps the workspace and viewport. `Workspace::point_changed`
+  then hides in the copy's empty session what the user state says is hidden.
+  The model cache is shared, but each copy has a project id of its own, so
+  taking up a point builds it from the walk cache. `poll_history` (after the
+  workspace's refresh) takes the camera of the tab's own viewport over once
+  the new one exists, keeps automatic framing off, notes the point on screen
+  and adds the marks of changes made in other tabs. The point on screen is
+  the one whose copy the drawn model was built from
+  (`ModelCache::built_from`), the selected one or one passed on the way.
+  The selected one landed once the viewport drew its copy
+  (`ViewportState::computed_version`) with its own model and not a
+  stand-in, and did not build when nothing builds it any more and it has
+  no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
+  too, and `HistoryMode::panels` keeps the side panels of a tab in History
+  apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
+  the line on a canvas, `history_mode/local_time.rs` makes the local date
+  labels. `Page::history` gives the timeline the suggestion bar's place in
+  the layout, so framing counts it as covered.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
@@ -1463,7 +1520,8 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Replay snapshots** (`Project::snapshots`,
   `crates/project/src/snapshots.rs`), in memory only: the state replays
   reached at points of the log, per branch and viewer, for at most `LINES`
-  of them. A view at any position, the tip after an Undo included, replays
+  of them, and as many lines again for the read only copies of History
+  (`browsing`), first copied from the project's own line. A view at any position, the tip after an Undo included, replays
   from the newest snapshot whose entries it applies alike, by a hash of
   their keys, so it equals a replay from the start. A view drops the
   snapshots below it that it cannot start from. Kept: positions on a grid
@@ -1471,7 +1529,7 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   doubling with the distance, at most `KEPT`. Snapshots share each data
   that is alike behind an `Arc`, so one holds the data changed since the
   snapshot before it. Only their count is bounded, not their bytes: at
-  most 256 snapshots (`KEPT` times `LINES`) and the replay of the tip. An
+  most 512 snapshots (`KEPT` times `LINES`, twice) and the replay of the tip. An
   editing session alone keeps about 10 to 25 versions of the data it
   edits, and a synthetic project of 250 KB whose every entry changes all
   of it keeps up to 64 MB (debt 13).

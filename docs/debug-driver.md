@@ -670,7 +670,8 @@ opens the document title menu, `msg docrename`, `msg docname:<text>` and
 `msg doccommit` rename the document (`msg docname:Desk lamp`). `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or
 open the menu of the part at `n`, counted from 0. `msg partisolate:<n>`
-presses `Isolate` (or `Show all`) in that part's menu.
+presses `Isolate` (or `Show all`) in that part's menu. `dump` logs what is
+hidden in a Part (`debug dump hidden: steps=["Sketch 1"] parts=["Part 1"]`).
 
 ## Projects tab
 
@@ -1036,6 +1037,28 @@ writes that file right away with the open dialog's refinement and part,
 then a notice names the file ("Exported Untitled 1.stl").
 They work the same in an Assembly tab, which exports its shown instances in
 place.
+
+## History
+
+`msg history` opens History on the tab on screen, like `History` in the
+title menu (it shows "Finish the sketch first" while a sketch is open),
+and `msg present` leaves it like `Back to present`. `msg historypoint:<n>`
+selects change n (1 is the document's creation) and `msg
+historypoint:present` goes to `Present`. `msg historyprev` and `msg
+historynext` step like the timeline's arrows, `msg historyzoom:<factor>`
+zooms the timeline around the selected point, and `msg historytools`
+presses `Tools`, which opens the gallery with the tools History allows.
+The keys Left, Right, Home and End step too.
+
+`dump` logs the selected point with its description, time, log position
+and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
+1" 20 Dec, 01:15 position 3 tag "Read only · 20 Dec, 01:15"`), the point
+whose model is on screen while another one builds (`debug dump history: on
+screen ...`), the log position of `Present` and whether it is a point of
+its own, the timeline's zoom and offset, and each mark with its kind (`Own`,
+`Used` or `Present`), log position and description (`debug dump history
+mark 2: Own position 2 "Renamed to Bracket"`). In the present it logs no
+History lines.
 
 ## Parameters
 
