@@ -151,7 +151,10 @@ impl PartWorkspace {
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
             handle.target,
-            number.label(),
+            Self::draft(cx).map_or_else(
+                || number.label(),
+                |draft| number.field_label(&draft.item.operation)
+            ),
             handle.at(0.0).to_array(),
             s.tools.value_handle_hover,
             s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
@@ -1112,9 +1115,12 @@ impl PartWorkspace {
                             .into_iter()
                             .find(|n| {
                                 name.is_empty()
-                                    || [n.label(), n.label_in(&d.item.operation)]
-                                        .iter()
-                                        .any(|l| l.eq_ignore_ascii_case(&name.replace('_', " ")))
+                                    || [
+                                        n.field_label(&d.item.operation),
+                                        n.label_in(&d.item.operation),
+                                    ]
+                                    .iter()
+                                    .any(|l| l.eq_ignore_ascii_case(&name.replace('_', " ")))
                             })
                     })
                     .map_or_else(
@@ -1165,6 +1171,14 @@ impl PartWorkspace {
             "removeradius" => {
                 let place: usize = arg.parse().ok()?;
                 Message::Draft(DraftMessage::RemoveRadius(place.checked_sub(1)?))
+            }
+            "changeradius" | "oneradius" | "swapends" => {
+                let place = arg.parse::<usize>().ok()?.checked_sub(1)?;
+                Message::Draft(match head {
+                    "changeradius" => DraftMessage::ChangeRadius(place),
+                    "oneradius" => DraftMessage::UseOneRadius(place),
+                    _ => DraftMessage::SwapRadiusEnds(place),
+                })
             }
             "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,

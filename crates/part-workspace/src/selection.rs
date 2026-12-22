@@ -106,6 +106,9 @@ impl PickField {
                     | FilletError::MeetsSet { .. }
                     | FilletError::NarrowFace { .. }
                     | FilletError::Corner(_)
+                    | FilletError::SeveralChains
+                    | FilletError::ClosedChain
+                    | FilletError::UnclearStart
             )
         };
         Some(match error {
@@ -2385,7 +2388,7 @@ impl PartWorkspace {
     }
 
     /// The model the edges of the drafted Fillet, Chamfer or Hole are picked on, `None` until it lands.
-    fn edges_picked_on(&self, cx: &ViewCx<'_>) -> Option<std::sync::Arc<BuiltModel>> {
+    pub(crate) fn edges_picked_on(&self, cx: &ViewCx<'_>) -> Option<std::sync::Arc<BuiltModel>> {
         if Self::draft(cx).is_some_and(|d| d.preview) {
             return self
                 .cache
@@ -2900,11 +2903,17 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
+        let picked_on = self.edges_picked_on(&cx.read());
         crate::fillet_sets::take_from_others(
             &mut operation,
             &draft.item.operation,
             field,
-            self.edges_picked_on(&cx.read()).as_deref(),
+            picked_on.as_deref(),
+        );
+        crate::fillet_sets::follow_ends(
+            &mut operation,
+            &draft.item.operation,
+            picked_on.as_deref(),
         );
         if curved {
             cx.request(workspace::Request::Notice(

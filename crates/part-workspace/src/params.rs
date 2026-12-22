@@ -148,6 +148,12 @@ pub enum DraftMessage {
     AddRadius,
     /// Removes the fillet's set at this place, counting from 0.
     RemoveRadius(usize),
+    /// Lets the radius of the fillet's set at this place change along its edge.
+    ChangeRadius(usize),
+    /// Gives the fillet's set at this place one radius again.
+    UseOneRadius(usize),
+    /// Starts the changing radius of the fillet's set at this place at the other end.
+    SwapRadiusEnds(usize),
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
     SetHoleExtent(HoleExtentKind),
@@ -261,6 +267,9 @@ impl PartWorkspace {
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
             DraftMessage::AddRadius => self.add_radius(cx),
             DraftMessage::RemoveRadius(place) => self.remove_radius(cx, *place),
+            DraftMessage::ChangeRadius(place) => self.change_radius(cx, *place),
+            DraftMessage::UseOneRadius(place) => self.use_one_radius(cx, *place),
+            DraftMessage::SwapRadiusEnds(place) => self.swap_radius_ends(cx, *place),
             DraftMessage::SetHoleType(kind) => {
                 let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
                     HoleKind::Counterbore {
