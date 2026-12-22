@@ -815,8 +815,26 @@ Showing one:
   row menu has `Edit`, `Rename`, `Duplicate` and `Delete`, and a double
   click edits. A row whose steps lost their parts or their direction shows
   the warning mark with the reason.
-- The suggestion bar offers `Put together` first while the parts show
-  apart, whatever is selected, in front of the tiles it has anyway.
+- Controls above the suggestion bar slide the parts while a view shows: its
+  name, Play, a slider from `Together` to `Apart` and `Put together`, which
+  closes the view. On a phone held upright they take two lines, and a phone
+  on its side leaves out the name (`Panels::controls`). They show whatever
+  is selected and hide while a dialog, Measure, Section or Interference is
+  open.
+- The slider goes through the steps in their order, each step that moves a
+  part taking an equal share of it, so the last step comes apart last.
+  Nothing it does is saved or can be undone, and it moves no camera.
+- Play slides on to `Apart`, or back to `Together` once there, one second
+  per step and at most 8 s in all. Pressed again, Esc, a click in the view
+  or any other action stops it where it is.
+- An eye opens a view where the slider left it in this tab, or apart when
+  that was together. Accept shows it apart.
+- `Trail lines` in the dialog draws a thin chain line from where each part
+  stands to where it shows, around the corners of its steps, from the
+  middle of the part. Parts hide the lines behind them, and while a slow
+  move builds, the lines stay with the parts the view still shows. The
+  choice is saved with the exploded view, on for a new one. Hidden parts
+  have no line.
 - Accept and opening an eye move the camera only to bring a moved part back
   into the free area (`framing.md`).
 - Which view shows belongs to the tab and is not saved. A document opens
@@ -854,10 +872,8 @@ When parts change:
   again as the dialog has it.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
-Not built: playing a view step by step, lines showing the way each part
-took (the switch for them, `trails`, is already saved), saving a view with
-a named view, Measure while apart, suggested steps, exploded views on
-drawings.
+Not built: saving a view with a named view, Measure while apart, suggested
+steps, exploded views on drawings.
 
 ## icara mapping
 

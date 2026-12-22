@@ -11,7 +11,8 @@ the saved view in `saved-format.md` section 6.
   leave free: the header, the left column, the open dialog, the view cube
   and its `View ▾` button, and the suggestion bar, which framing counts as
   covered in every mode (`ux-core.md` section 3.1), in sketch mode with the
-  Phone tool strip (`Layout::with_strip`).
+  Phone tool strip (`Layout::with_strip`), and while an exploded view shows
+  with its slider (`Layout::with_controls`).
 - `F` or Fit in the `View ▾` menu frame the scene beside the view cube or,
   when that leaves more (a window held upright), below it and its `View ▾`
   button (`view_frame::column_insets`).
