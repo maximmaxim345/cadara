@@ -194,6 +194,7 @@ impl AssemblyWorkspace {
                 offset: joint.offset[axis_index(joint.axis)],
                 angle_range: range(joint.limits.angle, !joint.kind.turns()),
                 offset_range: range(joint.limits.offset, !joint.kind.slides()),
+                across: None,
             },
             slide_from_px: OFFSET_FROM_PX,
         })
@@ -336,6 +337,7 @@ impl AssemblyWorkspace {
                                         stored.limits.offset,
                                         !stored.kind.slides(),
                                     ),
+                                    across: None,
                                 }
                             }
                         };

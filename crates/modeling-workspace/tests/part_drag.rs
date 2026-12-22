@@ -1,6 +1,7 @@
 use glam::Vec3;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
-use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
+use modeling_workspace::viewport::joint_handle::JointHandle;
+use modeling_workspace::viewport::part_drag::{AcrossMotion, PartDrag, PartMotion};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use uuid::Uuid;
 
@@ -34,6 +35,7 @@ fn joint(axis: Vector3<f64>, turns: bool, slides: bool) -> PartMotion {
         offset: 0.0,
         angle_range: [f64::NEG_INFINITY, f64::INFINITY],
         offset_range: [f64::NEG_INFINITY, f64::INFINITY],
+        across: None,
     }
 }
 
@@ -130,6 +132,7 @@ fn a_drag_past_the_limits_holds_the_part_at_them() {
         offset: 0.0,
         angle_range: [-2.5, 2.5],
         offset_range: [-1.0, 1.0],
+        across: None,
     };
     let moved = drag(
         StandardView::Top,
@@ -158,6 +161,7 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
         offset: 0.3,
         angle_range: [f64::NEG_INFINITY, f64::INFINITY],
         offset_range: [f64::NEG_INFINITY, f64::INFINITY],
+        across: None,
     };
     let grab = Vec3::new(0.0, -6.0, 8.0);
     let mut drag = PartDrag::new(
@@ -191,4 +195,121 @@ fn a_free_part_follows_the_cursor_in_the_view_plane() {
     for (got, want) in moved.shift.iter().zip(expected) {
         assert!((got - want).abs() < 1e-3, "{:?}", moved.shift);
     }
+}
+
+/// A Planar motion in the plane across world Z, held within 5 mm of its start along X.
+fn planar() -> PartMotion {
+    let PartMotion::Joint { joint, axis, .. } = joint(Vector3::z(), true, false) else {
+        unreachable!("`joint` makes a joint motion");
+    };
+    let free = [f64::NEG_INFINITY, f64::INFINITY];
+    PartMotion::Joint {
+        joint,
+        axis,
+        turns: true,
+        slides: false,
+        angle_deg: 20.0,
+        offset: 1.0,
+        angle_range: free,
+        offset_range: free,
+        across: Some(AcrossMotion {
+            directions: [Vector3::x(), -Vector3::y()],
+            offsets: [10.0, 20.0],
+            ranges: [[5.0, 15.0], free],
+        }),
+    }
+}
+
+#[test]
+fn a_planar_part_slides_in_its_plane_without_turning() {
+    let (grab, to) = (Vec3::new(3.0, 0.0, 2.0), Vec3::new(6.0, 4.0, 2.0));
+    let slid = drag(StandardView::Top, planar(), grab, to, true);
+    assert!((slid.across[0] - 13.0).abs() < 0.01, "{:?}", slid.across);
+    assert!((slid.across[1] - 16.0).abs() < 0.01, "{:?}", slid.across);
+    assert_eq!((slid.angle_deg, slid.offset), (20.0, 1.0));
+
+    let held = drag(
+        StandardView::Top,
+        planar(),
+        grab,
+        Vec3::new(30.0, 0.0, 2.0),
+        false,
+    );
+    assert_eq!(held.across, [15.0, 20.0]);
+}
+
+#[test]
+fn a_planar_part_seen_along_its_plane_slides_across_the_view_only() {
+    let slid = drag(
+        StandardView::Front,
+        planar(),
+        Vec3::new(3.0, 0.0, 2.0),
+        Vec3::new(6.0, 0.0, 9.0),
+        true,
+    );
+    assert!((slid.across[0] - 13.0).abs() < 0.05, "{:?}", slid.across);
+    assert!((slid.across[1] - 20.0).abs() < 0.05, "{:?}", slid.across);
+}
+
+#[test]
+fn the_turn_handle_of_a_planar_part_turns_it_without_sliding() {
+    let camera = camera(StandardView::Top);
+    let grab = Vec3::new(10.0, 0.0, 0.0);
+    let at = screen(&camera, grab);
+    let mut drag = PartDrag::new(Uuid::nil(), planar(), grab, &camera, bounds(), at, false);
+    drag.handle = Some(JointHandle::Turn);
+    let to = screen(&camera, Vec3::new(0.0, 10.0, 0.0));
+    drag.update(&camera, bounds(), to, true);
+    assert!((drag.angle_deg - 110.0).abs() < 0.01, "{}", drag.angle_deg);
+    assert_eq!(drag.across, [10.0, 20.0]);
+}
+
+/// [`planar`] free along both offsets, stored at `offsets` off every grid.
+fn unlimited(offsets: [f64; 2]) -> PartMotion {
+    let mut motion = planar();
+    if let PartMotion::Joint {
+        across: Some(across),
+        ..
+    } = &mut motion
+    {
+        across.offsets = offsets;
+        across.ranges[0] = across.ranges[1];
+    }
+    motion
+}
+
+#[test]
+fn a_slide_along_one_offset_keeps_the_other_as_stored() {
+    let grab = Vec3::new(3.0, 0.0, 2.0);
+    let slid = |to| drag(StandardView::Top, unlimited([4.7, 12.3]), grab, to, false).across;
+    let [x, y] = slid(Vec3::new(33.0, 0.0, 2.0));
+    assert_eq!((x.fract(), y), (0.0, 12.3));
+    let [x, y] = slid(Vec3::new(3.0, -30.0, 2.0));
+    assert_eq!((x, y.fract()), (4.7, 0.0));
+
+    let there = drag(StandardView::Top, unlimited([4.7, 12.3]), grab, grab, false);
+    assert_eq!(there.snapped_offset(12.3, 12.3 + 1e-3), Some(12.3));
+    assert_ne!(there.snapped_offset(12.3, 22.3), Some(12.3));
+}
+
+#[test]
+fn a_planar_part_dragged_past_the_horizon_of_its_plane_stays_in_reach() {
+    let mut camera = camera(StandardView::Front);
+    camera.set_orthographic(false);
+    camera.rotate(0.0, -0.3);
+    let grab = Vec3::new(0.0, 0.0, 2.0);
+    let press = screen(&camera, grab);
+    let motion = unlimited([0.0, 0.0]);
+    let mut drag = PartDrag::new(Uuid::nil(), motion, grab, &camera, bounds(), press, false);
+    let mut far = 0.0;
+    for y in (0..=press.y as u16).rev().step_by(5) {
+        let cursor = iced::Point::new(press.x, y.into());
+        drag.update(&camera, bounds(), cursor, true);
+        let [eye, _] = drag.sight().expect("the cursor moved");
+        let reach = (eye[2] - 2.0).abs() * 10.0 + 1.0;
+        let moved = drag.across[1].abs();
+        assert!(moved <= reach && moved + 0.1 >= far, "{moved} at {y}");
+        far = moved;
+    }
+    assert!(far > 0.0, "the part moved");
 }
