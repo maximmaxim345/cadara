@@ -38,44 +38,6 @@ ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
 and desktop users need to hide the side panels too, with one panel button
 on every size.
 
-## Before this spec
-
-How input and layout worked before, with the names of that time.
-
-- Viewport input (`modeling-workspace/src/viewport/navigation.rs` and the
-  update node) reads `mouse::Event` only. Plain left drag pans, right drag
-  or shift drag orbits around `camera.target`, the wheel zooms toward the
-  point under the cursor (line deltas 0.15 per line, pixel
-  deltas 0.005 per pixel). A press that travels less than 4 px is a click.
-  Nothing handles `iced::Event::Touch`, so on a phone the viewport and the
-  view cube ignore fingers.
-- A touchpad two-finger swipe arrives as pixel scroll deltas and zooms like
-  a wheel. Pinch does nothing on native builds. In the browser a pinch
-  arrives as a wheel event with ctrl held, which zooms by accident.
-- Handles exist only inside an open step dialog: `value_handle.rs` draws an
-  arrow (extrude depth, fillet or chamfer size, shell thickness) or a knob
-  on an arc (revolve angle) where the walk anchored it. Steps are fixed at
-  1 mm and 15 degrees, shift drags without snapping. No value is shown at
-  the handle, only in the dialog field.
-- The toolbar asks `tool_fits` for every create tool. `ToolFit::Invalid`
-  greys a tool with the reason as its tip, `Complete` and `Partial` leave it
-  enabled and the tip names what the selection drops. Nothing uses
-  `Complete` yet.
-- Under the view cube sit Home, Fit and the projection toggle, Look at and
-  Fit in sketch mode (`crates/part-workspace/src/view_controls.rs`).
-- The layout has one size. Side panels sit in a left column, dialogs float
-  next to them, the header holds tabs and the toolbar groups, and groups
-  that don't fit collapse into a `Tools` menu. Now they scroll sideways and
-  none folds into a menu (section 5.3).
-- Built-in iced buttons respond to taps. The custom widgets in `icara`
-  (`tree_row`, `timeline`, `explorer`, `inline_text`, `selection_field`,
-  `menu`, `overflow`, `tab`, `search`) match mouse events only, so taps on
-  Design tree rows do nothing and lists don't scroll by dragging.
-- iced draws text fields into the canvas, so a browser on a phone never
-  opens its keyboard.
-- The web build doesn't relayout when the browser window changes size: the
-  collection side panel stayed on a phone until a reload.
-
 ## 1. Gestures
 
 One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
@@ -120,7 +82,8 @@ Shift.
   (`hover_camera`), and so it is when a menu or panel over the resting
   mouse goes away.
 - Zoom keeps the point under the pointer (or the pinch midpoint) fixed
-  (`navigation::zoom`).
+  (`navigation::zoom`). A wheel line zooms by a factor of e^0.15, a
+  scrolled pixel by e^0.005 (`LINE_ZOOM` and `PIXEL_ZOOM`).
 - A press on a handle (section 2) drags the handle instead of the camera.
   A press on a handle that never travels passes through as a click on what
   lies under it, so a handle never takes a pick.
@@ -643,8 +606,8 @@ One `tool_fits` answer drives four things, so they never disagree:
   passes to the view. Clicking a face (or `msg view:` with a face) ends
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
-- The three buttons under it become one small button (`View ▾`, a toolbar
-  group of one) that opens a menu:
+- One small button under it (`View ▾`, a toolbar group of one) opens a
+  menu:
   - Home view
   - Fit (F)
   - Perspective, Orthographic (radio pair, O toggles)
