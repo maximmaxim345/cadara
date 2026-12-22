@@ -2,10 +2,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use iced::{futures::executor::block_on, wgpu, widget::shader, Rectangle, Size};
+use iced::{wgpu, widget::shader, Rectangle, Size};
 use image::{GenericImageView, RgbaImage};
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
@@ -26,166 +25,16 @@ use modeling_workspace::viewport::{
 use module::DataSection;
 use scene::{Clip, ClipPlane, Geometry, Projection, Scene};
 use uuid::Uuid;
-use viewport::ErasedPrimitive;
 
 #[path = "../../scene/tests/common/mod.rs"]
 mod fixture;
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const TARGET: Size<u32> = Size::new(320, 160);
-const VIEW: Rectangle<u32> = Rectangle {
-    x: 8,
-    y: 8,
-    width: 304,
-    height: 144,
-};
+mod common;
 
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    storage: shader::Storage,
-}
+use common::gpu::{Gpu, PLATE};
 
-fn adapter(backends: wgpu::Backends) -> Option<wgpu::Adapter> {
-    // As iced creates the window's device. Debug flags compile Direct3D shaders unoptimized, which WARP loses the device on.
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends,
-        flags: wgpu::InstanceFlags::empty(),
-        ..Default::default()
-    });
-    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()));
-    if adapter.is_err() {
-        eprintln!("Skipped: no headless graphics adapter is available.");
-    }
-    adapter.ok()
-}
-
-impl Gpu {
-    fn new() -> Option<Self> {
-        Self::for_backends(wgpu::Backends::PRIMARY)
-    }
-
-    fn for_backends(backends: wgpu::Backends) -> Option<Self> {
-        let adapter = adapter(backends)?;
-        let flags = adapter.get_downlevel_capabilities().flags;
-        if backends != wgpu::Backends::GL
-            && !flags.contains(wgpu::DownlevelFlags::SHADER_F16_IN_F32)
-        {
-            eprintln!("Skipped: the compute adapter lacks half packing in float shaders.");
-            return None;
-        }
-        // iced falls back to downlevel limits, with only four storage buffers per stage.
-        if !wgpu::Limits::default().check_limits(&adapter.limits())
-            || !flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
-        {
-            eprintln!("Skipped: the adapter lacks the compute limits required for tracing.");
-            return None;
-        }
-        Some(Self::on(&adapter, wgpu::Limits::default()))
-    }
-
-    /// A device with the limits iced requests in a browser, enough for the modeling view.
-    fn rasterizer() -> Option<Self> {
-        let adapter = adapter(wgpu::Backends::PRIMARY)?;
-        let limits = wgpu::Limits {
-            max_bind_groups: 2,
-            max_non_sampler_bindings: 2048,
-            ..wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
-        };
-        Some(Self::on(&adapter, limits))
-    }
-
-    fn on(adapter: &wgpu::Adapter, required_limits: wgpu::Limits) -> Self {
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits,
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            ..Default::default()
-        }))
-        .expect("the adapter meets the requested limits");
-        // wgpu drops errors of a lost device, so the next mapped upload would only report an invalid buffer.
-        device.set_device_lost_callback(|reason, message| {
-            if reason != wgpu::DeviceLostReason::Destroyed {
-                panic!("The graphics device was lost: {message}");
-            }
-        });
-        Self {
-            device,
-            queue,
-            storage: shader::Storage::default(),
-        }
-    }
-
-    fn prepare(&mut self, primitive: &RenderPrimitive) -> RenderStatus {
-        let start = Instant::now();
-        loop {
-            primitive.prepare(
-                &self.device,
-                &self.queue,
-                FORMAT,
-                &mut self.storage,
-                &VIEW.into(),
-                &shader::Viewport::with_physical_size(TARGET, 1.0),
-            );
-            let status = primitive.appearance.status();
-            if status != RenderStatus::Preparing {
-                return status;
-            }
-            // The portable renderer builds its trees off the render thread.
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "the mesh never became ready"
-            );
-            std::thread::yield_now();
-        }
-    }
-
-    fn pixels(&self, primitive: &RenderPrimitive) -> RgbaImage {
-        let target = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: TARGET.width,
-                height: TARGET.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        primitive.render(&mut encoder, &self.storage, &view, &VIEW);
-        let output = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(TARGET.width * TARGET.height * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &output,
-                layout: wgpu::TexelCopyBufferLayout {
-                    bytes_per_row: Some(TARGET.width * 4),
-                    ..Default::default()
-                },
-            },
-            target.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = output.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |result| result.unwrap());
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        let bytes = slice.get_mapped_range().to_vec();
-        RgbaImage::from_raw(TARGET.width, TARGET.height, bytes).unwrap()
-    }
-}
+const TARGET: Size<u32> = PLATE.size;
+const VIEW: Rectangle<u32> = PLATE.view;
 
 fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
     let geometry = SceneGeometryNode {}.run(&mesh);
@@ -347,18 +196,6 @@ fn a_settled_surface_keeps_its_depth_for_hover_and_restarts_on_scene_changes() {
     assert_eq!(gpu.prepare(&part), RenderStatus::Modeling);
 }
 
-fn prepare_once(gpu: &mut Gpu, primitive: &RenderPrimitive) -> RenderStatus {
-    primitive.prepare(
-        &gpu.device,
-        &gpu.queue,
-        FORMAT,
-        &mut gpu.storage,
-        &VIEW.into(),
-        &shader::Viewport::with_physical_size(TARGET, 1.0),
-    );
-    primitive.appearance.status()
-}
-
 #[test]
 fn returning_to_the_traced_view_of_the_same_model_traces_at_once() {
     let Some(mut gpu) = Gpu::new() else { return };
@@ -377,7 +214,7 @@ fn returning_to_the_traced_view_of_the_same_model_traces_at_once() {
     let kept = |part: &RenderPrimitive| Arc::strong_count(&part.scene.materials) > 1;
     for _ in 0..3 {
         part.appearance.ray_traced = false;
-        assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Modeling);
+        assert_eq!(gpu.prepare_once(&part), RenderStatus::Modeling);
         // iced trims every pipeline after drawing a frame.
         gpu.storage.trim();
         assert_eq!(
@@ -386,7 +223,7 @@ fn returning_to_the_traced_view_of_the_same_model_traces_at_once() {
             "only the portable backend keeps the prepared scene"
         );
         part.appearance.ray_traced = true;
-        assert_eq!(prepare_once(&mut gpu, &part), first);
+        assert_eq!(gpu.prepare_once(&part), first);
         gpu.storage.trim();
     }
 
@@ -395,13 +232,13 @@ fn returning_to_the_traced_view_of_the_same_model_traces_at_once() {
     part.scene.geometry = Arc::new(Geometry::of(&fixture::shown(&Arc::new(
         fixture::post().build(),
     ))));
-    assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Modeling);
+    assert_eq!(gpu.prepare_once(&part), RenderStatus::Modeling);
     gpu.storage.trim();
     assert!(!kept(&part));
     part.appearance.ray_traced = true;
     part.scene.geometry = Arc::new(Geometry::of(&plate));
     if backend == "compute" {
-        assert_eq!(prepare_once(&mut gpu, &part), RenderStatus::Preparing);
+        assert_eq!(gpu.prepare_once(&part), RenderStatus::Preparing);
     }
     assert_eq!(gpu.prepare(&part), first);
 }
