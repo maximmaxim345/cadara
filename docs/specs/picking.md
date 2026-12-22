@@ -96,6 +96,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The active selection field of a dialog sets `PickMode` (`Edges`,
   `Faces`, `Regions`, ...) to restrict what clicks toggle, and a dialog
   without one sets `Off`.
+- A Sweep's Path picks sketch curves and edges at once (`CurvesAndEdges`):
+  the nearer one on screen wins, a curve drawn over an edge wins over it,
+  and a face never stands for its edges (`sweep-path.md`).
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
 - While `Faces` picks the face under the cursor wins also inside its
