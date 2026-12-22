@@ -41,6 +41,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Equal => "Equal",
         ConstraintKind::Midpoint => "Midpoint",
         ConstraintKind::Symmetric => "Symmetric",
+        ConstraintKind::Fix => "Fix",
     }
 }
 
@@ -63,6 +64,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
         ConstraintKind::Midpoint => "Midpoint needs a point and a line, or three points",
         ConstraintKind::Symmetric => "Symmetric needs two points or two lines, and a mirror line",
+        ConstraintKind::Fix => "Fix needs points or curves drawn in the sketch",
     }
 }
 
@@ -351,9 +353,34 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
         {
             Fit::Invalid("Dimension needs a point off the ends of the line")
         }
+        (K::Fix, _) => fixes(sketch, picks).map_or(invalid, Fit::Complete),
         (K::Dimension, _) => dimension(sketch, &roles).map_or(invalid, |c| Fit::Complete(vec![c])),
         _ => invalid,
     }
+}
+
+/// A Fix for each pick, the points of picked curves left to theirs, `None` when the model or the origin already holds one.
+fn fixes(sketch: &Sketch, picks: &[SketchPick]) -> Option<Vec<SketchConstraint>> {
+    let mut of_curves = vec![];
+    for pick in picks {
+        let held = match *pick {
+            SketchPick::Point(id) => id == ORIGIN || sketch.is_projected_point(id),
+            SketchPick::Entity(id) => {
+                of_curves.extend(sketch.entity(id)?.points());
+                axis_line(id).is_some() || sketch.is_projected(id)
+            }
+        };
+        if held {
+            return None;
+        }
+    }
+    let fixes = picks.iter().filter_map(|pick| match *pick {
+        SketchPick::Point(id) if of_curves.contains(&id) => None,
+        SketchPick::Point(id) | SketchPick::Entity(id) => {
+            Some(SketchConstraint::Fix { geometry: id })
+        }
+    });
+    Some(fixes.collect())
 }
 
 /// Two lines mirrored about a third: the one axis or construction line among them, else the last pick.
@@ -532,6 +559,7 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Horizontal | K::Vertical, (1, 0, 0)) | (K::Symmetric, (1, 1, 0)) => {
             "pick a second point"
         }
+        (K::Fix, _) => "pick a point or curve, or a fixed one to unfix it",
         _ => "pick a line",
     };
     format!("{}: {next}", name(kind))
@@ -550,7 +578,7 @@ pub fn next_picks(
         (K::Dimension, (0, 0, 0)) => &["Curve or point"],
         (K::Dimension, (1, 0, 0)) => &["Point or line"],
         (K::Coincident, (0, 0, 0)) => &["Point or curve", "Point or curve"],
-        (K::Coincident, (1, 0, 0)) => &["Point or curve"],
+        (K::Coincident, (1, 0, 0)) | (K::Fix, _) => &["Point or curve"],
         (K::Coincident, (0, 0, 1)) => &["Point or circle"],
         (K::Midpoint, (0, 0, 0)) => &["Point or line", "Point or line"],
         (K::Parallel | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],

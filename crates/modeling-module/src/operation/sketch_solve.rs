@@ -67,9 +67,16 @@ struct Translated {
     scalars: HashMap<Uuid, ScalarHandle>,
     /// The solver constraint index of each translated sketch constraint, in sketch order.
     constraints: Vec<(Uuid, usize)>,
+    /// What the Fixes hold, which a solve leaves exactly there.
+    held: Solution,
 }
 
 fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
+    translate_from(sketch, fixed_radii, sketch)
+}
+
+/// [`translate`], each Fix holding its geometry where `stored` has it.
+fn translate_from(sketch: &Sketch, fixed_radii: &HashSet<Uuid>, stored: &Sketch) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
@@ -153,13 +160,18 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
 
     // Constraints referencing missing ids are skipped, data may be mid-edit.
     let mut constraints = Vec::new();
+    let mut held: Solution = (vec![], vec![]);
     for (id, constraint) in sketch
         .constraints
         .iter()
         .filter(|(id, _)| !sketch.is_driven(*id))
     {
         let index = sys.constraint_count();
-        translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
+        if let SketchConstraint::Fix { geometry } = constraint {
+            hold(stored, *geometry, &points, &scalars, &mut sys, &mut held);
+        } else {
+            translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
+        }
         if sys.constraint_count() > index {
             constraints.push((*id, index));
         }
@@ -169,7 +181,39 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         points,
         scalars,
         constraints,
+        held,
     }
+}
+
+/// Holds the points of `geometry` and a circle's radius as `stored` has them, noting them in `held`.
+fn hold(
+    stored: &Sketch,
+    geometry: Uuid,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    sys: &mut System,
+    held: &mut Solution,
+) {
+    let at: Vec<(Uuid, Point2D)> = stored
+        .fixed_points(geometry)
+        .into_iter()
+        .filter(|id| points.contains_key(id))
+        .filter_map(|id| Some((id, stored.point_position(id)?)))
+        .collect();
+    let radii = match stored.entity(geometry) {
+        Some(SketchEntity::Circle { radius, .. }) if scalars.contains_key(&geometry) => {
+            vec![(geometry, radius)]
+        }
+        _ => vec![],
+    };
+    if !at.is_empty() {
+        sys.constrain(Constraint::Held {
+            points: at.iter().map(|(id, p)| (points[id], (p.x, p.y))).collect(),
+            scalars: radii.iter().map(|(id, r)| (scalars[id], *r)).collect(),
+        });
+    }
+    held.0.extend(at);
+    held.1.extend(radii);
 }
 
 /// The constraints of `sketch` that over define it, see [`System::conflicts`], among those `blamed` takes, automatic ones leaving a smallest set first.
@@ -810,6 +854,9 @@ fn translate_constraint(
                 sys.constrain(Constraint::Midpoint { p, a, b });
             }
         }
+        SketchConstraint::Fix { .. } => {
+            debug_assert!(false, "`translate_from` holds fixed geometry");
+        }
     }
 }
 
@@ -1075,6 +1122,7 @@ pub fn implying_automatic(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid
 /// Classifies adding `changes`, naming the constraints a contradiction comes from.
 #[must_use]
 pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
+    let sketch = &*sketch.with_anchors_as_fixes();
     match trial(sketch, changes, plain) {
         Trial::Constrains => Addition::Constrains,
         Trial::Implied => Addition::Implied,
@@ -1880,7 +1928,7 @@ fn follow(
         .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && !through.contains(id))
         .map(|(id, _)| *id)
         .collect();
-    let mut translated = translate(&local, &circles);
+    let mut translated = translate_from(&local, &circles, sketch);
     if translated.sys.solve().status != SolveStatus::Converged {
         return None;
     }
@@ -1990,8 +2038,15 @@ fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
         .points
         .iter()
         .map(|(id, _)| {
-            let (x, y) = translated.sys.point(translated.points[id]);
-            (*id, Point2D::new(x, y))
+            let held = translated.held.0.iter().find(|(p, _)| p == id);
+            let at = held.map_or_else(
+                || {
+                    let (x, y) = translated.sys.point(translated.points[id]);
+                    Point2D::new(x, y)
+                },
+                |(_, at)| *at,
+            );
+            (*id, at)
         })
         .collect();
     let radii = sketch
@@ -1999,10 +2054,12 @@ fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
         .iter()
         .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
         .filter_map(|(id, _)| {
-            translated
-                .scalars
-                .get(id)
-                .map(|s| (*id, translated.sys.scalar(*s)))
+            let held = translated.held.1.iter().find(|(c, _)| c == id);
+            let solved = || {
+                let scalar = translated.scalars.get(id)?;
+                Some((*id, translated.sys.scalar(*scalar)))
+            };
+            held.copied().or_else(solved)
         })
         .collect();
     (positions, radii)
@@ -2022,6 +2079,7 @@ pub fn driving_changes(sketch: &Sketch, id: Uuid, value: f64) -> Option<Vec<Sket
 /// The constraints that already define driven dimension `id`, which making it drive at `value` would contradict or repeat.
 #[must_use]
 pub fn defining_driven(sketch: &Sketch, id: Uuid, value: f64) -> Vec<Uuid> {
+    let sketch = &*sketch.with_anchors_as_fixes();
     let mut driving = sketch.clone();
     driving.apply_change(SketchChange::SetConstraintValue { id, value });
     driving.apply_change(SketchChange::SetDriven { id, driven: false });
@@ -2056,6 +2114,7 @@ fn consistent(sketch: &Sketch) -> Option<Translated> {
 /// Where the free points of a consistent sketch slide and which of them only move together, empty for a sketch that does not solve.
 #[must_use]
 pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
+    let sketch = &*sketch.with_anchors_as_fixes();
     let Some(Translated { sys, points, .. }) = consistent(sketch) else {
         return SketchFreedom::default();
     };
@@ -2121,6 +2180,7 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
 /// Classifies every entity and lone point of the sketch as defined, conflicting, or free.
 #[must_use]
 pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
+    let sketch = &*sketch.with_anchors_as_fixes();
     let lone = sketch.lone_points();
     let Some(Translated {
         sys,

@@ -59,6 +59,8 @@ pub enum ConstraintKind {
     Equal,
     Midpoint,
     Symmetric,
+    /// Holds geometry where it lies, or lets go of it when all of it is fixed.
+    Fix,
 }
 
 /// Where this session's design walk stops: the rollback bar of the tree.

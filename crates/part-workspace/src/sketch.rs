@@ -691,6 +691,6 @@ fn glyph_delete(sketch: &Sketch, id: Uuid) -> SketchChange {
     } else if sketch.fillet(id).is_some() {
         SketchChange::DeleteFillet { id }
     } else {
-        SketchChange::DeleteConstraint { id }
+        sketch.constraint_removal(id)
     }
 }

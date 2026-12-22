@@ -11,8 +11,8 @@ use modeling_module::operation::Operation;
 use uuid::Uuid;
 
 use super::inference::{
-    drag_inference, hold_px, holds_point, is_fixed, joint_zone, mark_automatic, rests_on, target,
-    zone, Classified, Inference, ModelSnaps, Zone, SNAP_SETTLE,
+    drag_inference, hold_px, holds_point, joint_zone, mark_automatic, rests_on, target, zone,
+    Classified, Inference, ModelSnaps, Zone, SNAP_SETTLE,
 };
 use super::sketch_mode::{drag_release_changes, Cursor};
 
@@ -491,7 +491,7 @@ impl PointDrag {
         self.cursor = cursor.pos;
         self.px_per_world = cursor.px_per_world;
         let base = self.base(sketch);
-        if is_fixed(&base, self.point) {
+        if base.holds_still(self.point) {
             return None;
         }
         let snaps = snaps && !self.free;

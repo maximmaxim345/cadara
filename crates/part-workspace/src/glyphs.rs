@@ -134,6 +134,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::PointOnEntity { .. } => Icon::PointOnCurve,
         C::Symmetric { .. } => constraint_icon(K::Symmetric),
         C::Midpoint { .. } | C::MidpointBetween { .. } => constraint_icon(K::Midpoint),
+        C::Fix { .. } => constraint_icon(K::Fix),
         // Coincident points share a dot, which already shows a user one. An automatic one needs a glyph to keep it by.
         C::Coincident { .. } if automatic => constraint_icon(K::Coincident),
         C::Coincident { .. }
@@ -163,7 +164,7 @@ fn glyph_of(
             .filter(|p| matches!(p, SketchPick::Point(_)))
             .take(1)
             .collect(),
-        C::HorizontalPoints { .. } | C::VerticalPoints { .. } => picks,
+        C::HorizontalPoints { .. } | C::VerticalPoints { .. } | C::Fix { .. } => picks,
         C::EqualDistance { a, b } => vec![SketchPick::Point(a[1]), SketchPick::Point(b[1])],
         _ => picks
             .into_iter()
@@ -179,6 +180,7 @@ impl PartWorkspace {
         let Some((_, sketch)) = Self::active_sketch(cx) else {
             return vec![];
         };
+        let sketch = sketch.with_anchors_as_fixes();
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
@@ -401,6 +403,7 @@ impl PartWorkspace {
         let highlight = id
             .and_then(|id| {
                 let (_, sketch) = Self::active_sketch(cx)?;
+                let sketch = sketch.with_anchors_as_fixes();
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
                     Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
                     None if sketch.fillet(id).is_some() => Some(fillet_picks(&sketch, id)),

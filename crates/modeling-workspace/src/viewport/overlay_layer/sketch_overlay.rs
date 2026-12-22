@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::Vertex;
 use crate::viewport::{
-    camera::{Camera, Projection, DEFAULT_VIEW_SIZE},
+    camera::{Camera, DEFAULT_VIEW_SIZE},
     dimension_layout,
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     ruler,
@@ -33,23 +33,6 @@ pub(super) struct OverlayBuffers {
     pub(super) axis_vertex_count: u32,
     pub(super) line_vertex_count: u32,
     pub(super) strokes: Option<StrokeBuffer>,
-}
-
-/// In-plane axes used to draw fixed-pixel-size point markers.
-#[allow(clippy::cast_possible_truncation)]
-fn plane_axes(frame: &ResolvedFrame) -> (glam::Vec3, glam::Vec3) {
-    (
-        glam::Vec3::new(
-            frame.x_axis[0] as f32,
-            frame.x_axis[1] as f32,
-            frame.x_axis[2] as f32,
-        ),
-        glam::Vec3::new(
-            frame.y_axis[0] as f32,
-            frame.y_axis[1] as f32,
-            frame.y_axis[2] as f32,
-        ),
-    )
 }
 
 fn lift_vec3(frame: &ResolvedFrame, p: Point2D) -> glam::Vec3 {
@@ -580,13 +563,7 @@ pub(super) fn build_overlay_buffers(
     );
     let (mut lines, mut strokes) = overlay_line_list(active, state, world_per_px, &covered);
 
-    // Points as square dots over the curves. Anchored points add two
-    // fixed-pixel-size crosses.
-    let half = match camera.projection {
-        Projection::Orthographic { height } => 6.0 * height / bounds.height.max(1.0),
-        Projection::Perspective { .. } => 0.02,
-    };
-    let (axis_x, axis_y) = plane_axes(&active.frame);
+    // Points as square dots over the curves.
     let (slides, grouped) = if state.tools.show_free {
         let freedom = active.freedom();
         (
@@ -631,20 +608,6 @@ pub(super) fn build_overlay_buffers(
                 }],
             ));
             continue;
-        }
-        if point.fixed {
-            let mut arm = |dir: glam::Vec3| {
-                lines.push(Vertex {
-                    pos: center - dir * half,
-                });
-                lines.push(Vertex {
-                    pos: center + dir * half,
-                });
-            };
-            arm(axis_x);
-            arm(axis_y);
-            arm((axis_x + axis_y).normalize());
-            arm((axis_x - axis_y).normalize());
         }
         let (stroke, width) =
             match sketch_stroke(state, &crate::viewport::sketch_mode::SketchPick::Point(*id)) {

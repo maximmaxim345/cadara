@@ -22,6 +22,7 @@ use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
 };
+use modeling_module::operation::sketch_commit::{add_constraints, Adding};
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
@@ -863,6 +864,25 @@ fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]
     }
 }
 
+/// Fix for a selection with something to hold, Unfix once each of it has its own Fix.
+fn fix_candidate(sketch: &Sketch, selection: &[SketchPick]) -> Option<Candidate> {
+    let kind = ConstraintKind::Fix;
+    let Fit::Complete(fixes) = constrain::evaluate(kind, sketch, selection) else {
+        return None;
+    };
+    let label = match add_constraints(sketch, kind, fixes, None, false).ok()? {
+        Adding::Releases(_) => "Unfix",
+        Adding::Constrains { .. } | Adding::Keeps(_) => constrain::name(kind),
+    };
+    Some(Candidate::Action(
+        label.into(),
+        constraint_icon(kind),
+        Message::Constraint(crate::constraint_tool::ConstraintMessage::ConstraintButton(
+            kind,
+        )),
+    ))
+}
+
 /// Whether adding `constraints` takes freedom from `sketch` without contradicting it.
 fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
     let changes: Vec<SketchChange> = constraints
@@ -1342,6 +1362,7 @@ fn sketch_candidates(
         .into_iter()
         .chain(edit_fillet)
         .chain(edit_pattern)
-        .chain(candidates.into_iter().flatten());
+        .chain(candidates.into_iter().flatten())
+        .chain(fix_candidate(sketch, selection));
     (label, candidates.collect())
 }

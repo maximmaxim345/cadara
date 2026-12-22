@@ -1475,3 +1475,57 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         "the reopened sketch replays the stored solve"
     );
 }
+
+/// The geometry the Fixes of the open sketch hold.
+fn fixed(part: &WorkspaceHarness) -> Vec<uuid::Uuid> {
+    let held = |(_, c): &(_, SketchConstraint)| match c {
+        SketchConstraint::Fix { geometry } => Some(*geometry),
+        _ => None,
+    };
+    drafted(part).constraints.iter().filter_map(held).collect()
+}
+
+#[test]
+fn the_suggestion_bar_fixes_a_selected_line_and_unfixes_it_again() {
+    let mut part = WorkspaceHarness::part();
+    draw_slanted_line(&mut part);
+    let press = |part: &mut WorkspaceHarness, tile: &str| {
+        part.click_sketch(15.0, 5.0);
+        let bar = dump_line(part, "debug dump suggestions:");
+        let (_, tiles) = bar.split_once('[').expect("the bar lists its tiles");
+        let index = tiles
+            .split(", ")
+            .position(|name| {
+                name.trim_end_matches("]")
+                    .starts_with(&format!("\"{tile}\""))
+            })
+            .unwrap_or_else(|| panic!("no {tile} in {bar}"));
+        part.msg(&format!("suggest:{}", index + 1));
+    };
+
+    press(&mut part, "Fix");
+    let (line, _) = drafted(&part).entities[0];
+    assert_eq!(fixed(&part), [line]);
+
+    part.msg("escape");
+    press(&mut part, "Unfix");
+    assert_eq!(fixed(&part), Vec::<uuid::Uuid>::new());
+}
+
+#[test]
+fn deleting_the_selected_glyph_of_a_fix_takes_one_undo_to_bring_back() {
+    let mut part = WorkspaceHarness::part();
+    draw_slanted_line(&mut part);
+    part.msg("constraint:fix");
+    part.click_sketch(15.0, 5.0);
+    part.msg("escape");
+    let before = drafted(&part);
+    assert_eq!(fixed(&part).len(), 1);
+
+    part.msg(&format!("selcon:{}", before.constraints.len() - 1));
+    part.msg("delcon");
+    assert_eq!(fixed(&part), Vec::<uuid::Uuid>::new());
+
+    part.msg("undo");
+    assert_eq!(drafted(&part), before);
+}

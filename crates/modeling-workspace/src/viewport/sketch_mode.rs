@@ -337,7 +337,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .filter(|(_, e)| match e {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
-            | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
+            | SketchEntity::Circle { center: anchor, .. } => !sketch.is_projected_point(*anchor),
             SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
