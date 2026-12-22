@@ -11,37 +11,86 @@ use iced::{Background, Border, Element, Length, Shadow};
 
 /// Clickable path segments after a `root` crumb, the last one is plain text.
 /// The segment `menu` counts after the root sends its message on a right press.
+///
+/// The path takes the width it is given. The longest names give way where it doesn't fit, each
+/// cut with an ellipsis and whole in its tip.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
     root: (Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
-    mut menu: Option<(usize, Message)>,
+    menu: Option<(usize, Message)>,
 ) -> Element<'a, Message> {
-    let count = segments.len() + 1;
-    let labels = std::iter::once(root).chain(
-        segments
-            .into_iter()
-            .map(|(label, message)| (text(label).size(TEXT_GLYPH).color(INK).into(), message)),
-    );
-    let mut crumbs = row![].spacing(10).align_y(iced::Alignment::Center);
-    for (index, (label, message)) in labels.enumerate() {
-        if index > 0 {
-            crumbs = crumbs.push(text("/").size(18).color(INK));
+    let (root, open_root) = root;
+    let alone = segments.is_empty();
+    let root = crumb(root, (!alone).then_some(open_root));
+    let path = iced::widget::responsive(move |room| {
+        let chrome = crate::text_width("/", SEPARATOR_SIZE) + 2.0f32.mul_add(CRUMB_GAP, CRUMB_PAD);
+        #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+        let names = (-chrome).mul_add(segments.len() as f32, room.width);
+        let widths: Vec<f32> = (segments.iter())
+            .map(|(label, _)| crate::text_width(label, TEXT_GLYPH))
+            .collect();
+        let widest = share_width(&widths, names).max(LEAST_NAME);
+        let mut path = row![].spacing(CRUMB_GAP).align_y(iced::Alignment::Center);
+        for (index, (label, open)) in segments.iter().enumerate() {
+            let last = index + 1 == segments.len();
+            let label = crate::cut_line(label, TEXT_GLYPH, crate::TEXT_FONT, widest);
+            let crumb = crumb(label, (!last).then(|| open.clone()));
+            path = path
+                .push(text("/").size(SEPARATOR_SIZE).color(INK))
+                .push(match &menu {
+                    Some((at, menu)) if *at == index => {
+                        crate::tap_area(crumb).on_right_press(menu.clone()).into()
+                    }
+                    _ => crumb,
+                });
         }
-        let crumb: Element<'a, Message> = if index + 1 == count {
-            container(label).padding([2, 4]).into()
-        } else {
-            button(label)
-                .style(ghost_button_style)
-                .padding([2, 4])
-                .on_press(message)
-                .into()
-        };
-        crumbs = crumbs.push(match menu.take_if(|(at, _)| *at + 1 == index) {
-            Some((_, open)) => crate::tap_area(crumb).on_right_press(open).into(),
-            None => crumb,
-        });
+        path.into()
+    })
+    .height(Length::Shrink);
+    row![root, path]
+        .spacing(CRUMB_GAP)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+const SEPARATOR_SIZE: f32 = 18.0;
+const CRUMB_GAP: f32 = 10.0;
+/// Left and right padding of a crumb together.
+const CRUMB_PAD: f32 = 8.0;
+/// The narrowest a name of a path gets, room for its ellipsis and two letters.
+const LEAST_NAME: f32 = 32.0;
+
+/// One name of a path, a button sending `open` or plain text without it.
+fn crumb<'a, Message: Clone + 'a>(
+    label: Element<'a, Message>,
+    open: Option<Message>,
+) -> Element<'a, Message> {
+    let padding = [2.0, CRUMB_PAD / 2.0];
+    match open {
+        Some(open) => button(label)
+            .style(ghost_button_style)
+            .padding(padding)
+            .on_press(open)
+            .into(),
+        None => container(label).padding(padding).into(),
     }
-    crumbs.into()
+}
+
+/// The width the widest of `widths` are cut to so that all of them fit `room`.
+fn share_width(widths: &[f32], room: f32) -> f32 {
+    let mut widths = widths.to_vec();
+    widths.sort_by(f32::total_cmp);
+    let (mut left, mut over) = (room, widths.len());
+    for width in widths {
+        #[allow(clippy::cast_precision_loss, reason = "a path has few segments")]
+        let share = left / over as f32;
+        if width > share {
+            return share;
+        }
+        left -= width;
+        over -= 1;
+    }
+    f32::INFINITY
 }
 
 /// An outlined search field with a magnifier, built with [`search_field`].
@@ -53,6 +102,9 @@ pub struct SearchField<'a, Message> {
     on_submit: Option<Message>,
     scope: Option<(String, Message)>,
 }
+
+/// The widest the label of a scope chip gets, so the typed text keeps room beside it.
+const SCOPE_WIDTH: f32 = 130.0;
 
 /// A search field showing `value`, or `placeholder` while it is empty.
 #[must_use]
@@ -122,9 +174,12 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
         if let Some((label, on_remove)) = field.scope {
             content = content.push(
                 button(
-                    row![text(label).size(TEXT_SMALL), icon(Icon::Close, 12.0, INK)]
-                        .spacing(6)
-                        .align_y(iced::Alignment::Center),
+                    row![
+                        crate::cut_line(&label, TEXT_SMALL, crate::TEXT_FONT, SCOPE_WIDTH),
+                        icon(Icon::Close, 12.0, INK)
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
                 )
                 .style(|_theme, _status| button::Style {
                     background: Some(Background::Color(ACTIVE_FILL)),

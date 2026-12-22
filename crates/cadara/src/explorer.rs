@@ -721,7 +721,7 @@ impl App {
         name: String,
     ) -> iced::Element<'a, Message> {
         match (folder, &self.home.draft) {
-            (Some(f), _) => icara::display_heading(f.get_name().into_owned()).into(),
+            (Some(f), _) => self.page_heading(f.get_name().into_owned(), |heading| heading),
             (None, Some(Draft::RenameProject { path: p, name })) if p == path => {
                 icara::system_keyboard(
                     icara::inline_text(
@@ -735,14 +735,15 @@ impl App {
                 )
             }
             (None, _) => {
-                let menu = MenuTarget::Project(path.to_path_buf());
-                icara::tap_area(icara::display_heading(name))
-                    .on_click(Message::Home(HomeMessage::StartRenameProject(
-                        path.to_path_buf(),
-                    )))
-                    .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-                    .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
-                    .into()
+                let path = path.to_path_buf();
+                self.page_heading(name, move |heading| {
+                    let menu = MenuTarget::Project(path.clone());
+                    icara::tap_area(heading)
+                        .on_click(Message::Home(HomeMessage::StartRenameProject(path.clone())))
+                        .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                        .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
+                        .into()
+                })
             }
         }
     }
@@ -876,8 +877,7 @@ impl App {
             column![heading, buttons].spacing(10).into()
         } else {
             row![
-                heading,
-                iced::widget::space().width(iced::Length::Fill),
+                iced::widget::container(heading).width(iced::Length::Fill),
                 buttons,
             ]
             .spacing(10)
