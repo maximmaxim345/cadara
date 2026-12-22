@@ -392,6 +392,42 @@ fn a_mark_names_its_change_as_done_and_a_used_part_as_its_own_timeline_does() {
     ));
 }
 
+#[test]
+fn an_empty_part_offers_no_planes_in_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.settle_view();
+    assert!(shell.offers_planes(), "the present offers them");
+    shell.msg("history");
+    shell.settle_view();
+    assert!(!shell.offers_planes());
+    shell.msg("drawer");
+    let hint = "Click a plane, then Sketch";
+    assert!(!shell.shows_text(hint));
+    shell.msg("present");
+    shell.settle_view();
+    assert!(shell.offers_planes());
+    assert!(shell.shows_text(hint));
+}
+
+#[test]
+fn an_empty_assembly_offers_no_parts_in_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    let offer = "Start with a new part, or insert one from this project";
+    assert!(shell.shows_text(offer));
+    shell.msg("history");
+    assert!(!shell.shows_text(offer));
+    shell.msg("present");
+    assert!(shell.shows_text(offer));
+}
+
 /// A Part with a finished 40 x 25 mm rectangle sketch on the XY plane, which shows.
 fn sketched_part() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();

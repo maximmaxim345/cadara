@@ -823,16 +823,18 @@ impl PartWorkspace {
         }
         if steps.is_empty() {
             rows.push(cursor_row());
-            rows.push((
-                iced::widget::container(
-                    text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
-                        .size(icara::theme::TEXT_ROW)
-                        .color(icara::theme::DISABLED_INK),
-                )
-                .padding([6, 6])
-                .into(),
-                RailMark::RolledBack,
-            ));
+            if !cx.read_only {
+                rows.push((
+                    iced::widget::container(
+                        text(icara::pointer::tap_word("Click a plane, then Sketch").into_owned())
+                            .size(icara::theme::TEXT_ROW)
+                            .color(icara::theme::DISABLED_INK),
+                    )
+                    .padding([6, 6])
+                    .into(),
+                    RailMark::RolledBack,
+                ));
+            }
         } else if draft_index.is_none() && cursor == steps.len() {
             rows.push(cursor_row());
         }

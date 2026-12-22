@@ -2133,6 +2133,16 @@ impl ShellHarness {
         self.app.project.log_len()
     }
 
+    /// Whether the view of the tab on screen offers the origin planes to pick.
+    #[must_use]
+    pub fn offers_planes(&self) -> bool {
+        use modeling_workspace::viewport::state::PickMode;
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.inbox.pick_mode == PickMode::Plane)
+    }
+
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
     /// present.
     #[must_use]

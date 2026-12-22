@@ -1024,7 +1024,7 @@ impl AssemblyWorkspace {
                 )
                 .into(),
             ],
-            empty_state: empty.then(|| {
+            empty_state: (empty && !cx.read_only).then(|| {
                 icara::empty_state_with(
                     "Start with a new part, or insert one from this project",
                     [
