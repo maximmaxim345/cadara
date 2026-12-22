@@ -12,6 +12,7 @@
 pub mod button;
 pub mod card;
 pub mod card_row;
+pub mod color_picker;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -68,6 +69,7 @@ pub use button::{
 };
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
+pub use color_picker::{color_picker, Hsv};
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
