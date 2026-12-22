@@ -10,6 +10,8 @@ use workspace_kit::ui;
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
+    /// Every page, while a save runs for long.
+    SlowSave,
     /// Every page, until the user of the install is stored.
     User,
     /// Every page, until dismissed or replaced.
@@ -19,6 +21,12 @@ pub enum ErrorOn {
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
 }
+
+/// How long closing the window tries again while another window saves the same project.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Shown while a save runs for long.
+const SLOW_SAVE: &str = "Saving takes unusually long, so your latest changes are not saved yet. Check that the projects folder can be reached.";
 
 /// What a failed save adds to its message, outside the browser where closing ends the app.
 const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
@@ -142,7 +150,7 @@ impl App {
             self.close_history(index);
         }
         self.with_workspace(WorkspaceState::leave);
-        let failed = self.flush_autosave().is_err();
+        let failed = self.flush_autosave_within(CLOSE_WAIT).is_err();
         // Changes autosave could not store go to a copy, so closing loses none.
         if failed && self.keep_unsaved_as_copies() == Some(true) {
             return iced::window::close(window);
@@ -190,7 +198,11 @@ impl App {
     const fn shows_no_error(&self) -> bool {
         matches!(
             self.file_error,
-            None | Some((_, true, ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice))
+            None | Some((
+                _,
+                true,
+                ErrorOn::SlowSave | ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice
+            ))
         )
     }
 
@@ -262,22 +274,41 @@ impl App {
             Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
             None => {}
         }
+        let slow = self.autosaves().any(|autosave| autosave.slow(now));
+        match self.file_error {
+            Some((_, _, ErrorOn::SlowSave)) if !slow => {
+                self.file_error = None;
+                self.tell_user_reset();
+            }
+            // The reason of a failed save says more, and a missing user is told of once.
+            Some((_, false, ErrorOn::Saving | ErrorOn::User)) => {}
+            _ if slow => self.report_error_on(SLOW_SAVE.into(), ErrorOn::SlowSave),
+            _ => {}
+        }
     }
 
     /// Writes pending changes of every open project right away, also after joining a log
     /// another window saved in between.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
+        self.flush_autosave_within(std::time::Duration::ZERO)
+    }
+
+    /// Like [`Self::flush_autosave`], trying again for `patience` while another window saves.
+    fn flush_autosave_within(
+        &mut self,
+        patience: std::time::Duration,
+    ) -> Result<(), storage::files::SaveError> {
         if !self.user.stored() {
             let root = storage::layout::projects_root();
             let stored = self.user.store(&root, iced::time::Instant::now());
             self.take_user(stored);
         }
-        let mut result = self.flush_open_projects();
+        let mut result = self.flush_open_projects(patience);
         for _ in 0..MAX_JOINS {
             if !self.receive_saves() {
                 break;
             }
-            result = self.flush_open_projects();
+            result = self.flush_open_projects(patience);
         }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
@@ -291,12 +322,17 @@ impl App {
         Ok(())
     }
 
-    fn flush_open_projects(&mut self) -> Result<(), storage::files::SaveError> {
+    fn flush_open_projects(
+        &mut self,
+        patience: std::time::Duration,
+    ) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
-            a.flush(&self.project, &self.project_view, &self.reg)
+            a.flush_within(patience, &self.project, &self.project_view, &self.reg)
         });
         for open in &mut self.open_projects {
-            let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
+            let flushed =
+                open.autosave
+                    .flush_within(patience, &open.project, &open.view, &self.reg);
             if result.is_ok() {
                 result = flushed;
             }
@@ -308,16 +344,16 @@ impl App {
     /// another window saved in place of those the open projects expected, `true` when it took
     /// in any.
     fn receive_saves(&mut self) -> bool {
-        let backups: Vec<std::path::PathBuf> = self
-            .autosave
-            .iter_mut()
-            .chain(self.open_projects.iter_mut().map(|open| &mut open.autosave))
-            .filter_map(storage::files::Autosave::take_backup)
-            .collect();
+        let mut backups = Vec::new();
+        let mut changed = Vec::new();
+        for autosave in self.autosaves_mut() {
+            backups.extend(autosave.take_backup());
+            changed.extend(autosave.take_replaced());
+        }
         for backup in backups {
             self.report_error_on(upgrade_notice(&backup), ErrorOn::Notice);
         }
-        let changed = storage::fs::store().take_changed();
+        changed.extend(storage::fs::store().take_changed());
         for changed in &changed {
             if let Some(folder) = changed.path.parent() {
                 self.take_in_stored(folder, &changed.stored);
@@ -390,6 +426,31 @@ impl App {
                 .into(),
             ErrorOn::Notice,
         );
+    }
+
+    /// The autosave of every open project.
+    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+        self.autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+    }
+
+    fn autosaves_mut(&mut self) -> impl Iterator<Item = &mut storage::files::Autosave> {
+        self.autosave
+            .iter_mut()
+            .chain(self.open_projects.iter_mut().map(|open| &mut open.autosave))
+    }
+
+    /// Waits for the saves that run, before their folders go. What comes of them no longer
+    /// matters there, and any other project tries a failed one again.
+    pub(crate) fn wait_for_saves(&mut self) {
+        let mut wrote = false;
+        for autosave in self.autosaves_mut() {
+            wrote |= matches!(autosave.wait(), Some(Ok(true)));
+        }
+        if wrote {
+            self.end_save_error();
+        }
     }
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
@@ -474,9 +535,7 @@ impl App {
     /// Ends the banner of a failed save, unless a project's writes are still held back since
     /// another window replaced its log and joining it failed.
     fn end_save_error(&mut self) {
-        let held = self.autosave.iter().any(storage::files::Autosave::held)
-            || self.open_projects.iter().any(|open| open.autosave.held());
-        if held {
+        if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
         self.close_refused = false;
@@ -589,7 +648,8 @@ impl App {
                     crate::workspaces::shell_drafts,
                     &stored,
                     upgraded,
-                );
+                )
+                .on_threads();
                 autosave.note_kept(kept);
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {

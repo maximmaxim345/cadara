@@ -76,6 +76,30 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
         .contains("Bracket kept"));
 }
 
+#[test]
+fn closing_while_another_window_saves_slowly_keeps_no_copy() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    let project = shell.projects_dir().join("New project");
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    let lock = std::fs::File::create(project.join("project.lock")).expect("the folder is ours");
+    lock.lock().expect("no other window saves");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        drop(lock);
+    });
+    shell.close_window();
+    release.join().expect("the other window is done");
+    let body = project::format::decode(&log(&project)).expect("a project log");
+    assert!(String::from_utf8_lossy(&body).contains("Bracket"));
+    assert_eq!(folders(&shell, "New project"), [project]);
+}
+
 /// Makes the folder at `path` read only until dropped, so every write into it fails.
 #[cfg(unix)]
 struct ReadOnly<'a>(&'a std::path::Path);
