@@ -900,8 +900,8 @@ Snap 1, or with two parts selected (a box) on both parts' origins, snaps
 are picked with `move`/`press`/`release`.
 `msg field:<first|second>` and `msg clear:<first|second>` pick into or
 empty a snap, `msg jface:<first|second>` puts an edge snap on the other face
-along its edge, `msg jtype:<rigid|revolute|slider|cylindrical>` sets the
-motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
+along its edge, `msg jtype:<rigid|revolute|slider|cylindrical|planar>`
+sets the motion, `msg jaxis:<x|y|z>` the axis, `msg value:offset=<mm>` and
 `msg value:angle=<deg>` the numbers, and `msg flip` toggles Flip. The
 arrow on the joint axis drags the Offset with `move`/`press`/`move`/`release`,
 and `msg offsetbox` clicks the value box at its tip, which then takes typing
@@ -911,7 +911,8 @@ grab=Some((740.0, 402.0))`).
 `msg jlimit:<minimum_angle|maximum_angle|minimum_offset|maximum_offset>`
 turns a limit of the motion on at the current value or off, and
 `msg value:maximum_angle=<deg>` (or `minimum_offset=<mm>`, ...) types into
-a limit that is on.
+a limit that is on. A Planar joint also takes `value:x_offset=<mm>` and
+`jlimit:minimum_x_offset`, named after the two axes across its own.
 `msg editjoint:<n>` opens the n-th joint, `msg hoverjoint:<n>` hovers its
 row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
@@ -931,7 +932,7 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
-`turns`, `slides`, `turns+slides`, `linkage` on a loop that moves),
+`turns`, `slides`, `turns+slides`, `turns+slides across`, `linkage` on a loop that moves),
 placement, world bounds, stored overrides and the Parts row note they give, and errors, each
 joint with its kind, axis, offset, angle, limits, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
