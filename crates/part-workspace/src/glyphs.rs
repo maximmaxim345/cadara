@@ -426,7 +426,9 @@ impl PartWorkspace {
 
     /// The distance pills of the active sketch's offsets, all but the one its dialog edits.
     fn offset_labels(cx: &ViewCx<'_>) -> Vec<(Uuid, String, iced::Point)> {
-        let Some((step_id, sketch)) = Self::active_sketch(cx) else {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(cx).filter(|(_, sketch)| !sketch.patterns.is_empty())
+        else {
             return vec![];
         };
         let step = Self::step(cx, step_id);
