@@ -132,6 +132,13 @@ fn types_number(key: &Key, modifiers: Modifiers) -> bool {
         && (modifiers - Modifiers::SHIFT).is_empty()
 }
 
+/// Whether `state`, which an operation got from a widget, is a control with the ring.
+pub(crate) fn has_ring(state: &dyn Any) -> bool {
+    state
+        .downcast_ref::<stop::Mark>()
+        .is_some_and(|mark| mark.ring)
+}
+
 fn note_shown(shown: Option<Shown>) {
     SHOWN.set(shown);
 }
