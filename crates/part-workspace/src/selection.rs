@@ -1759,6 +1759,37 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
     }
 }
 
+/// Drops a `held` pick the sketch lost for each region picked anew, so picking again repairs the step, and the copies a pattern it follows no longer makes.
+fn replace_lost(
+    state: &mut ModelingViewportState,
+    sketch_id: Uuid,
+    held: &[RegionRef],
+    steps: &[Step],
+) {
+    let Some((sketch, profile)) = sketch_profile(state, sketch_id, steps) else {
+        return;
+    };
+    let (mut lost, mut dropped, mut covered) = (Vec::new(), Vec::new(), Vec::new());
+    for r in held {
+        match profile.picked_by(sketch, r) {
+            None => lost.push(r.key.clone()),
+            Some(regions) if regions.is_empty() => dropped.push(r.key.clone()),
+            Some(regions) => covered.extend(regions.iter().map(|region| region.key.clone())),
+        }
+    }
+    // A pick from before the sketch changed may name no region now, only one clicked since does.
+    let anew = |r: &RegionRef| {
+        !covered.contains(&r.key) && profile.regions.iter().any(|region| region.key == r.key)
+    };
+    let picks = &mut state.view.picked_regions;
+    let mut replaced = picks.iter().filter(|(_, r)| anew(r)).count();
+    picks.retain(|(_, r)| {
+        let replace = replaced > 0 && lost.contains(&r.key);
+        replaced -= usize::from(replace);
+        !replace && !dropped.contains(&r.key)
+    });
+}
+
 /// The sketch `sketch_id` as the walk built it, with its regions unless it has too many crossings to show them.
 fn sketch_profile<'a>(
     state: &'a ModelingViewportState,
@@ -1790,6 +1821,9 @@ fn read_profiles(
         .last()
         .map_or(sketch_id, |(sketch, _)| *sketch);
     state.view.picked_regions.retain(|(s, _)| *s == sketch);
+    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
+        replace_lost(state, sketch, held, steps);
+    }
     let mut refs: Vec<RegionRef> = state
         .view
         .picked_regions
@@ -2364,6 +2398,8 @@ impl PartWorkspace {
                 .map(|(_, s)| s)
         };
         let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
+        // The open step keeps its lost regions, so it goes on failing until they are picked again.
+        let in_profiles = self.active_field == Some(PickField::Profiles);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -2374,11 +2410,12 @@ impl PartWorkspace {
                 }
                 s.view.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
-                        shown_profile(*id, sketch).is_none_or(|profile| {
-                            profile
-                                .picked_by(sketch, region)
-                                .is_some_and(|covered| !covered.is_empty())
-                        })
+                        in_profiles
+                            || shown_profile(*id, sketch).is_none_or(|profile| {
+                                profile
+                                    .picked_by(sketch, region)
+                                    .is_some_and(|covered| !covered.is_empty())
+                            })
                     })
                 });
                 s.view.picked_curves.retain(|(id, curve)| {
