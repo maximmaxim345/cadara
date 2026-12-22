@@ -698,6 +698,14 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Turns the wheel by `dy` pixels where the pointer is, down when negative, like `uiscroll DY`.
+    pub fn ui_scroll(&mut self, dy: f32) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: dy },
+        }));
+        self.settle();
+    }
+
     /// Lets go of the left button where the pointer is, like `uirelease`.
     pub fn ui_release(&mut self) {
         self.ui_event(&iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
@@ -778,6 +786,51 @@ impl WorkspaceHarness {
         let mut find = Find { text, found: None };
         self.operate(&mut find);
         find.found
+    }
+
+    /// Whether a list on the page shows all of a row reading `text`, scrolled to where it is.
+    pub fn ui_shows(&mut self, text: &str) -> bool {
+        struct Find<'a> {
+            text: &'a str,
+            list: Option<iced::Rectangle>,
+            shown: bool,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                self.list = Some(bounds + translation);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.shown |=
+                    text == self.text && self.list.is_some_and(|list| bounds.is_within(&list));
+            }
+        }
+        let mut find = Find {
+            text,
+            list: None,
+            shown: false,
+        };
+        self.operate(&mut find);
+        find.shown
     }
 
     /// The bounds of every text field on the page, in the order the page holds them.

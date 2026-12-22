@@ -3,7 +3,8 @@
 use crate::pointer::{Kind, Phase, Pointer, Press};
 use crate::theme::{ACCENT, DANGER, OUTLINE};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::widget::operation::{Outcome, Scrollable};
+use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::canvas::{Frame, Path, Stroke};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
@@ -460,6 +461,8 @@ struct State {
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
     touch: Option<TouchDrag>,
+    /// A press inside has not let go, so it may drag a row or scroll the list.
+    held: bool,
     /// The scroll translation from layout to window coordinates, which only `overlay` receives.
     translation: Vector,
 }
@@ -498,6 +501,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         if state.rows != self.children.len() {
             *state = State {
                 rows: self.children.len(),
+                held: state.held,
                 ..State::default()
             };
         }
@@ -620,6 +624,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        operation.custom(None, layout.bounds(), tree.state.downcast_mut::<State>());
         for ((child, state), row) in self
             .children
             .iter_mut()
@@ -644,6 +649,10 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
         viewport: &Rectangle,
     ) {
         let pointer = Pointer::from_event(event, cursor);
+        if let Some(p) = pointer.filter(|p| p.phase != Phase::Move) {
+            tree.state.downcast_mut::<State>().held =
+                p.phase == Phase::Press && cursor.is_over(layout.bounds());
+        }
         if let Some(on_press) = &self.on_press_outside {
             if let Some(p) =
                 pointer.filter(|p| p.phase == Phase::Press && !cursor.is_over(layout.bounds()))
@@ -768,5 +777,72 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
 impl<'a, Message: Clone + 'a> From<Timeline<'a, Message>> for Element<'a, Message> {
     fn from(timeline: Timeline<'a, Message>) -> Self {
         Self::new(timeline)
+    }
+}
+
+/// Scrolls the scrollable `list` only as far as it takes to show all of the container `row` in
+/// it, and not at all while a press holds the timeline inside.
+pub fn show_row<Message: Send + 'static>(list: Id, row: Id) -> iced::Task<Message> {
+    iced::advanced::widget::operate(ShowRow {
+        list,
+        row,
+        shown: None,
+        distance: None,
+        held: false,
+    })
+    .discard()
+}
+
+/// See [`show_row`].
+struct ShowRow {
+    list: Id,
+    row: Id,
+    /// The part of its content the list shows.
+    shown: Option<Rectangle>,
+    /// How far the list has to scroll down.
+    distance: Option<f32>,
+    held: bool,
+}
+
+impl Operation for ShowRow {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _content_bounds: Rectangle,
+        translation: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        if id == Some(&self.list) {
+            self.shown = Some(bounds + translation);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, row: Rectangle) {
+        if let Some(shown) = self.shown.filter(|_| id == Some(&self.row)) {
+            let past_end = row.y + row.height - (shown.y + shown.height);
+            self.distance = Some((row.y - shown.y).min(past_end.max(0.0)));
+        }
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn std::any::Any) {
+        self.held |= state.downcast_ref::<State>().is_some_and(|s| s.held);
+    }
+
+    fn finish(&self) -> Outcome<()> {
+        match self.distance {
+            Some(y) if y != 0.0 && !self.held => {
+                use iced::advanced::widget::operation::scrollable::{scroll_by, AbsoluteOffset};
+                Outcome::Chain(Box::new(scroll_by(
+                    self.list.clone(),
+                    AbsoluteOffset { x: 0.0, y },
+                )))
+            }
+            _ => Outcome::None,
+        }
     }
 }

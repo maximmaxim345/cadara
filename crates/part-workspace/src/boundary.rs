@@ -167,6 +167,7 @@ impl PartWorkspace {
                     | Step::HoverTimeline(_)
                     | Step::HoverRow(..)
                     | Step::EdgeScroll(_)
+                    | Step::TreeShown
                     | Step::CancelDeleteStep
                     | Step::CancelStep
                     | Step::TreeKey(TreeKey::Up | TreeKey::Down | TreeKey::ToggleVisibility)
