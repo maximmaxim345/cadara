@@ -42,6 +42,7 @@ mod revolve;
 mod shell;
 mod sketch;
 mod sweep;
+mod sweep_path;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};

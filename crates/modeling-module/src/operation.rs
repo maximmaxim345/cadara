@@ -16,7 +16,7 @@ pub mod reference_image;
 pub mod revolve;
 pub mod shell;
 pub mod sketch;
-mod sketch_chain;
+pub(crate) mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_commit;
 pub mod sketch_edit;

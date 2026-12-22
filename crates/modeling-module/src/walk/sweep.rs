@@ -5,9 +5,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::sketch::{ResolvedFrame, SketchRegion};
 use crate::operation::sweep::{CurveChain, Sweep, SweepOrientation};
 use crate::step_error::{ProfileError, ProfileFeature, StepWarning};
-use crate::topo::name::{
-    CapSide, CurveFragmentKey, FragmentStart, NameTag, SubshapeKind, TopoName,
-};
+use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
 use occara::pipe_shell::{Orientation, PipeShell, PipeShellError};
@@ -25,21 +23,14 @@ impl WalkState<'_> {
         {
             return;
         }
-        let Some(path) = self.sketch_outputs.get(&s.path_sketch) else {
-            self.fail_without(step, s.path_sketch, ProfileError::MissingPathSketch);
-            return;
-        };
-        if s.path
-            .iter()
-            .any(|entity| !path.entity_edges.contains_key(entity))
-        {
-            self.fail(step, ProfileError::MissingPath);
-            return;
-        }
-        let order = match path.sketch.joined_path(&s.path) {
-            Ok(order) => order,
-            Err(error) => {
-                self.fail(step, ProfileError::Path(error));
+        let path = match self.sweep_path(s) {
+            Ok(path) => path,
+            Err((error, Some(sketch))) => {
+                self.fail_without(step, sketch, error);
+                return;
+            }
+            Err((error, None)) => {
+                self.fail(step, error);
                 return;
             }
         };
@@ -51,27 +42,7 @@ impl WalkState<'_> {
                 return;
             }
         };
-        let path = &self.sketch_outputs[&s.path_sketch];
         let options = s.has_options().then_some((s, guide.as_ref()));
-        let path_edges: Vec<Edge> = order
-            .iter()
-            .filter_map(|entity| path.entity_edges.get(entity).cloned())
-            .collect();
-        let path_arc = match s.path[..] {
-            [entity] => path
-                .sketch
-                .entity(entity)
-                .and_then(|entity| ArcSpan::of(&entity, &path.sketch)),
-            _ => None,
-        };
-        let path_frame = path.frame.clone();
-        let path_keys: Vec<CurveFragmentKey> = order
-            .iter()
-            .map(|&entity| CurveFragmentKey {
-                entity,
-                start: FragmentStart::Own,
-            })
-            .collect();
         self.apply_region_feature(
             step,
             ProfileFeature::Sweep,
@@ -83,10 +54,10 @@ impl WalkState<'_> {
                 let swept = selected
                     .iter()
                     .map(|region| {
-                        let turned = path_arc.as_ref().and_then(|arc| {
-                            onto_profile_plane(arc, &path_frame, profile_frame, region)
+                        let turned = path.arc.as_ref().and_then(|(arc, frame)| {
+                            onto_profile_plane(arc, frame, profile_frame, region)
                         });
-                        let edges = turned.map_or_else(|| path_edges.clone(), |edge| vec![edge]);
+                        let edges = turned.map_or_else(|| path.edges.clone(), |edge| vec![edge]);
                         beside |= misses_plane(&edges, profile_frame, region);
                         let profile_plane = s.start_on_profile.then_some(profile_frame);
                         let corner = || {
@@ -98,7 +69,7 @@ impl WalkState<'_> {
                             checked_sweep(
                                 region,
                                 step,
-                                (edges, &path_keys),
+                                (edges, &path.keys),
                                 (profile_plane, options),
                                 corner,
                             )

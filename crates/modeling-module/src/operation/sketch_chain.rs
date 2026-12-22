@@ -121,48 +121,12 @@ impl Sketch {
             .map(|id| Some((*id, self.curve_ends(*id)?)))
             .collect::<Option<_>>()
             .ok_or(PathError::Gap)?;
-        let meets = |a: End, b: End| a.0.distance(b.0) <= JOIN_DISTANCE;
-        let meeting = |p: End| {
-            ends.iter()
-                .flat_map(|(_, e)| e)
-                .filter(|q| meets(p, **q))
-                .count()
-        };
-        if ends.iter().flat_map(|(_, e)| e).any(|p| meeting(*p) > 2) {
-            return Err(PathError::Gap);
-        }
-        let (first, start, mut at) = ends
-            .iter()
-            .find_map(|(id, [a, b])| match (meeting(*a), meeting(*b)) {
-                (1, _) => Some((*id, None, *b)),
-                (_, 1) => Some((*id, None, *a)),
-                _ => None,
-            })
-            .unwrap_or((ends[0].0, Some(ends[0].1[0]), ends[0].1[1]));
-        let mut path = vec![first];
-        while let Some((id, near, far)) = ends.iter().find_map(|(id, [a, b])| {
-            if path.contains(id) {
-                None
-            } else if meets(*a, at) {
-                Some((*id, *a, *b))
-            } else if meets(*b, at) {
-                Some((*id, *b, *a))
-            } else {
-                None
-            }
-        }) {
-            if !continues(at, near) {
-                return Err(PathError::Corner);
-            }
-            path.push(id);
-            at = far;
-        }
-        if path.len() < ends.len() {
-            return Err(PathError::Gap);
-        }
-        match start {
-            Some(start) if !continues(at, start) => Err(PathError::Corner),
-            _ => Ok(path),
+        let ends_only: Vec<[End; 2]> = ends.iter().map(|(_, ends)| *ends).collect();
+        let meets = |a: &End, b: &End| a.0.distance(b.0) <= JOIN_DISTANCE;
+        match join(&ends_only, meets, |a, b| continues(*a, *b)) {
+            Ok(order) => Ok(order.into_iter().map(|i| ends[i].0).collect()),
+            Err(JoinError::Gap) => Err(PathError::Gap),
+            Err(JoinError::Corner) => Err(PathError::Corner),
         }
     }
 
@@ -188,6 +152,64 @@ impl Sketch {
             }
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }
+    }
+}
+
+/// Why curves form no path without a corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinError {
+    /// The curves leave a gap or branch.
+    Gap,
+    /// Two curves meet at a corner.
+    Corner,
+}
+
+/// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
+pub fn join<E>(
+    curves: &[[E; 2]],
+    meets: impl Fn(&E, &E) -> bool,
+    continues: impl Fn(&E, &E) -> bool,
+) -> Result<Vec<usize>, JoinError> {
+    if curves.len() < 2 {
+        return Ok((0..curves.len()).collect());
+    }
+    let meeting = |p: &E| curves.iter().flatten().filter(|q| meets(p, q)).count();
+    if curves.iter().flatten().any(|p| meeting(p) > 2) {
+        return Err(JoinError::Gap);
+    }
+    let (first, start, mut at) = curves
+        .iter()
+        .enumerate()
+        .find_map(|(i, [a, b])| match (meeting(a), meeting(b)) {
+            (1, _) => Some((i, None, b)),
+            (_, 1) => Some((i, None, a)),
+            _ => None,
+        })
+        .unwrap_or((0, Some(&curves[0][0]), &curves[0][1]));
+    let mut path = vec![first];
+    while let Some((i, near, far)) = curves.iter().enumerate().find_map(|(i, [a, b])| {
+        if path.contains(&i) {
+            None
+        } else if meets(a, at) {
+            Some((i, a, b))
+        } else if meets(b, at) {
+            Some((i, b, a))
+        } else {
+            None
+        }
+    }) {
+        if !continues(at, near) {
+            return Err(JoinError::Corner);
+        }
+        path.push(i);
+        at = far;
+    }
+    if path.len() < curves.len() {
+        return Err(JoinError::Gap);
+    }
+    match start {
+        Some(start) if !continues(at, start) => Err(JoinError::Corner),
+        _ => Ok(path),
     }
 }
 
