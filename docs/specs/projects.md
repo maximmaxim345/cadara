@@ -55,10 +55,11 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   above a `New project` button, which starts the New project flow below
   for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
-  description (2 lines, ellipsis), `in <Collection>` bottom right. The card
+  description (2 lines, ellipsis, no line without one), how many documents
+  it holds, `in <Collection>` bottom right. The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
-  and thumbnail on the way back home. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  and thumbnail on the way back home, a description written there its text. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Remove from recents`, `Delete`. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
@@ -137,9 +138,9 @@ as an example in the UI.
 Layout as `collection.png`: left column of panels, right content area.
 
 - Left `Collection` panel: collection card (name, description, icon) and
-  `✎ Edit description` (inline multi-line edit, Enter or click away saves,
-  Esc reverts). `Collection Members` is hidden for local collections in
-  phase 1 (no accounts yet), not shown greyed.
+  `✎ Edit description` ("Descriptions" below). `Collection Members` is
+  hidden for local collections in phase 1 (no accounts yet), not shown
+  greyed.
 - Left `Filter` panel: tag pills of all tags used in this collection. Click
   toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
   AND. Hidden when no project has tags.
@@ -228,6 +229,49 @@ New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
 press outside while the name can't name it.
 
+## Descriptions
+
+A project and a collection each have a description: a few words on what it
+is for, written on its page and shown on its card.
+
+- The side panel of the page shows all of it under the name, and below it
+  `✎ Edit description`, or `✎ Add description` while there is none. A click
+  or tap on the button or on a project's description turns the text into a
+  field over several lines, the cursor at its end, with "Enter saves it, Esc
+  cancels." under it.
+- Enter or a press or tap outside the field saves, Esc keeps the text from
+  before. On a window narrow enough for the drawer, Esc leaves the field
+  first and closes the drawer next. After a touch `Cancel` stands beside
+  "Enter saves it." in place of Esc.
+- A press outside saves on its release, so what it hit, such as `Export
+  project…`, keeps its place under the pointer and acts too, with the text
+  saved before.
+- What is typed is also saved when the window closes, when Ctrl/Cmd+F moves
+  to the header search and when the page changes without a press. A name
+  being typed for an item that does not exist yet is dropped then. In the
+  browser a page that hides saves the text and leaves the field open, and
+  Esc then goes back to the text saved last.
+- A field left with the text it opened with saves nothing, so a description
+  another window or user wrote meanwhile stays.
+- A description is one paragraph, so Enter can save it: line breaks, control
+  characters and runs of spaces in a pasted text become one space, and
+  spaces around it go. Saving an empty field removes the description.
+- On a touch screen in the browser the field opens the system keyboard,
+  whose Enter saves too.
+- A project's description belongs to the project (`saved-format.md` section
+  15): it goes along when the project moves to another collection, is
+  exported or opened on another device, and every branch shows the same one.
+  Writing it is undone and redone with Ctrl/Cmd+Z on the project page. While
+  a description is being written, Undo leaves the project alone.
+- A `.cadara` export holds the whole history, so a description that was
+  changed or removed leaves with it too.
+- A collection is a folder on this device, so its description stays on
+  this device (`saved-format.md` section 9) and has no Undo. It goes along
+  when the collection is renamed. Personal starts with "Your private
+  project space." and shows it again once its own is removed.
+- A project that can't be opened has no description to show or edit.
+- Members wait for accounts.
+
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
@@ -244,8 +288,10 @@ Two search surfaces, as the mockups draw both:
 
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
+  Tags are not built yet.
 - Header `Search`: finds projects, folders and documents across everything,
-  scoped. When on a collection or project page, the field shows a scope chip
+  scoped. A project is found by its description too, listed after those
+  found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
@@ -310,6 +356,10 @@ NEW:
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
 - `tag_pill`: toggleable pill for tag filters (not built yet).
 - `empty_state`: centered message over a row of pill actions.
+- `paragraph_field`: a field of several lines for one paragraph, Enter
+  submits.
+- `ellipsized_lines`: text over a few lines, the last one ending in an
+  ellipsis.
 - Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing
@@ -321,8 +371,8 @@ folder, delete with confirm, header search with scope chip, real multi-tab
 documents with close, reorder, overflow shrink, unified `New document`, Parts
 panel link badges.
 
-Phase 2: drag to move in the explorer, tags and tag filter, descriptions
-editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
+Phase 2: drag to move in the explorer, tags and tag filter (not built yet),
+descriptions, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, trash

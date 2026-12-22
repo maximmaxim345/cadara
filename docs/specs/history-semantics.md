@@ -124,7 +124,8 @@ Read at ff8cdea23.
 - Route: one way a session reaches a branch, either directly (the session
   is on the branch) or through an import, possibly nested.
 - Project wide data: data of a module that declares it project wide, such
-  as the branch list. Every branch shows it the same (section 14).
+  as the branch list and the project info. Every branch shows it the same
+  (section 14).
 - Root: the project id fixed ids are derived from (section 14).
 
 ## 2. What an entry records
@@ -946,7 +947,8 @@ settle these, beyond the owner's decisions:
 ## 14. Data created on first use and the branch list
 
 Data that belongs to a purpose and not to an edit (the material library,
-the branch list, a document's render setup) has a fixed id.
+the branch list, the project info, a document's render setup) has a fixed
+id.
 
 - The fixed id is derived from the root of the project, the owner and
   the purpose, so all writers derive the same id without looking in a
@@ -1106,8 +1108,8 @@ left.
   has today, which holds no import. Steps 17 and 25 move it.
 - No module has the hooks yet (field writes, the remap of a copy), so no
   data has review items, a copy keeps its references where section 9
-  remaps them, and only the branch list is project wide.
-  Each hook lands with the module that needs it.
+  remaps them, and only the branch list and the project info are project
+  wide. Each hook lands with the module that needs it.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

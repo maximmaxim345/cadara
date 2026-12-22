@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for the modeling and assembly modules:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+- Versions of the project info module (section 15):
+  - 1: descriptions.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -408,6 +410,9 @@ deterministic across native and wasm, which one math library gives
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro). It is JSON written whole on each change.
+- A description of Personal is stored like any collection's. Without one,
+  or with an empty one, Personal shows its first text ("Your private project
+  space.").
 - Every field has a default, a missing field takes it, and a top-level
   field this build does not know is kept as it is and written back, so an
   older build never drops what a newer one stored there.
@@ -426,7 +431,8 @@ deterministic across native and wasm, which one math library gives
 - When the page hides (`visibilitychange` to hidden: another tab, another
   app, a locked phone) or goes away (`pagehide`: a closed tab, a reload, a
   link), the app writes at once what autosave would write after its quiet
-  time, and the camera of the shown document like closing the window does.
+  time, a description being typed (`projects.md`, "Descriptions") and the
+  camera of the shown document like closing the window does.
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
   triggers before the browser goes on, and committed at once
@@ -610,6 +616,11 @@ message:
 - `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
   export of version 1, opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
+- `crates/project-info/tests/description.rs`: the first description is
+  stored in the two entries of section 15, first descriptions written apart
+  lie in one data and show alike whoever merges the other's, every branch
+  shows the one written on another, and a build without the module refuses
+  the file and a merge and keeps its own project as it was.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
@@ -895,11 +906,13 @@ other data (`history-semantics.md` section 14).
 | `material library` | Materials `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` | none |
 | `branch list` | Branches `ceff8557-a244-47a1-9f61-7e6e0cbfe813` | none |
 | `render setup` | Render setup `36946b0c-3443-4d5d-8558-afb3613a8cfa` | the document |
+| `project info` | Project info `f532d60a-0fd6-4fca-99ea-b336a51b1586` (section 15) | none |
 
 - Test vectors, for the root `7e57da7a-0000-4000-8000-000000000001`: the
   branch list is `295306ef-86ca-5e83-803b-fab738ba21d6`, the material
-  library `7caba12a-a66e-5875-abf5-edce5b0526df`, and the render setup of
-  the document `da7a0000-0000-4000-8000-000000000003` is
+  library `7caba12a-a66e-5875-abf5-edce5b0526df`, the project info
+  `b11fe901-0742-50d3-87e1-9c18378dfeef`, and the render setup of the
+  document `da7a0000-0000-4000-8000-000000000003` is
   `c909eb62-a941-5d72-8c8b-5cf7662571ba`.
 - A purpose this build does not know is kept, applies like any
   `EnsureData` and is reported once: a later build may know it.
@@ -1098,13 +1111,46 @@ module that does not have it:
 - the remap of the references inside its persistent data for a copy, the
   map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
   it to Assembly for inline parts and joints).
-- whether its data is project wide. Branches has it, a module can never
-  change it once files exist.
+- whether its data is project wide. Branches and Project info (section 15)
+  have it, a module can never change it once files exist.
 - `Module::migrate_target`, the step of a `Resolve` target, beside
   `migrate_args`.
 
 The `modules` header counts the module of every `CreateData`,
 `EnsureData`, `Transaction`, `UserTransaction` and `Resolve` `args`.
+
+## 15. What a project says about itself
+
+- The description of a project (`projects.md` "Descriptions") is saved data
+  like a document's: one data of the module Project info (`crates/project-info`,
+  `f532d60a-0fd6-4fca-99ea-b336a51b1586`) that belongs to no document, at the
+  fixed id of `project info` (14.6). Its change is `SetDescription(String)`,
+  its state `ProjectInfo { description }`. So it travels with the log through
+  export, import, copies and sync. An export holds the whole history, a
+  description that was changed or removed included.
+- It is project wide (`history-semantics.md` section 14): every branch shows
+  the same one.
+- The first description writes two entries, never opening a project does, so
+  a project without one stays as it was saved. The first creates the data in
+  its own scope, which nothing undoes, the second sets the text in the
+  project's scope, which Undo on the project page takes back:
+
+      {...,"scope":"I","payload":{"Changes":[{"EnsureData":{"id":"I","module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","owner":null,"purpose":"project info"}}]}}
+      {...,"payload":{"Changes":[{"Transaction":{"id":"I","args":{"module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","data":{"SetDescription":"Small combustion engine"}}}}]}}
+
+- Two users who each write first, apart, write into the same data, whatever
+  the order their entries arrive in. Of two descriptions the one with the
+  higher key shows, and no review item opens (project wide data gets none).
+  Undoing the first description of one of them keeps what the other wrote.
+- A build of format version 1 refuses such a project by its prefix. A build
+  of version 2 without the module refuses it on open and on Import with "The
+  project uses a module this version does not know.", since the `modules`
+  header names the module, and leaves the file untouched. It never gets as
+  far as the unknown purpose, which it would keep (14.6). A project without a
+  description opens there as before.
+- Later facts about a project (its tags) are fields of `ProjectInfo` with a
+  default and changes of their own, and each addition raises the version of
+  the module.
 
 ## Branches and history: what the format needs now
 
