@@ -338,16 +338,14 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Shows the parts together before `message` opens Measure or Interference, which compare
-    /// where they really stand.
+    /// Shows the parts together before `message` opens Interference, which compares where they
+    /// really stand.
     fn join_for_analysis(&self, cx: &mut Cx<'_>, message: AnalysisMessage) {
-        if !self.analysis.opens(message) || Self::draft(&cx.read()).is_some() {
-            return;
-        }
-        match message {
-            AnalysisMessage::ToggleMeasure => Self::put_together(cx, "measure"),
-            AnalysisMessage::ToggleInterference => Self::put_together(cx, "find overlaps"),
-            _ => {}
+        let opens = matches!(message, AnalysisMessage::ToggleInterference)
+            && self.analysis.opens(message)
+            && Self::draft(&cx.read()).is_none();
+        if opens {
+            Self::put_together(cx, "find overlaps");
         }
     }
 
@@ -375,6 +373,9 @@ impl AssemblyWorkspace {
                 let task = self.handle(cx, Message::Select);
                 self.update_analysis(&cx.read(), AnalysisMessage::BoxSelect);
                 return task;
+            }
+            Message::Analysis(AnalysisMessage::PutTogether) => {
+                return self.handle(cx, Message::PutTogether);
             }
             Message::Analysis(message) => {
                 self.join_for_analysis(cx, message);
@@ -1246,7 +1247,9 @@ impl AssemblyWorkspace {
         };
         self.analysis
             .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, built, shown);
-        self.analysis.sync_measure(cx.viewport);
+        let built = self.built(&cx.read());
+        self.analysis
+            .sync_measure(cx.viewport, |part| built.as_ref()?.placement(part));
         if self
             .renaming
             .as_ref()
