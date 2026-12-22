@@ -468,7 +468,7 @@ and then the distance values of the sketch's offsets:
   bottom edge of the view sits against it, also one dragged there, and
   one the suggestion bar would cover sits on top of the bar, with its
   lines run to it there (`viewport/value_floor.rs`), also while it is
-  typed or its shape is being drawn. An angle's arc keeps the size its value
+  typed, its shape is being drawn or a selection offers it. An angle's arc keeps the size its value
   was placed at.
   Open point: dimension values the bar lifts each move on their own, so
   two placed above each other under it land on one spot.
