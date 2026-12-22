@@ -2,8 +2,10 @@
 
 use super::{assembly_of, data_id, face_at, source_cube, Fixed};
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::explosion::{Along, ExplodeStep, Explosion};
+use assembly_module::build::BuiltAssembly;
+use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion};
 use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::session::AssemblySession;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
 use uuid::Uuid;
@@ -65,4 +67,25 @@ pub fn stacked(kind: JointKind, angle_deg: f64) -> (Assembly, Fixed) {
         ..Joint::default()
     }));
     (assembly, Fixed::of(&[(cube, source)]))
+}
+
+/// A session showing the exploded view up to `until`.
+pub fn apart(until: Option<Uuid>) -> AssemblySession {
+    AssemblySession {
+        exploded: Some(Exploded {
+            explosion: VIEW,
+            until,
+        }),
+        ..AssemblySession::default()
+    }
+}
+
+/// Where `built` shows the origin of each part.
+pub fn shown(built: &BuiltAssembly) -> Vec<(Uuid, [f64; 3])> {
+    built
+        .model
+        .occurrences
+        .iter()
+        .map(|o| (o.id, o.placement.translation.vector.into()))
+        .collect()
 }

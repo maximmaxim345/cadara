@@ -2,7 +2,8 @@
 
 use crate::animation::AnimationMessage;
 use crate::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::dialogs::{Number, LIMITS};
+use crate::dialogs::LIMITS;
+use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
@@ -12,6 +13,7 @@ use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
+use assembly_module::tool::explode::StepMove;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
 
@@ -78,6 +80,9 @@ impl AssemblyWorkspace {
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_explosion = |n: &str| Some(Self::assembly(cx).explosions().get(nth(n)?)?.id);
+        let nth_step = |n: &str| Some(Self::draft_explosion(cx)?.steps.get(nth(n)?)?.id);
+        let explode = |message| Message::Draft(DraftMessage::Explode(message));
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
@@ -134,6 +139,7 @@ impl AssemblyWorkspace {
             "flip" if section => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
+            "flip" if Self::draft_explosion(cx).is_some() => explode(ExplodeMessage::Flip),
             "flip" => Message::Draft(DraftMessage::ToggleFlip),
             "offsetbox" => Message::Draft(DraftMessage::EditOffsetBox),
             "value" if section => {
@@ -142,8 +148,7 @@ impl AssemblyWorkspace {
             }
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
-                let draft = Self::draft(cx)?;
-                let number = Number::of(&draft.draft.item).into_iter().find(|n| {
+                let number = Self::dialog_numbers(cx).into_iter().find(|n| {
                     name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
                 })?;
                 Message::Draft(DraftMessage::Number(number, text.into()))
@@ -171,6 +176,35 @@ impl AssemblyWorkspace {
                     .id;
                 Message::Draft(DraftMessage::Override(id, text.into()))
             }
+            "explode" if arg.is_empty() => Message::Explode,
+            "explode" => Message::Row(RowMessage::EditExplosion(nth_explosion(arg)?)),
+            "explosioneye" => Message::Row(RowMessage::ToggleExplosion(nth_explosion(arg)?)),
+            "explosioncopy" => Message::Row(RowMessage::DuplicateExplosion(nth_explosion(arg)?)),
+            "explosiondelete" => Message::Row(RowMessage::DeleteExplosion(nth_explosion(arg)?)),
+            "explosionrename" => Message::Row(RowMessage::StartRename(RowTarget::Explosion(
+                nth_explosion(arg)?,
+            ))),
+            "explosionmenu" => Message::OpenMenu(
+                RowTarget::Explosion(nth_explosion(arg)?),
+                iced::Point::new(200.0, 500.0),
+            ),
+            "puttogether" => Message::PutTogether,
+            "step" => explode(ExplodeMessage::Open(nth_step(arg)?)),
+            "nextstep" => explode(ExplodeMessage::NextStep),
+            "stepup" => explode(ExplodeMessage::Move(nth_step(arg)?, StepMove::Up)),
+            "stepdown" => explode(ExplodeMessage::Move(nth_step(arg)?, StepMove::Down)),
+            "stepdelete" => explode(ExplodeMessage::Delete(nth_step(arg)?)),
+            "stepmenu" => Message::OpenMenu(
+                RowTarget::Step(nth_step(arg)?),
+                iced::Point::new(700.0, 200.0),
+            ),
+            "along" => explode(match arg {
+                "x" => ExplodeMessage::Axis(0),
+                "y" => ExplodeMessage::Axis(1),
+                "z" => ExplodeMessage::Axis(2),
+                "" => ExplodeMessage::PickAlong,
+                _ => return None,
+            }),
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
@@ -358,6 +392,7 @@ impl AssemblyWorkspace {
                 expressions(&joint.expressions),
             ));
         }
+        lines.extend(Self::explosion_lines(cx));
         if let Some(state) = &state {
             if let Some(pick) = &state.view.hovered_snap_pick {
                 let frame = model
@@ -453,6 +488,65 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump accept: blocked={:?}",
                 self.accept_blocker(cx)
+            ));
+        }
+        lines
+    }
+
+    /// The exploded views with their steps, the one shown, and the arrows of the open Explode
+    /// dialog with where a press takes each.
+    fn explosion_lines(cx: &ViewCx<'_>) -> Vec<String> {
+        let mut lines = Vec::new();
+        let drafted = Self::draft_explosion(cx);
+        let shown = Self::shown_explosion(cx).map(|e| e.id);
+        let stored = Self::assembly(cx).explosions();
+        for explosion in stored
+            .iter()
+            .filter(|e| drafted.is_none_or(|d| d.id != e.id))
+            .chain(drafted)
+        {
+            let steps: Vec<String> = explosion
+                .steps
+                .iter()
+                .map(|step| {
+                    let parts: Vec<String> = step
+                        .instances
+                        .iter()
+                        .map(|id| Self::instance_name(cx, *id))
+                        .collect();
+                    format!(
+                        "{}mm along={:?} of={:?} parts={parts:?}",
+                        step.distance,
+                        step.along.direction,
+                        step.along.of.map(|id| Self::instance_name(cx, id)),
+                    )
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump exploded view: {} shown={} open={} steps={steps:?}",
+                explosion.name,
+                shown == Some(explosion.id),
+                drafted.is_some_and(|d| d.id == explosion.id),
+            ));
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return lines;
+        };
+        for arrow in &state.inbox.arrows {
+            let grab = arrow
+                .outline(arrow.value, &state.view.camera, cx.viewport.bounds())
+                .and_then(|line| {
+                    let middle = (*line.first()? + *line.get(1)?) / 2.0;
+                    state.view.camera.world_to_screen(
+                        [middle.x.into(), middle.y.into(), middle.z.into()],
+                        cx.viewport.bounds(),
+                    )
+                });
+            lines.push(format!(
+                "debug dump explode arrow: {:?} value={} grab={:?}",
+                arrow.target,
+                arrow.value,
+                grab.map(|at| (at.x.round(), at.y.round())),
             ));
         }
         lines

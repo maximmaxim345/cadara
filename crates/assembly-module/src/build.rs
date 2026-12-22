@@ -231,8 +231,13 @@ impl Assembly {
             state.join(&resolved);
         }
         let shown = session.and_then(|s| s.exploded);
-        let exploded = shown.and_then(|shown| self.explosion(shown.explosion).zip(Some(shown)));
-        state.into_built(session.map(|s| s.hidden), exploded)
+        let exploded = shown.and_then(|shown| {
+            session
+                .and_then(|s| s.draft?.explosion())
+                .filter(|e| e.id == shown.explosion)
+                .or_else(|| self.explosion(shown.explosion))
+        });
+        state.into_built(session.map(|s| s.hidden), exploded.zip(shown))
     }
 }
 

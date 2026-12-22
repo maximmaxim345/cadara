@@ -1,4 +1,4 @@
-//! The Parts and Joints panels: one row per instance and per joint, their
+//! The Parts and Joints panels and the menus of every panel's rows: one row per instance and per joint, their
 //! menus, inline rename, grounding, hiding and deleting.
 
 use crate::animation::{self, AnimationMessage};
@@ -11,6 +11,7 @@ use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
+use assembly_module::explosion::ExplosionChange;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::session::DraftItem;
@@ -32,6 +33,9 @@ pub enum RowTarget {
     Joint(Uuid),
     /// An inline part of the assembly that no instance places.
     Part(project::DataId),
+    Explosion(Uuid),
+    /// A step of the open Explode dialog.
+    Step(Uuid),
 }
 
 pub const fn joint_icon(kind: JointKind) -> icara::Icon {
@@ -148,7 +152,7 @@ impl AssemblyWorkspace {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    fn name_cell(
+    pub(crate) fn name_cell(
         &self,
         target: RowTarget,
         name: String,
@@ -482,6 +486,8 @@ impl AssemblyWorkspace {
                 ),
                 menu_item("Delete", when(RowMessage::DeletePart(data))),
             ],
+            RowTarget::Explosion(id) => Self::explosion_menu(id, free),
+            RowTarget::Step(id) => Self::step_menu(cx, id),
         }
     }
 
@@ -526,7 +532,7 @@ impl AssemblyWorkspace {
                 )
             }
             RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
-            RowTarget::Joint(_) => return None,
+            RowTarget::Joint(_) | RowTarget::Explosion(_) | RowTarget::Step(_) => return None,
         };
         let body = iced::widget::text(question).size(icara::theme::TEXT_BODY);
         let footer = icara::dialog_footer(
@@ -543,9 +549,12 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// A press on the row of instance `id`: picks it into Measure while that is open, else selects it.
-    fn select_row(&mut self, cx: &ViewCx<'_>, id: Uuid) {
-        if self.analysis.measuring() {
+    /// A press on the row of instance `id`: picks it into Measure or the open step of the Explode dialog while
+    /// that is open, else selects it.
+    fn select_row(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if Self::draft_explosion(&cx.read()).is_some() {
+            self.toggle_step_parts(cx, &[id]);
+        } else if self.analysis.measuring() {
             cx.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -553,11 +562,11 @@ impl AssemblyWorkspace {
                 });
         } else {
             self.selected_joint = None;
-            Self::select_instance(cx, Some(id));
+            Self::select_instance(&cx.read(), Some(id));
         }
     }
 
-    /// Row actions of the Parts and Joints panels.
+    /// Row actions of the Parts, Joints and Exploded views panels.
     #[expect(clippy::too_many_lines, reason = "one arm per row action")]
     pub(crate) fn update_rows(
         &mut self,
@@ -570,7 +579,11 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => self.select_row(&cx.read(), id),
+            RowMessage::Select(id) => self.select_row(cx, id),
+            RowMessage::ToggleExplosion(id)
+            | RowMessage::EditExplosion(id)
+            | RowMessage::DuplicateExplosion(id)
+            | RowMessage::DeleteExplosion(id) => self.update_explosion_row(cx, id, &message),
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {
@@ -608,7 +621,8 @@ impl AssemblyWorkspace {
                     Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
                 Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
-                Some(RowTarget::Joint(_)) | None => {}
+                Some(RowTarget::Joint(_) | RowTarget::Explosion(_) | RowTarget::Step(_)) | None => {
+                }
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
             RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
@@ -642,6 +656,10 @@ impl AssemblyWorkspace {
                         .joint(id)
                         .map_or_default(|j| j.name.clone()),
                     RowTarget::Part(part) => Self::source_name(&cx.read(), part),
+                    RowTarget::Explosion(id) => Self::assembly(&cx.read())
+                        .explosion(id)
+                        .map_or_default(|e| e.name.clone()),
+                    RowTarget::Step(_) => return iced::Task::none(),
                 };
                 self.renaming = Some((target, text));
                 return icara::system_keyboard::focus(RENAME_FIELD)
@@ -697,12 +715,22 @@ impl AssemblyWorkspace {
             RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
                 AssemblyTransaction::RenameInlinePart { data, name }
             }
+            RowTarget::Explosion(id)
+                if Self::assembly(&cx.read())
+                    .explosion(id)
+                    .is_some_and(|e| e.name != name) =>
+            {
+                AssemblyTransaction::EditExplosion {
+                    id,
+                    change: ExplosionChange::Rename(name),
+                }
+            }
             _ => return,
         };
         Self::commit_tx(cx, tx);
     }
 
-    /// Grounds or ungrounds `id` as one undo step, grounding it where it shows.
+    /// Grounds or ungrounds `id` as one undo step, grounding it where it stands.
     pub(crate) fn toggle_ground(&self, cx: &mut Cx<'_>, id: Uuid) {
         Self::cancel_part_drag(cx);
         let Some(built) = self.built(&cx.read()) else {
@@ -786,7 +814,11 @@ impl AssemblyWorkspace {
     }
 }
 
-fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
+/// `row` with `tip`, when there is one.
+pub fn with_tip(
+    row: icara::TreeRow<'_, Message>,
+    tip: Option<String>,
+) -> iced::Element<'_, Message> {
     match tip {
         Some(tip) => icara::tooltip(row, tip),
         None => row.into(),

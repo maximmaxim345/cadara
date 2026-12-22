@@ -2,39 +2,16 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, WrittenAssembly};
-use assembly_module::explosion::{Along, Exploded, ExplosionChange, StepProblem};
+use assembly_module::explosion::{Along, ExplosionChange, StepProblem};
 use assembly_module::joint::{JointChange, JointKind};
-use assembly_module::session::AssemblySession;
 use modeling_module::transfer::{Reader, Writer};
 use module::DataSection;
 use nalgebra::Vector3;
 use std::collections::BTreeSet;
-use uuid::Uuid;
 
 mod common;
-use common::exploded::{explosion, id, row, stacked, step, VIEW, X, Y, Z};
+use common::exploded::{apart, explosion, id, row, shown, stacked, step, VIEW, X, Y, Z};
 use common::{assembly_of, assert_near, bounds, data_id};
-
-/// A session showing the exploded view up to `until`.
-fn apart(until: Option<Uuid>) -> AssemblySession {
-    AssemblySession {
-        exploded: Some(Exploded {
-            explosion: VIEW,
-            until,
-        }),
-        ..AssemblySession::default()
-    }
-}
-
-/// Where `built` shows the origin of each part.
-fn shown(built: &BuiltAssembly) -> Vec<(Uuid, [f64; 3])> {
-    built
-        .model
-        .occurrences
-        .iter()
-        .map(|o| (o.id, o.placement.translation.vector.into()))
-        .collect()
-}
 
 #[test]
 fn steps_add_up_over_where_the_parts_stand() {
