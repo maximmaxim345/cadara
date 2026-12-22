@@ -6,6 +6,7 @@ use assembly_module::number::Number;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::delete_face::DeleteFace;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
@@ -599,6 +600,33 @@ fn plate_with(kind: HoleKind, extent: ExtrudeExtent) -> Arc<BuiltModel> {
 /// The unit cube with a hole of diameter 0.4 at (0.5, 0.5) drilled up from its bottom.
 fn plate_with_hole(extent: ExtrudeExtent) -> Arc<BuiltModel> {
     plate_with(HoleKind::Simple { diameter: 0.4 }, extent)
+}
+
+#[test]
+fn a_joint_on_faces_beside_a_deleted_hole_stays_where_it_was() {
+    let mut plate = PersistentData::default();
+    cube(&mut plate, 0.0, 1);
+    drill(
+        &mut plate,
+        3,
+        HoleKind::Simple { diameter: 0.4 },
+        ExtrudeExtent::ThroughAll,
+    );
+    let drilled = plate.build();
+    let hole = reference(&drilled, &Shape::from_face(&cylinder(&drilled, 0.2)));
+    let joint = stack(&drilled, B, A);
+    add(
+        &mut plate,
+        4,
+        ModelingOperation::DeleteFace(DeleteFace { faces: vec![hole] }),
+    );
+    let filled = plate.build();
+    assert!((filled.shape.volume() - 1.0).abs() < 1e-9);
+    let mut f = Fixture::new(Arc::new(filled), &[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(JOINT, joint);
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
 }
 
 /// The source's cylindrical face of `radius`.

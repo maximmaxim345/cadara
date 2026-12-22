@@ -836,6 +836,7 @@ impl PartWorkspace {
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "deleteface" => StepKind::DeleteFace,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -882,6 +883,7 @@ impl PartWorkspace {
             })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
+            "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

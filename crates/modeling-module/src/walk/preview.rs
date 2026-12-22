@@ -78,6 +78,30 @@ impl WalkState<'_> {
         }
     }
 
+    /// Keeps what `result` adds to the body apart from it when `step` is the previewed draft and takes nothing away.
+    /// Drawn over the finished body the material would share its faces. Returns whether it did.
+    pub(super) fn preview_growth(
+        &mut self,
+        step: Uuid,
+        result: &Shape,
+        history: &[(&dyn ShapeHistory, &Shape)],
+    ) -> bool {
+        if self.preview_step != Some(step) || self.handle_drag {
+            return false;
+        }
+        let Some((removed, added)) = self.body.differences(result) else {
+            return false;
+        };
+        let new = added.volume();
+        let mismatch = (self.body.volume() + new - result.volume()).abs();
+        if new <= 1e-9 || removed.volume() > 1e-9 || mismatch > 1e-3f64.mul_add(new, 1e-9) {
+            return false;
+        }
+        self.preview.added.push(added);
+        self.keep_preview_model(result, NameRegistry::default(), history);
+        true
+    }
+
     /// Records what the previewed `step` added to and removed from `before`
     /// when it recorded neither itself. Records nothing when the volumes don't
     /// add up, so the view tints the step's faces instead.

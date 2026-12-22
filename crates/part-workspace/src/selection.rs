@@ -10,10 +10,12 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{CoilProfile, CoilSection},
     datum::{DatumKind, DatumPlane},
+    delete_face::DeleteFace,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    shell::Shell,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
@@ -90,8 +92,9 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
+            ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, ExtentError,
+            FilletError, HoleError, MoveError, PatternError, ProfileError, ProfileFeature,
+            ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -112,6 +115,14 @@ impl PickField {
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
+            )
+            | WalkError::DeleteFace(
+                DeleteFaceError::MissingFace
+                | DeleteFaceError::WholeBody
+                | DeleteFaceError::PartPicked
+                | DeleteFaceError::NeverMeet { .. }
+                | DeleteFaceError::TakesOthers
+                | DeleteFaceError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -268,6 +279,7 @@ impl PickField {
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges => "Edges",
+            Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => "Faces",
             Self::OpenFaces => "Faces to remove",
             Self::Axis
                 if matches!(
@@ -356,6 +368,9 @@ impl PickField {
             },
             Self::Plane => "Pick the plane.",
             Self::SecondPlane => "Pick the second plane.",
+            Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
+                "Pick the faces to delete."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -376,7 +391,7 @@ impl PickField {
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
-            ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Shell(_) | ModelingOperation::DeleteFace(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -421,7 +436,7 @@ impl PickField {
                 fields
             }
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
-            ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Shell(_) | ModelingOperation::DeleteFace(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -514,6 +529,9 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => {
+                count(d.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -547,6 +565,7 @@ impl PickField {
                 c.target = ChamferTarget::Edges(vec![]);
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -665,11 +684,15 @@ impl PickField {
                     .selected
                     .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+            (
+                Self::OpenFaces,
+                ModelingOperation::Shell(Shell { faces, .. })
+                | ModelingOperation::DeleteFace(DeleteFace { faces }),
+            ) => {
                 state
                     .view
                     .selected
-                    .extend(s.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+                    .extend(faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
@@ -1074,8 +1097,12 @@ impl PickField {
                 let ChamferTarget::Edges(current) = &c.target;
                 c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
-                s.faces = refs(state, SubshapeKind::Face, &s.faces);
+            (
+                Self::OpenFaces,
+                ModelingOperation::Shell(Shell { faces, .. })
+                | ModelingOperation::DeleteFace(DeleteFace { faces }),
+            ) => {
+                *faces = refs(state, SubshapeKind::Face, faces);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.
@@ -1922,6 +1949,30 @@ fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
         _ => None,
     }
+}
+
+/// Gives the one face `faces` holds beyond `before` the faces that make up a feature with it, and
+/// takes those of the one face it lost away. Whether that changed `faces`.
+pub fn connect_faces(built: &BuiltModel, before: &[TopoRef], faces: &mut Vec<TopoRef>) -> bool {
+    let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Option<TopoRef> {
+        let mut beyond = all
+            .iter()
+            .filter(|face| !rest.iter().any(|other| built.picks_same(other, face)));
+        let only = beyond.next()?.clone();
+        beyond.next().is_none().then_some(only)
+    };
+    let count = faces.len();
+    if let Some(added) = beyond(faces, before) {
+        for face in built.connected_faces(&added) {
+            if !faces.iter().any(|held| built.picks_same(held, &face)) {
+                faces.push(face);
+            }
+        }
+    } else if let Some(dropped) = beyond(before, faces) {
+        let connected = built.connected_faces(&dropped);
+        faces.retain(|held| !connected.iter().any(|face| built.picks_same(face, held)));
+    }
+    faces.len() != count
 }
 
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
@@ -2834,6 +2885,19 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
+        if let (ModelingOperation::DeleteFace(before), ModelingOperation::DeleteFace(now), false) = (
+            &draft.item.operation,
+            &mut operation,
+            self.dialog.single_faces,
+        ) {
+            if connect_faces(&built, &before.faces, &mut now.faces) {
+                read.view.selected = now
+                    .faces
+                    .iter()
+                    .map(|face| to_pick(face, SubshapeKind::Face))
+                    .collect();
+            }
+        }
         if curved {
             cx.request(workspace::Request::Notice(
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),

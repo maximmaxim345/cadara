@@ -1,0 +1,205 @@
+//! The faces that make up one hole, pocket, boss or run of fillets, read from the shape alone.
+
+use occara::shape::{Edge, Face, Shape, SurfaceType};
+use std::collections::{HashMap, HashSet};
+
+/// Fillets whose radii differ by less than this share of them count as one run.
+const SAME_RADIUS: f64 = 1e-3;
+
+/// How the faces of one solid meet.
+struct Meetings {
+    faces: Vec<Face>,
+    /// The faces around each edge, seams left out.
+    around: HashMap<u64, Vec<usize>>,
+    /// The edges between faces that run smoothly into each other.
+    smooth: HashSet<u64>,
+}
+
+fn id(edge: &Edge) -> u64 {
+    Shape::from_edge(edge).identity_hash()
+}
+
+impl Meetings {
+    fn of(solid: &Shape) -> Self {
+        let faces: Vec<Face> = solid.faces().collect();
+        let mut around: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (index, face) in faces.iter().enumerate() {
+            for edge in face.edges() {
+                let owners = around.entry(id(&edge)).or_default();
+                if !owners.contains(&index) {
+                    owners.push(index);
+                }
+            }
+        }
+        let smooth = solid
+            .smooth_edges()
+            .iter()
+            .map(Shape::identity_hash)
+            .collect();
+        Self {
+            faces,
+            around,
+            smooth,
+        }
+    }
+
+    /// The faces across each edge of the face at `index`, with that edge.
+    fn neighbors(&self, index: usize) -> impl Iterator<Item = (u64, usize)> + '_ {
+        self.faces[index]
+            .edges()
+            .map(|edge| id(&edge))
+            .flat_map(move |edge| {
+                self.around[&edge]
+                    .iter()
+                    .filter(move |other| **other != index)
+                    .map(move |other| (edge, *other))
+            })
+    }
+
+    /// The faces reached from `start` through the edges `crosses` lets pass, sorted.
+    fn reached(&self, start: usize, crosses: impl Fn(u64, usize) -> bool) -> Vec<usize> {
+        let mut seen = vec![false; self.faces.len()];
+        seen[start] = true;
+        let mut reached = vec![start];
+        let mut next = 0;
+        while let Some(&index) = reached.get(next) {
+            next += 1;
+            for (edge, other) in self.neighbors(index) {
+                if !seen[other] && crosses(edge, other) {
+                    seen[other] = true;
+                    reached.push(other);
+                }
+            }
+        }
+        reached.sort_unstable();
+        reached
+    }
+
+    /// The radius of the face at `index` when it is round and runs smoothly into others on two sides.
+    fn round_radius(&self, index: usize) -> Option<f64> {
+        let radius = match self.faces[index].surface_type()? {
+            SurfaceType::Cylinder { radius, .. } | SurfaceType::Sphere { radius } => radius,
+            SurfaceType::Torus { minor, .. } => minor,
+            _ => return None,
+        };
+        (self.smooth_edges(index).count() >= 2).then_some(radius)
+    }
+
+    fn smooth_edges(&self, index: usize) -> impl Iterator<Item = Edge> + '_ {
+        let face = &self.faces[index];
+        face.edges()
+            .filter(|edge| !face.is_seam(edge) && self.smooth.contains(&id(edge)))
+    }
+
+    /// The radius of the face at `index` when it rounds an edge or corner, `None` for other faces.
+    fn fillet_radius(&self, index: usize) -> Option<f64> {
+        self.round_radius(index)
+            .filter(|radius| !self.turns_half(index, *radius))
+    }
+
+    /// Whether the round face at `index`, with the pieces it may be split into along its axis, turns by half a turn.
+    /// The round end of a slot and the wall of a hole or boss do, and no fillet between two faces.
+    fn turns_half(&self, index: usize, radius: f64) -> bool {
+        if self.is_closed_wall(index) {
+            return true;
+        }
+        let lines: HashSet<u64> = (0..self.faces.len())
+            .flat_map(|i| self.smooth_edges(i))
+            .filter(Edge::is_line)
+            .map(|edge| id(&edge))
+            .collect();
+        let pieces = self.reached(index, |edge, other| {
+            lines.contains(&edge) && self.has_radius(other, radius)
+        });
+        let normals: Vec<[f64; 3]> = pieces
+            .iter()
+            .flat_map(|piece| {
+                let face = &self.faces[*piece];
+                self.smooth_edges(*piece)
+                    .filter(Edge::is_line)
+                    .filter_map(|edge| {
+                        let normal = face.normal_at(&edge.endpoints()?.0.point())?;
+                        Some(<[f64; 3]>::from(normal.get_components()))
+                    })
+            })
+            .collect();
+        normals.iter().enumerate().any(|(i, a)| {
+            normals[i + 1..]
+                .iter()
+                .any(|b| (0..3).map(|k| a[k] * b[k]).sum::<f64>() < -0.9999)
+        })
+    }
+
+    /// Whether the face at `index` is a cylinder closed around its axis.
+    fn is_closed_wall(&self, index: usize) -> bool {
+        let face = &self.faces[index];
+        matches!(face.surface_type(), Some(SurfaceType::Cylinder { .. }))
+            && face.edges().any(|edge| face.is_seam(&edge))
+    }
+
+    fn has_radius(&self, index: usize, radius: f64) -> bool {
+        self.round_radius(index)
+            .is_some_and(|r| (r - radius).abs() < radius * SAME_RADIUS)
+    }
+
+    /// The round faces of one radius running smoothly into the one at `start`.
+    fn round_run(&self, start: usize, radius: f64) -> Vec<usize> {
+        self.reached(start, |edge, other| {
+            self.smooth.contains(&edge) && self.has_radius(other, radius)
+        })
+    }
+
+    /// The faces around the one at `start` up to the holes in other faces they come out of,
+    /// as the walls and floor of a pocket or all of a closed void, `None` when no such border closes them in.
+    fn enclosed(&self, start: usize) -> Option<Vec<usize>> {
+        let outer: Vec<HashSet<u64>> = self
+            .faces
+            .iter()
+            .map(|face| {
+                face.outer_wire().map_or_default(|wire| {
+                    Shape::from_wire(&wire).edges().map(|e| id(&e)).collect()
+                })
+            })
+            .collect();
+        let reached = self.reached(start, |edge, other| outer[other].contains(&edge));
+        let shell = self.reached(start, |_, _| true);
+        (reached.len() < shell.len() || !self.is_outer(&shell)).then_some(reached)
+    }
+
+    /// Whether the faces of `shell` hold the solid from outside instead of around a void in it.
+    fn is_outer(&self, shell: &[usize]) -> bool {
+        let lowest = |index: &usize| {
+            Shape::from_face(&self.faces[*index])
+                .enclosing_box()
+                .map_or(f64::INFINITY, |(low, _)| low[0])
+        };
+        (0..self.faces.len())
+            .min_by(|a, b| lowest(a).total_cmp(&lowest(b)))
+            .is_some_and(|outermost| shell.contains(&outermost))
+    }
+}
+
+/// `face` of `solid` with the faces that make up one hole, pocket, boss or run of fillets with it,
+/// alone when it belongs to none.
+pub fn connected_faces(solid: &Shape, face: &Face) -> Vec<Face> {
+    let meetings = Meetings::of(solid);
+    let sub = Shape::from_face(face);
+    let Some(start) = meetings
+        .faces
+        .iter()
+        .position(|f| Shape::from_face(f).is_same(&sub))
+    else {
+        return vec![face.clone()];
+    };
+    let fillets = |radius| meetings.round_run(start, radius);
+    let connected = meetings
+        .fillet_radius(start)
+        .map(fillets)
+        .or_else(|| meetings.enclosed(start))
+        .or_else(|| meetings.round_radius(start).map(fillets))
+        .unwrap_or_else(|| vec![start]);
+    connected
+        .into_iter()
+        .map(|index| meetings.faces[index].clone())
+        .collect()
+}

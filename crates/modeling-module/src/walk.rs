@@ -24,6 +24,7 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod delete_face;
 mod drill;
 mod edge_feature;
 mod extrude;
@@ -899,6 +900,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
         }
         if let Some(name) = step
             .operation

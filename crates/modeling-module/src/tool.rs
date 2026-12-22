@@ -82,6 +82,9 @@ pub struct StepDialog {
     /// The extent waits for its End face: To face was chosen and nothing picked yet, while
     /// builds keep the extent from before.
     pub end_face_pending: bool,
+    /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
+    /// making up a feature with it.
+    pub single_faces: bool,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.

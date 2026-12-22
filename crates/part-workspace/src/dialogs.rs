@@ -335,6 +335,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -460,6 +461,14 @@ impl PartWorkspace {
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::DeleteFace(_) => {
+                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(icara::checkbox(
+                    "Connected faces",
+                    !self.dialog.single_faces,
+                    |_| Message::Draft(DraftMessage::ToggleConnectedFaces),
+                ));
             }
             ModelingOperation::Revolve(revolve) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
@@ -1061,6 +1070,7 @@ impl PartWorkspace {
             {
                 Some(PickField::Profiles)
             }
+            ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),

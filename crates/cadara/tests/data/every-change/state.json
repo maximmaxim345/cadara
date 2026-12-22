@@ -4481,6 +4481,91 @@
                 },
                 "part_number": null,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "fed960c6-2c00-2167-9f7d-6ef595b698e5",
+                "name": "d30f5fde368a7be7e4e53719730e89a8c2f23876a4f4490cf23be20c4a663fc0",
+                "operation": {
+                  "DeleteFace": {
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "a8e02a8d-bc57-f57f-5090-66c686d7e555",
+                            "tag": {
+                              "Imported": {
+                                "body": 2,
+                                "index": 1
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            10.25,
+                            9.0,
+                            9.5
+                          ],
+                          "geometry": {
+                            "Circle": {
+                              "axis": [
+                                4.75,
+                                5.75,
+                                3.5
+                              ],
+                              "radius": 6.5
+                            }
+                          },
+                          "size": 7.5
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "23ba0c26-7112-f2d5-1dfa-f1ada3f6c270",
+                              "tag": {
+                                "SweepSide": {
+                                  "path": {
+                                    "entity": "c4bb578e-12bc-8729-aef2-624819931467",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "f21e7b29-45f5-27d8-7760-38a8b9e23b97",
+                                        "nth": 1
+                                      }
+                                    }
+                                  },
+                                  "profile": {
+                                    "entity": "d7e84207-0e86-4850-3b37-2296c98350c0",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "26f13426-7ed5-e2ed-2063-66119fdd5268",
+                                        "nth": 1
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "step": "dc50bdf3-bd91-5433-e5d3-3fa7208f1a5b",
+                          "tag": {
+                            "EdgeBetween": {
+                              "index": 3
+                            }
+                          }
+                        },
+                        "selector": "Single"
+                      }
+                    ]
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
               }
             ],
             "units": {

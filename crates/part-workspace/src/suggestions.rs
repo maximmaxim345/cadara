@@ -428,15 +428,25 @@ impl PartWorkspace {
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                Some(Candidate::Tool(StepKind::DeleteFace, "Delete face")),
                 Some(Candidate::Measure),
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, faces open")),
+                Some(Candidate::Tool(StepKind::DeleteFace, "Delete faces")),
                 (n == 2).then_some(Candidate::Measure),
             ],
             (n, 0) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
+                Some(Candidate::Tool(
+                    StepKind::DeleteFace,
+                    if n == 1 {
+                        "Delete face"
+                    } else {
+                        "Delete faces"
+                    },
+                )),
                 Some(Candidate::Tool(
                     StepKind::Shell,
                     if n == 1 {

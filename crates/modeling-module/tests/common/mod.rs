@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use web_time::Instant;
 
+pub mod plates;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.

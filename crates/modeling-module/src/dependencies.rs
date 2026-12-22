@@ -12,8 +12,8 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, CoilError, DatumError, DeleteFaceError, ExtentError, FilletError,
+    HoleError, PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -72,6 +72,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -171,6 +172,11 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::DeleteFace(delete) => {
+                for face in &delete.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -236,6 +242,7 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             _ => return None,
         })
     }
@@ -320,6 +327,7 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
+            Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
             }
         }
@@ -330,7 +338,7 @@ impl ModelingOperation {
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
-            Self::Shell(_) | Self::Hole(_) => true,
+            Self::Shell(_) | Self::Hole(_) | Self::DeleteFace(_) => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }

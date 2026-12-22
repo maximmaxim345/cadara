@@ -20,7 +20,7 @@ const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
 /// The tools of the Create group, in order.
-pub const CREATE_TOOLS: [(&str, StepKind); 15] = [
+pub const CREATE_TOOLS: [(&str, StepKind); 16] = [
     ("Sketch", StepKind::Sketch),
     ("Extrude", StepKind::Extrude),
     ("Revolve", StepKind::Revolve),
@@ -36,6 +36,7 @@ pub const CREATE_TOOLS: [(&str, StepKind); 15] = [
     ("Move", StepKind::Move),
     ("Datum", StepKind::Datum),
     ("Image", StepKind::Image),
+    ("Delete face", StepKind::DeleteFace),
 ];
 
 /// Other names the tool search finds the tool of `kind` by.
@@ -54,6 +55,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Move => &["transform", "translate", "rotate"],
         StepKind::Datum => &["plane", "work plane", "construction plane"],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
+        StepKind::DeleteFace => &["remove face", "heal", "defeature", "fill hole"],
         StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
     }
 }

@@ -158,6 +158,8 @@ pub enum DraftMessage {
     /// The coil's Size by, keeping the coil as it is.
     SetCoilSize(CoilSizeKind),
     SetCoilSection(CoilSection),
+    /// The Connected faces checkbox of the Delete face dialog.
+    ToggleConnectedFaces,
 }
 
 impl PartWorkspace {
@@ -362,6 +364,9 @@ impl PartWorkspace {
                     c.keep_tools = !c.keep_tools;
                 }
             }),
+            DraftMessage::ToggleConnectedFaces => {
+                self.dialog.single_faces = !self.dialog.single_faces;
+            }
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.chain = !s.chain;
@@ -568,6 +573,12 @@ impl PartWorkspace {
             StepKind::Combine => (
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
+            ),
+            StepKind::DeleteFace => (
+                ModelingOperation::DeleteFace(
+                    modeling_module::operation::delete_face::DeleteFace::default(),
+                ),
+                "Delete face",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
