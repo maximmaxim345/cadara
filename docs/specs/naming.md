@@ -375,7 +375,8 @@ selects both.
   fragments order by the true pair, then by which end of the first
   fragment's edge they sit at. Lofted faces order by the fragment they run
   along, then by their centroids, since a loft into a circle splits a lens
-  arc in two. A name no other subshape held stays as it was.
+  arc in two. Faces a Thicken grows from the pieces of one face order by their
+  centroids. A name no other subshape held stays as it was.
 - A stored name that no longer resolves finds the subshapes whose names hold
   it as a twin parent (`NameRegistry::twins_of`, `TopoName::untwins_to`),
   and chooses among them as it did when they shared it: neighbors, then the

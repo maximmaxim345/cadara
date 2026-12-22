@@ -610,7 +610,7 @@ Owns what a part is and how it builds.
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
 Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil,
-DeleteFace, OffsetFace.
+DeleteFace, OffsetFace, Thicken.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
@@ -1689,8 +1689,9 @@ each on five bodies: `triangulate` (and the meshing that calls it),
 `unify_same_domain`, a boolean with a body that touches in a flush face,
 `fillet`, `chamfer`, `shell`, `Face::extrude_op`, `Face::from_wires` and
 `Compound::add` (one flag). The queries, the copies, `transform_op`,
-`moved_op`, `remove_faces_op`, `offset_faces_op` and a boolean that crosses
-the body wrote nothing. Every caller
+`moved_op`, `remove_faces_op`, `offset_faces_op`, `thicken_op` (which
+offsets a copy of its faces) and a boolean that crosses the body wrote
+nothing. Every caller
 outside the walk hands the writing ones shapes no other thread holds yet,
 except that `Compound::add` sets the same flag on shared ones. The code states the rule
 at `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`).
