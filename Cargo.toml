@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/project",
+  "crates/project-info",
   "crates/opencascade-sys",
   "crates/occara",
   "crates/viewport",
@@ -31,6 +32,7 @@ resolver = "2"
 
 [workspace.dependencies]
 project = { path = "crates/project" }
+project-info = { path = "crates/project-info" }
 # To enable debugging of OpenCASCADE itself, use this instead:
 # opencascade-sys = { path = "crates/opencascade-sys", features = ["debug"] }
 opencascade-sys = { path = "crates/opencascade-sys" }
