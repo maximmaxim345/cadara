@@ -6,9 +6,10 @@ use crate::{Message, PartWorkspace, ViewCx};
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
-use modeling_workspace::viewport::ruler::{Measure, Ruler};
+use modeling_workspace::viewport::ruler::Measure;
 use modeling_workspace::viewport::sketch_mode::{self, size_names, LiveSize};
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_floor;
 
 /// The text field of the size being typed into.
 const DRAW_SIZE_FIELD: &str = "draw-size";
@@ -334,22 +335,19 @@ impl PartWorkspace {
         (icara::tooltip(pill, size.name), offset, width)
     }
 
-    /// Where the values of the live sizes measured by `rulers` sit, as the view draws them.
-    fn live_size_spots(cx: &ViewCx<'_>, rulers: &[&Ruler]) -> Vec<Point2D> {
+    /// Where the values of the live `sizes` with a ruler show, as the view draws their lines.
+    fn live_size_spots(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<Point2D> {
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
             return vec![];
         };
-        if state.view.last_sketch_frame.is_none() {
+        let Some(frame) = &state.view.last_sketch_frame else {
             return vec![];
-        }
-        let bounds = cx.viewport.bounds();
-        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
-        dimension_layout::ruler_spots(
-            rulers,
-            world_per_px,
-            dimension_layout::pill_height_px(state.inbox.touch_density),
+        };
+        value_floor::live_spots(
+            sizes,
             &Self::covered_with_values(cx),
-            state.tools.tool_state.size_side,
+            &state,
+            (&state.view.camera, frame, cx.viewport.bounds()),
         )
     }
 
@@ -389,8 +387,7 @@ impl PartWorkspace {
         cx: &ViewCx<'a>,
         sizes: &[LiveSize],
     ) -> Vec<iced::Element<'a, Message>> {
-        let rulers: Vec<&Ruler> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
-        let mut spots = Self::live_size_spots(cx, &rulers).into_iter();
+        let mut spots = Self::live_size_spots(cx, sizes).into_iter();
         let pill_height = icara::density::height(icara::VALUE_BOX_HEIGHT);
         let row = pill_height + ROW_GAP_PX;
         let bar_shown = self.bar_shown(cx);

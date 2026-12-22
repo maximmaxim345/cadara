@@ -14,6 +14,7 @@ use crate::viewport::{
     ruler,
     sketch_mode::{tessellate_entity, PreviewLine},
     state::ModelingViewportState,
+    value_floor,
 };
 
 /// Dash and gap length of construction curves in logical pixels.
@@ -435,19 +436,26 @@ fn with_values(
     covered.iter().copied().chain(boxes).collect()
 }
 
-/// A dimension's ruler, where its value sits, which its lines run to, and their color.
-type DimensionLine = (ruler::Ruler, Option<Point2D>, Stroke);
+/// A dimension's ruler, where its value shows, which its lines run to, and their color.
+pub type DimensionLine = (ruler::Ruler, Option<Point2D>, Stroke);
 
 /// Existing dimensions, plus the one being typed, placed, or offered as the selection's ruler, and live sizes.
-fn dimension_lines(
+#[must_use]
+pub fn dimension_lines(
     sketch: &Sketch,
     state: &ModelingViewportState,
-    (camera, frame, bounds): (&Camera, &ResolvedFrame, iced::Rectangle),
+    view: value_floor::View<'_>,
 ) -> Vec<DimensionLine> {
+    let (camera, frame, bounds) = view;
     let world_per_px = camera.world_per_pixel(bounds.height.max(1.0));
     let covered =
         &dimension_layout::covered_on_plane(camera, frame, &state.inbox.panel_covers, bounds);
+    let room = value_floor::ValueRoom::of(state, bounds);
     let pill_height = dimension_layout::pill_height_px(state.inbox.touch_density);
+    let field = |id: Option<uuid::Uuid>| {
+        let typed = state.inbox.dimension_field.filter(|(of, _)| *of == id);
+        typed.map(|(_, field)| field)
+    };
     let values = dimension_layout::layout(
         sketch,
         &state.tools.drag_preview,
@@ -463,6 +471,13 @@ fn dimension_lines(
     let mut out: Vec<DimensionLine> = values
         .into_iter()
         .map(|placed| {
+            let pill = field(Some(placed.id)).unwrap_or_else(|| {
+                let width = dimension_layout::value_width(&state.inbox.dimension_widths, placed.id);
+                value_floor::centered(width, pill_height)
+            });
+            let at = placed
+                .at
+                .map(|at| value_floor::shown_at(&placed.ruler, at, pill, &room, view));
             let stroke = if state.tools.show_free {
                 Stroke::Faded
             } else if sketch.is_driven(placed.id) {
@@ -470,7 +485,7 @@ fn dimension_lines(
             } else {
                 Stroke::Dimension
             };
-            (placed.ruler, placed.at, stroke)
+            (placed.ruler, at, stroke)
         })
         .collect();
     let armed = matches!(
@@ -503,23 +518,22 @@ fn dimension_lines(
                 covered,
             )
         });
+        let placed = field(None).map_or(placed, |field| {
+            let offset = ruler::OFFSET_PX * f64::from(world_per_px);
+            let at = placed.unwrap_or_else(|| ruler.layout(None, offset).1);
+            let shown = value_floor::shown_at(&ruler, at, field, &room, view);
+            (shown != at).then_some(shown).or(placed)
+        });
         out.push((ruler, placed, stroke));
     }
     let sizes = &state.tools.tool_state.sizes;
     if !dimension_layout::joined(sizes, f64::from(world_per_px)) {
-        let rulers: Vec<_> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
-        let spots = dimension_layout::ruler_spots(
-            &rulers,
-            f64::from(world_per_px),
-            pill_height,
-            covered,
-            state.tools.tool_state.size_side,
-        );
+        let spots = value_floor::live_spots(sizes, covered, state, view);
+        let rulers = sizes.iter().filter_map(|s| s.ruler.clone());
         out.extend(
             rulers
-                .into_iter()
                 .zip(spots)
-                .map(|(ruler, at)| (ruler.clone(), Some(at), Stroke::Ruler)),
+                .map(|(ruler, at)| (ruler, Some(at), Stroke::Ruler)),
         );
     }
     out

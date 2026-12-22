@@ -21,6 +21,7 @@ use modeling_workspace::viewport::ruler::{self, Measure, Ruler};
 #[cfg(debug_driver)]
 use modeling_workspace::viewport::sketch_mode::cursor_on_plane;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use modeling_workspace::viewport::value_floor;
 use uuid::Uuid;
 
 /// A dimension whose value is being typed.
@@ -87,14 +88,14 @@ pub fn inside_view<'a>(
         &PartWorkspace::dialog_layout(cx),
         Some(cx.shared.dialog_height),
     );
-    let bar_top = bar.y * bounds.height;
-    let (bar_left, bar_right) = (bar.x * bounds.width, (bar.x + bar.width) * bounds.width);
-    if bar_shown
-        && top + height > bar_top
-        && shown_left < bar_right
-        && shown_left + width > bar_left
-    {
-        top = (bar_top - height).max(0.0);
+    if bar_shown {
+        let bar = iced::Rectangle {
+            x: bar.x * bounds.width,
+            y: bar.y * bounds.height,
+            width: bar.width * bounds.width,
+            height: bar.height * bounds.height,
+        };
+        top = value_floor::top_above(iced::Point::new(shown_left, top), width, height, bar);
     }
     let layer = container(content).padding(iced::Padding {
         top,
@@ -262,7 +263,8 @@ impl PartWorkspace {
             detached: false,
             refocus: false,
         });
-        Self::set_dimension_preview(&cx.read(), Some((constraint, placed)));
+        let field = (existing, Self::field_box(existing));
+        Self::set_dimension_preview(&cx.read(), Some((constraint, placed)), Some(field));
         iced::Task::batch([
             icara::system_keyboard::focus(ruler_input_id()),
             iced::widget::operation::select_all(ruler_input_id()),
@@ -323,14 +325,29 @@ impl PartWorkspace {
         true
     }
 
+    /// The box of the field typing a dimension with its buttons, around the spot of its value.
+    fn field_box(existing: Option<Uuid>) -> iced::Rectangle {
+        let buttons = u8::from(icara::density::touch()) + u8::from(existing.is_some());
+        iced::Rectangle {
+            x: FIELD_OFFSET.x,
+            y: FIELD_OFFSET.y,
+            width: f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH),
+            height: icara::density::height(icara::VALUE_BOX_HEIGHT),
+        }
+    }
+
+    /// Shows the lines of `preview` in the view, run to the box of its `field`, which changes the
+    /// dimension beside it.
     fn set_dimension_preview(
         cx: &ViewCx<'_>,
         preview: Option<(SketchConstraint, Option<Point2D>)>,
+        field: Option<(Option<Uuid>, iced::Rectangle)>,
     ) {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.dimension_preview = preview;
+                s.inbox.dimension_field = field;
             });
     }
 
@@ -487,7 +504,7 @@ impl PartWorkspace {
 
     /// Closes the value field without a dimension. Returns whether one was open.
     pub(crate) fn drop_ruler_edit(&mut self, cx: &ViewCx<'_>) -> bool {
-        Self::set_dimension_preview(cx, None);
+        Self::set_dimension_preview(cx, None, None);
         self.dimension_edit.take().is_some()
     }
 
@@ -743,10 +760,10 @@ impl PartWorkspace {
                 return Some(waiting);
             }
         }
-        let field_width = self.dimension_edit.as_ref().map(|edit| {
-            let buttons = u8::from(icara::density::touch()) + u8::from(edit.existing.is_some());
-            f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH)
-        });
+        let field = self
+            .dimension_edit
+            .as_ref()
+            .map(|edit| Self::field_box(edit.existing));
         let (content, at, offset): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
             &self.dimension_edit
         {
@@ -795,13 +812,13 @@ impl PartWorkspace {
                 offset,
             )
         };
-        if let Some(width) = field_width {
+        if let Some(field) = field {
             return Some(inside_view(
                 cx,
                 icara::shield(content),
                 at + offset,
-                width,
-                icara::density::height(icara::VALUE_BOX_HEIGHT),
+                field.width,
+                field.height,
                 self.bar_shown(cx),
             ));
         }

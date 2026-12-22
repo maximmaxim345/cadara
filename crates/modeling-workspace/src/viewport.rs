@@ -25,7 +25,7 @@ pub mod plane_pick;
 pub mod point_drag;
 pub mod reference_images;
 mod rendering;
-pub use overlay_layer::AXIS_COLORS;
+pub use overlay_layer::{dimension_lines, AXIS_COLORS};
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
 pub mod ruler;
@@ -40,6 +40,7 @@ pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
+pub mod value_floor;
 pub mod value_handle;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
