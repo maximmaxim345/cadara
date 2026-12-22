@@ -410,6 +410,40 @@ fn views_near_the_tip_or_the_last_view_replay_few_entries() {
 }
 
 #[test]
+fn opening_a_project_with_many_copies_replays_each_edit_once() {
+    let _counting = COUNTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reg = registry();
+    let (mut project, data) = long_history(&reg, 0);
+    let view = project.create_view(&reg).expect("registered");
+    let source = view.documents().next().expect("the document").id;
+    let mut latest = 0;
+    for copy in 0..40u32 {
+        for edit in 0..10 {
+            record(&mut project, &reg, data, copy * 10 + edit, false, false);
+        }
+        let path = format!("/Copy {copy}");
+        project
+            .duplicate_document(source, path.as_str().try_into().expect("a path"), &reg)
+            .expect("the document copies");
+        latest = applied_by(|| drop(project.create_view(&reg).expect("registered")));
+    }
+    assert!(
+        latest <= 32,
+        "the view after a copy applied {latest} records"
+    );
+
+    let saved = project.to_bytes(&reg).expect("the project saves");
+    let opened = Project::from_bytes(&saved, &reg).expect("the project opens");
+    let applied = applied_by(|| drop(opened.create_view(&reg).expect("registered")));
+    assert!(
+        applied <= 400,
+        "opening 400 edits with 40 copies applied {applied} records"
+    );
+}
+
+#[test]
 fn stepping_read_only_copies_replays_few_entries() {
     let _counting = COUNTING
         .lock()
