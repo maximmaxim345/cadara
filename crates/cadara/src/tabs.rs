@@ -359,6 +359,7 @@ impl App {
         }
         // The tab's own workspace saves its camera from before History.
         self.close_history(index);
+        self.close_workspace(index);
         let closing = &self.tabs[index];
         let (closing_path, closing_data) = (closing.path.clone(), closing.data);
         self.refresh_with_users(&closing_path, closing_data);

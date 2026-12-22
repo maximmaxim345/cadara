@@ -414,6 +414,7 @@ trait Dispatch {
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -517,6 +518,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn close(&mut self, mut lend: Lend<'_>) {
+        Workspace::close(self, &mut lend.context());
     }
 
     #[cfg(debug_driver)]
@@ -746,6 +751,10 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    pub fn close(&mut self, lend: Lend<'_>) {
+        self.workspace.close(lend);
     }
 
     #[cfg(debug_driver)]

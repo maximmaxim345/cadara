@@ -139,9 +139,10 @@ impl App {
     /// closes. When that fails too, the window stays open with the error showing, and closing
     /// again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
-        // Every tab saves its camera from before History.
         for index in 0..self.tabs.len() {
+            // Every tab saves its camera from before History.
             self.close_history(index);
+            self.close_workspace(index);
         }
         self.with_workspace(WorkspaceState::leave);
         let failed = self.flush_autosave().is_err();
