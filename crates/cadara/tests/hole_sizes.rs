@@ -1,5 +1,5 @@
-//! The Size and Fit of the Hole dialog, driven like a user: the numbers they fill, what makes a
-//! hole a custom one and the size a new hole starts with.
+//! The Size, Fit and Threaded of the Hole dialog, driven like a user: the numbers they fill, what
+//! makes a hole a custom one, the thread it gets and the size a new hole starts with.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
@@ -21,6 +21,10 @@ fn size(part: &WorkspaceHarness) -> String {
 
 fn numbers(part: &WorkspaceHarness) -> String {
     dumped(part, "debug dump numbers:")
+}
+
+fn thread(part: &WorkspaceHarness) -> String {
+    dumped(part, "debug dump thread:")
 }
 
 /// A Part with a 40 x 25 x 20 mm plate and an open Hole dialog, its hole 6 mm wide.
@@ -248,4 +252,64 @@ fn a_selected_hole_row_names_the_size_of_the_hole() {
     part.msg("row:2");
     let bar = dumped(&part, "debug dump suggestions:");
     assert!(bar.contains("detail=Some(\"M5, normal fit\")"), "{bar}");
+}
+
+#[test]
+fn a_click_on_threaded_drills_the_tap_drill_and_another_takes_the_thread_away() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    click_text(&mut part, "Threaded");
+    assert_eq!(thread(&part), "M5 x 0.8");
+    assert_eq!(size(&part), "M5 TapDrill");
+    assert!(
+        numbers(&part).contains("Diameter=\"4.2\""),
+        "{}",
+        numbers(&part)
+    );
+    click_text(&mut part, "Threaded");
+    assert_eq!(thread(&part), "none");
+    assert_eq!(size(&part), "M5 TapDrill");
+}
+
+#[test]
+fn threaded_is_greyed_on_a_custom_hole() {
+    let mut part = plate_with_hole_dialog();
+    click_text(&mut part, "Threaded");
+    assert_eq!(thread(&part), "none");
+}
+
+#[test]
+fn a_custom_hole_with_a_thread_picks_the_tap_drill_of_another_size() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("hthread:on");
+    part.msg("value:diameter=4.4");
+    assert_eq!(size(&part), "custom");
+    assert_eq!(thread(&part), "M5 x 0.8");
+    part.msg("hsize:m6");
+    assert_eq!(size(&part), "M6 TapDrill");
+    assert_eq!(thread(&part), "M6 x 1");
+}
+
+#[test]
+fn a_new_hole_starts_with_the_thread_of_the_last_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("hthread:on");
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("accept");
+    part.msg("add:hole");
+    assert_eq!(thread(&part), "M5 x 0.8");
+}
+
+#[test]
+fn a_selected_hole_row_names_the_thread_of_the_hole() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("hthread:on");
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("accept");
+    part.msg("row:2");
+    let bar = dumped(&part, "debug dump suggestions:");
+    assert!(bar.contains("detail=Some(\"M5 x 0.8 thread\")"), "{bar}");
 }

@@ -330,13 +330,15 @@ impl PartWorkspace {
         }
     }
 
-    /// The screw size of the hole whose selected Design tree row the bar's `label` names.
+    /// The thread or the screw size of the hole whose selected Design tree row the bar's `label` names.
     fn selected_hole_size(&self, cx: &ViewCx<'_>, label: &str) -> Option<String> {
         let step = Self::step(cx, self.tree_selected?)?;
         match &step.operation {
-            ModelingOperation::Hole(hole) if step.name == label => {
-                hole.size.as_ref().map(ToString::to_string)
-            }
+            ModelingOperation::Hole(hole) if step.name == label => hole
+                .thread
+                .as_ref()
+                .map(|thread| format!("{thread} thread"))
+                .or_else(|| hole.size.as_ref().map(ToString::to_string)),
             _ => None,
         }
     }

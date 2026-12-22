@@ -8,7 +8,7 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, hole_size::HoleSize, sketch::SketchPlane,
+    extrude::RegionSelection, hole::Hole, hole_size::HoleSize, sketch::SketchPlane, thread::Thread,
     ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
@@ -279,9 +279,10 @@ impl PartWorkspace {
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
             ModelingOperation::Hole(hole) => {
-                if let Some((diameter, size)) = &cx.shared.last_sizes.hole {
-                    *hole = Hole::new(*diameter);
-                    hole.size.clone_from(size);
+                if let Some(last) = &cx.shared.last_sizes.hole {
+                    *hole = Hole::new(last.diameter);
+                    hole.size.clone_from(&last.size);
+                    hole.thread.clone_from(&last.thread);
                 }
             }
             _ => {}
@@ -440,18 +441,29 @@ impl PartWorkspace {
 /// Sizes of the last accepted step of each kind, which new steps of that kind start from.
 #[derive(Debug, Default)]
 pub struct LastSizes {
-    /// The diameter, with the screw size it was picked for.
-    pub(crate) hole: Option<(f64, Option<HoleSize>)>,
+    pub(crate) hole: Option<LastHole>,
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+}
+
+/// The diameter of the last hole, with the screw size it was picked for and its thread.
+#[derive(Debug)]
+pub struct LastHole {
+    pub(crate) diameter: f64,
+    size: Option<HoleSize>,
+    thread: Option<Thread>,
 }
 
 impl LastSizes {
     pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => {
-                self.hole = Some((hole.diameter(), hole.size.clone()));
+                self.hole = Some(LastHole {
+                    diameter: hole.diameter(),
+                    size: hole.size.clone(),
+                    thread: hole.thread.clone(),
+                });
             }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),

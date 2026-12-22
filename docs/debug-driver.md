@@ -577,7 +577,9 @@ options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
 closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
-Fit. `dump` logs both (`debug dump size: M5 Normal`, `custom`). Its numbers type by label, such as
+Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
+(`debug dump size: M5 Normal`, `custom`) and the thread
+(`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
