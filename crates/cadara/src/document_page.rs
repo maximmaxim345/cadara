@@ -164,7 +164,7 @@ impl App {
             self.timeline(page, buttons)
         };
         let collapsed_timeline = (page.history && sheet_shown)
-            .then(|| self.collapsed_timeline(page))
+            .then(|| self.collapsed_timeline(page, sheet))
             .flatten();
         let floating = (floating_shown && !floating_lifted && !page.history)
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
@@ -442,7 +442,7 @@ pub fn drawer<'a>(
     .into()
 }
 
-/// The floating `buttons` beside a drawer `top` px down.
+/// The floating `buttons` beside a drawer `top` px down, in History above the timeline.
 fn drawer_buttons(
     page: Page,
     top: f32,
@@ -452,6 +452,11 @@ fn drawer_buttons(
         .padding(iced::Padding {
             top,
             left: page.drawer_width() - FLOAT_MARGIN / 2.0,
+            bottom: if page.history {
+                crate::history_mode::height(page)
+            } else {
+                0.0
+            },
             ..iced::Padding::ZERO
         })
         .into()
@@ -584,8 +589,8 @@ impl App {
 
     /// The open dialog where the layout puts it, measured for the workspace
     /// that asked for its size. A sheet carries the floating buttons on its edge while no drawer
-    /// shows them, and a bottom sheet the collapsed timeline of History.
-    #[allow(clippy::too_many_arguments)]
+    /// shows them, and the collapsed timeline of History.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn dialog_layer<'a>(
         &'a self,
         page: Page,
@@ -682,7 +687,11 @@ impl App {
             .into(),
             workspace::DialogPlace::Side { .. } => container(row![
                 placed,
-                container(floating).align_bottom(Fill).padding(FLOAT_MARGIN),
+                column![
+                    space().height(Fill),
+                    container(floating).padding(FLOAT_MARGIN),
+                ]
+                .push(timeline),
             ])
             .padding(iced::Padding {
                 top: if page.header() {

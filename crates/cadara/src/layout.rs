@@ -290,7 +290,13 @@ impl Page {
         let bar_size = |sheet: f32| {
             if self.history {
                 let width = crate::history_mode::span(self).1 - sheet;
-                return iced::Size::new(width, crate::history_mode::height(self));
+                // Beside a side sheet the timeline shows its top row alone.
+                let height = if sheet > 0.0 {
+                    crate::history_mode::collapsed_height(self)
+                } else {
+                    crate::history_mode::height(self)
+                };
+                return iced::Size::new(width, height);
             }
             let shape = self.bar_place(sheet, false).0;
             iced::Size::new(shape.width(), shape.height())

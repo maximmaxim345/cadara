@@ -4,7 +4,7 @@
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use cadara_lib::harness::{history_day, ShellHarness, WorkspaceHarness};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_MARGIN};
 use part_workspace::PartWorkspace;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -392,6 +392,161 @@ fn a_mark_names_its_change_as_done_and_a_used_part_as_its_own_timeline_does() {
     ));
 }
 
+/// The descriptions of the timeline's marks, oldest first.
+fn descriptions(shell: &ShellHarness) -> Vec<String> {
+    shell
+        .history_dump()
+        .iter()
+        .filter_map(|line| line.strip_prefix("debug dump history mark "))
+        .filter_map(|line| Some(line.split_once('"')?.1.trim_end_matches('"').to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_mark_names_the_numbers_its_change_set() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("docrename");
+    shell.msg("docname:Leg");
+    shell.msg("doccommit");
+    shell.workspace_msg("addparam:Length=650");
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("value:8");
+    shell.workspace_msg("accept");
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.msg("tab:1");
+    shell.workspace_msg("edit:0");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    shell.msg("undo");
+    shell.workspace_msg("editparamvalue:Length");
+    shell.workspace_msg("paramexpr:680");
+    shell.workspace_msg("paramcommit");
+    shell.msg("history");
+    let own = [
+        "Created Untitled 1",
+        "Renamed to Leg",
+        "Length 650 mm",
+        "Datum 1 · Offset 8 mm",
+        "Datum 1 · Offset 8 to 12 mm",
+        "Undo Datum 1 · Offset 12 to 8 mm",
+        "Length 650 to 680 mm",
+    ];
+    assert_eq!(descriptions(&shell), own);
+    // The label on screen carries them too, not only the dump.
+    assert!(shell.comes_to_rest());
+    assert!(shell.shows_text("Length 650 to 680 mm"));
+    shell.msg("present");
+    shell.msg("tab:2");
+    shell.msg("history");
+    let used = descriptions(&shell);
+    for change in &own[4..] {
+        let named = format!("Leg · {change}");
+        assert!(used.contains(&named), "{named} in {used:?}");
+    }
+}
+
+#[test]
+fn a_mark_names_the_value_of_a_parameter_an_undo_went_back_to() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.workspace_msg("addparam:Length=650");
+    shell.workspace_msg("editparamvalue:Length");
+    shell.workspace_msg("paramexpr:680");
+    shell.workspace_msg("paramcommit");
+    shell.msg("undo");
+    shell.msg("redo");
+    shell.workspace_msg("addparam:Tilt=30 deg");
+    shell.workspace_msg("editparamvalue:Tilt");
+    shell.workspace_msg("paramexpr:45 deg");
+    shell.workspace_msg("paramcommit");
+    shell.workspace_msg("editparam:Length");
+    shell.workspace_msg("paramname:Width");
+    shell.workspace_msg("paramexpr:700");
+    shell.workspace_msg("paramcommit");
+    shell.msg("history");
+    assert_eq!(
+        descriptions(&shell)[1..],
+        [
+            "Length 650 mm",
+            "Length 650 to 680 mm",
+            "Undo Length · 680 to 650 mm",
+            "Redo Length · 650 to 680 mm",
+            "Tilt 30°",
+            "Tilt 30° to 45°",
+            "Renamed to Width · 680 to 700 mm",
+        ]
+    );
+}
+
+#[test]
+fn a_long_history_looks_up_only_the_changes_it_names() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    for step in 1..=30 {
+        shell.workspace_msg("add:datum");
+        shell.workspace_msg("plane:xy");
+        shell.workspace_msg(&format!("value:{step}"));
+        shell.workspace_msg("accept");
+    }
+    shell.msg("history");
+    let pending = |shell: &mut ShellHarness| {
+        for _ in 0..100 {
+            shell.settle_view();
+        }
+        shell.marks_pending()
+    };
+    assert_eq!(pending(&mut shell), 31 - 9, "the last and the 8 before it");
+    assert!(shell.shows_text("Datum 30 · Offset 30 mm"));
+    shell.msg("historypoint:5");
+    assert!(shell.shows_text("Datum 4 · Offset 4 mm"));
+    assert_eq!(pending(&mut shell), 31 - 9 - 13, "those beside the fifth");
+    shell.msg("historypoint:1");
+    shell.msg("historyzoom:64");
+    shell.msg("historypoint:19");
+    assert!(shell.shows_text("Datum 18 · Offset 18 mm"));
+    assert_eq!(pending(&mut shell), 0);
+}
+
+#[test]
+fn the_days_under_the_timeline_are_those_of_the_calendar() {
+    let monday = (2026, 3, 30);
+    assert_eq!(history_day(monday, monday), "Today");
+    // The Sunday the clocks went forward lasted 23 hours.
+    assert_eq!(history_day((2026, 3, 29), monday), "Yesterday");
+    assert_eq!(history_day((2026, 3, 28), monday), "Sat 28 Mar");
+    assert_eq!(history_day((2025, 12, 31), (2026, 1, 1)), "Yesterday");
+    assert_eq!(history_day((2025, 12, 30), (2026, 1, 1)), "30 Dec 2025");
+    assert_eq!(history_day((2024, 2, 29), (2024, 3, 1)), "Yesterday");
+}
+
+#[test]
+fn a_mark_names_how_far_joints_and_parts_of_an_assembly_moved() {
+    let _serial = serial();
+    let mut shell = baseline("example-desk-lamp", 5);
+    shell.msg("history");
+    let changes = descriptions(&shell);
+    for change in [
+        "Turned Base swivel · Angle 0° to 24°",
+        "Lantern · Moved Grommet · Z 27.5 to 40 mm",
+        "Renamed to Desk lamp",
+    ] {
+        assert!(changes.iter().any(|c| c == change), "{change}: {changes:?}");
+    }
+}
+
 #[test]
 fn an_empty_part_offers_no_planes_in_history() {
     let _serial = serial();
@@ -426,6 +581,101 @@ fn an_empty_assembly_offers_no_parts_in_history() {
     assert!(!shell.shows_text(offer));
     shell.msg("present");
     assert!(shell.shows_text(offer));
+}
+
+#[test]
+fn a_zoomed_line_keeps_showing_the_selected_mark_in_a_resized_window() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.msg("historyzoom:8");
+    shell.resize(900.0, 700.0);
+    shell.settle_view();
+    let place = |shell: &ShellHarness| shell.history_dump()[1].clone();
+    let resized = place(&shell);
+    shell.msg("historyprev");
+    shell.msg("historypoint:present");
+    assert_eq!(
+        resized,
+        place(&shell),
+        "scrolled to the selected mark already"
+    );
+}
+
+#[test]
+fn a_drag_held_past_an_end_of_the_line_goes_on() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.workspace_msg("cancel");
+    for _ in 0..12 {
+        add_datum(&mut shell);
+    }
+    shell.msg("history");
+    shell.msg("historyzoom:8");
+    let selected = |shell: &ShellHarness| shell.history_dump()[0].clone();
+    assert!(selected(&shell).contains("selected present"));
+    let line = shell
+        .text_bounds("Back to present")
+        .expect("the button shows")
+        .center()
+        + iced::Vector::new(0.0, 50.0);
+    let past = iced::Point::new(2.0, line.y);
+    shell.drag_and_hold(line, past, 1);
+    let first = selected(&shell);
+    shell.msg("historypoint:present");
+    shell.drag_and_hold(line, past, 30);
+    assert_ne!(selected(&shell), first, "it went on while held");
+    assert!(
+        selected(&shell).contains("selected change 1 of"),
+        "{}",
+        selected(&shell)
+    );
+}
+
+#[test]
+fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.workspace_msg("cancel");
+    for _ in 0..12 {
+        add_datum(&mut shell);
+    }
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    shell.msg("historyzoom:8");
+    let line = shell
+        .text_bounds("Read only · Present")
+        .expect("the description shows")
+        .center()
+        + iced::Vector::new(0.0, 40.0);
+    let mut reached = |x: f32| {
+        shell.msg("historypoint:present");
+        shell.drag_and_hold(line, iced::Point::new(x, line.y), 2);
+        shell.history_dump()[0].clone()
+    };
+    assert_ne!(reached(1.0), reached(11.0));
+}
+
+#[test]
+fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.resize(844.0, 390.0);
+    shell.msg("history");
+    let back = shell.text_bounds("Back to present").expect("the button");
+    let words = shell
+        .text_bounds("Read only · Present")
+        .expect("the description");
+    assert!(
+        (words.y - back.y).abs() < 22.0,
+        "in one row: {words:?} {back:?}"
+    );
+    shell.workspace_msg("section");
+    let beside = shell
+        .text_bounds("Back to present")
+        .expect("beside the sheet");
+    assert!(beside.x > 320.0, "{beside:?}");
+    assert!(beside.y > back.y, "only the top row stays: {beside:?}");
 }
 
 /// A Part with a finished 40 x 25 mm rectangle sketch on the XY plane, which shows.
@@ -538,15 +788,20 @@ fn a_writing_message_only_the_root_refuses_opens_nothing() {
 /// Opens document `doc` of the baseline "Pin in hole": a Bushing, a Pin, or 2, the Assembly
 /// Pinned with changes 3, 4 and 6 inserting Plate, Pin and Bushing.
 fn pin_in_hole(doc: usize) -> ShellHarness {
+    baseline("pin-in-hole", doc)
+}
+
+/// Opens document `doc` of the baseline project `name`.
+fn baseline(name: &str, doc: usize) -> ShellHarness {
     let mut shell = ShellHarness::new();
     let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines/pin-in-hole.cadara");
+        .join(format!("tests/data/baselines/{name}.cadara"));
     shell.add_project(
-        "Pin in hole",
+        "Baseline",
         &std::fs::read(archive).expect("the baseline is readable"),
     );
     shell.resize(1280.0, 800.0);
-    shell.click_text("Pin in hole");
+    shell.click_text("Baseline");
     shell.msg(&format!("opendoc:{doc}"));
     shell.settle();
     shell
@@ -748,15 +1003,15 @@ fn a_drag_along_the_timeline_builds_only_the_point_it_ends_on() {
 }
 
 /// Where change `number` of the document on screen lies on the timeline of a wide window, whose
-/// few marks end at the right, 120 px apart.
+/// few marks start at the left, 240 px apart.
 fn on_timeline(shell: &ShellHarness, number: f32) -> iced::Point {
-    let dump = shell.history_dump();
-    let marks = dump.iter().filter(|line| line.contains("history mark"));
-    let count = marks.map(|_| 1.0).sum::<f32>();
+    let words = shell
+        .text_bounds("Read only · Present")
+        .expect("the description");
     let back = shell.text_bounds("Back to present").expect("the button");
     iced::Point::new(
-        120.0f32.mul_add(number - count, back.x + back.width),
-        back.center_y() + 44.0,
+        240.0f32.mul_add(number - 1.0, words.x + 20.0),
+        back.center_y() + 50.0,
     )
 }
 

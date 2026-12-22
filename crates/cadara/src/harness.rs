@@ -2143,6 +2143,13 @@ impl ShellHarness {
             .is_some_and(|state| state.inbox.pick_mode == PickMode::Plane)
     }
 
+    /// How many marks of the tab on screen in History name their change without having looked up
+    /// what it did.
+    #[must_use]
+    pub fn marks_pending(&self) -> usize {
+        self.app.history_marks_pending()
+    }
+
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
     /// present.
     #[must_use]
@@ -2170,6 +2177,19 @@ fn headless_renderer() -> iced::Renderer {
         Some("tiny-skia"),
     ))
     .expect("tiny-skia renders headless")
+}
+
+/// The label of the year, month and day `date` under the timeline of History on the day `today`.
+#[must_use]
+pub fn history_day(date: (i32, u32, u32), today: (i32, u32, u32)) -> String {
+    let local = |(year, month, day)| crate::history_mode::Local {
+        year,
+        month,
+        day,
+        hour: 0,
+        minute: 30,
+    };
+    local(date).day(local(today))
 }
 
 /// Copies the folder `from` with everything in it to `to`.
