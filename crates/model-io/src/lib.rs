@@ -4,9 +4,12 @@
 #![allow(clippy::cognitive_complexity)]
 #![allow(clippy::cast_possible_truncation)]
 
-//! STL, 3MF and OBJ files of built solids, the quantities Measure shows and STEP files imported as
-//! documents, made without a UI crate.
+//! STL, 3MF and OBJ files of built solids, DXF files of flat faces and sketches, the quantities
+//! Measure shows and STEP files imported as documents, made without a UI crate.
 
+pub mod dxf;
+pub mod flat;
 pub mod measure;
 pub mod mesh_export;
+pub mod path2;
 pub mod step_import;
