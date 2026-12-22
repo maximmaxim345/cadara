@@ -222,6 +222,10 @@ impl PartWorkspace {
                 ModelingOperation::Datum(datum) if field.mode_is_points() => {
                     Some(datum.kind.points().contains(&PointRef::Datum(step)))
                 }
+                ModelingOperation::Path(path) if field.mode_is_points() => {
+                    let base = self.open_point(path)?.from.picked();
+                    Some(base == Some(&PointRef::Datum(step)))
+                }
                 _ => None,
             }
         };

@@ -176,6 +176,8 @@ pub struct PartWorkspace {
     number_target: Option<crate::numbers::Number>,
     /// The point of the open 3D path dialog whose numbers show, `None` for the last one.
     path_point: Option<Uuid>,
+    /// The path point a drag in the view moves, as it was when the drag began.
+    path_drag: Option<modeling_module::tool::path::HeldPoint>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
@@ -269,6 +271,7 @@ impl PartWorkspace {
             number_edit: None,
             number_target: None,
             path_point: None,
+            path_drag: None,
             timeline_hovered: false,
             hovered_row: None,
             hovered_part: None,

@@ -125,12 +125,7 @@ impl PartWorkspace {
     }
 
     /// Lists the value handle and where a drag should press it.
-    fn dump_value_handle(
-        &self,
-        cx: &ViewCx<'_>,
-        lines: &mut Vec<String>,
-        s: &ModelingViewportState,
-    ) {
+    fn dump_value_handle(cx: &ViewCx<'_>, lines: &mut Vec<String>, s: &ModelingViewportState) {
         let Some(handle) = s.tools.value_handle else {
             return;
         };
@@ -158,6 +153,10 @@ impl PartWorkspace {
             s.tools.value_handle_hover,
             s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
         ));
+    }
+
+    /// Where the value box beside a handle or an arrow of a path point sits.
+    fn dump_value_box(&self, cx: &ViewCx<'_>, lines: &mut Vec<String>) {
         if let Some((at, editing)) = self.value_box_at(cx).or_else(|| {
             self.pattern_boxes_at(cx)
                 .first()
@@ -618,7 +617,8 @@ impl PartWorkspace {
                     .as_ref()
                     .map(|d| (d.handle, d.value)),
             ));
-            self.dump_value_handle(cx, lines, &s);
+            Self::dump_value_handle(cx, lines, &s);
+            self.dump_value_box(cx, lines);
             self.dump_pattern_handles(cx, lines, &s);
             let bar = self.suggestion_bar(cx);
             let selection = bar.as_ref().map(|bar| bar.label.as_str());
@@ -1237,6 +1237,7 @@ impl PartWorkspace {
             "pathfrom" => Message::Path(PathMessage::From(match arg {
                 "previous" => PathBase::Previous,
                 "origin" => PathBase::Origin,
+                "point" => return self.debug_pick_base(cx),
                 _ => return None,
             })),
             "pathradius" => Message::Path(PathMessage::ToggleOwnRadius),

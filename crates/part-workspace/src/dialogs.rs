@@ -11,6 +11,7 @@ use crate::params::{
     CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
     RevolveExtentKind,
 };
+use crate::path_dialog::PathMessage;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -30,7 +31,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
@@ -144,11 +145,7 @@ impl PartWorkspace {
             ));
         }
         for error in errors {
-            let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
-                    .action("Pick again", repair),
-                None => icara::StatusLine::error(error.to_string()),
-            };
+            let line = self.error_line(cx, step, error);
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
                 Some(name) => {
@@ -197,6 +194,25 @@ impl PartWorkspace {
             lines.push(icara::StatusLine::warning(notice));
         }
         lines
+    }
+
+    /// The line of `error`, with Pick again where one of the inputs of `step` is to blame.
+    fn error_line(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        error: &StepError,
+    ) -> icara::StatusLine<'static, Message> {
+        match self.failed_input(cx, &error.error, step) {
+            // The error of a path point names its point itself.
+            Some((_, repair)) if matches!(error.error, WalkError::PathPoint { .. }) => {
+                icara::StatusLine::error(error.to_string()).action("Pick again", repair)
+            }
+            Some((label, repair)) => {
+                icara::StatusLine::error(format!("{label}: {error}")).action("Pick again", repair)
+            }
+            None => icara::StatusLine::error(error.to_string()),
+        }
     }
 
     /// The info lines of `step`, which go after every error and warning of its dialog.
@@ -296,6 +312,14 @@ impl PartWorkspace {
             ));
         }
         let field = PickField::failed(error, &step.operation)?;
+        if let (PickField::PathBase, ModelingOperation::Path(path)) = (field, &step.operation) {
+            let point = Self::failed_path_point(cx, error, path);
+            let pick = point.filter(|_| drafting && self.active_field != Some(field));
+            return Some((
+                field.label(&step.operation),
+                pick.map(|point| Message::Path(PathMessage::PickBase(point))),
+            ));
+        }
         let pick = drafting && self.active_field != Some(field);
         Some((
             field.label(&step.operation),

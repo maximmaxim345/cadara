@@ -183,7 +183,8 @@ fn a_long_list_of_points_scrolls_to_the_open_one() {
     assert!(open.contains("open=Some(21)"), "{open}");
     assert_eq!(part.ui_shown_field_texts(), ["20", "0", "0", "5"]);
     part.ui_type("33");
-    assert_eq!(part.ui_shown_field_texts(), ["33", "0", "0", "5"]);
+    // The last one is the box at the arrow that moves.
+    assert_eq!(part.ui_shown_field_texts(), ["33", "0", "0", "5", "33"]);
 }
 
 #[test]

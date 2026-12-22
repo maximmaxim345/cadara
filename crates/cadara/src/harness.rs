@@ -606,6 +606,13 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Holds `modifiers` from here on, none with an empty set.
+    pub fn hold(&mut self, modifiers: iced::keyboard::Modifiers) {
+        let held = iced::keyboard::Event::ModifiersChanged(modifiers);
+        self.event(&iced::Event::Keyboard(held), self.cursor());
+        self.settle();
+    }
+
     /// Clicks the sketch region at the world point `at` like [`Self::click_world`], then keeps
     /// `probe`, in the sketch's coordinates, as the point inside it the pick holds. A click holds
     /// where its ray met the sketch plane, which differs between platforms in the last digits.

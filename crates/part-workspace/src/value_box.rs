@@ -5,8 +5,10 @@
 use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::operation::path::PointValue;
 #[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
+use modeling_workspace::viewport::manipulator::{handles, Handle, DOT_PX};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
@@ -60,6 +62,44 @@ impl Shown {
         Some(Self::at(&handle, handle.value, None, state, view))
     }
 
+    /// The arrow of the open path point whose distance takes typing.
+    fn of_path_arrow(state: &ModelingViewportState, view: iced::Rectangle) -> Option<Self> {
+        let manipulator = state.inbox.manipulator.filter(|m| m.point)?;
+        let number = state.inbox.handle_number?;
+        let Number::PathPoint { value, .. } = number else {
+            return None;
+        };
+        let axis = PointValue::OFFSETS.iter().position(|v| *v == value)?;
+        let drag = state.tools.manipulator_drag.as_ref();
+        if drag.is_some_and(|drag| drag.handle == Handle::Center) {
+            return None;
+        }
+        let camera = &state.view.camera;
+        let on_screen = |at: glam::Vec3| {
+            let at = camera.world_to_screen(at.to_array().map(f64::from), view)?;
+            Some(glam::Vec2::new(at.x, at.y))
+        };
+        let center = on_screen(manipulator.origin())?;
+        let scale = state.manipulator_scale(&manipulator);
+        let arrow = handles(camera, view, &manipulator, scale)
+            .into_iter()
+            .find(|(handle, _)| *handle == Handle::Arrow(axis))
+            .and_then(|(_, line)| on_screen(*line.last()?));
+        // An arrow pointing at the viewer hides, so the box sits beside the dot.
+        let beside = || (center + glam::Vec2::X * DOT_PX * scale, glam::Vec2::X);
+        let tip = arrow.map_or_else(beside, |tip| {
+            (tip, (tip - center).normalize_or(glam::Vec2::X))
+        });
+        Some(Self {
+            number,
+            value: manipulator.placement.translation[axis],
+            tip: Some(tip),
+            finger: drag
+                .filter(|drag| drag.touch)
+                .map(|_| state.view.cursor_position),
+        })
+    }
+
     /// `handle` at `value`, dragged by `finger`.
     pub fn at(
         handle: &ValueHandle,
@@ -88,7 +128,8 @@ impl PartWorkspace {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             return None;
         }
-        Shown::of(state, local(cx.viewport.bounds()))
+        let view = local(cx.viewport.bounds());
+        Shown::of(state, view).or_else(|| Shown::of_path_arrow(state, view))
     }
 
     /// The box of `shown`: the number it shows and the box reading its value or the text typed into it.
