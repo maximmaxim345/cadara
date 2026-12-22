@@ -246,12 +246,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
             return Ok(Arc::clone(model));
         }
     }
-    let body = built
-        .bodies
-        .iter()
-        .find(|b| b.id == *id)
-        .ok_or(SourceError::MissingBody)?
-        .clone();
+    let body = built.body(id).ok_or(SourceError::MissingBody)?.clone();
     let mut names = NameRegistry::default();
     let subshapes = body
         .shape
