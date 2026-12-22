@@ -1,9 +1,9 @@
-//! Picking the edges and sketch curves of a Sweep's path in the view.
+//! Picking the edges and sketch curves of a Sweep's path in the view, for a drawn and a round profile.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::sketch::Point2D;
-use modeling_module::operation::sweep::{PathCurve, Sweep};
+use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
@@ -210,4 +210,83 @@ fn a_box_takes_the_edges_and_curves_in_it() {
         (curves.iter()).any(|curve| matches!(curve, PathCurve::Sketch { .. })),
         "{curves:?}"
     );
+}
+
+#[test]
+fn a_round_profile_needs_only_a_path() {
+    let mut part = rounded_box();
+    let (solid, _) = shown(&mut part);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:sweep");
+    part.msg("sweepprofile:round");
+    part.click_world(RIGHT);
+    assert_eq!(edges(&part).len(), 8, "Round picks into Path at once");
+    part.msg("value:diameter=8");
+    let (swept, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        (swept - solid - rod_outside()).abs() < 1e-2,
+        "{swept} on {solid}"
+    );
+
+    part.msg("hollow");
+    assert_eq!(sweep(&part).round.and_then(|r| r.wall), Some(1.0));
+    part.msg("value:thickness=4");
+    let (_, errors) = shown(&mut part);
+    assert!(
+        errors.iter().any(|e| e.contains("WallFillsTube")),
+        "{errors:?}"
+    );
+    part.msg("value:thickness=2");
+    part.msg("accept");
+    let (_, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn switching_the_profile_keeps_what_was_typed_and_picked() {
+    let mut part = box_with_profile();
+    pick_path(&mut part);
+    part.click_world(RIGHT);
+    let drawn = sweep(&part);
+    part.msg("sweepprofile:round");
+    part.msg("value:diameter=3");
+    part.msg("hollow");
+    part.msg("value:thickness=0.5");
+    let tube = RoundProfile {
+        diameter: 3.0,
+        wall: Some(0.5),
+    };
+    assert_eq!(sweep(&part).round, Some(tube));
+    part.msg("sweepprofile:sketch");
+    assert_eq!(sweep(&part), drawn, "the regions and the path are kept");
+    part.msg("sweepprofile:round");
+    assert_eq!(sweep(&part).round, Some(tube));
+    part.msg("hollow");
+    part.msg("hollow");
+    assert_eq!(sweep(&part).round, Some(tube), "Hollow keeps its wall");
+}
+
+#[test]
+fn a_new_round_profile_suits_the_body_and_takes_the_selected_edge() {
+    let mut part = rounded_box();
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_world(RIGHT);
+    part.msg("add:pipe");
+    let swept = sweep(&part);
+    // A tenth of the shortest side of the box.
+    let diameter = 1.0;
+    let rod = RoundProfile {
+        diameter,
+        wall: None,
+    };
+    assert_eq!(swept.round, Some(rod));
+    assert_eq!(edges(&part).len(), 8);
+    let (_, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    part.msg("sweepprofile:sketch");
+    part.msg("sweepprofile:round");
+    assert_eq!(sweep(&part).round, Some(rod));
 }

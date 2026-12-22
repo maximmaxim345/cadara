@@ -8,7 +8,11 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
+    extrude::RegionSelection,
+    hole::Hole,
+    sketch::SketchPlane,
+    sweep::{RoundProfile, Sweep},
+    ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -207,6 +211,12 @@ impl PartWorkspace {
         if let Some(preset) = preset {
             preset.apply(operation);
         }
+        if let ModelingOperation::Sweep(Sweep {
+            round: Some(round), ..
+        }) = operation
+        {
+            *round = Self::new_round_profile(cx);
+        }
         let filled = Self::preselect(cx, preselection, operation, id);
         // A datum type chosen by name wins over the type its picks asked for.
         if let Some(preset @ Preset::Datum(_)) = preset {
@@ -289,6 +299,15 @@ impl PartWorkspace {
             .filter(|side| *side > 0.0)
             .reduce(f64::min)?;
         Some(round_nice(side * fraction))
+    }
+
+    /// The round profile a sweep starts with, as wide as suits the scene.
+    pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
+        let default = RoundProfile::default();
+        RoundProfile {
+            diameter: Self::body_fraction(cx, 0.1).unwrap_or(default.diameter),
+            ..default
+        }
     }
 
     /// Opens `step` like a new one, picking into the field a new one would pick into.

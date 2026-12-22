@@ -12,6 +12,7 @@ use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use crate::suggestions::{Preset, Suggest};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
@@ -821,6 +822,9 @@ impl PartWorkspace {
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
         Some(match head {
+            "add" if arg == "pipe" => {
+                Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
+            }
             "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
                 "extrude" => StepKind::Extrude,
@@ -1175,6 +1179,12 @@ impl PartWorkspace {
                 "sketch" => CoilSection::Sketch,
                 _ => return None,
             })),
+            "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {
+                "sketch" => false,
+                "round" => true,
+                _ => return None,
+            })),
+            "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
                 "path" => false,
                 "guide" => true,
