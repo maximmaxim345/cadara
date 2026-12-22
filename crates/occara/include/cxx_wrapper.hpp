@@ -710,6 +710,14 @@ inline std::unique_ptr<Shape> SameDomainUnion_shape(const SameDomainUnion& u) {
     return std::make_unique<Shape>(Shape{u.result});
 }
 
+inline bool SameDomainUnion_is_refused(const SameDomainUnion& u) {
+    return u.is_refused();
+}
+
+inline void SameDomainUnion_put(const SameDomainUnion& u, bool merged) {
+    u.put(merged);
+}
+
 inline std::unique_ptr<ShapeList> SameDomainUnion_modified(const SameDomainUnion& u, const Shape& sub) {
     return std::make_unique<ShapeList>(u.modified(sub));
 }

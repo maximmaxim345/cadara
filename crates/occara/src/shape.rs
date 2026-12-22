@@ -1214,6 +1214,32 @@ impl SameDomainUnion {
         let unified = self.0.as_ref().map_err(Clone::clone)?;
         Ok(Shape(ffi::SameDomainUnion_shape(unified)))
     }
+
+    /// Whether the kernel's checks pass the shape and refuse the merged one. They refuse some merged
+    /// shapes that are fine, and also `true` when they cannot run.
+    #[must_use]
+    pub fn is_refused(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_ok_and(|unified| logged(ffi::SameDomainUnion_is_refused(unified)).unwrap_or(true))
+    }
+
+    /// Takes back the tolerances and curves the merged faces need of the edges and vertices they share
+    /// with the shape. The merged shape is only sound again after [`Self::redo`].
+    pub fn undo(&self) {
+        self.put(false);
+    }
+
+    /// Gives the shared edges and vertices again what [`Self::undo`] took back.
+    pub fn redo(&self) {
+        self.put(true);
+    }
+
+    fn put(&self, merged: bool) {
+        if let Ok(unified) = &self.0 {
+            logged(ffi::SameDomainUnion_put(unified, merged));
+        }
+    }
 }
 
 impl ShapeHistory for SameDomainUnion {

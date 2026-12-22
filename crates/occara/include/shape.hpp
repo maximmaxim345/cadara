@@ -14,11 +14,13 @@
 #include "BRepOffsetAPI_MakePipe.hxx"
 #include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRepTools_History.hxx"
+#include "BRep_CurveRepresentation.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
 #include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
+#include "NCollection_DataMap.hxx"
 #include "NCollection_Map.hxx"
 #include "TopTools_ShapeMapHasher.hxx"
 #include "NCollection_IndexedMap.hxx"
@@ -359,14 +361,52 @@ struct ShapeOperation {
   Shape last_shape() const;
 };
 
+// Copies of shapes and their sub shapes that share the geometry. Unlike `ShapeOperation::copy` the edges
+// keep every curve they carry, also those on surfaces of no face in the shape.
+class TopologyCopy {
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> copies;
+
+public:
+  TopoDS_Shape add(const TopoDS_Shape &shape);
+  // Makes `add` take the originals for what `other` copied from them.
+  void undo(const TopologyCopy &other);
+  // What `add` made of a shape it got or found in one, null for any other.
+  TopoDS_Shape copied(const TopoDS_Shape &sub) const;
+};
+
 // A shape with neighboring faces and edges on one surface or curve merged.
 // create() throws when the merge gives no shape.
 struct SameDomainUnion {
+  TopoDS_Shape input;
   TopoDS_Shape result;
+  // The copy the merge ran on, which `history` starts from, and the way back to the shape's own
+  // faces and edges, null when nothing merged.
+  std::shared_ptr<TopologyCopy> copy;
   Handle(BRepTools_History) history;
+  std::shared_ptr<TopologyCopy> back;
+  // An edge or vertex of the shape that bounds a merged face, without and with what the merge wrote into it.
+  struct Shared {
+    struct State {
+      double tolerance;
+      NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+      bool modified, checked;
+    };
+    TopoDS_Shape sub;
+    State before, merged;
+
+    static State state_of(const TopoDS_Shape &sub);
+    void put(const State &state) const;
+  };
+  std::vector<Shared> shared;
 
   static SameDomainUnion create(const Shape &shape);
 
+  // Whether the kernel's checks pass the shape and refuse what the merge made of it.
+  bool is_refused() const;
+  // Takes back what the merge wrote into the shape's edges and vertices, or writes it again.
+  void put(bool merged) const;
+
+  ShapeList made(const NCollection_List<TopoDS_Shape> &merged) const;
   ShapeList modified(const Shape &sub) const;
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;

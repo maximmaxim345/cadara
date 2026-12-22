@@ -438,6 +438,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn SameDomainUnion_shape(unified: &SameDomainUnion) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
+        fn SameDomainUnion_is_refused(unified: &SameDomainUnion) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn SameDomainUnion_put(unified: &SameDomainUnion, merged: bool) -> Result<()>;
+        #[namespace = "occara::shape"]
         fn SameDomainUnion_modified(
             unified: &SameDomainUnion,
             sub: &Shape,
