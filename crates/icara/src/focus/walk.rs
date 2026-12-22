@@ -2,7 +2,7 @@
 
 use super::area::{AreaMark, EndOfArea, EndOfUnreachable, Unreachable};
 use super::stop::{EndOfStop, Mark};
-use super::{Area, Back, Direction, Last, Memory, Reached, Role, Shown};
+use super::{Area, Back, Direction, Last, Memory, Part, Reached, Role, Shown};
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
 use iced::advanced::widget::operation::{Focusable, Operation, Outcome, Scrollable, TextInput};
 use iced::advanced::widget::Id;
@@ -115,10 +115,41 @@ impl Walk {
         groups
     }
 
+    /// The areas the ring can be in, in the order [`super::jump`] visits them: the parts of the
+    /// page and the dialog beside them, or the one area over them.
+    fn open(&self) -> Vec<usize> {
+        let Some(top) = self.top() else {
+            return Vec::new();
+        };
+        if self.areas[top].area >= Area::Modal {
+            return vec![top];
+        }
+        let mut open: Vec<usize> = (0..self.areas.len())
+            .filter(|area| self.is_part(*area))
+            .collect();
+        open.sort_by_key(|area| self.areas[*area].area);
+        open.extend((!self.is_part(top)).then_some(top));
+        open
+    }
+
+    fn is_part(&self, area: usize) -> bool {
+        matches!(self.areas[area].area, Area::Part(_))
+    }
+
+    /// The key of the dialog beside the page.
+    fn dialog(&self) -> Option<u64> {
+        let dialog = |found: &&Found| found.area == Area::Dialog;
+        self.areas.iter().rfind(dialog).map(|found| found.key)
+    }
+
     /// The stop with the ring, as long as it is still the control the ring was put on.
     pub(super) fn ring(&self) -> Option<usize> {
-        self.holding()
-            .filter(|index| self.stops[*index].area == self.top())
+        let open = self.open();
+        self.holding().filter(|index| {
+            self.stops[*index]
+                .area
+                .is_some_and(|area| open.contains(&area))
+        })
     }
 
     /// The control the ring was put on, also under an area that opened since.
@@ -129,10 +160,31 @@ impl Walk {
             .position(|stop| stop.focus == Focus::Ring)?;
         let last = self.memory.last.as_ref()?;
         let stop = &self.stops[index];
+        let area = stop.area?;
+        // A part of the page loses the ring to a dialog opening or closing beside it.
+        let covered = self
+            .top()
+            .is_some_and(|top| self.areas[top].area >= Area::Modal);
+        let beside = !self.is_part(area) || covered || self.dialog() == last.dialog;
         let holds = stop.enabled
-            && self.areas[stop.area?].key == last.area
+            && beside
+            && self.areas[area].key == last.area
             && self.alike(index) == last.alike;
         holds.then_some(index)
+    }
+
+    /// Where the ring goes on when its control only moved in the page, like the tab of a document
+    /// in a strip that scrolled.
+    pub(super) fn moved(&self) -> Option<Place> {
+        let last = self.memory.last.as_ref()?;
+        if self.has_ring() || self.dialog() != last.dialog {
+            return None;
+        }
+        let area = self
+            .open()
+            .into_iter()
+            .find(|area| self.areas[*area].key == last.area)?;
+        self.find(area, last).map(|stop| self.place(stop, None))
     }
 
     /// Some stop has the ring, also one it no longer belongs to.
@@ -176,9 +228,14 @@ impl Walk {
 
     /// Where the ring goes one stop on, see [`super::step`].
     pub(super) fn step(&self, direction: Direction, from: Option<&Id>, leave: bool) -> Place {
-        let Some(area) = self.top() else {
+        let Some(top) = self.top() else {
             return Place::nowhere();
         };
+        let ring = self.ring().and_then(|ring| self.stops[ring].area);
+        let area = ring.unwrap_or(top);
+        if self.is_part(area) {
+            return self.step_page(direction, leave);
+        }
         let groups = self.groups(area);
         let count = groups.len();
         let typing_beside = !leave
@@ -233,16 +290,111 @@ impl Walk {
         match self.top().map(|top| self.areas[top].area) {
             Some(Area::Menu) => digit || self.areas.iter().any(|area| area.area == Area::Dialog),
             Some(Area::Modal) => digit,
-            Some(Area::Dialog) | None => false,
+            _ => false,
         }
     }
 
-    /// Whether the area the ring was last in is gone, as after its dialog closed.
-    pub(super) fn left_area(&self) -> bool {
-        self.memory
-            .last
-            .as_ref()
-            .is_some_and(|last| self.areas.iter().all(|area| area.key != last.area))
+    /// Whether the area `last` was in is gone for good, as after its dialog closed. The parts of a
+    /// page come back.
+    pub(super) fn closed(&self, last: &Last) -> bool {
+        !last.part && self.areas.iter().all(|area| area.key != last.area)
+    }
+
+    /// Where Tab goes from a part of the page or without a dialog: to the next part, or on in the
+    /// part whose control with the ring is gone.
+    fn step_page(&self, direction: Direction, leave: bool) -> Place {
+        if !leave && self.stops.iter().any(|stop| stop.focus == Focus::Caret) {
+            return Place::nowhere();
+        }
+        let open = self.open_stops();
+        if self.ring().is_none() {
+            let left = self.memory.last.as_ref().and_then(|last| {
+                open.iter().find(|area| {
+                    self.areas[**area].key == last.area && last.dialog == self.dialog()
+                })
+            });
+            let start = match direction {
+                Direction::Forward => open.first(),
+                Direction::Back => open.last(),
+            };
+            return left
+                .or(start)
+                .map_or_else(Place::nowhere, |area| self.arrive(*area));
+        }
+        self.jump(direction)
+    }
+
+    /// Where the ring goes one part of the page on, see [`super::jump`].
+    pub(super) fn jump(&self, direction: Direction) -> Place {
+        let open = self.open_stops();
+        let count = open.len();
+        if count == 0 {
+            return Place::nowhere();
+        }
+        let caret = || {
+            self.stops
+                .iter()
+                .position(|stop| stop.focus == Focus::Caret)
+        };
+        let here = self
+            .ring()
+            .or_else(caret)
+            .and_then(|stop| self.stops[stop].area)
+            .and_then(|area| open.iter().position(|other| *other == area));
+        // Without a ring back to the part used last, like the tool that opened the dialog.
+        let used = || {
+            self.memory.places.iter().rev().find_map(|place| {
+                open.iter()
+                    .position(|area| self.is_part(*area) && self.areas[*area].key == place.area)
+            })
+        };
+        let to = match (here, direction) {
+            (Some(at), Direction::Forward) => (at + 1) % count,
+            (Some(at), Direction::Back) => (at + count - 1) % count,
+            (None, Direction::Forward) => used().unwrap_or(0),
+            (None, Direction::Back) => used().unwrap_or(count - 1),
+        };
+        if here == Some(to) {
+            return Place::nowhere();
+        }
+        self.arrive(open[to])
+    }
+
+    /// The [`open`](Self::open) areas with a stop to reach.
+    fn open_stops(&self) -> Vec<usize> {
+        let mut open = self.open();
+        open.retain(|area| !self.entries(*area).is_empty());
+        open
+    }
+
+    /// The ring in `area`: on its chosen control, else where it last was, else on its first. In
+    /// the toolbar where it last was comes before the tool in use.
+    fn arrive(&self, area: usize) -> Place {
+        let entries = self.entries(area);
+        let last = self
+            .memory
+            .places
+            .iter()
+            .find(|place| place.area == self.areas[area].key);
+        let chosen = || {
+            let chosen = |index: &usize| self.stops[*index].active;
+            self.is_part(area)
+                .then(|| entries.iter().copied().find(chosen))
+                .flatten()
+        };
+        let tools = self.areas[area].area == Area::Part(Part::Toolbar);
+        let after = || {
+            let before = self.closest_left(area, last?)?;
+            entries.iter().copied().find(|index| *index > before)
+        };
+        (!tools)
+            .then(chosen)
+            .flatten()
+            .or_else(|| last.and_then(|last| self.find(area, last)))
+            .or_else(after)
+            .or_else(chosen)
+            .or_else(|| entries.first().copied())
+            .map_or_else(Place::nowhere, |stop| self.place(stop, None))
     }
 
     fn start(&self, area: usize, groups: &[Vec<usize>], from: Option<&Id>) -> Option<Start> {
@@ -268,15 +420,25 @@ impl Walk {
         if last.area != self.areas[area].key {
             return None;
         }
-        let (_, before) = last.names.split_last()?;
-        let left = before.iter().rev().find_map(|name| {
-            self.stops
-                .iter()
-                .rposition(|stop| stop.area == Some(area) && stop.name == *name)
-        });
+        let left = self.closest_left(area, last);
         Some(Start::Before(left.map_or(0, |left| {
             groups.partition_point(|group| group[0] <= left)
         })))
+    }
+
+    /// The closest stop before the control `last` that is still in `area`.
+    fn closest_left(&self, area: usize, last: &Last) -> Option<usize> {
+        let (_, before) = last.names.split_last()?;
+        before.iter().enumerate().rev().find_map(|(at, name)| {
+            let earlier = before[..at].iter().filter(|other| *other == name).count();
+            (0..self.stops.len())
+                .filter(|index| {
+                    let stop = &self.stops[*index];
+                    stop.area == Some(area) && stop.name == *name
+                })
+                .nth(earlier)
+                .filter(|index| self.stops[*index].reachable())
+        })
     }
 
     /// What becomes of the ring once an area opened over its control or closed, `None` while
@@ -298,7 +460,7 @@ impl Walk {
         };
         if let Some(ring) = self.holding() {
             let area = self.stops[ring].area?;
-            if area == top || over.0 == Area::Dialog {
+            if self.open().contains(&area) {
                 return None;
             }
             back.push(Back {
@@ -317,8 +479,12 @@ impl Walk {
             closed = true;
             let mut left = back.pop()?;
             let id = (left.area, left.to.area);
-            if id == over {
-                let place = self.find(top, &left.to).map(|stop| self.place(stop, None));
+            if let Some(area) = self.open().into_iter().find(|area| self.id(*area) == id) {
+                // What the menu or dialog over it opened beside the page takes the ring away.
+                let place = (self.dialog() == left.to.dialog)
+                    .then(|| self.find(area, &left.to))
+                    .flatten()
+                    .map(|stop| self.place(stop, None));
                 return Some(Follow { back, place });
             }
             if (0..self.areas.len()).any(|area| self.id(area) == id) {
@@ -397,6 +563,8 @@ impl Walk {
                 .map(|other| other.name.clone())
                 .collect(),
             alike: self.alike(index),
+            dialog: self.dialog(),
+            part: stop.area.is_some_and(|area| self.is_part(area)),
         }
     }
 
@@ -417,6 +585,9 @@ impl Walk {
             };
             return Some(self.place(entries[to], None));
         }
+        if self.is_part(area) || self.areas[area].area == Area::Popover {
+            return Some(self.place(self.beside(area, ring, key)?, None));
+        }
         let group = self
             .groups(area)
             .into_iter()
@@ -434,6 +605,48 @@ impl Walk {
             _ => return None,
         };
         Some(self.place(group[to], None))
+    }
+
+    /// The stop the arrow or end `key` leads to from the stop `ring` of a part of the page, which
+    /// is itself where there is none: Left and Right in the order of the page, Up and Down to the
+    /// closest one of the next row.
+    fn beside(&self, area: usize, ring: usize, key: Named) -> Option<usize> {
+        let entries = self.entries(area);
+        let at = entries.iter().position(|index| *index == ring)?;
+        let from = self.stops[ring].bounds;
+        let row = |down: bool| {
+            let rows = || {
+                entries.iter().copied().filter(move |index| {
+                    let to = self.stops[*index].bounds;
+                    if down {
+                        to.center_y() > from.y + from.height
+                    } else {
+                        to.center_y() < from.y
+                    }
+                })
+            };
+            let away =
+                |index: &usize| (self.stops[*index].bounds.center_y() - from.center_y()).abs();
+            let next = rows().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+            let next = self.stops[next].bounds;
+            let across =
+                |index: &usize| (self.stops[*index].bounds.center_x() - from.center_x()).abs();
+            rows()
+                .filter(|index| {
+                    let y = self.stops[*index].bounds.center_y();
+                    y >= next.y && y <= next.y + next.height
+                })
+                .min_by(|a, b| across(a).total_cmp(&across(b)))
+        };
+        Some(match key {
+            Named::ArrowLeft => entries[at.saturating_sub(1)],
+            Named::ArrowRight => entries[(at + 1).min(entries.len() - 1)],
+            Named::ArrowUp => row(false).unwrap_or(ring),
+            Named::ArrowDown => row(true).unwrap_or(ring),
+            Named::Home => entries[0],
+            Named::End => entries[entries.len() - 1],
+            _ => return None,
+        })
     }
 
     /// The ring on the stop `index`, scrolled into view.
@@ -572,8 +785,15 @@ impl<T> Operation<T> for Walk {
             self.memory = memory.clone();
         } else if let Some(mark) = state.downcast_ref::<AreaMark>() {
             let around = self.area();
+            let part = matches!(mark.area, Area::Part(_));
+            let same = |found: &Found| part && found.key == mark.key;
             match around {
-                Some(around) if self.areas[around].area >= mark.area => {
+                _ if self.areas.iter().any(same) => {
+                    self.open_areas.push(self.areas.iter().position(same));
+                }
+                Some(around)
+                    if self.areas[around].area >= mark.area && !(part && self.is_part(around)) =>
+                {
                     let around = &mut self.areas[around];
                     around.key = crate::dialog::key_of(&(around.key, mark.key));
                     around.enter_accepts |= mark.enter_accepts;
@@ -717,7 +937,7 @@ impl Operation<Reached> for Place {
     fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Any) {
         if let Some(memory) = state.downcast_mut::<Memory>() {
             if let Some(to) = &self.to {
-                memory.last = Some(to.last.clone());
+                memory.note(to.last.clone());
             }
         } else if let Some(mark) = state.downcast_mut::<Mark>() {
             let reached = self.next_stop();

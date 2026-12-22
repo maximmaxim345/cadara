@@ -108,15 +108,23 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
-    /// Marks the button as the one whose submenu is `open`.
-    pub(crate) const fn opened(mut self, open: bool) -> Self {
-        self.active = open;
+    /// Marks the button as the chosen one of its area, where the ring goes first, or the entry
+    /// whose submenu is open.
+    pub(crate) const fn active(mut self, active: bool) -> Self {
+        self.active = active;
         self
     }
 
     /// Sends `message` when the button gets the ring.
     pub(crate) fn on_ring_maybe(mut self, message: Option<Message>) -> Self {
         self.on_ring = message;
+        self
+    }
+
+    /// Lets the keyboard reach the button also while it is greyed, for a tip that says why.
+    #[must_use]
+    pub const fn explains(mut self) -> Self {
+        self.greyed_too = true;
         self
     }
 

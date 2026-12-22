@@ -35,10 +35,14 @@ pub fn stop<'a, Message>(
         takes_enter: false,
         press: None,
         on_ring: None,
+        on_key: None,
         radius: Box::new(|_| RADIUS_SM.into()),
         outset: 0.0,
     }
 }
+
+/// What a control does on a key of its own, `None` for one it leaves to the page.
+type OnKey<'a, Message> = Box<dyn Fn(&Key) -> Option<Message> + 'a>;
 
 /// A control the keyboard reaches, built with [`stop`].
 #[allow(
@@ -55,6 +59,7 @@ pub struct Stop<'a, Message> {
     takes_enter: bool,
     press: Option<Box<dyn Fn() -> Message + 'a>>,
     on_ring: Option<Box<dyn Fn() -> Message + 'a>>,
+    on_key: Option<OnKey<'a, Message>>,
     radius: Box<dyn Fn(&Theme) -> Radius + 'a>,
     outset: f32,
 }
@@ -72,6 +77,13 @@ impl<'a, Message> Stop<'a, Message> {
     #[must_use]
     pub fn on_ring_maybe(mut self, on_ring: Option<impl Fn() -> Message + 'a>) -> Self {
         self.on_ring = on_ring.map(|on_ring| Box::new(on_ring) as Box<_>);
+        self
+    }
+
+    /// Sends what `on_key` makes of a key pressed with the ring on it, such as F2 or Delete.
+    #[must_use]
+    pub fn on_key(mut self, on_key: impl Fn(&Key) -> Option<Message> + 'a) -> Self {
+        self.on_key = Some(Box::new(on_key));
         self
     }
 
@@ -338,6 +350,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event {
             let ring = mark.ring && !shell.is_event_captured();
             let plain = ring && modifiers.is_empty();
+            let own = self.on_key.as_ref().filter(|_| plain);
+            if let Some(message) = own.and_then(|on_key| on_key(key)) {
+                shell.publish(message);
+                shell.capture_event();
+                return;
+            }
             match key.as_ref() {
                 Key::Named(Named::Space) if plain && self.role == Role::Number => {
                     mark.ring = false;

@@ -1,6 +1,6 @@
 //! Marks the parts of the window the ring stays in, and those it can't reach.
 
-use super::Area;
+use super::{Area, Part};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -45,6 +45,18 @@ pub fn accepting<'a, Message: 'a>(
     })
 }
 
+/// Marks `content` as the `part` of the page `page` identifies, like that of one document.
+///
+/// Several contents may share a part, and one inside another part is a part of its own.
+pub fn part<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    part: Part,
+    page: u64,
+) -> Element<'a, Message> {
+    let key = crate::dialog::key_of(&(part, page));
+    area(content, Area::Part(part), key)
+}
+
 /// Marks `content` as a menu, whose keys `on_key` answers when none of its entries takes them.
 ///
 /// Tab sends `on_dismiss` and goes on in the page. Left and Right never reach it.
@@ -75,6 +87,16 @@ pub fn menu<'a, Message: Clone + 'a>(
         }),
         on_key: Some(Box::new(answer)),
     })
+}
+
+/// Marks `content` as a list dropping over the page, which takes the keys of a menu and closes with
+/// `on_dismiss` on Tab.
+pub fn dropdown<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    menu(content, key, on_dismiss, |_, _| None)
 }
 
 /// What a menu does on a key.

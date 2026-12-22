@@ -1348,6 +1348,7 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
         icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
         open,
     )
+    .into()
 }
 
 /// The Delete panel centered over the page, asking `question`.

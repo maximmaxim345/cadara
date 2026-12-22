@@ -1,6 +1,6 @@
 //! The keyboard's ring without the app: where it goes, and what takes it away.
 
-use icara::focus::{self, Area, Direction, Walk};
+use icara::focus::{self, Area, Direction, Part, Walk};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::Outcome;
 use iced::advanced::widget::Operation;
@@ -74,6 +74,12 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
     /// Moves the ring like Tab and returns its name.
     fn step(&mut self, direction: Direction) -> Option<String> {
         self.run(focus::step(direction, None, false).discard());
+        self.ring()
+    }
+
+    /// Moves the ring like F6 and returns its name.
+    fn jump(&mut self, direction: Direction) -> Option<String> {
+        self.run(focus::jump(direction).discard());
         self.ring()
     }
 
@@ -760,4 +766,153 @@ fn a_frame_without_a_ring_walks_the_page_only_once_after_its_control_went_away()
         Some("Three"),
         "Tab still goes on from its place"
     );
+}
+
+/// Which pages of [`parts`] to draw.
+#[derive(Clone, Copy, PartialEq)]
+enum Beside {
+    Nothing,
+    Dialog,
+    Modal,
+}
+
+type Shared<T> = std::rc::Rc<std::cell::Cell<T>>;
+
+/// A page with its tabs drawn first, a toolbar with a greyed tool and a grid of buttons over the
+/// view, beside what the cell holds.
+fn parts() -> (
+    Page<impl Fn() -> Element<'static, &'static str>>,
+    Shared<Beside>,
+) {
+    let beside: Shared<Beside> = std::rc::Rc::new(std::cell::Cell::new(Beside::Nothing));
+    let shown = std::rc::Rc::clone(&beside);
+    let page = Page::new(move || {
+        let greyed = icara::pill_button("Greyed", None::<&'static str>).explains();
+        let toolbar = row![pill("Undo"), Element::from(greyed), pill("Extrude")];
+        let grid = column![
+            row![pill("A"), pill("B"), pill("C")],
+            row![pill("D"), pill("E"), pill("F")]
+        ];
+        stack![column![
+            focus::part(row![pill("Tab")], Part::Tabs, 0),
+            focus::part(toolbar, Part::Toolbar, 0),
+            focus::part(grid, Part::View, 0),
+        ]]
+        .push((shown.get() == Beside::Dialog).then(|| dialog(row![pill("Flip"), pill("Accept")])))
+        .push(
+            (shown.get() == Beside::Modal)
+                .then(|| icara::dialog::modal(row![pill("Cancel"), pill("Delete")])),
+        )
+        .into()
+    });
+    (page, beside)
+}
+
+#[test]
+fn tab_goes_from_part_to_part_and_arrows_move_inside_one() {
+    let (mut page, _) = parts();
+    let mut names = Vec::new();
+    for _ in 0..4 {
+        names.push(page.step(Direction::Forward).expect("a ring"));
+    }
+    assert_eq!(names, ["Undo", "A", "Tab", "Undo"]);
+    let mut at = |key| {
+        page.key(key);
+        page.ring().expect("a ring")
+    };
+    assert_eq!(at(Named::ArrowRight), "Greyed", "its tip says why");
+    assert_eq!(at(Named::ArrowRight), "Extrude");
+    assert_eq!(at(Named::ArrowRight), "Extrude", "the end stays the end");
+    assert_eq!(at(Named::ArrowDown), "Extrude", "there is no row below");
+    assert_eq!(at(Named::Home), "Undo");
+    assert_eq!(at(Named::End), "Extrude");
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("A"));
+    let mut at = |key| {
+        page.key(key);
+        page.ring().expect("a ring")
+    };
+    assert_eq!(at(Named::ArrowRight), "B");
+    assert_eq!(at(Named::ArrowDown), "E");
+    assert_eq!(at(Named::ArrowRight), "F");
+    assert_eq!(at(Named::ArrowUp), "C");
+    assert_eq!(at(Named::ArrowRight), "D");
+    assert_eq!(page.step(Direction::Back).as_deref(), Some("Extrude"));
+}
+
+#[test]
+fn a_greyed_tool_with_the_ring_does_nothing() {
+    let (mut page, _) = parts();
+    page.step(Direction::Forward);
+    page.key(Named::ArrowRight);
+    let (messages, status) = page.send(press(Named::Space, false), None);
+    assert!(messages.is_empty());
+    assert_eq!(status, event::Status::Captured);
+}
+
+#[test]
+fn a_dialog_opening_or_closing_takes_the_ring_from_the_page_and_f6_leads_back() {
+    let (mut page, beside) = parts();
+    page.step(Direction::Forward);
+    page.key(Named::End);
+    beside.set(Beside::Dialog);
+    assert_eq!(page.ring(), None);
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("Extrude"));
+    assert_eq!(page.jump(Direction::Back).as_deref(), Some("Flip"));
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("Accept"));
+    let mut names = Vec::new();
+    for _ in 0..5 {
+        names.push(page.jump(Direction::Forward).expect("a ring"));
+    }
+    assert_eq!(names, ["Extrude", "A", "Tab", "Accept", "Extrude"]);
+    beside.set(Beside::Nothing);
+    assert_eq!(page.ring(), None);
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("Extrude"));
+}
+
+#[test]
+fn esc_and_a_press_take_the_ring_from_the_page_and_f6_finds_the_part_again() {
+    let (mut page, _) = parts();
+    page.step(Direction::Forward);
+    page.step(Direction::Forward);
+    page.key(Named::ArrowRight);
+    page.key(Named::Escape);
+    assert_eq!(page.ring(), None);
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("B"));
+    let click = Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    page.send(click, Some(Point::new(390.0, 290.0)));
+    assert_eq!(page.ring(), None);
+    assert_eq!(page.jump(Direction::Back).as_deref(), Some("B"));
+}
+
+#[test]
+fn a_modal_dialog_keeps_tab_and_f6_and_gives_the_ring_back() {
+    let (mut page, beside) = parts();
+    page.step(Direction::Forward);
+    page.step(Direction::Forward);
+    beside.set(Beside::Modal);
+    assert_eq!(page.ring(), None);
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("Cancel"));
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("Cancel"));
+    assert_eq!(page.step(Direction::Forward).as_deref(), Some("Delete"));
+    beside.set(Beside::Nothing);
+    assert_eq!(page.ring().as_deref(), Some("A"));
+}
+
+#[test]
+fn the_ring_moves_with_its_control_when_the_row_shifts() {
+    let first: Shared<usize> = std::rc::Rc::default();
+    let shown = std::rc::Rc::clone(&first);
+    let mut page = Page::new(move || {
+        let names = ["One", "Two", "Three", "Four"];
+        let tabs = names.into_iter().skip(shown.get()).take(3).map(pill);
+        focus::part(row(tabs), Part::Tabs, 0)
+    });
+    page.step(Direction::Forward);
+    page.key(Named::End);
+    first.set(1);
+    assert_eq!(page.ring().as_deref(), Some("Three"));
+    page.key(Named::ArrowRight);
+    assert_eq!(page.ring().as_deref(), Some("Four"));
+    first.set(0);
+    assert_eq!(page.ring(), None, "never on another one");
 }
