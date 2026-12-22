@@ -86,9 +86,9 @@ impl Project {
     pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
         let (version, json) = format::decode_with_version(bytes)?;
         let current = version == format::FORMAT_VERSION && {
-            let header: Header = serde_json::from_slice(&json)?;
-            reg.check_versions(&header.modules)?;
-            reg.is_current(&header.modules)
+            let modules = saved_modules(&json)?;
+            reg.check_versions(&modules)?;
+            reg.is_current(&modules)
         };
         let body: Body = if current {
             with_registry(reg, || serde_json::from_slice(&json))?
@@ -120,6 +120,21 @@ pub struct Loaded {
     pub project: Project,
     /// The file was saved at an older format or module version and upgraded while loading.
     pub upgraded: bool,
+}
+
+/// The module versions of a saved body, read without its log when they come first, where every
+/// build of format version 2 writes them.
+fn saved_modules(json: &[u8]) -> Result<ModuleVersions, serde_json::Error> {
+    let first = json.strip_prefix(b"{\"modules\":").and_then(|rest| {
+        serde_json::Deserializer::from_slice(rest)
+            .into_iter()
+            .next()?
+            .ok()
+    });
+    match first {
+        Some(modules) => Ok(modules),
+        None => Ok(serde_json::from_slice::<Header>(json)?.modules),
+    }
 }
 
 /// Runs `f` with `reg` reachable by the deserializers of type-erased module data.
