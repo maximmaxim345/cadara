@@ -9,7 +9,10 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{
+    BuiltModel, Create, ModelingTransaction, PersistentData, Step,
+};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
 use occara::shape::Shape;
@@ -239,5 +242,26 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
         if let Some(name) = built.names.name_of(sub) {
             visit(name, &mut seen);
         }
+    }
+}
+
+/// A session with a new step running `operation` in its open dialog, which previews.
+pub fn drafting(operation: ModelingOperation) -> SessionData {
+    SessionData {
+        draft: Some(Draft {
+            item: Step {
+                id: Uuid::from_u128(9),
+                name: String::new(),
+                operation,
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+            },
+            origin: DraftOrigin::New(None),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
     }
 }
