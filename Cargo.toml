@@ -90,6 +90,7 @@ wasm-bindgen-futures = "0.4"
 nalgebra = { version = "0.35", features = ["serde-serialize"] }
 web-time = "1.1"
 flate2 = "1.1"
+adler2 = "2.0"
 blake3 = "1.8"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
