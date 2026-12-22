@@ -16,6 +16,7 @@ mod common;
 
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
+use model_io::mesh_export::{Refinement, ShadedTriangles};
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
 use modeling_module::ModelingModule;
@@ -553,8 +554,8 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
     );
 }
 
-#[test]
-fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+/// The baseline parts whose shape `act` writes into, triangulated first like the ones the app shows.
+fn parts_changed_by(act: impl Fn(&Shape)) -> Vec<String> {
     let mut changed = Vec::new();
     for entry in std::fs::read_dir(path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
@@ -578,17 +579,38 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
                     .persistent
                     .build_until_with(Rollback::End, &*view)
                     .shape;
+                shape.triangulate(0.01).expect("the part is triangulated");
                 let saved = shape.write_binary().expect("the part writes");
-                for face in shape.faces() {
-                    if face.surface().as_plane().is_some() {
-                        let _ = modeling_module::snap::face_center(&face);
-                    }
-                }
+                act(&shape);
                 if shape.write_binary().expect("the part writes") != saved {
                     changed.push(format!("{name} {}", document.name()));
                 }
             }
         }
     }
+    changed
+}
+
+#[test]
+fn reading_face_centers_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        for face in shape.faces() {
+            if face.surface().as_plane().is_some() {
+                let _ = modeling_module::snap::face_center(&face);
+            }
+        }
+    });
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn exporting_leaves_every_baseline_part_unchanged() {
+    let changed = parts_changed_by(|shape| {
+        let _ = occara::step::write(&occara::step::Product {
+            name: "Part".into(),
+            content: occara::step::Content::Part(shape.clone()),
+        });
+        let _ = ShadedTriangles::of(shape, Refinement::Low);
+    });
     assert!(changed.is_empty(), "{changed:?}");
 }
