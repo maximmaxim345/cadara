@@ -231,9 +231,14 @@ proposal: where the text below depends on one, it names the open point.
   scrolls it too. Over the view, gestures navigate the camera as usual
   (`ux-core.md` section 1).
 - Stepping or dragging never waits for a build: the view keeps the model
-  it shows until the selected point's model lands, and a quick drag builds
-  only the point it stops on (`background-rebuild.md`). The view's tag
-  names the point on screen meanwhile (section 5).
+  it shows until the selected point's model lands, and a press or drag
+  builds only the point it rests on for 0.12 s or ends on
+  (`background-rebuild.md`). The view's tag
+  names the point on screen meanwhile (section 5). A point looked at before
+  shows at once, also under a drag, until the last tab of the project leaves
+  History. The points looked at longest ago build again once more than 96
+  models, or more than about 384 MB of them (128 MB on the web), are kept
+  in all projects.
 
 ## 5. What the view shows
 
@@ -382,6 +387,8 @@ Debug messages (`docs/debug-driver.md`, History):
 - `msg historypoint:<n>` selects change n (1 is the creation, `present`
   the newest), `msg historyprev` and `msg historynext` step like `‹` and
   `›`.
+- `msg historydrag:<n>` passes change n like a drag along the timeline, and
+  `msg historyrest` lets go of it.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
 - `msg historytools` opens the gallery of `Tools` on Phone.
 - `dump` names the selected point (change n of N, its description and

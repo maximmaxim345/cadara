@@ -1046,7 +1046,9 @@ title menu (it shows "Finish the sketch first" while a sketch is open),
 and `msg present` leaves it like `Back to present`. `msg historypoint:<n>`
 selects change n (1 is the document's creation) and `msg
 historypoint:present` goes to `Present`. `msg historyprev` and `msg
-historynext` step like the timeline's arrows, `msg historyzoom:<factor>`
+historynext` step like the timeline's arrows. `msg historydrag:<n>` passes
+change n like a drag along the line, which builds a model not kept only
+once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`
 zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
 The keys Left, Right, Home and End step too.
@@ -1058,7 +1060,9 @@ whose model is on screen while another one builds (`debug dump history: on
 screen ...`), the log position of `Present` and whether it is a point of
 its own, the timeline's zoom and offset, and each mark with its kind (`Own`,
 `Used` or `Present`), log position and description (`debug dump history
-mark 2: Own position 2 "Renamed to Bracket"`). In the present it logs no
+mark 2: Own position 2 "Renamed to Bracket"`). The last line counts the
+models kept for the points visited in all projects (`debug dump history:
+keeps 3 models of points visited, about 120 kB`). In the present it logs no
 History lines.
 
 ## Parameters
