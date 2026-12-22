@@ -1292,7 +1292,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   imports as in `crates/model-io/src/step_import.rs` (`add_document`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
-  exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
+  exit without the kernel's teardown while build threads still run in it), `build_notice.rs` (the
   "Building" notice and Stop).
 - **Debug driver.** `debug_driver.rs` and `debug_commands.rs`, compiled only
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
@@ -1680,11 +1680,17 @@ kernel's type descriptors and thread pool, and a build that still uses them
 crashes or never lets the process end. `background.rs` of `workspace-kit`
 counts the threads that do kernel work, so a new one starts there or is
 joined by the thread that starts it. The app ends with `background::exit`,
-which skips that teardown on unix while one runs and does nothing on
-Windows. A test process always
+which skips that teardown while one runs, with `_exit` on unix and with
+`TerminateProcess` on Windows, where `_exit` would still run the detach
+code of DLLs, such as graphics drivers, after the other threads were ended
+with whatever locks they held. A test process always
 calls `exit`, so both harnesses wait for the count to reach zero when they
 are dropped (`background::finish`), and a test with threads of its own
-joins them or ends with `_exit`, as `crates/cadara/tests/stop.rs` does.
+joins them, or starts them with `background::spawn_kernel_work` and ends
+with `background::exit`, as `crates/cadara/tests/stop.rs` does.
+`crates/workspace-kit/tests/exit.rs` ends processes this way while they
+build. On macOS a logout, restart or shutdown still ends the app through
+`exit` (`native_quit.rs`).
 
 **Where background work may run.** Walks run only in the model cache's
 background or remote builds. Natively the asking thread may wait up to
@@ -1805,10 +1811,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    build keeps running in the kernel until its call returns, keeping a core
    busy, and a call that never returns does so for the session. Stopping
    again stacks threads. The part's walk cache is dropped and rebuilt from
-   scratch (`ModelCache::stop`), and quitting uses `_exit` while such
-   threads live (`background::exit`), on unix only. On Linux without it,
-   quitting during a build crashed in 5 of 12 runs, after everything was
-   saved. Windows was not tried.
+   scratch (`ModelCache::stop`), and quitting skips the teardown of
+   the kernel while such threads live (`background::exit`, section 4).
 10. **Duplicated mechanisms.** (maintainer) The view state keeps a copy of
     touch density for picking, handles and dimension spots
     (`Inbox::touch_density`), set from `icara::density` in `refresh.rs`
