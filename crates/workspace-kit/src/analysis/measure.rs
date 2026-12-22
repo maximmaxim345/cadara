@@ -73,7 +73,7 @@ impl BodyJob {
 
     /// The properties where the body is placed, `None` while they compute or when the kernel failed.
     fn placed(&self) -> Option<BodyProperties> {
-        Some(self.properties.get().copied()??.placed(&self.placement))
+        Some(self.properties.get()?.as_ref()?.placed(&self.placement))
     }
 }
 
