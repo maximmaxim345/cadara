@@ -686,6 +686,7 @@ impl WorkspaceState {
                 .collect(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             ..panels
         }
     }
@@ -790,6 +791,10 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|tool| tool.map(wrap))
             .collect(),
+        controls: panels.controls.map(|controls| workspace::Controls {
+            content: map(controls.content),
+            height: controls.height,
+        }),
         notice: panels.notice,
     }
 }

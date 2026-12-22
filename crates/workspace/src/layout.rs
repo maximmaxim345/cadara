@@ -32,6 +32,9 @@ pub struct Layout {
     pub strip_between: bool,
 }
 
+/// Space between the suggestion bar and the controls on it.
+pub const CONTROLS_GAP: f32 = 8.0;
+
 impl Layout {
     /// The suggestion bar's size, beside the side sheet while a `dialog` shows.
     #[must_use]
@@ -70,6 +73,18 @@ impl Layout {
             strip: 0.0,
             bar_between: self.strip_between,
             bar_between_beside_sheet: self.strip_between,
+            ..self
+        }
+    }
+
+    /// The layout counting [`crate::Controls`] of `height` as part of the suggestion bar.
+    #[must_use]
+    pub fn with_controls(self, height: f32) -> Self {
+        let taller =
+            |size: iced::Size| iced::Size::new(size.width, size.height + height + CONTROLS_GAP);
+        Self {
+            bar: taller(self.bar),
+            bar_beside_sheet: taller(self.bar_beside_sheet),
             ..self
         }
     }
