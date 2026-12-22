@@ -843,11 +843,13 @@ pub mod ffi {
         #[namespace = "occara::step"]
         type StepModel;
         #[namespace = "occara::step"]
-        fn StepModel_read(bytes: &[u8]) -> Result<UniquePtr<StepModel>>;
+        fn StepModel_read(bytes: &[u8], colors: bool) -> Result<UniquePtr<StepModel>>;
         #[namespace = "occara::step"]
         fn StepModel_solids(model: &StepModel) -> &CxxVector<Shape>;
         #[namespace = "occara::step"]
         fn StepModel_name(model: &StepModel, index: usize) -> Result<String>;
+        #[namespace = "occara::step"]
+        fn StepModel_color(model: &StepModel, index: usize) -> Result<&CxxVector<f64>>;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
         #[namespace = "occara::step"]
@@ -855,7 +857,12 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepWriter_new() -> UniquePtr<StepWriter>;
         #[namespace = "occara::step"]
-        fn StepWriter_part(writer: Pin<&mut StepWriter>, name: &str, shape: &Shape) -> usize;
+        fn StepWriter_part(
+            writer: Pin<&mut StepWriter>,
+            name: &str,
+            shape: &Shape,
+            color: &[f64],
+        ) -> usize;
         #[namespace = "occara::step"]
         fn StepWriter_assembly(writer: Pin<&mut StepWriter>, name: &str) -> usize;
         #[namespace = "occara::step"]

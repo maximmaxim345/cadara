@@ -93,7 +93,7 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone()),
+            content: Content::Part(body.shape.clone(), None),
         })
         .collect()
 }
@@ -212,7 +212,7 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         product
             .parts()
             .into_iter()
-            .map(|(location, name, shape)| {
+            .map(|(location, name, shape, _)| {
                 Ok((
                     name.to_owned(),
                     Triangles::of(shape, choices.refinement)?.placed(&location),

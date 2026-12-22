@@ -51,7 +51,7 @@ pub fn bracket() -> (Project, DataId) {
 
     let step = occara::step::write(&occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0)),
+        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0), None),
     })
     .unwrap();
     commit(&mut project, part, |cb| {
