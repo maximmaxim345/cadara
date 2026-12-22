@@ -1,8 +1,10 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::hole::{held_center, Hole, SketchPoints};
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::persistent_data::Step;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
@@ -46,6 +48,20 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+}
+
+/// How far apart, in mm, two points count as the same.
+const SAME_POINT: f64 = 1e-6;
+
+/// What a hole placed on a round edge takes its center from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundSeat {
+    /// The edge, which the hole then follows.
+    Edge,
+    /// The sketch point whose hole has the edge as its rim.
+    SketchPoint { sketch: Uuid, point: Uuid },
+    /// Where the edge is now. Its name counts the sketch points of a hole, so it can't be followed.
+    Place,
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -490,6 +506,29 @@ impl BuiltModel {
         crate::walk::edge_line(&self.names, edge, frame)
     }
 
+    /// Where the first hole of `hole` drills in the plane of `frame`: at the center of the round
+    /// edge it follows while there is one, held by its reference edges. `None` once one of those
+    /// is gone. `steps` are the steps of the model.
+    #[must_use]
+    pub fn hole_center(
+        &self,
+        hole: &Hole,
+        frame: &ResolvedFrame,
+        steps: &[Step],
+    ) -> Option<Point2D> {
+        let placed = *hole.centers.first()?;
+        let at = crate::walk::followed_center(&self.names, hole, frame, steps)
+            .ok()
+            .flatten()
+            .unwrap_or(placed);
+        let lines: Option<Vec<_>> = hole
+            .references
+            .iter()
+            .map(|r| self.hole_edge(&r.edge, frame).ok())
+            .collect();
+        held_center(at, &hole.references, &lines?).ok()
+    }
+
     /// The flat face a circular edge bounds, with the circle's center.
     #[must_use]
     pub fn circle_seat(&self, edge: &TopoRef) -> Option<(TopoRef, [f64; 3])> {
@@ -505,6 +544,44 @@ impl BuiltModel {
         })?;
         let face = around.reference(&Shape::from_face(&face))?;
         Some((face, [center.x(), center.y(), center.z()]))
+    }
+
+    /// What a hole on the flat `face` placed at the center of the round `edge` takes that center
+    /// from, with `steps` the steps of the model.
+    #[must_use]
+    pub fn round_seat(&self, edge: &TopoRef, face: &TopoRef, steps: &[Step]) -> RoundSeat {
+        let Some(points) = crate::walk::drilled_points(&edge.name, steps) else {
+            return RoundSeat::Edge;
+        };
+        self.drilled_point(edge, face, points)
+            .map_or(RoundSeat::Place, |point| RoundSeat::SketchPoint {
+                sketch: points.sketch,
+                point,
+            })
+    }
+
+    /// The one of `points` at the center of the round `edge`, if a hole there drills into `face`.
+    fn drilled_point(&self, edge: &TopoRef, face: &TopoRef, points: &SketchPoints) -> Option<Uuid> {
+        let edge = self.names.resolve_single(edge)?.as_edge()?;
+        let center = crate::walk::point3(&edge.circle_axis()?.location());
+        let of_sketch = |id: &Uuid| *id == points.sketch;
+        let (_, sketch) = self.sketches.iter().find(|(id, _)| of_sketch(id))?;
+        let (_, frame) = self.sketch_frames.iter().find(|(id, _)| of_sketch(id))?;
+        let out = if crate::walk::plane_turned(&self.names, &sketch.plane, frame) {
+            -frame.normal
+        } else {
+            frame.normal
+        };
+        if out.dot(&crate::walk::outward(&self.names, face, &center)?) <= 0.0 {
+            return None;
+        }
+        let at_center =
+            |at: Point2D| (crate::walk::point3(&frame.lift(at)) - center).norm() < SAME_POINT;
+        sketch
+            .points
+            .iter()
+            .find(|(id, point)| points.points.contains(id) && at_center(point.pos))
+            .map(|(id, _)| *id)
     }
 
     /// The sketch frame on a planar face, as a face sketch plane resolves it.

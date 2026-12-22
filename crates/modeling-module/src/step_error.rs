@@ -556,6 +556,14 @@ pub enum HoleError {
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]
     SinkTooDeep,
+    #[error("The round edge the hole follows is gone, so the hole stays where it was placed.")]
+    MissingRound,
+    #[error(
+        "The edge the hole follows is no longer round, so the hole stays where it was placed."
+    )]
+    NotRound,
+    #[error("The hole whose edge this one follows now drills at sketch points, so this hole stays where it was placed.")]
+    RoundAtPoints,
 }
 
 /// Why a datum plane at an angle or midway does not build.
