@@ -329,6 +329,65 @@ fn a_stop_of_an_earlier_state_leaves_no_step_out_of_the_project() {
 }
 
 #[test]
+fn an_assembly_that_lands_places_the_parts_the_page_has() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    let held = cache.shown_ready(&f.view(), part).unwrap();
+
+    f.place(assembly, 2, part, 5.0);
+    let _ = cache.shown_ready(&f.view(), assembly).unwrap();
+    serve(&f, &wire, &mut replica, &cache);
+
+    let landed = cache.shown_ready(&f.view(), assembly).unwrap();
+    let here = ModelCache::new(modules::kinds());
+    let here = here.shown(&f.view(), assembly).unwrap();
+    let landed = landed.model();
+    assert_eq!(landed.occurrences.len(), 2);
+    for occurrence in &landed.occurrences {
+        assert!(Arc::ptr_eq(&occurrence.source, held.model()));
+    }
+    assert_eq!(names(landed), names(here.model()));
+    let bounds = |model: &BuiltModel| model.shape.bounding_box();
+    assert_eq!(bounds(landed), bounds(here.model()));
+}
+
+#[test]
+fn an_assembly_places_the_part_its_replica_left_a_step_out_of() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (inner, outer) = (f.assembly(), f.assembly());
+    f.place(inner, 1, part, 0.0);
+    f.place(outer, 1, inner, 0.0);
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), outer).unwrap();
+    assert_eq!(bodies(&cache, &f, part), 2);
+
+    f.place(outer, 2, inner, 5.0);
+    let _ = cache.shown_ready(&f.view(), outer).unwrap();
+    // A new replica walks the part again, which the page has whole.
+    cache.walking(waiting(&wire), Some(walked(&f, part, 4)));
+    cache.stop(outer);
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+
+    let landed = cache.shown_ready(&f.view(), outer).unwrap();
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(landed.model().shape.faces().count(), 12);
+    for placed in &landed.model().occurrences {
+        let source = &placed.source.occurrences[0].source;
+        assert_eq!(source.errors[0].error, WalkError::Halted(Halt::Stopped));
+        assert_eq!(source.bodies.len(), 1);
+        assert!(Arc::ptr_eq(source, shown.model()), "the part shows alike");
+    }
+    assert!(!cache.building(outer));
+}
+
+#[test]
 fn a_step_that_crashes_the_replica_is_tried_once_more_then_left_out() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

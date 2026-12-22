@@ -15,12 +15,14 @@ use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::transfer::{ReadError, Reader, Writer};
+use modeling_module::step_error::WalkError;
+use modeling_module::transfer::{ModelIndex, ReadError, Reader, Writer};
 use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use uuid::Uuid;
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
 pub trait Remote: Send + Sync + std::fmt::Debug {
@@ -69,10 +71,25 @@ struct Landed {
     reads: Vec<Read>,
     outer: Option<OuterRead>,
     looped: bool,
+    /// Where its model sits in the reply.
+    model: Option<ModelIndex>,
     /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
     sources: Vec<(DataId, Build)>,
+    /// The steps its walk left out, which what it read does not say.
+    left_out: Vec<(Uuid, Halt)>,
     /// What [`crate::Kind::write`] of the data's kind wrote.
     value: Result<serde_json::Value, SourceError>,
+}
+
+/// The steps the walk of `built` left out after a stop or a crash.
+fn left_out(built: &Built) -> Vec<(Uuid, Halt)> {
+    let errors = built.iter().flat_map(|shown| &shown.model().errors);
+    errors
+        .filter_map(|error| match error.error {
+            WalkError::Halted(halt) => Some((error.step, halt)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
@@ -343,13 +360,34 @@ impl ModelCache {
         requested: (DataId, Build),
         reply: &[u8],
     ) -> Result<(), ReadError> {
-        let (reader, landed): (Reader, Vec<Landed>) = Reader::read(reply)?;
+        // An assembly takes the parts the page has already, not another copy of them, unless
+        // the replica left other steps out of one.
+        let mut own: HashMap<(DataId, Build), Built> = HashMap::new();
+        let (reader, landed) = Reader::read_with(reply, |landed: &Vec<Landed>| {
+            let entries = self.lock();
+            let mut checked = HashMap::new();
+            let mut held = Vec::new();
+            for landed in landed {
+                if !landed.sources.iter().all(|source| own.contains_key(source)) {
+                    continue;
+                }
+                let kept = crate::valid(&self.kinds, &entries, landed.key, view, &mut checked);
+                let Some((_, built)) = kept.filter(|(_, kept)| left_out(kept) == landed.left_out)
+                else {
+                    continue;
+                };
+                if let (Some(model), Ok(shown)) = (landed.model, &built) {
+                    held.push((model, Arc::clone(shown.model())));
+                }
+                own.insert(landed.key, built);
+            }
+            drop(entries);
+            held
+        })?;
         let mut resolved: HashMap<(DataId, Build), Built> = HashMap::new();
         let mut entries = self.lock();
         for landed in landed {
-            if let Some((_, own)) =
-                crate::valid(&self.kinds, &entries, landed.key, view, &mut HashMap::new())
-            {
+            if let Some(own) = own.remove(&landed.key) {
                 resolved.insert(landed.key, own);
                 continue;
             }
@@ -491,12 +529,16 @@ impl Replica {
         for source in &sources {
             self.collect(*source, view, writer, landed);
         }
+        let left_out = left_out(&value);
+        let mut model = None;
         let value = match value {
             Ok(shown) => {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
-                Ok(kind.write(&shown, writer))
+                let written = kind.write(&shown, writer);
+                model = Some(writer.model(shown.model()));
+                Ok(written)
             }
             Err(error) => Err(error),
         };
@@ -506,7 +548,9 @@ impl Replica {
             reads,
             outer,
             looped,
+            model,
             sources,
+            left_out,
             value,
         });
     }
