@@ -324,10 +324,20 @@ pub enum ProfileError {
         "The loft could not be built through these sections. Try sections that are more alike."
     )]
     LoftSections,
+    #[error("The sketch point of a section was deleted. Pick the sections again.")]
+    MissingLoftPoint,
+    #[error("A point can only be the first or the last section. Pick the sections again in the order the loft runs.")]
+    LoftPointBetween,
+    #[error("A loft needs a region. Pick a region for one of its sections.")]
+    LoftPointsOnly,
     #[error("The sketch or a curve of the centerline was deleted. Pick the centerline again.")]
     MissingCenterline,
     #[error("The centerline curves don't join end to end. Pick curves that form one chain.")]
     CenterlineWire,
+    #[error("A loft to a point follows a centerline only with one region. Leave out the centerline, or use one region.")]
+    LoftPointRegions,
+    #[error("The centerline goes on past the point. Pick a centerline that ends at the point.")]
+    LoftPastPoint,
     #[error("The sections can't be lofted along the centerline. Pick a centerline that runs through the sections.")]
     LoftCenterline,
     #[error(

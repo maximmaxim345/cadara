@@ -7,126 +7,160 @@ use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::pipe_shell::PipeShell;
-use occara::shape::{Edge, Face, LoftSection, Shape};
+use occara::shape::{Edge, Face, LoftError, LoftSection, Shape, ShapeHistory, Vertex, Wire};
 use uuid::Uuid;
 
+/// What a sketch gives a loft as one of its sections.
+enum Section {
+    Region(SketchRegion),
+    Point(Vertex),
+}
+
+impl Section {
+    const fn point(&self) -> Option<&Vertex> {
+        match self {
+            Self::Point(point) => Some(point),
+            Self::Region(_) => None,
+        }
+    }
+}
+
+/// The faces grown from each edge of a loft's first region.
+type Grown = Vec<Vec<Shape>>;
+
 impl WalkState<'_> {
-    #[allow(clippy::too_many_lines)]
+    fn loft_section(&self, l: &Loft, sketch: Uuid) -> Result<Section, ProfileError> {
+        let output = self
+            .sketch_outputs
+            .get(&sketch)
+            .ok_or(ProfileError::MissingSketch(ProfileFeature::Loft))?;
+        if let Some(point) = l.point_of(sketch) {
+            let at = output
+                .sketch
+                .point_position(point)
+                .ok_or(ProfileError::MissingLoftPoint)?;
+            return Ok(Section::Point(Vertex::from_point(&output.frame.lift(at))));
+        }
+        let [region] = output.regions.as_slice() else {
+            return Err(ProfileError::LoftSection);
+        };
+        // The caps are named by the sketch's only region, whatever its outline.
+        let key = RegionKey {
+            sketch: region.key.sketch,
+            boundary: Vec::new(),
+            ordinal: 0,
+        };
+        Ok(Section::Region(SketchRegion {
+            key,
+            ..region.clone()
+        }))
+    }
+
+    /// The solid through `sections` with the names of its faces and tips, `regions` being those of them that are regions.
+    fn skin(
+        &self,
+        step: Uuid,
+        l: &Loft,
+        sections: &[Section],
+        regions: &[&SketchRegion],
+    ) -> Result<(Shape, NameRegistry), ProfileError> {
+        if l.centerline.curves.is_empty() {
+            let (loft, solid) = through(sections).map_err(|_| ProfileError::LoftSections)?;
+            let names = if regions.len() == sections.len() {
+                region_names(step, sections, regions, &loft, &solid)
+            } else {
+                let ends = [loft.first_shape(), loft.last_shape()];
+                let mut names = end_names(step, sections, &solid, ends);
+                name_pointed_sides(
+                    &mut names,
+                    step,
+                    regions,
+                    &grown(regions[0], |edge| loft.generated(edge)),
+                );
+                name_tip_edges(&mut names, step, &solid);
+                names
+            };
+            return Ok((solid, names));
+        }
+        let points = || sections.iter().filter_map(Section::point);
+        if regions.len() > 1 && points().next().is_some() {
+            return Err(ProfileError::LoftPointRegions);
+        }
+        let spine = self.chain_wire(&l.centerline).map_err(|e| match e {
+            ChainError::Missing => ProfileError::MissingCenterline,
+            ChainError::Wire => ProfileError::CenterlineWire,
+        })?;
+        // The points moved level with the end of the centerline, where the kernel ends the solid.
+        let tips = sections
+            .iter()
+            .map(|section| section.point().map(|tip| at_end(&spine, tip)).transpose())
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut outlines = outlines(sections);
+        for (outline, tip) in outlines.iter_mut().zip(&tips) {
+            if let Some(tip) = tip {
+                *outline = LoftSection::Point(tip);
+            }
+        }
+        let pipe = PipeShell::loft(&outlines, &spine);
+        let solid = pipe.shape().map_err(|_| ProfileError::LoftCenterline)?;
+        let ends = [pipe.first_shape(), pipe.last_shape()];
+        if points().any(|tip| misses(&solid, tip)) {
+            return Err(ProfileError::LoftPastPoint);
+        }
+        let mut names = end_names(step, sections, &solid, ends);
+        let swept = grown(regions[0], |edge| pipe.generated(edge));
+        let sides = grown_sides(step, regions[0], &swept, false);
+        insert_told_apart(&mut names, &sides);
+        name_tip_edges(&mut names, step, &solid);
+        Ok((solid, names))
+    }
+
     pub(super) fn apply_loft(&mut self, step: Uuid, l: &Loft) {
         // A loft still missing its second section builds nothing.
         if l.sections.len() < 2 {
             return;
         }
-        let mut sections: Vec<SketchRegion> = Vec::new();
-        for sketch_id in &l.sections {
-            let Some(output) = self.sketch_outputs.get(sketch_id) else {
-                self.fail_without(
-                    step,
-                    *sketch_id,
-                    ProfileError::MissingSketch(ProfileFeature::Loft),
-                );
-                return;
-            };
-            let [region] = output.regions.as_slice() else {
-                self.fail(step, ProfileError::LoftSection);
-                return;
-            };
-            // The caps are named by the sketch's only region, whatever its outline.
-            let key = RegionKey {
-                sketch: region.key.sketch,
-                boundary: Vec::new(),
-                ordinal: 0,
-            };
-            sections.push(SketchRegion {
-                key,
-                ..region.clone()
-            });
-        }
-        let wires: Vec<&occara::shape::Wire> = sections.iter().map(|r| &r.outer).collect();
-        let built = if l.centerline.curves.is_empty() {
-            let mut loft = occara::shape::Loft::new_solid();
-            loft.add_wires(&wires).ensure_wire_compatibility(true);
-            loft.build()
-                .map(|solid| (solid, loft.first_shape(), loft.last_shape(), Vec::new()))
-                .map_err(|_| ProfileError::LoftSections)
-        } else {
-            match self.chain_wire(&l.centerline) {
-                Ok(spine) => {
-                    let outlines: Vec<LoftSection<'_>> =
-                        wires.iter().map(|w| LoftSection::Wire(w)).collect();
-                    let pipe = PipeShell::loft(&outlines, &spine);
-                    let swept: Vec<Vec<Shape>> = sections[0]
-                        .boundary_edges
-                        .iter()
-                        .map(|b| {
-                            pipe.generated(&Shape::from_edge(&b.edge))
-                                .into_iter()
-                                .filter(|face| face.as_face().is_some())
-                                .collect()
-                        })
-                        .collect();
-                    pipe.shape()
-                        .map(|solid| (solid, pipe.first_shape(), pipe.last_shape(), swept))
-                        .map_err(|_| ProfileError::LoftCenterline)
+        let mut sections: Vec<Section> = Vec::new();
+        for sketch in &l.sections {
+            match self.loft_section(l, *sketch) {
+                Ok(section) => sections.push(section),
+                Err(error @ ProfileError::MissingSketch(_)) => {
+                    self.fail_without(step, *sketch, error);
+                    return;
                 }
-                Err(ChainError::Missing) => Err(ProfileError::MissingCenterline),
-                Err(ChainError::Wire) => Err(ProfileError::CenterlineWire),
+                Err(error) => {
+                    self.fail(step, error);
+                    return;
+                }
             }
-        };
-        let (solid, first, last, swept) = match built {
+        }
+        let regions: Vec<&SketchRegion> = sections
+            .iter()
+            .filter_map(|section| match section {
+                Section::Region(region) => Some(region),
+                Section::Point(_) => None,
+            })
+            .collect();
+        if regions.is_empty() {
+            self.fail(step, ProfileError::LoftPointsOnly);
+            return;
+        }
+        let inner = &sections[1..sections.len() - 1];
+        if inner.iter().any(|s| matches!(s, Section::Point(_))) {
+            self.fail(step, ProfileError::LoftPointBetween);
+            return;
+        }
+        let (solid, names) = match self.skin(step, l, &sections, &regions) {
             Ok(built) => built,
             Err(error) => {
                 self.fail_without(step, l.centerline.sketch, error);
                 return;
             }
         };
-        let mut names = NameRegistry::default();
-        if let Some(cap) = first {
-            names.insert(cap_name(step, &sections[0], CapSide::Start), cap);
+        if regions.len() < sections.len() && solid.volume() <= flat_volume(&regions) {
+            self.fail(step, ProfileError::NoVolume(ProfileFeature::Loft));
+            return;
         }
-        if let Some(cap) = last {
-            let last = sections.len() - 1;
-            names.insert(cap_name(step, &sections[last], CapSide::End), cap);
-        }
-        let mut sides: Vec<(TopoName, (u32, CurveFragmentKey), Shape)> = Vec::new();
-        if swept.is_empty() {
-            // The kernel remakes lateral edges, so lateral faces are attributed
-            // geometrically: a lateral face has corners at both endpoints of the
-            // section fragment it was skinned from, and runs along it.
-            for face in solid.faces() {
-                let sub = Shape::from_face(&face);
-                if names.name_of(&sub).is_some() {
-                    continue;
-                }
-                let touching: Vec<(u32, &BoundaryEdge)> = (0..)
-                    .zip(&sections)
-                    .flat_map(|(ordinal, region)| {
-                        region.boundary_edges.iter().map(move |b| (ordinal, b))
-                    })
-                    .filter(|(_, b)| face_touches_edge_endpoints(&sub, &b.edge))
-                    .collect();
-                let Some(&(ordinal, first)) = touching.first() else {
-                    continue;
-                };
-                let source = touching
-                    .iter()
-                    .find(|(_, b)| runs_along(&face, &b.edge))
-                    .map_or((ordinal, first.key), |(ordinal, b)| (*ordinal, b.key));
-                let name = boundary_name(first, |boundary| TopoName {
-                    step,
-                    kind: SubshapeKind::Face,
-                    tag: NameTag::LoftSide {
-                        section: ordinal,
-                        boundary,
-                    },
-                    parents: vec![],
-                });
-                sides.push((name, source, sub));
-            }
-        } else {
-            sides = centerline_sides(step, &sections[0], &swept);
-        }
-        insert_told_apart(&mut names, &sides);
         let Ok(parts) = self.owned_parts(step, vec![(solid, names)]) else {
             self.fail(step, ProfileError::LoftSections);
             return;
@@ -135,16 +169,255 @@ impl WalkState<'_> {
     }
 }
 
-/// Side faces along a centerline, one per first-section fragment and centerline curve in curve order.
-fn centerline_sides(
+type Sides = Vec<(TopoName, (u32, CurveFragmentKey), Shape)>;
+
+fn outlines(sections: &[Section]) -> Vec<LoftSection<'_>> {
+    sections
+        .iter()
+        .map(|section| match section {
+            Section::Region(region) => LoftSection::Wire(&region.outer),
+            Section::Point(vertex) => LoftSection::Point(vertex),
+        })
+        .collect()
+}
+
+/// The kernel's loft through `sections` with its solid.
+fn through(sections: &[Section]) -> Result<(occara::shape::Loft, Shape), LoftError> {
+    let mut loft = occara::shape::Loft::new_solid();
+    loft.add_sections(&outlines(sections))
+        .ensure_wire_compatibility(true);
+    let solid = loft.build()?;
+    Ok((loft, solid))
+}
+
+fn grown(first: &SketchRegion, generated: impl Fn(&Shape) -> Vec<Shape>) -> Grown {
+    first
+        .boundary_edges
+        .iter()
+        .map(|b| {
+            let mut faces = generated(&Shape::from_edge(&b.edge));
+            faces.retain(|face| face.as_face().is_some());
+            faces
+        })
+        .collect()
+}
+
+/// The names of the cap or the tip at each end of `solid`, whose faces on the first and last section are `caps`.
+fn end_names(
     step: Uuid,
-    first: &SketchRegion,
-    swept: &[Vec<Shape>],
-) -> Vec<(TopoName, (u32, CurveFragmentKey), Shape)> {
+    sections: &[Section],
+    solid: &Shape,
+    caps: [Option<Shape>; 2],
+) -> NameRegistry {
+    let mut names = NameRegistry::default();
+    let ends = [&sections[0], &sections[sections.len() - 1]];
+    let sides = [CapSide::Start, CapSide::End];
+    for ((section, side), cap) in ends.into_iter().zip(sides).zip(caps) {
+        match section {
+            Section::Region(region) => {
+                if let Some(cap) = cap {
+                    names.insert(cap_name(step, region, side), cap);
+                }
+            }
+            Section::Point(tip) => {
+                let corner = nearest_corner(solid, tip);
+                if let Some((_, corner)) = corner.filter(|(off, _)| *off <= PIPE_TOLERANCE) {
+                    names.insert(tip_name(step, side), Shape::from_vertex(&corner));
+                }
+            }
+        }
+    }
+    names
+}
+
+const fn tip_name(step: Uuid, side: CapSide) -> TopoName {
+    TopoName {
+        step,
+        kind: SubshapeKind::Vertex,
+        tag: NameTag::LoftTip { side },
+        parents: vec![],
+    }
+}
+
+/// Names the edge without length each side of `solid` has at a tip after both, so it takes no number from the edges between the sides.
+fn name_tip_edges(names: &mut NameRegistry, step: Uuid, solid: &Shape) {
+    for side in [CapSide::Start, CapSide::End] {
+        let tip = tip_name(step, side);
+        let [at] = names.resolve(&tip) else {
+            continue;
+        };
+        let at = at.shape.clone();
+        for face in solid.faces() {
+            let Some(name) = names.name_of(&Shape::from_face(&face)).cloned() else {
+                continue;
+            };
+            let around = face.edges().map(|e| Shape::from_edge(&e));
+            for edge in around.filter(|e| e.vertices().all(|v| Shape::from_vertex(&v).is_same(&at)))
+            {
+                let name = TopoName {
+                    step,
+                    kind: SubshapeKind::Edge,
+                    tag: NameTag::EdgeBetween { index: 0 },
+                    parents: vec![tip.clone(), name.clone()],
+                };
+                names.insert(name, edge);
+            }
+        }
+    }
+}
+
+/// The names of a `loft` whose `sections` all are `regions`.
+fn region_names(
+    step: Uuid,
+    sections: &[Section],
+    regions: &[&SketchRegion],
+    loft: &occara::shape::Loft,
+    solid: &Shape,
+) -> NameRegistry {
+    let caps = [loft.first_shape(), loft.last_shape()];
+    let mut names = end_names(step, sections, solid, caps);
+    let sides = touching_sides(step, solid, &names, regions);
+    insert_told_apart(&mut names, &sides);
+    names
+}
+
+/// Names the side faces `pointed` of a loft that starts or ends at a point as in the same loft without the point,
+/// which is built for its names alone.
+fn name_pointed_sides(
+    names: &mut NameRegistry,
+    step: Uuid,
+    regions: &[&SketchRegion],
+    pointed: &Grown,
+) {
+    let alone: Vec<Section> = regions
+        .iter()
+        .map(|region| Section::Region((*region).clone()))
+        .collect();
+    let built = if alone.len() > 1 {
+        through(&alone).ok()
+    } else {
+        None
+    };
+    if let Some((loft, solid)) = built {
+        let blunt = grown(regions[0], |edge| loft.generated(edge));
+        let cut_alike = pointed.iter().zip(&blunt).all(|(a, b)| a.len() == b.len());
+        if cut_alike {
+            let mut known = region_names(step, &alone, regions, &loft, &solid);
+            known.name_unnamed(step, &solid);
+            for (face, twin) in pointed.iter().flatten().zip(blunt.iter().flatten()) {
+                if let Some(name) = known.name_of(twin) {
+                    names.insert(name.clone(), face.clone());
+                }
+            }
+            return;
+        }
+    }
+    insert_told_apart(names, &grown_sides(step, regions[0], pointed, true));
+}
+
+/// The volume over the largest of `regions` at the kernel's tolerance, more than rounding leaves of a flat loft.
+fn flat_volume(regions: &[&SketchRegion]) -> f64 {
+    regions
+        .iter()
+        .filter_map(|region| region.face.centroid_and_area())
+        .map(|(_, area)| area * 1e-7)
+        .fold(0.0, f64::max)
+}
+
+/// How far the pipe may put its corners from the sections, its own default tolerance.
+const PIPE_TOLERANCE: f64 = 1e-4;
+
+/// The corner of `solid` nearest to `tip` with its distance.
+fn nearest_corner(solid: &Shape, tip: &Vertex) -> Option<(f64, Vertex)> {
+    let to = tip.get_coordinates();
+    solid
+        .vertices()
+        .map(|corner| {
+            let at = corner.get_coordinates();
+            let off = (at.0 - to.0).hypot(at.1 - to.1).hypot(at.2 - to.2);
+            (off, corner)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// How far a centerline may run on past a point and still end there, as curves that join in a sketch may lie apart.
+const END_TOLERANCE: f64 = 1e-6;
+
+/// `tip` level with the end of the centerline `spine`, which may stop short of it but not go on past it.
+fn at_end(spine: &Wire, tip: &Vertex) -> Result<Vertex, ProfileError> {
+    let end = spine
+        .end_by(&tip.point())
+        .ok_or(ProfileError::LoftCenterline)?;
+    if end.past > END_TOLERANCE {
+        Err(ProfileError::LoftPastPoint)
+    } else if end.past > 0.0 {
+        Ok(Vertex::from_point(&end.level))
+    } else {
+        Ok(tip.clone())
+    }
+}
+
+/// Whether a pipe has no corner at `tip`.
+fn misses(solid: &Shape, tip: &Vertex) -> bool {
+    nearest_corner(solid, tip).is_none_or(|(off, _)| off > PIPE_TOLERANCE)
+}
+
+/// The side faces of a loft without a centerline or a point, whose sections all are `regions`.
+fn touching_sides(
+    step: Uuid,
+    solid: &Shape,
+    names: &NameRegistry,
+    regions: &[&SketchRegion],
+) -> Sides {
+    let mut sides = Vec::new();
+    // The kernel remakes lateral edges, so lateral faces are attributed
+    // geometrically: a lateral face has corners at both endpoints of the
+    // section fragment it was skinned from, and runs along it.
+    for face in solid.faces() {
+        let sub = Shape::from_face(&face);
+        if names.name_of(&sub).is_some() {
+            continue;
+        }
+        let touching: Vec<(u32, &BoundaryEdge)> = (0..)
+            .zip(regions)
+            .flat_map(|(ordinal, region)| region.boundary_edges.iter().map(move |b| (ordinal, b)))
+            .filter(|(_, b)| face_touches_edge_endpoints(&sub, &b.edge))
+            .collect();
+        let Some(&(ordinal, first)) = touching.first() else {
+            continue;
+        };
+        let source = touching
+            .iter()
+            .find(|(_, b)| runs_along(&face, &b.edge))
+            .map_or((ordinal, first.key), |(ordinal, b)| (*ordinal, b.key));
+        let name = boundary_name(first, |boundary| TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag: NameTag::LoftSide {
+                section: ordinal,
+                boundary,
+            },
+            parents: vec![],
+        });
+        sides.push((name, source, sub));
+    }
+    sides
+}
+
+/// The faces grown from each fragment of the `first` region, several where the
+/// centerline has several curves or another section has more fragments.
+/// `by_ends` names them as [`touching_sides`] does, after the first fragment with the same two ends.
+fn grown_sides(step: Uuid, first: &SketchRegion, swept: &Grown, by_ends: bool) -> Sides {
     let mut sides = Vec::new();
     for (boundary, faces) in first.boundary_edges.iter().zip(swept) {
+        let edge = Shape::from_edge(&boundary.edge);
+        let named = first
+            .boundary_edges
+            .iter()
+            .find(|other| by_ends && face_touches_edge_endpoints(&edge, &other.edge))
+            .unwrap_or(boundary);
         for (curve, face) in (0..).zip(faces) {
-            let name = boundary_name(boundary, |key| TopoName {
+            let name = boundary_name(named, |key| TopoName {
                 step,
                 kind: SubshapeKind::Face,
                 tag: NameTag::LoftSide {

@@ -1,7 +1,7 @@
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
-use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{build_profile, too_busy_for_regions, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
@@ -965,6 +965,15 @@ impl Sketch {
             .map(|(id, _)| *id)
             .filter(|id| !used.contains(id) && !self.is_sharp(*id))
             .collect()
+    }
+
+    /// The Point that makes the sketch a loft section when it has no region: its only lone one. None while its curves cross too often to show their regions.
+    #[must_use]
+    pub fn section_point(&self, regions: usize) -> Option<Uuid> {
+        let [point] = self.lone_points()[..] else {
+            return None;
+        };
+        (regions == 0 && !too_busy_for_regions(self)).then_some(point)
     }
 
     /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.

@@ -98,7 +98,8 @@ pub enum NameTag {
         path: CurveFragmentKey,
     },
     /// Lateral face of a loft, attributed to one fragment of the lower of
-    /// the two sections it spans.
+    /// the two sections it spans. In a loft with a point or a centerline that is
+    /// always its first region, section 0.
     LoftSide {
         section: u32,
         boundary: CurveFragmentKey,
@@ -142,6 +143,8 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// The tip of a loft at the point it starts or ends at.
+    LoftTip { side: CapSide },
 }
 
 /// The sections of a drilled hole its face names tell apart.

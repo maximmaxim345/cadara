@@ -83,6 +83,7 @@ fn lofted_frustum() -> PersistentData {
             mode: ExtrudeMode::Add,
             owns_faces: false,
             centerline: CurveChain::default(),
+            points: Vec::new(),
         }),
     );
     pd
@@ -198,6 +199,7 @@ fn loft_with_missing_sketch_reports_error() {
             mode: ExtrudeMode::Add,
             owns_faces: false,
             centerline: CurveChain::default(),
+            points: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -224,6 +226,7 @@ fn loft_with_single_section_builds_nothing_quietly() {
             mode: ExtrudeMode::Add,
             owns_faces: false,
             centerline: CurveChain::default(),
+            points: Vec::new(),
         }),
     );
     let built = pd.build();

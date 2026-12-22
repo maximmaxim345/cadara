@@ -104,6 +104,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3 of the Part module: `owns_faces` of `Extrude`, `Revolve` and `Loft`
     (section 11).
+  - 4 of the Part module: `Loft::points` and the name of a loft's tip.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
