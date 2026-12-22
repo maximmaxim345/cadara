@@ -22,11 +22,34 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
 
-/// The window the harness lays the document page out in.
+/// The window the harness lays the document page out in until a test resizes it.
 const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
 
 /// The size the open dialog measures, as a floating dialog of a few rows.
 const DIALOG: iced::Size = iced::Size::new(crate::DIALOG_WIDTH, 300.0);
+
+/// The size the closed chip of a dialog on a phone measures.
+const CHIP: iced::Size = iced::Size::new(120.0, icara::floating::FLOATING_HEIGHT);
+
+/// How the document page lays out in a window of `window`, its side panels in the left column
+/// where the size has one.
+fn page_in(window: iced::Size) -> Page {
+    let page = Page {
+        class: SizeClass::of(window),
+        landscape: window.width > window.height,
+        window,
+        panels: true,
+        toolbar: 0.0,
+        sheet_collapsed: false,
+        sheet_full: false,
+        safe_area: iced::Padding::ZERO,
+        history: false,
+    };
+    Page {
+        panels: !page.small(),
+        ..page
+    }
+}
 
 /// How many frames the view gets to finish a camera move before an action returns.
 const SETTLE_FRAMES: usize = 8;
@@ -76,6 +99,7 @@ pub struct WorkspaceHarness {
     /// What the tabs of each kind share, by the kind's module.
     shared: HashMap<ModuleId, Box<dyn Any>>,
     thumbnails: HashMap<DataId, iced::widget::image::Handle>,
+    window: iced::Size,
     layout: workspace::Layout,
     /// The key of the dialog last measured.
     measured: Option<u64>,
@@ -305,18 +329,6 @@ impl WorkspaceHarness {
             .workspace(&view, &cache, data)
             .expect("the document's kind has a workspace");
         let viewport = workspace.viewport(&view);
-        let layout = Page {
-            class: SizeClass::of(WINDOW),
-            landscape: true,
-            window: WINDOW,
-            panels: true,
-            toolbar: 0.0,
-            sheet_collapsed: false,
-            sheet_full: false,
-            safe_area: iced::Padding::ZERO,
-            history: false,
-        }
-        .layout();
         let shared = workspaces.shared(
             &workspace_kit::ui::library::LibraryState::default(),
             &workspace_kit::ui::recovery::PreviewGuards::default(),
@@ -336,7 +348,8 @@ impl WorkspaceHarness {
             behind: Vec::new(),
             shared,
             thumbnails: HashMap::new(),
-            layout,
+            window: WINDOW,
+            layout: page_in(WINDOW).layout(),
             measured: None,
             held: None,
             side_panels: false,
@@ -452,7 +465,7 @@ impl WorkspaceHarness {
     fn show_tab(&mut self) {
         self.with_workspace(WorkspaceState::enter);
         self.viewport.update(Arc::clone(&self.view));
-        let center = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        let center = iced::Point::new(self.window.width / 2.0, self.window.height / 2.0);
         self.pointer(iced::mouse::Event::CursorMoved { position: center }, center);
         self.settle();
     }
@@ -780,6 +793,31 @@ impl WorkspaceHarness {
         find.found
     }
 
+    /// Every text on the page with its bounds, in the order the page holds them.
+    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
+        struct Read(Vec<(String, iced::Rectangle)>);
+        impl iced::advanced::widget::Operation for Read {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.0.push((text.to_owned(), bounds));
+            }
+        }
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
+    }
+
     /// The bounds of every text field on the page, in the order the page holds them.
     pub fn ui_fields(&mut self) -> Vec<iced::Rectangle> {
         self.find_fields(None)
@@ -890,7 +928,7 @@ impl WorkspaceHarness {
         let mut messages = Vec::new();
         let (cache, status) = {
             let mut ui =
-                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
             let (_, status) = ui.update(
                 std::slice::from_ref(event),
                 iced::mouse::Cursor::Available(cursor),
@@ -959,8 +997,9 @@ impl WorkspaceHarness {
     fn lay_out(&mut self) {
         let mut renderer = self.ui.renderer.take().expect("the renderer is back");
         let cache = self.ui.cache.take().expect("the cache is back");
-        let cache = iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer)
-            .into_cache();
+        let cache =
+            iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer)
+                .into_cache();
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
     }
@@ -971,12 +1010,32 @@ impl WorkspaceHarness {
         let cache = self.ui.cache.take().expect("the cache is back");
         let cache = {
             let mut ui =
-                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
             ui.operate(&renderer, operation);
             ui.into_cache()
         };
         self.ui.cache = Some(cache);
         self.ui.renderer = Some(renderer);
+    }
+
+    /// The window the page lies in.
+    #[must_use]
+    pub fn window(&self) -> iced::Rectangle {
+        iced::Rectangle::with_size(self.window)
+    }
+
+    /// Lays the page out in a window of `width` by `height`, with widgets and picks at touch
+    /// density when `touch`, which every harness of the process then shares.
+    pub fn resize(&mut self, width: f32, height: f32, touch: bool) {
+        self.window = iced::Size::new(width, height);
+        self.layout = page_in(self.window).layout();
+        self.measured = None;
+        icara::density::set_forced(touch);
+        self.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.touch_density = touch);
+        self.refresh();
+        self.settle();
     }
 
     /// Lays the side panels out in the left column of the page from now on, so the `ui_*`
@@ -1016,7 +1075,7 @@ impl WorkspaceHarness {
     /// # Panics
     /// Panics when no sketch is being edited.
     pub fn frame_sketch(&mut self, center: Point2D, px_per_mm: f64) {
-        let middle = iced::Point::new(WINDOW.width / 2.0, WINDOW.height / 2.0);
+        let middle = iced::Point::new(self.window.width / 2.0, self.window.height / 2.0);
         let world = crate::debug_driver::sketch_world(&self.viewport, center)
             .unwrap_or_else(|e| panic!("frame sketch: {e}"));
         #[allow(clippy::cast_possible_truncation)]
@@ -1050,6 +1109,17 @@ impl WorkspaceHarness {
     pub fn move_to(&mut self, at: iced::Point) {
         crate::debug_driver::aim(&self.viewport, at, None);
         self.pointer(iced::mouse::Event::CursorMoved { position: at }, at);
+        self.settle();
+    }
+
+    /// Sends the finger `event` to the view.
+    pub fn touch(&mut self, event: iced::touch::Event) {
+        use iced::touch::Event;
+        let (Event::FingerPressed { position, .. }
+        | Event::FingerMoved { position, .. }
+        | Event::FingerLifted { position, .. }
+        | Event::FingerLost { position, .. }) = event;
+        self.event(&iced::Event::Touch(event), position);
         self.settle();
     }
 
@@ -1168,7 +1238,7 @@ impl WorkspaceHarness {
     }
 
     fn event(&mut self, event: &iced::Event, at: iced::Point) {
-        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, WINDOW);
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, self.window);
         let _ =
             self.viewport
                 .update_at(event, bounds, iced::mouse::Cursor::Available(at), self.now);
@@ -1206,10 +1276,11 @@ impl WorkspaceHarness {
     /// Sends the open dialog its size once it shows, like the sensor around it on the page.
     fn measure_dialog(&mut self) {
         let shown = self.workspace.panels(self.show()).dialog.map(|dialog| {
+            let chip = dialog.content.chip.is_some() && self.layout.chip.is_some();
             let resized = (self.measured != Some(dialog.key))
                 .then_some(dialog.resized)
                 .flatten()
-                .map(|resized| resized(DIALOG));
+                .map(|resized| resized(if chip { CHIP } else { DIALOG }));
             (dialog.key, resized)
         });
         self.measured = shown.as_ref().map(|(key, _)| *key);
