@@ -413,6 +413,11 @@ The complete list found, since it is the part most likely to matter:
   `crates/workspace-kit/src/analysis/measure.rs`), except a body's volume, area and center of mass, which natively run on a
   thread (`background::spawner`) and wake the app when done, and are kept while
   the measured shape stays the same.
+- Joining the names of all parts of an assembly built natively, once per
+  built assembly when something first looks a name up by its shape, such as
+  a pick or Measure. A lookup by name, which the overlays make in every
+  frame, reads the names of the one instance (`ModelNames::around`,
+  `crates/modeling-module/src/occurrence.rs`).
 - Interference's broad phase (a box per source, read from its
   triangulation, then a sweep over the placed boxes) and the meshing of
   the overlaps found into the red ghost, again each time a pair lands
@@ -1544,6 +1549,16 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   placed bodies, pruned of parts only it holds (section 3.4).
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the
   worker.
+- **Placed instances**, one per instance of a source model, kept with that
+  source so they end with it. An instance that did not move since the last
+  build is neither moved, named nor meshed again, which is what keeps a drag
+  in a large assembly fast. `Derived::placements`
+  (`crates/modeling-module/src/occurrence.rs`) holds its moved shape and
+  names. Those of an instance that is gone stay until its source is placed
+  as another new instance. `Source::runs`
+  (`crates/model-mesh/src/mesh_cache.rs`) holds its run of the last assembly
+  mesh made, a second copy of that whole mesh. It outlives the closed tab
+  until another assembly of the project is meshed or its sources go.
 
 Every bound is a count of entries or the lifetime of what holds them, never
 bytes. Nothing in the code knows how much memory the device has.
