@@ -45,3 +45,27 @@ fn the_card_counts_a_document_restored_by_undo() {
         "the card missed the restored document"
     );
 }
+
+#[test]
+fn the_card_has_its_pencil_as_soon_as_the_tab_with_an_open_dialog_closed() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    shell.msg("tab:0");
+    shell.msg("nav:0");
+    let mark = |shell: &ShellHarness| {
+        let left = |text: &str| shell.text_bounds(text).expect("the card shows").x;
+        left("New project") - left("1 document")
+    };
+    let without = mark(&shell);
+    shell.msg("tab:1");
+    shell.workspace_msg("add:sketch");
+    shell.msg("closetab:1");
+    shell.msg("nav:0");
+    assert!(
+        mark(&shell) > without + 10.0,
+        "the pencil moves the name of the card to the right"
+    );
+}

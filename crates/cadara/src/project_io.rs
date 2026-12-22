@@ -672,6 +672,7 @@ impl App {
             .home_view
             .project_path()
             .map(std::path::Path::to_path_buf);
+        let mut released = Vec::new();
         let mut index = 0;
         let mut joins = 0;
         while index < self.open_projects.len() {
@@ -698,6 +699,14 @@ impl App {
                 continue;
             }
             self.open_projects.remove(index);
+            released.push(path);
+        }
+        if !released.is_empty() {
+            // The write above may fall into the second of the last listing, which would keep the card.
+            self.home_listing
+                .projects
+                .retain(|project| !released.contains(&project.path));
+            self.rescan();
         }
     }
 
