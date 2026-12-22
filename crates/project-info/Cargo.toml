@@ -1,6 +1,6 @@
 [package]
 name = "project-info"
-description = "CADara module for what a project says about itself: its description."
+description = "CADara module for what a project says about itself: its description and tags."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
