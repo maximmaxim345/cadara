@@ -971,7 +971,9 @@ nodes (`sketch_overlay.rs`) and reference images.
 - **Sketch interaction.** `sketch_mode.rs`, `sketch_input.rs`,
   `inference.rs`, `point_drag.rs`, `curve_drag.rs`, `constrain.rs`,
   `dimension_layout.rs`, `ruler.rs`. Drags solve in `modeling-module`
-  (`sketch_solve::DragSolver`).
+  (`sketch_solve::DragSolver`). The update node, the overlay and the value
+  pills of the Part workspace all place the dimension values through
+  `dimension_layout::shown`, which lays them out once (section 3.13).
 - **Scene.** `SceneGeometryNode` gathers the shown mesh into a
   `scene::Geometry` once per mesh (`Geometry::of`, `crates/scene/src/geometry.rs`):
   one occurrence per shown instance with its path, transform and first body,
@@ -1428,6 +1430,17 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   the last shown model, until the next frame draws a viewport or, on a
   frame that draws none such as on the Projects page, until
   `RenderPipeline::trim` drops it.
+- **Value layouts** (`LayoutMemo`,
+  `crates/modeling-workspace/src/viewport/layout_memo.rs`), in each tab's
+  view state (`Tools::layouts`) and shared by its clones: the last four
+  layouts of the dimension values with a copy of all they were made from.
+  A layout is used again only when every input is equal, so it never
+  changes where a value sits. It keeps more than one because values
+  without a clear spot can take turns on the spots there are. They go with
+  the view state of the tab.
+- **Text widths** (`text_width`, `crates/icara/src/ellipsized.rs`), one per
+  thread: the widths of up to 4096 texts by text and size, all dropped when
+  a font loads or one more would not fit.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a
