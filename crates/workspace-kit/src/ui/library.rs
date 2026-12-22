@@ -1,6 +1,7 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
+use crate::ui::lessons::LessonsState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,8 @@ pub struct DocumentEntry {
     pub edited: Option<u64>,
     /// The parts an assembly holds itself, empty for other kinds.
     pub parts: Vec<assembly_module::assembly::InlinePart>,
+    /// One of its parts holds a finished sketch.
+    pub sketched: bool,
 }
 
 /// One project folder found on disk.
@@ -143,6 +146,8 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    #[serde(default)]
+    pub lessons: LessonsState,
     /// Fields this build does not know, kept so a newer build finds them again.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -325,6 +330,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
+        lessons: field(&mut fields, "lessons", &mut lossy),
         unknown: fields,
     };
     (state, lossy)
@@ -374,7 +380,9 @@ pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateErro
     Ok(())
 }
 
-pub(crate) fn relative(root: &Path, path: &Path) -> String {
+/// How the library state names `path`: relative to the projects root.
+#[must_use]
+pub fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -427,7 +435,7 @@ pub fn record_document_opened(
     save_state(root, &state)
 }
 
-/// Drops `documents` of the project at `path` from the recents.
+/// Drops `documents` of the project at `path` from the recents and ends the lessons in them.
 ///
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
@@ -441,6 +449,7 @@ pub fn forget_documents(
     state
         .recent_documents
         .retain(|r| r.path != key || !documents.contains(&r.document));
+    state.lessons.forget(&key, documents);
     save_state(root, &state)
 }
 
@@ -455,7 +464,7 @@ pub fn forget_opened(root: &Path, path: &Path) -> Result<(), SaveStateError> {
     save_state(root, &state)
 }
 
-/// Moves the recents entry of a renamed or moved project along with it.
+/// Moves the recents entry and the lessons of a renamed or moved project along with it.
 ///
 /// # Errors
 /// Returns [`SaveStateError`] when the state can not be written.
@@ -470,6 +479,11 @@ pub fn rename_opened(root: &Path, from: &Path, to: &Path) -> Result<(), SaveStat
     for entry in &mut state.recent_documents {
         if entry.path == from {
             entry.path.clone_from(&to);
+        }
+    }
+    for lesson in &mut state.lessons.open {
+        if lesson.path == from {
+            lesson.path.clone_from(&to);
         }
     }
     save_state(root, &state)
@@ -519,6 +533,20 @@ pub fn set_scroll_input(
     let mut state = load_state(root);
     state.scroll_input = input;
     save_state(root, &state)
+}
+
+/// Applies `change` to the saved lessons, returning them as saved.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn change_lessons(
+    root: &Path,
+    change: impl FnOnce(&mut LessonsState),
+) -> Result<LessonsState, SaveStateError> {
+    let mut state = load_state(root);
+    change(&mut state.lessons);
+    save_state(root, &state)?;
+    Ok(state.lessons)
 }
 
 /// Remembers whether controls show at touch size even without a touch.
@@ -630,6 +658,11 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
         .recent_documents
         .iter_mut()
         .for_each(|r| moved(&mut r.path));
+    state
+        .lessons
+        .open
+        .iter_mut()
+        .for_each(|lesson| moved(&mut lesson.path));
     save_state(root, &state)?;
     Ok(())
 }
@@ -650,6 +683,7 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
     let inside = |path: &str| Path::new(path).starts_with(name);
     state.recent.retain(|r| !inside(&r.path));
     state.recent_documents.retain(|r| !inside(&r.path));
+    state.lessons.open.retain(|lesson| !inside(&lesson.path));
     save_state(root, &state)?;
     Ok(())
 }
@@ -676,6 +710,16 @@ pub fn summarize(
             parts: view
                 .open_data_by_id::<assembly_module::AssemblyModule>(d.primary())
                 .map_or_default(|a| a.persistent.parts().to_vec()),
+            sketched: d
+                .open_data_by_type::<modeling_module::ModelingModule>()
+                .any(|part| {
+                    part.persistent.steps().iter().any(|step| {
+                        matches!(
+                            step.operation,
+                            modeling_module::operation::ModelingOperation::Sketch(_)
+                        )
+                    })
+                }),
         })
         .collect();
     (documents, view.folders().into_iter().collect())
