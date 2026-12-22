@@ -510,8 +510,10 @@ suggestion bar can never disagree with the toolbar.
 - A two-finger undo notice shows above it.
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
-  workspace's notices sit, and its message wraps before its close button
-  in a narrow window.
+  workspace's notices sit, below a notice that shows at the same time, and
+  its message wraps before its close button in a narrow window. While a
+  sheet is open (5.2) both sit above a bottom sheet and its floating
+  buttons or beside a side sheet, and over an open drawer (5.1).
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
