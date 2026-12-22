@@ -89,6 +89,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the Depth row and its Tip rows greyed, so pressing an Extent button moves
   neither it nor the rows below. Leaving To face picks into the field the
   dialog opens with.
+- The tip of a greyed dialog number opens right of its row, so it covers
+  neither the row nor the rows below. Where the window has no room there, as
+  in a bottom sheet, it opens above the row, or below it at the top of the
+  window (`icara::side_tooltip`).
 - An error that names a pick input offers Pick again, which activates that
   field, and so does the warning of a Fillet or Chamfer counting the picked
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
