@@ -7,6 +7,7 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::holes::{HolePoints, ModelHoles, Wall, Walls};
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
@@ -95,6 +96,15 @@ impl Writer {
                 .as_ref()
                 .map(|bodies| self.bodies(bodies)),
             origins: model.origins.clone(),
+            hole_points: model.holes.points.clone(),
+            holes: model.holes.found().map(|found| {
+                found.map(|found| WrittenHoles {
+                    walls: found.all.clone(),
+                    parts: (found.parts.iter())
+                        .map(|(part, wall)| (self.shape(part), *wall))
+                        .collect(),
+                })
+            }),
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
@@ -280,6 +290,18 @@ impl Reader {
             }),
             None => None,
         };
+        let read_holes = |found: WrittenHoles| {
+            let parts = found.parts.into_iter();
+            let parts = parts.map(|(part, wall)| Some((shape(part)?, wall)));
+            Some(Walls::with_parts(
+                found.walls,
+                parts.collect::<Option<_>>()?,
+            ))
+        };
+        let holes = ModelHoles::with_found(
+            model.hole_points,
+            model.holes.map(|found| found.and_then(read_holes)),
+        );
         Some(BuiltModel {
             shape: shape(model.shape)?,
             occurrences,
@@ -295,6 +317,7 @@ impl Reader {
             unpreviewed_bodies,
             origins: model.origins,
             preview,
+            holes,
             derived: Derived::default(),
         })
     }
@@ -324,7 +347,15 @@ struct Model {
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
+    hole_points: HolePoints,
+    holes: [Option<WrittenHoles>; 2],
     preview: Option<Preview>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct WrittenHoles {
+    walls: Vec<Wall>,
+    parts: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

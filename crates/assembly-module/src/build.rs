@@ -8,6 +8,7 @@ use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COP
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
+use modeling_module::holes::ModelHoles;
 use modeling_module::occurrence::{isometry, joined_names, CopyOf, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
@@ -718,6 +719,7 @@ impl BuildState {
                 unpreviewed_bodies: None,
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
+                holes: ModelHoles::default(),
                 derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,

@@ -25,6 +25,7 @@ impl WalkState<'_> {
         let Placed {
             frame,
             centers,
+            points,
             feet,
             lost,
         } = match self.hole_centers(hole) {
@@ -34,6 +35,9 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if !points.is_empty() {
+            self.hole_points.insert(step, points);
+        }
         if lost > 0 {
             let message = if lost == 1 {
                 "1 hole lost its sketch point.".to_string()
@@ -169,18 +173,15 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let centers: Vec<Point2D> = points
+            let (left, centers): (Vec<Uuid>, Vec<Point2D>) = points
                 .points
                 .iter()
                 .filter_map(|id| {
-                    output
-                        .sketch
-                        .points
-                        .iter()
-                        .find(|(point, _)| point == id)
-                        .map(|(_, p)| p.pos)
+                    let mut known = output.sketch.points.iter();
+                    let (_, point) = known.find(|(point, _)| point == id)?;
+                    Some((*id, point.pos))
                 })
-                .collect();
+                .unzip();
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }
@@ -188,6 +189,7 @@ impl WalkState<'_> {
                 frame: output.frame.clone(),
                 lost: points.points.len() - centers.len(),
                 centers,
+                points: left,
                 feet: Vec::new(),
             });
         }
@@ -207,6 +209,7 @@ impl WalkState<'_> {
         Ok(Placed {
             frame,
             centers,
+            points: Vec::new(),
             feet,
             lost: 0,
         })
@@ -327,10 +330,11 @@ impl WalkState<'_> {
     }
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges and how many sketch points are gone.
+/// Where a hole drills: its plane, its centers, the sketch points they lie on, the feet of its reference edges and how many sketch points are gone.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
+    points: Vec<Uuid>,
     feet: Vec<Point2D>,
     lost: usize,
 }

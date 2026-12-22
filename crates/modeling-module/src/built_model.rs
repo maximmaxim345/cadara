@@ -1,3 +1,4 @@
+use crate::holes::ModelHoles;
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
@@ -42,6 +43,8 @@ pub struct BuiltModel {
     pub origins: crate::body::Origins,
     /// What the draft step the session previews would change.
     pub preview: Option<ToolPreview>,
+    /// Its holes, for copies of a part to fill.
+    pub holes: ModelHoles,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
 }

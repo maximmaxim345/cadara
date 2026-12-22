@@ -378,6 +378,7 @@ struct WalkState<'a> {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
@@ -414,6 +415,7 @@ impl<'a> WalkState<'a> {
             notes: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            hole_points: HashMap::new(),
             images: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
@@ -499,6 +501,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            holes: crate::holes::ModelHoles::on(self.hole_points),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,

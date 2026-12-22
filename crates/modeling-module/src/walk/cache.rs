@@ -71,6 +71,7 @@ pub(super) struct Saved {
     notes: Vec<StepNote>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
+    hole_points: crate::holes::HolePoints,
     images: Vec<(Uuid, PlacedImage)>,
     snapshots: Vec<(Uuid, Shape)>,
     bodies: crate::body::BodyTracker,
@@ -257,6 +258,7 @@ impl WalkState<'_> {
             notes: self.notes.clone(),
             sketch_outputs: self.sketch_outputs.clone(),
             datum_frames: self.datum_frames.clone(),
+            hole_points: self.hole_points.clone(),
             images: self.images.clone(),
             snapshots: self.snapshots.clone(),
             bodies: self.bodies.clone(),
@@ -331,6 +333,7 @@ impl WalkState<'_> {
         self.notes.clone_from(&saved.notes);
         self.sketch_outputs.clone_from(&saved.sketch_outputs);
         self.datum_frames.clone_from(&saved.datum_frames);
+        self.hole_points.clone_from(&saved.hole_points);
         self.images.clone_from(&saved.images);
         self.snapshots.clone_from(&saved.snapshots);
         self.bodies = saved.bodies.with_reserved(self.bodies.reserved().clone());
