@@ -123,13 +123,11 @@ impl Normal {
             for r in 0..block.rows {
                 let row = &values[r * width..(r + 1) * width];
                 let residual = residuals[block.first_row + r];
-                let mut at = 0;
-                for (x, &dx) in row.iter().enumerate() {
-                    gradient[block.columns[x]] =
-                        crate::mul_add(dx, residual, gradient[block.columns[x]]);
-                    for &dy in &row[x..] {
-                        normal[pairs[at]] = crate::mul_add(dx, dy, normal[pairs[at]]);
-                        at += 1;
+                let mut pairs = pairs.iter();
+                for (x, (&dx, &column)) in row.iter().zip(&block.columns).enumerate() {
+                    gradient[column] = crate::mul_add(dx, residual, gradient[column]);
+                    for (&dy, &at) in row[x..].iter().zip(&mut pairs) {
+                        normal[at] = crate::mul_add(dx, dy, normal[at]);
                     }
                 }
             }
@@ -137,11 +135,17 @@ impl Normal {
         (normal, gradient)
     }
 
-    /// `normal` with `lambda` times the metric added.
-    pub fn damped(&self, normal: &[f64], lambda: f64) -> Vec<f64> {
-        let mut damped = normal.to_vec();
+    /// `normal` with each of `lambdas` times the metric added.
+    pub fn damped<const LANES: usize>(
+        &self,
+        normal: &[f64],
+        lambdas: [f64; LANES],
+    ) -> Vec<[f64; LANES]> {
+        let mut damped: Vec<[f64; LANES]> = normal.iter().map(|&v| [v; LANES]).collect();
         for &(at, value) in &self.metric {
-            damped[at] = crate::mul_add(lambda, value, damped[at]);
+            for (entry, lambda) in damped[at].iter_mut().zip(lambdas) {
+                *entry = crate::mul_add(lambda, value, *entry);
+            }
         }
         damped
     }

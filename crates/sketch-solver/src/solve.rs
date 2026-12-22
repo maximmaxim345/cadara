@@ -193,10 +193,10 @@ impl System {
                 break;
             }
             taken += 1;
-            let damped = equations.damped(&normal, lambda);
-            let improved = equations.symbolic.factor(&damped).is_some_and(|factor| {
-                let downhill: Vec<f64> = gradient.iter().map(|g| -g).collect();
-                let step = factor.solve(&downhill);
+            let damped = equations.damped(&normal, [lambda]);
+            let downhill: Vec<f64> = gradient.iter().map(|g| -g).collect();
+            let [step] = equations.symbolic.factor(damped).solve(&downhill);
+            let improved = step.is_some_and(|step| {
                 let saved: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
                 for (col, &slot) in free.iter().enumerate() {
                     self.vars[slot] += step[col];
@@ -380,7 +380,7 @@ impl System {
     }
 
     pub(crate) fn residual_vector(&self) -> DVector<f64> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(2 * self.constraints.len());
         for c in &self.constraints {
             c.residuals(self, &mut out);
         }
