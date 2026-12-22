@@ -164,6 +164,7 @@ baselines! {
     holes: "holes",
     joint_conflict: "joint-conflict",
     offset_face: "offset-face",
+    thicken: "thicken",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
