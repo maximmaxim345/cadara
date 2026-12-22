@@ -108,33 +108,22 @@ impl App {
             floating_lifted,
         );
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
-        let banner = self.file_error_banner(
-            if sheet_shown {
-                None
-            } else {
-                self.build_notice(true)
-            },
-            notice_bottom,
-        );
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
-        let above_drawer = drawer.is_some() && banner.is_none() && !sheet_shown;
-        let notice = self.notice(panels.notice, !above_drawer);
+        let above_drawer = drawer.is_some() && !sheet_shown;
+        let notice = self.notice(panels.notice, !above_drawer).map(|notice| {
+            if modal && sheet_shown {
+                icara::inert(notice)
+            } else {
+                notice
+            }
+        });
+        let notice = self.notice_and_file_error(notice, sheet);
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
         } else {
-            (notice, None)
+            (notice.map(|n| at_bottom(n, notice_bottom)), None)
         };
-        let notice = notice.map(|notice| -> iced::Element<'_, Message> {
-            container(notice)
-                .center_x(Fill)
-                .align_bottom(Fill)
-                .padding(iced::Padding {
-                    bottom: notice_bottom,
-                    ..iced::Padding::new(16.0)
-                })
-                .into()
-        });
         let (notice, drawer_notice) = if above_drawer {
             (None, notice)
         } else {
@@ -146,7 +135,7 @@ impl App {
             (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
-            banner.or(notice),
+            notice,
         ];
         let mut middle = Some(bar_among_buttons(
             page,
@@ -212,6 +201,21 @@ impl App {
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }
+}
+
+/// `notice` centered `bottom` above the bottom of the page.
+pub fn at_bottom<'a>(
+    notice: impl Into<iced::Element<'a, Message>>,
+    bottom: f32,
+) -> iced::Element<'a, Message> {
+    container(notice)
+        .center_x(Fill)
+        .align_bottom(Fill)
+        .padding(iced::Padding {
+            bottom,
+            ..iced::Padding::new(16.0)
+        })
+        .into()
 }
 
 impl App {
@@ -627,14 +631,7 @@ impl App {
         };
         let placed = measured_dialog(shield(placed), dialog.key, modal, dialog.resized);
         let floating = column![]
-            .push(notice.map(|notice| {
-                let notice = container(notice).center_x(Fill);
-                if modal {
-                    icara::inert(notice)
-                } else {
-                    notice.into()
-                }
-            }))
+            .push(notice.map(|notice| container(notice).center_x(Fill)))
             .push((!page.dims()).then(|| self.floating_column(page, history, middle, modal)))
             .spacing(8);
         match place {

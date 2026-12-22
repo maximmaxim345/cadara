@@ -1041,7 +1041,8 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None, 16.0) {
+        if let Some(banner) = self.notice_and_file_error(None, 0.0) {
+            let banner = crate::document_page::at_bottom(banner, 16.0);
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
