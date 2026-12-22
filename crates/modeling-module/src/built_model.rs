@@ -10,6 +10,7 @@ use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
+use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -25,6 +26,8 @@ pub struct BuiltModel {
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.
     pub notes: Vec<StepNote>,
+    /// The side each To next extrude landed on, for its dialog.
+    pub next_sides: Vec<NextSide>,
     /// Resolved world frame of every sketch step, for viewport display.
     pub sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked sketch step with its projected edges resolved and followed.
@@ -44,6 +47,26 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+}
+
+/// The side of the profile a To next extrude landed on, in a build where all its profiles run
+/// the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextSide {
+    pub step: Uuid,
+    /// Whether it ran against the profile normal.
+    pub backward: bool,
+    /// Why it ran the other way than its extent looks first, `None` when it didn't.
+    pub turned: Option<Turned>,
+}
+
+/// Why a To next extrude runs the other way than its extent looks first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Turned {
+    /// The profile meets no body that way.
+    NoBody,
+    /// Part of the profile misses the body that way, while all of it meets it the other way.
+    PartMisses,
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -202,6 +225,16 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
+    /// The side the To next extrude `step` landed on, `None` for any other step, one that failed
+    /// and one whose faces run different ways.
+    #[must_use]
+    pub fn next_side(&self, step: Uuid) -> Option<NextSide> {
+        self.next_sides
+            .iter()
+            .find(|side| side.step == step)
+            .copied()
+    }
+
     /// The bodies `shape` holds, oldest first, hidden ones included.
     #[must_use]
     pub fn shape_bodies(&self) -> &[crate::body::Body] {

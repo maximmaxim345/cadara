@@ -237,6 +237,7 @@ impl PersistentData {
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
+                    state.next_sides = trial.next_sides;
                 }
             }
         }
@@ -375,6 +376,7 @@ struct WalkState<'a> {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    next_sides: Vec<crate::built_model::NextSide>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
@@ -412,6 +414,7 @@ impl<'a> WalkState<'a> {
             errors: Vec::new(),
             warnings: Vec::new(),
             notes: Vec::new(),
+            next_sides: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             images: Vec::new(),
@@ -505,6 +508,7 @@ impl<'a> WalkState<'a> {
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,
+            next_sides: self.next_sides,
             sketch_frames: self
                 .sketch_outputs
                 .iter()

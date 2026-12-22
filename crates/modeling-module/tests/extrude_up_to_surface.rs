@@ -408,16 +408,18 @@ fn a_pillar_on_a_block_goes_up_to_the_plate_over_it_although_the_block_bottom_is
 }
 
 #[test]
-fn up_to_next_fails_when_one_profile_meets_nothing_on_the_side_another_lands() {
+fn up_to_next_turns_when_one_profile_meets_nothing_on_the_side_another_lands() {
     let pd = pillars_on_block(
         RIGHT_HALF,
         &[((2.0, 2.0), (4.0, 4.0)), ((-4.0, 2.0), (-2.0, 4.0))],
     );
+    assert_volume(&pd, 2000.0 + 600.0);
     assert_eq!(
-        failure(&pd),
-        vec![WalkError::Profile(ProfileError::Extent(
-            ExtentError::MissesBody
-        ))]
+        warnings(&pd),
+        [
+            "Part of the profile misses the body on the side this was made for, so it now runs to the other side.",
+            "This adds nothing.",
+        ]
     );
 }
 
@@ -677,17 +679,11 @@ fn square_at(z: f64, plate: Corners, operation: ModelingOperation) -> Persistent
     pd
 }
 
-/// What the extrude's dialog says without anything to do.
-fn notes(pd: &PersistentData) -> Vec<String> {
-    pd.build()
-        .notes
-        .into_iter()
-        .filter(|note| note.step == Uuid::from_u128(EXTRUDE))
-        .map(|note| note.message)
-        .collect()
+/// What the extrude's build warns about.
+fn warnings(pd: &PersistentData) -> Vec<String> {
+    let built = pd.build();
+    built.warnings.into_iter().map(|w| w.message).collect()
 }
-
-const FLIP_IDLE: &str = "The profile meets no body the other way, so Flip changes nothing.";
 
 #[test]
 fn a_flipped_up_to_next_between_two_walls_reaches_the_other_one() {
@@ -696,7 +692,7 @@ fn a_flipped_up_to_next_between_two_walls_reaches_the_other_one() {
     assert_volume(&add(ExtrudeExtent::UpToNext), walls + 4.0 * 8.0);
     let flipped = add(ExtrudeExtent::UpToNextBackward);
     assert_volume(&flipped, walls + 4.0 * 2.0);
-    assert_eq!(notes(&flipped), Vec::<String>::new());
+    assert_eq!(warnings(&flipped), Vec::<String>::new());
 }
 
 #[test]
@@ -710,16 +706,16 @@ fn a_flipped_cut_up_to_next_between_two_walls_goes_through_the_other_one() {
 }
 
 #[test]
-fn a_flipped_up_to_next_with_one_wall_builds_as_before_and_says_flip_changes_nothing() {
+fn a_flipped_up_to_next_with_one_wall_builds_as_before_and_warns_when_it_turned() {
     let beside = ((5.0, 5.0), (10.0, 10.0));
     let build = |extent| square_in_the_gap(beside, extent, ExtrudeMode::Add);
     let volume = 2000.0 + 75.0 + 4.0 * 2.0;
     let straight = build(ExtrudeExtent::UpToNext);
     assert_volume(&straight, volume);
-    assert_eq!(notes(&straight), Vec::<String>::new());
+    assert_eq!(warnings(&straight), Vec::<String>::new());
     let flipped = build(ExtrudeExtent::UpToNextBackward);
     assert_volume(&flipped, volume);
-    assert_eq!(notes(&flipped), [FLIP_IDLE]);
+    assert_eq!(warnings(&flipped), Vec::<String>::new());
 
     let below = square_over_cylinder(
         (0.0, 0.0, -10.0),
@@ -727,7 +723,10 @@ fn a_flipped_up_to_next_with_one_wall_builds_as_before_and_says_flip_changes_not
         ExtrudeMode::Add,
     );
     assert_volume(&below, CYLINDER_VOLUME + 2.0 * (2.0 * 10.0 - under_arc()));
-    assert_eq!(notes(&below), [FLIP_IDLE]);
+    assert_eq!(
+        warnings(&below),
+        ["The profile meets no body on the side this was made for, so it now runs to the other side."]
+    );
 }
 
 #[test]
