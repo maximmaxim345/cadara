@@ -320,7 +320,7 @@ pub struct Tools {
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The drag handles of the open sketch pattern dialog.
+    /// The drag handles of the open sketch pattern dialog or the arrows of the open Explode dialog.
     pub pattern_handles: Vec<super::value_handle::ValueHandle>,
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
@@ -412,6 +412,10 @@ pub struct Inbox {
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     /// The selected part placed by one joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
+    /// The arrows moving parts in the open Explode dialog, set by the application.
+    pub arrows: Vec<super::value_handle::ValueHandle>,
+    /// The axis field also takes the edges and faces of instances, set by the application.
+    pub axis_on_parts: bool,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
@@ -972,6 +976,9 @@ impl ModelingViewportState {
     #[must_use]
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
+        if self.inbox.pick_mode == PickMode::Parts {
+            return (name.tag == NameTag::Inserted).then_some(step);
+        }
         (self.inbox.pick_mode == PickMode::Normal
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
@@ -1398,6 +1405,8 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
+    /// Whole instances, each click taking one or dropping it again.
+    Parts,
 }
 
 /// A face or edge picked for its snap point.
@@ -1411,7 +1420,8 @@ pub struct SnapPick {
 
 /// The instance `pick` lies on, `None` on the model's own geometry, and its
 /// reference in the names of the part it lies on.
-fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
+#[must_use]
+pub fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
     let name = &pick.name;
     if name.tag != NameTag::Inserted {
         return Some((None, pick.reference()));
