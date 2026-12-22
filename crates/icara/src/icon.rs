@@ -83,6 +83,8 @@ pub enum Icon {
     Interference,
     /// Two plates with an arrow between them, for showing parts apart.
     Explode,
+    Play,
+    Stop,
     /// A house, for returning to the home view.
     Home,
     /// Four corner brackets, for framing the view.
@@ -205,6 +207,8 @@ impl Icon {
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
             Self::Explode => outlines::EXPLODE,
+            Self::Play => outlines::PLAY,
+            Self::Stop => outlines::STOP,
             Self::Home => outlines::HOME,
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,
