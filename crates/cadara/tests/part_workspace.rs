@@ -1475,3 +1475,72 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         "the reopened sketch replays the stored solve"
     );
 }
+
+#[test]
+fn missing_dimensions_are_added_where_the_sketch_lies_and_undone_in_one_step() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("tool:select");
+    let before = drafted(&part);
+
+    let button = part
+        .ui_text("Add missing dimensions")
+        .expect("the dialog offers it");
+    part.ui_click(button.center());
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Added 2 dimensions. Nothing moved.")
+    );
+    let after = drafted(&part);
+    assert_eq!(after.points, before.points);
+    let mut sizes: Vec<f64> = after.constraints[before.constraints.len()..]
+        .iter()
+        .filter_map(|(_, c)| match c {
+            SketchConstraint::Distance { value, .. } => Some(*value),
+            _ => None,
+        })
+        .collect();
+    sizes.sort_by(f64::total_cmp);
+    assert_eq!(sizes, [25.0, 40.0]);
+    assert!(part.ui_text("Fully defined").is_some());
+
+    part.msg("definerest");
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Nothing is missing, the sketch is fully defined.")
+    );
+    assert_eq!(drafted(&part), after);
+
+    part.msg("undo");
+    assert_eq!(drafted(&part), before);
+}
+
+#[test]
+fn a_shape_drawn_without_snapping_gets_its_constraints_before_its_dimensions() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:rect");
+    part.click_sketch(12.0, 8.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    let before = drafted(&part);
+
+    part.msg("definerest");
+    let after = drafted(&part);
+    assert_eq!(points(&after), points(&before));
+    assert!(part.ui_text("Fully defined").is_some());
+    let added = &after.constraints[before.constraints.len()..];
+    assert!(added.iter().all(|(id, _)| !after.is_automatic(*id)));
+    let first_size = added
+        .iter()
+        .position(|(_, c)| matches!(c, SketchConstraint::Distance { .. }))
+        .expect("the sizes are added");
+    assert!(added[first_size..]
+        .iter()
+        .all(|(_, c)| matches!(c, SketchConstraint::Distance { .. })));
+
+    part.msg("undo");
+    assert_eq!(drafted(&part), before);
+}

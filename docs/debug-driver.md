@@ -791,6 +791,9 @@ sketch with where it slides (`along (x, y)` or `anywhere`), then each group
 of points that only move together with where it slides (`still` when it
 only turns) and `turns`.
 
+`msg definerest` presses Add missing dimensions (`docs/specs/sketch.md`
+section 11).
+
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.
 

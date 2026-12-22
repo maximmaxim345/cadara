@@ -43,6 +43,8 @@ pub enum SketchMessage {
     ToggleShowConstraints,
     /// Shows the free points and curves of the sketch, or stops showing them.
     ToggleShowFree,
+    /// Adds the constraints and dimensions the sketch still lacks.
+    AddMissing,
     CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
@@ -655,6 +657,7 @@ impl PartWorkspace {
                 }
             }
             SketchMessage::ToggleShowFree => Self::toggle_show_free(&cx.read()),
+            SketchMessage::AddMissing => self.add_missing(cx),
             SketchMessage::CommitRuler => self.commit_ruler(cx, true),
             SketchMessage::ChangeSketchPlane => {
                 cx.request(workspace::Request::HideDialogPopover);

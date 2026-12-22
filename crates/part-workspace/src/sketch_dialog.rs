@@ -61,6 +61,7 @@ impl PartWorkspace {
         }
         if self.plane_pick.is_none() {
             body = body.push(self.show_free_box(cx, sketch));
+            body = body.push(self.add_missing_button(sketch));
             body = body.push(icara::checkbox(
                 "Show all constraints",
                 cx.shared.show_constraints,
@@ -307,19 +308,24 @@ impl PartWorkspace {
 
     /// The box that shows the free points and curves, greyed while nothing is free.
     fn show_free_box<'a>(&self, cx: &ViewCx<'_>, sketch: &Sketch) -> iced::Element<'a, Message> {
-        let free = !(sketch.entities.is_empty() && sketch.points.is_empty())
+        icara::checkbox_maybe(
+            "Show what is still free",
+            Self::showing_free(cx),
+            self.under_defined(sketch)
+                .then_some(|_| Message::Sketch(SketchMessage::ToggleShowFree)),
+        )
+    }
+
+    /// Whether something of `sketch` can still move.
+    pub(crate) fn under_defined(&self, sketch: &Sketch) -> bool {
+        !(sketch.entities.is_empty() && sketch.points.is_empty())
             && matches!(
                 self.definition(sketch),
                 (
                     SolveStatus::Converged,
                     Some(ConstraintState::UnderConstrained { .. })
                 )
-            );
-        icara::checkbox_maybe(
-            "Show what is still free",
-            Self::showing_free(cx),
-            free.then_some(|_| Message::Sketch(SketchMessage::ToggleShowFree)),
-        )
+            )
     }
 
     /// Whether the free points and curves of the edited sketch show.

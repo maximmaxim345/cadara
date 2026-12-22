@@ -22,6 +22,7 @@ mod history;
 mod in_place;
 mod keys;
 mod manipulator;
+mod missing_dimensions;
 mod numbers;
 mod parameters;
 mod params;

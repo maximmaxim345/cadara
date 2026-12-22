@@ -1045,7 +1045,7 @@ const fn plane_name(plane: Plane) -> &'static str {
     }
 }
 
-/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`.
+/// The name of a sketch's selection and its candidates, Finish and extrude only while no step is `used` to build from it, Show free while the free geometry is not `shown`, and Add missing dimensions, first while it is.
 #[allow(clippy::too_many_lines)]
 fn sketch_candidates(
     sketch: &Sketch,
@@ -1071,20 +1071,30 @@ fn sketch_candidates(
         let closed = !used
             && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
                 .is_some_and(|profile| !profile.regions.is_empty());
-        let free = !shown
-            && solved.status == SolveStatus::Converged
+        let under_defined = solved.status == SolveStatus::Converged
             && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));
-        let candidates = [
-            free.then(|| {
-                Candidate::Action(
-                    "Show free".into(),
-                    Icon::Eye,
-                    Message::Sketch(SketchMessage::ToggleShowFree),
-                )
-            }),
-            closed.then_some(Candidate::FinishAndExtrude),
-            Some(Candidate::Finish),
-        ];
+        let missing = under_defined.then(|| {
+            Candidate::Action(
+                crate::missing_dimensions::LABEL.into(),
+                Icon::Dimension,
+                Message::Sketch(SketchMessage::AddMissing),
+            )
+        });
+        let free = (under_defined && !shown).then(|| {
+            Candidate::Action(
+                "Show free".into(),
+                Icon::Eye,
+                Message::Sketch(SketchMessage::ToggleShowFree),
+            )
+        });
+        let extrude = closed.then_some(Candidate::FinishAndExtrude);
+        let finish = Some(Candidate::Finish);
+        // While the free geometry shows, what takes its freedom comes first.
+        let candidates = if shown {
+            [missing, extrude, finish, None]
+        } else {
+            [free, extrude, finish, missing]
+        };
         return (label, candidates.into_iter().flatten().collect());
     }
     let mut lines = Vec::new();
