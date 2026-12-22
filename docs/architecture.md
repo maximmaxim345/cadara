@@ -445,11 +445,14 @@ the file format.
   `Replay` of the whole log, replay snapshots, and the undo state of the
   current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
-  only, an optional `scope` (the data whose undo history holds it) and a
+  only, an optional `scope` (the data whose undo history holds it), from
+  format version 2 the keys its writer had seen (`seen`), and a
   `LogPayload`: `Changes`, `UserState`, `Undo`, `Redo`, `NewSession`,
   `Checkpoint`, `MergeBranch`. A `Change` creates, moves or deletes
   documents, folders and data, or carries a module `Transaction` or
-  `UserTransaction` as type erased args.
+  `UserTransaction` as type erased args, creates data at a fixed id on
+  first use (`EnsureData`, ids from `fixed.rs`), settles a review item
+  (`Resolve`) or copies a document (`DuplicateDocument`).
 - `ProjectView` is the replayed state. `Replay::full` sorts the log by key,
   resolves which entries undo and redo cancel per session (`resolve.rs`,
   `compute_active_keys` in `replay.rs`), filters by branch, and applies
@@ -457,7 +460,14 @@ the file format.
   newest replay snapshot (`snapshots.rs`) whose entries it applies alike.
   `Replay::extend` replays only appended entries when `Replay::continues`
   says they cannot change what was replayed, which excludes Undo and Redo
-  (section 2).
+  (section 2). A log with any entry carrying `seen` replays by the rules
+  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
+  `rules.rs` reads each branch's history from what the entries name, the
+  imports it routes and the entries in effect.
+- `graph.rs` reads what the entries name: the heads of a log, what a list
+  of keys reaches and the root it records. `branches.rs` is the module of
+  the project wide branch list, and `hooks.rs` holds the optional module
+  hooks replay reads, such as the remap of references in a copy.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -511,9 +521,9 @@ the file format.
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
-  logs by key, no transport, no caller in the app), `merge_branch` and
-  `switch_branch` (no caller outside `project`). `fork_replica` is reached,
-  through `Project::as_new_project`, which `crates/cadara/src/example.rs`
+  logs by key, no transport, called only to join a log another window
+  saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
+  outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
   calls for the example project. The format carries branches
   (`NewSession` holds a `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
