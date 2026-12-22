@@ -209,6 +209,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
+- The Vertex field of a Scale takes a vertex of any body
+  (`PickMode::Corners`, `scale.md`).
 - A draft undo or redo that empties such a field picks into it again, one
   that fills it ends picking.
 
@@ -230,6 +232,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - Selected faces choose the bodies of a Split. Beside a selected Parts row,
   or while the part has one body, the face is what it cuts with instead
   (`split.md`).
+- Selected faces and a Parts row choose the bodies of a Scale, in place of
+  the only body it starts with.
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields

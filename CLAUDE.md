@@ -406,6 +406,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
+- `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude

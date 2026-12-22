@@ -873,7 +873,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
     subtract, intersect. Split by split body, divide, slice, cut in two.
     Pattern by array, linear pattern, rectangular
-    pattern. Move by transform, translate, rotate. Datum by plane, work
+    pattern. Move by transform, translate, rotate. Scale by resize,
+    enlarge, shrink. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
