@@ -441,6 +441,7 @@ impl PartWorkspace {
                 }
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 panel = panel.push(hole_rows(hole, to_face));
+                panel = panel.push(self.hole_size_rows(cx, hole));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
                 let numbered =
                     if self.dialog.end_face_pending && !hole.extent.ends_on_face_or_datum() {

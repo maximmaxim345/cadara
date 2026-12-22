@@ -301,7 +301,10 @@ impl PartWorkspace {
         let (label, detail) = match sketch {
             Some(draft) => (draft.item.name.clone(), Some(label)),
             None if label == EMPTY_PART => (label, Some(tap("Click a plane, then Sketch"))),
-            None => (label, None),
+            None => {
+                let size = self.selected_hole_size(cx, &label);
+                (label, size)
+            }
         };
         let preselection = Preselection::of(state, self.body_selected.clone());
         let fits = self.tool_fits(cx);
@@ -324,6 +327,17 @@ impl PartWorkspace {
             done: None,
             picks: Vec::new(),
             busy: false,
+        }
+    }
+
+    /// The screw size of the hole whose selected Design tree row the bar's `label` names.
+    fn selected_hole_size(&self, cx: &ViewCx<'_>, label: &str) -> Option<String> {
+        let step = Self::step(cx, self.tree_selected?)?;
+        match &step.operation {
+            ModelingOperation::Hole(hole) if step.name == label => {
+                hole.size.as_ref().map(ToString::to_string)
+            }
+            _ => None,
         }
     }
 

@@ -8,7 +8,8 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
+    extrude::RegionSelection, hole::Hole, hole_size::HoleSize, sketch::SketchPlane,
+    ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -148,6 +149,7 @@ impl PartWorkspace {
         let name = draft.item.name.clone();
         self.numbers_edited = false;
         self.dialog = StepDialog::default();
+        self.size_list = None;
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;
@@ -277,8 +279,9 @@ impl PartWorkspace {
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
             ModelingOperation::Hole(hole) => {
-                if let Some(size) = cx.shared.last_sizes.hole {
-                    *hole = Hole::new(size);
+                if let Some((diameter, size)) = &cx.shared.last_sizes.hole {
+                    *hole = Hole::new(*diameter);
+                    hole.size.clone_from(size);
                 }
             }
             _ => {}
@@ -355,6 +358,7 @@ impl PartWorkspace {
             return;
         }
         self.release_fields(&cx.read());
+        self.size_list = None;
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         let picked_image = Self::picked_image_file(&cx.read());
@@ -377,6 +381,7 @@ impl PartWorkspace {
     /// Drops the draft without touching the model or its history.
     pub(crate) fn cancel_draft(&mut self, cx: &mut Cx<'_>) {
         self.release_fields(&cx.read());
+        self.size_list = None;
         cx.shared.preview_guards.forget(cx.path, cx.data);
         self.drop_plane_pick(&cx.read());
         self.construction_armed = false;
@@ -435,16 +440,19 @@ impl PartWorkspace {
 /// Sizes of the last accepted step of each kind, which new steps of that kind start from.
 #[derive(Debug, Default)]
 pub struct LastSizes {
-    pub(crate) hole: Option<f64>,
+    /// The diameter, with the screw size it was picked for.
+    pub(crate) hole: Option<(f64, Option<HoleSize>)>,
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
 }
 
 impl LastSizes {
-    pub(crate) const fn remember(&mut self, operation: &ModelingOperation) {
+    pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
-            ModelingOperation::Hole(hole) => self.hole = Some(hole.diameter()),
+            ModelingOperation::Hole(hole) => {
+                self.hole = Some((hole.diameter(), hole.size.clone()));
+            }
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
