@@ -103,6 +103,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, the modeling module only: sweep paths along edges and through several
     sketches (`along`). Version 2 args and drafts read unchanged.
+  - 4, the modeling module only: round sweep profiles (`round`). Version 3
+    args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
