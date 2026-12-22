@@ -580,9 +580,13 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, mut view, stored, upgraded)) => {
+            Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let stored_len = project.log_len();
+                storage::beside::read(path, &mut project, &self.reg);
+                // Reopening a draft starts a session too, which is no reason to write the log.
+                let joined = project.log_len() != stored_len;
                 let mut kept = Vec::new();
                 let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
@@ -600,17 +604,17 @@ impl App {
                             self.report_file_error(e.to_string());
                             dropped = e.dropped;
                         }
-                        view = Arc::new(
-                            project
-                                .create_view(&self.reg)
-                                .expect("modules of a loaded project are registered"),
-                        );
                     }
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
                         self.report_file_error(format!("Reopening a step dialog failed. {e}"));
                     }
                 }
+                let view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
                 // Only later edits write back: opening alone leaves the file as is.
                 let mut autosave = storage::files::Autosave::opened(
                     path.to_path_buf(),
@@ -620,6 +624,9 @@ impl App {
                     upgraded,
                 );
                 autosave.note_kept(kept, &dropped);
+                if joined {
+                    autosave.note_joined(stored_len);
+                }
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {

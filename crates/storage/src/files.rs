@@ -76,17 +76,19 @@ pub fn write_project(
     Ok(())
 }
 
-/// Creates the project folder `path` holding `project`, leaving no folder behind when that fails.
+/// Creates the project folder `path` holding `project` and what it keeps beside its log, leaving
+/// no folder behind when that fails.
 ///
 /// # Errors
-/// Returns [`SaveError`] when creating the folder or writing its log fails.
+/// Returns [`SaveError`] when creating the folder or writing into it fails.
 pub fn create_project_folder(
     path: &std::path::Path,
     project: &project::Project,
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
     crate::fs::store().create_dir_all(path)?;
-    let written = write_project(&crate::layout::log_path(path), project, registry);
+    let written = write_project(&crate::layout::log_path(path), project, registry)
+        .and_then(|()| crate::beside::write(path, project, registry));
     if written.is_err() {
         // A folder without a log would list as a collection.
         let _ = crate::fs::store().remove_dir_all(path);
@@ -200,6 +202,9 @@ pub struct Autosave {
     kept: Vec<crate::recovery::KeptDraft>,
     /// The recovery file doesn't hold exactly `kept` yet.
     kept_due: bool,
+    /// [`project::Project::beside_mark`] of what the files beside the log hold.
+    saved_beside: (u64, u64),
+    seen_beside: (u64, u64),
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -260,6 +265,8 @@ impl Autosave {
             seen_len: project.log_len(),
             kept: Vec::new(),
             kept_due: false,
+            saved_beside: project.beside_mark(),
+            seen_beside: project.beside_mark(),
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
@@ -346,6 +353,13 @@ impl Autosave {
         self.kept_due = !dropped.is_empty();
     }
 
+    /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
+    /// the next write stores them.
+    pub const fn note_joined(&mut self, stored: usize) {
+        self.saved_len = stored;
+        self.saved_beside = (0, 0);
+    }
+
     /// Changes seen by [`Self::poll`] still wait to be written.
     #[must_use]
     pub const fn pending(&self) -> bool {
@@ -361,8 +375,12 @@ impl Autosave {
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
-        if project.log_len() != self.seen_len || view_changed {
+        if project.log_len() != self.seen_len
+            || project.beside_mark() != self.seen_beside
+            || view_changed
+        {
             self.seen_len = project.log_len();
+            self.seen_beside = project.beside_mark();
             self.seen_view = std::sync::Arc::downgrade(view);
             self.changed = Some((self.changed.map_or(now, |(first, _)| first), now));
         }
@@ -441,10 +459,20 @@ impl Autosave {
             self.kept = kept;
             self.kept_due = false;
         }
+        // Only once the log is stored, so an entry that waited is in one of the files at any
+        // moment. A browser has only queued that write by now.
+        let stored = !self.held && self.saved_len == project.log_len();
+        let beside = project.beside_mark();
+        let beside_changed = stored && beside != self.saved_beside;
+        if beside_changed {
+            crate::beside::write(&self.path, project, registry)?;
+            self.saved_beside = beside;
+        }
         self.seen_len = project.log_len();
+        self.seen_beside = beside;
         self.seen_view = std::sync::Arc::downgrade(view);
         self.changed = None;
         self.retry = None;
-        Ok(log_changed || kept_changed)
+        Ok(log_changed || kept_changed || beside_changed)
     }
 }

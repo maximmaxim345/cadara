@@ -238,3 +238,57 @@ fn a_copy_kept_of_a_log_that_can_not_be_joined_has_the_drafts_of_every_branch() 
     };
     assert_eq!(branches(&copied), branches(&kept));
 }
+
+fn rename_in(project: &mut project::Project, reg: &project::ModuleRegistry, name: &str) {
+    let view = project.create_view(reg).expect("the project replays");
+    let mut cb = project::ChangeBuilder::from(&view);
+    let document = view.documents().next().expect("a document");
+    document.rename(&mut cb, name);
+    project.apply_changes(cb, reg).expect("the rename applies");
+}
+
+/// A viewer's window writes the log only when entries that waited join it.
+#[test]
+fn a_viewers_copy_of_a_log_it_can_not_join_is_still_a_viewers_and_still_waits() {
+    let mut window = ShellHarness::new();
+    window.resize(1280.0, 800.0);
+    window.msg("newproject:Personal");
+    window.msg("newdoc");
+    window.msg("save");
+    window.quit();
+    let root = window.projects_dir().to_path_buf();
+    let folder = root.join("New project");
+    let reg = modules::registry();
+    let mut viewer = stored(&folder, &reg);
+    let mut host = viewer.fork_replica(project::UserId::new());
+    for name in ["First", "Second", "Third", "Fourth"] {
+        rename_in(&mut host, &reg, name);
+    }
+    let sent = host.missing_in(&viewer);
+    let [.., second, third, fourth] = &sent[..] else {
+        panic!("the host wrote entries");
+    };
+    let mut log = viewer.fork_replica(viewer.user());
+    log.receive(&sent[..sent.len() - 3], &reg);
+    storage::files::write_project(&storage::layout::log_path(&folder), &log, &reg)
+        .expect("the folder is writable");
+    // `second` joins on open, `fourth` goes on waiting for `third`.
+    viewer.receive(&[second.clone(), fourth.clone()], &reg);
+    viewer.set_access(project::Access::View);
+    storage::beside::write(&folder, &viewer, &reg).expect("the folder is writable");
+
+    window.restart();
+    window.resize(1280.0, 800.0);
+    window.msg("openproject:0");
+    save_a_log_no_one_can_join(&folder);
+    window.msg("save");
+    window.quit();
+
+    let copy = copy_in(&root);
+    let mut again = stored(&copy, &reg);
+    assert!(again.log().iter().any(|e| e.key() == second.key()));
+    storage::beside::read(&copy, &mut again, &reg);
+    assert_eq!(again.access(), project::Access::View);
+    let waiting: Vec<_> = again.waiting().map(project::LogEntry::key).collect();
+    assert_eq!(waiting, [fourth.key()], "it waits for {:?}", third.key());
+}
