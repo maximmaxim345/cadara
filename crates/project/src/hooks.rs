@@ -1,12 +1,40 @@
-//! Optional module hooks the history rules read, such as project wide data.
+//! Optional module hooks replay reads: the remap of references in a copy, and project wide data.
 
-use crate::module_data::{ModuleId, ModuleRegistry};
+use crate::module_data::{ErasedData, ModuleId, ModuleRegistry};
+use crate::DataId;
 use module::Module;
+use std::collections::HashMap;
+
+/// Modules whose persistent data refers to other data, which a copy of a document remaps.
+pub trait RemapReferences: Module {
+    /// Points the references of `data` to data `map` names at their copies.
+    fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>);
+}
+
+pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 
 /// The hooks a module was registered with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
     pub project_wide: bool,
+    pub remap: Option<RemapFn>,
+}
+
+/// The hooks of a module that replay reads, to tell whether two registries replay alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplayHooks {
+    project_wide: bool,
+    /// The address of the remap. The same remap at two addresses only costs a replay.
+    remap: Option<usize>,
+}
+
+impl Hooks {
+    pub fn of_replay(&self) -> ReplayHooks {
+        ReplayHooks {
+            project_wide: self.project_wide,
+            remap: self.remap.map(|remap| remap as usize),
+        }
+    }
 }
 
 impl ModuleRegistry {
@@ -22,6 +50,18 @@ impl ModuleRegistry {
             .get_mut(&ModuleId::from_module::<M>())
             .expect("registered above")
             .hooks
+    }
+
+    /// Registers `M` with the remap of its references for a copy of a document.
+    pub fn register_remap<M: RemapReferences>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        self.hooks_mut::<M>().remap = Some(|data, map| {
+            if let Some(data) = data.downcast_mut::<M>() {
+                M::remap(&mut data.persistent, map);
+            }
+        });
     }
 
     /// Registers `M` as a module of project wide data, which every branch shows alike. A module

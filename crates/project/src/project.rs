@@ -37,6 +37,12 @@ pub struct ProjectView {
     /// Whether it is a view of a copy made by [`crate::Project::read_only_at`].
     #[serde(skip)]
     pub(crate) read_only_copy: bool,
+    /// What the replay could not apply as the entries wrote it.
+    #[serde(skip)]
+    pub(crate) reports: Vec<crate::ViewReport>,
+    /// The owner and purpose of each data an `EnsureData` created.
+    #[serde(skip)]
+    pub(crate) fixed: HashMap<DataId, (Option<DocumentId>, String)>,
 }
 
 impl ProjectSource for ProjectView {
@@ -56,6 +62,23 @@ impl ProjectView {
     #[must_use]
     pub const fn is_read_only_copy(&self) -> bool {
         self.read_only_copy
+    }
+
+    /// What the replay could not apply as the entries of the log wrote it, in replay order.
+    #[must_use]
+    pub fn reports(&self) -> &[crate::ViewReport] {
+        &self.reports
+    }
+
+    /// The purpose of data with an id fixed by it, `None` for data with a random id.
+    #[must_use]
+    pub fn purpose_of(&self, data: DataId) -> Option<&str> {
+        self.fixed.get(&data).map(|(_, purpose)| purpose.as_str())
+    }
+
+    /// The ids of every data of the project, in or outside a document.
+    pub fn data_ids(&self) -> impl Iterator<Item = DataId> + '_ {
+        self.data.keys().copied()
     }
 
     /// Opens a read only [`DocumentView`].

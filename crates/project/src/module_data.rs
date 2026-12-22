@@ -480,6 +480,8 @@ pub struct ModuleRegistryEntry {
     pub(crate) references: Option<crate::references::ReferencesFn>,
     /// The optional hooks the history rules read.
     pub(crate) hooks: crate::hooks::Hooks,
+    /// Resets [`Data::persistent_user`] to its default.
+    pub(crate) reset_user: fn(&mut ErasedData),
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentData`].
     pub(crate) history_name: fn(&ErasedDataTransactionArgs) -> Option<String>,
     /// [`DataSection::undo_history_name`] of a transaction on [`Module::PersistentUserData`].
@@ -721,6 +723,11 @@ impl ModuleRegistry {
                 },
                 references,
                 hooks,
+                reset_user: |data| {
+                    if let Some(data) = data.downcast_mut::<M>() {
+                        data.persistent_user = M::PersistentUserData::default();
+                    }
+                },
                 history_name: |args| {
                     args.downcast_ref::<M>()
                         .map(|args| M::PersistentData::undo_history_name(&args.0))

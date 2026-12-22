@@ -1,17 +1,41 @@
 //! Replaying the log into the state of a [`ProjectView`](crate::ProjectView) before its session
 //! and shared data.
+//!
+//! A log without any entry of format version 2 replays by the rules of version 1, unchanged. A
+//! log with one replays by the rules of `docs/specs/history-semantics.md` ([`Rules`]), which
+//! give the same result for the entries of version 1 a branch shows without merges.
 
 use crate::branch::BranchId;
 use crate::document::Document;
 use crate::history::LogKey;
-use crate::module_data::{self, ModuleId, ModuleRegistry};
+use crate::hooks::ReplayHooks;
+use crate::module_data::{
+    self, ErasedDataTransactionArgs, ErasedUserDataTransactionArgs, ModuleId, ModuleRegistry,
+};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::rules::{self, History, Rules};
 use crate::snapshots::{Key, Line, Trail};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
 use log::error;
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
+
+/// Something a view could not apply as its entry wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewReport {
+    /// An `EnsureData` named data that exists as other data, which it leaves alone.
+    OtherData { entry: LogKey, id: DataId },
+    /// A copy whose source document is missing at the history it took.
+    MissingSource { entry: LogKey, document: DocumentId },
+    /// A copy that does not name the copy of every data of its source.
+    IncompleteCopy { entry: LogKey, document: DocumentId },
+    /// A choice of a kind this version does not know, which applies nothing.
+    UnknownKind { entry: LogKey, kind: String },
+}
 
 /// Documents, folders and data with their persistent and user data, as the log leaves them.
 ///
@@ -21,35 +45,93 @@ pub struct State {
     pub data: HashMap<DataId, Arc<module_data::ErasedData>>,
     pub documents: HashMap<DocumentId, Document>,
     pub folders: BTreeSet<Path>,
+    /// The user state the viewer wrote, in key order, applied after all user state written as
+    /// the `local` user.
+    pub own_user: Vec<(DataId, ErasedUserDataTransactionArgs)>,
+    /// The owner and purpose of each data an `EnsureData` created.
+    pub fixed: HashMap<DataId, (Option<DocumentId>, String)>,
+    pub reports: Vec<ViewReport>,
 }
 
-/// The data, documents and folders of a [`ProjectView`](crate::ProjectView).
+/// The data, documents and folders of a [`ProjectView`](crate::ProjectView), with what it could
+/// not apply and the owner and purpose of fixed data.
 pub type ViewParts = (
     HashMap<DataId, module_data::ErasedData>,
     HashMap<DocumentId, Document>,
     BTreeSet<Path>,
+    Vec<ViewReport>,
+    HashMap<DataId, (Option<DocumentId>, String)>,
 );
 
 impl State {
     /// A copy of every data, document and folder for a view.
-    pub fn to_view(&self) -> ViewParts {
-        let data = self
+    pub fn to_view(&self, reg: &ModuleRegistry) -> ViewParts {
+        let mut data = self
             .data
             .iter()
             .map(|(id, data)| (*id, data.as_ref().clone()))
             .collect();
-        (data, self.documents.clone(), self.folders.clone())
+        apply_own_user(&mut data, &self.own_user, reg);
+        (
+            data,
+            self.documents.clone(),
+            self.folders.clone(),
+            self.reports.clone(),
+            self.fixed.clone(),
+        )
     }
 
     /// The data, documents and folders for a view, copying only data shared with another state.
-    pub fn into_view(self) -> ViewParts {
-        let data = self
+    pub fn into_view(self, reg: &ModuleRegistry) -> ViewParts {
+        let mut data = self
             .data
             .into_iter()
             .map(|(id, data)| (id, Arc::unwrap_or_clone(data)))
             .collect();
-        (data, self.documents, self.folders)
+        apply_own_user(&mut data, &self.own_user, reg);
+        (data, self.documents, self.folders, self.reports, self.fixed)
     }
+
+    /// Forgets the viewer's user state of `id`, which is removed or replaced.
+    fn forget_user(&mut self, id: DataId) {
+        self.own_user.retain(|(data, _)| *data != id);
+        self.fixed.remove(&id);
+    }
+}
+
+/// Applies the viewer's own user state on top of the user state written as `local`.
+fn apply_own_user(
+    data: &mut HashMap<DataId, module_data::ErasedData>,
+    own: &[(DataId, ErasedUserDataTransactionArgs)],
+    reg: &ModuleRegistry,
+) {
+    for (id, args) in own {
+        let (Some(d), Some(entry)) = (data.get_mut(id), reg.0.get(&args.module)) else {
+            continue;
+        };
+        if d.module != args.module {
+            continue;
+        }
+        if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
+            error!("Failed to apply Transaction: {err}");
+        }
+    }
+}
+
+/// Marks in a trail key of the rules of version 2, above every clock (section 14.11 of
+/// `docs/specs/saved-format.md` bounds clocks by 2^53). An entry of a branch applies its changes
+/// to project wide data, its other changes or both.
+const BY_RULES: u64 = 1 << 63;
+const APPLIES_OTHER: u64 = 1 << 62;
+const APPLIES_WIDE: u64 = 1 << 61;
+
+/// Whether `log` replays by the rules of version 2.
+pub fn by_rules(log: &[LogEntry]) -> bool {
+    log.iter().any(|entry| {
+        entry.seen.is_some()
+            || matches!(&entry.payload, LogPayload::Changes(changes)
+                if changes.iter().any(|c| matches!(c, Change::DuplicateDocument { .. })))
+    })
 }
 
 /// Which entries of the log a replay reads.
@@ -104,10 +186,12 @@ pub struct Replay {
     /// Sessions with any entry replayed.
     seen: HashSet<SessionId>,
     merges: HashMap<BranchId, Vec<(BranchId, u64)>>,
-    /// The modules of the registry, sorted.
-    modules: Vec<ModuleId>,
+    /// What the registry replayed with.
+    registered: Registered,
     /// What this replay applied.
     trail: Trail,
+    /// Whether this replay followed the rules of version 2.
+    by_rules: bool,
 }
 
 impl Replay {
@@ -121,6 +205,9 @@ impl Replay {
         upto: Upto,
         line: &mut Line,
     ) -> Result<Self, ProjectViewError> {
+        if by_rules(log) {
+            return Self::full_by_rules(log, reg, viewer, branch, upto, line);
+        }
         let as_of = upto.clock();
         let mut sessions: HashMap<SessionId, UserId> = HashMap::new();
         let mut session_branch: HashMap<SessionId, BranchId> = HashMap::new();
@@ -132,7 +219,10 @@ impl Replay {
 
         // First pass: register sessions so apply_change can resolve UserTransaction.
         for entry in &ordered {
-            if let LogPayload::NewSession { user, branch: b, .. } = entry.payload {
+            if let LogPayload::NewSession {
+                user, branch: b, ..
+            } = entry.payload
+            {
                 sessions.insert(entry.session, user);
                 session_branch.insert(entry.session, b);
             }
@@ -154,7 +244,7 @@ impl Replay {
 
         // Third pass: active+visible Changes and all visible UserState apply.
         let keys: Vec<Key> = ordered.iter().map(|e| (e.lamport, e.session)).collect();
-        let applies: Vec<bool> = ordered
+        let marks: Vec<Option<Key>> = ordered
             .iter()
             .zip(&keys)
             .map(|(entry, key)| {
@@ -163,7 +253,7 @@ impl Replay {
                     LogPayload::UserState(_) => true,
                     _ => false,
                 };
-                applies
+                let applies = applies
                     && session_branch.get(&entry.session).is_some_and(|op_branch| {
                         resolve::op_is_visible(
                             entry.lamport,
@@ -172,7 +262,8 @@ impl Replay {
                             as_of,
                             &merges_idx,
                         )
-                    })
+                    });
+                applies.then_some(*key)
             })
             .collect();
 
@@ -180,14 +271,16 @@ impl Replay {
         if upto != Upto::Tip {
             line.viewed(ordered.len());
         }
-        let (start, mut state, mut trail) = line.base(&keys, &applies);
+        let ctx = Apply::new(reg, viewer, None);
+        let (start, mut state, mut trail) = line.base(&keys, &marks);
         for (index, entry) in ordered.iter().enumerate().skip(start) {
-            if let (true, LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
-                (applies[index], &entry.payload)
+            if let (Some(mark), LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
+                (marks[index], &entry.payload)
             {
-                trail.push(keys[index]);
+                trail.push(mark);
+                let user = sessions.get(&entry.session).copied();
                 for change in changes {
-                    apply_change(change, &mut state, &sessions, viewer, entry.session, reg)?;
+                    apply_change(change, &mut state, &ctx, entry.key(), user)?;
                 }
             }
             // The entries `upto` admits come first in key order, so this is also the number of
@@ -212,8 +305,67 @@ impl Replay {
             session_branch,
             seen: ordered.iter().map(|e| e.session).collect(),
             merges: merges_idx,
-            modules: modules(reg),
+            registered: registered(reg),
             trail,
+            by_rules: false,
+        })
+    }
+
+    /// [`Replay::full`] by the rules of version 2.
+    fn full_by_rules(
+        log: &[LogEntry],
+        reg: &ModuleRegistry,
+        viewer: UserId,
+        branch: BranchId,
+        upto: Upto,
+        line: &mut Line,
+    ) -> Result<Self, ProjectViewError> {
+        let rules = Rules::new(log, reg);
+        let history = rules.up_to(upto);
+        let plan = plan(&rules, branch, &history);
+        if upto != Upto::Tip {
+            line.viewed(plan.keys.len());
+        }
+        let ctx = Apply::new(reg, viewer, Some(&rules));
+        let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
+        for (index, key) in history.keys.iter().enumerate().skip(start) {
+            if let Some(mark) = plan.marks[index] {
+                trail.push(mark);
+                apply_entry(&rules, &plan, mark, key, &mut state, &ctx)?;
+            }
+            let count = index + 1;
+            if line.keeps(count, log.len()) {
+                line.offer(plan.keys[index], count, trail.fingerprint(), &state);
+            }
+        }
+        line.thin(log.len());
+
+        let sessions: HashMap<SessionId, UserId> = history
+            .sessions
+            .keys()
+            .filter_map(|s| Some((*s, rules.user_of(*s)?)))
+            .collect();
+        let session_branch = history
+            .sessions
+            .keys()
+            .filter_map(|s| Some((*s, rules.branch_of(*s)?)))
+            .collect();
+        Ok(Self {
+            state,
+            branch,
+            len: if matches!(upto, Upto::Key(_)) {
+                history.keys.len()
+            } else {
+                log.len()
+            },
+            last: plan.keys.last().copied(),
+            sessions,
+            session_branch,
+            seen: history.sessions.keys().copied().collect(),
+            merges: HashMap::new(),
+            registered: registered(reg),
+            trail,
+            by_rules: true,
         })
     }
 
@@ -222,18 +374,22 @@ impl Replay {
         let Some(appended) = log.get(self.len..) else {
             return false;
         };
-        if self.branch != branch || self.modules != modules(reg) {
+        if self.branch != branch || self.registered != registered(reg) {
             return false;
         }
         let mut last = self.last;
         let mut seen = HashSet::new();
+        let mut started = HashMap::new();
         for entry in appended {
             let key = (entry.lamport, entry.session);
             if last.is_some_and(|last| key <= last) {
                 return false;
             }
             last = Some(key);
-            match entry.payload {
+            if !self.by_rules && by_rules(std::slice::from_ref(entry)) {
+                return false;
+            }
+            match &entry.payload {
                 LogPayload::Undo | LogPayload::Redo | LogPayload::MergeBranch { .. } => {
                     return false;
                 }
@@ -241,6 +397,26 @@ impl Replay {
                     if self.seen.contains(&entry.session) || seen.contains(&entry.session) =>
                 {
                     return false;
+                }
+                LogPayload::NewSession { branch, .. } => {
+                    started.insert(entry.session, *branch);
+                }
+                // By the rules of version 2 an entry appended by a session of the branch applies
+                // all its changes, since its walk keeps it and every branch shows project wide
+                // data. Entries of other sessions can reach the branch through an import, so the
+                // view replays them from the start.
+                LogPayload::Changes(changes) | LogPayload::UserState(changes) if self.by_rules => {
+                    let own = started
+                        .get(&entry.session)
+                        .or_else(|| self.session_branch.get(&entry.session))
+                        == Some(&self.branch);
+                    if !own
+                        || changes
+                            .iter()
+                            .any(|c| matches!(c, Change::DuplicateDocument { .. }))
+                    {
+                        return false;
+                    }
                 }
                 _ => {}
             }
@@ -258,6 +434,7 @@ impl Replay {
         viewer: UserId,
         line: &mut Line,
     ) -> Result<(), ProjectViewError> {
+        let ctx = Apply::new(reg, viewer, None);
         for (index, entry) in log.iter().enumerate().skip(self.len) {
             let key = (entry.lamport, entry.session);
             self.last = Some(key);
@@ -268,26 +445,29 @@ impl Replay {
                     self.session_branch.insert(entry.session, *branch);
                 }
                 LogPayload::Changes(changes) | LogPayload::UserState(changes)
-                    if self.session_branch.get(&entry.session).is_some_and(|b| {
-                        resolve::op_is_visible(
-                            entry.lamport,
-                            *b,
-                            self.branch,
-                            u64::MAX,
-                            &self.merges,
-                        )
-                    }) =>
+                    if self.by_rules
+                        || self.session_branch.get(&entry.session).is_some_and(|b| {
+                            resolve::op_is_visible(
+                                entry.lamport,
+                                *b,
+                                self.branch,
+                                u64::MAX,
+                                &self.merges,
+                            )
+                        }) =>
                 {
-                    self.trail.push(key);
-                    for change in changes {
-                        apply_change(
-                            change,
-                            &mut self.state,
-                            &self.sessions,
-                            viewer,
+                    let mark = if self.by_rules {
+                        (
+                            entry.lamport | BY_RULES | APPLIES_OTHER | APPLIES_WIDE,
                             entry.session,
-                            reg,
-                        )?;
+                        )
+                    } else {
+                        key
+                    };
+                    self.trail.push(mark);
+                    let user = self.sessions.get(&entry.session).copied();
+                    for change in changes {
+                        apply_change(change, &mut self.state, &ctx, entry.key(), user)?;
                     }
                 }
                 _ => {}
@@ -303,11 +483,125 @@ impl Replay {
     }
 }
 
-/// The modules of `reg`, sorted.
-pub fn modules(reg: &ModuleRegistry) -> Vec<ModuleId> {
-    let mut modules: Vec<ModuleId> = reg.0.keys().copied().collect();
-    modules.sort_unstable();
-    modules
+/// What a branch applies at a history by the rules of version 2: the keys of the history in
+/// order, with the trail key of each entry that applies changes, and the project wide data.
+struct Plan {
+    keys: Vec<Key>,
+    marks: Vec<Option<Key>>,
+    wide: HashSet<DataId>,
+}
+
+fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
+    let effective = rules.effective(branch, history);
+    let wide_active = rules.wide_active(history);
+    let keys: Vec<Key> = history
+        .keys
+        .iter()
+        .map(|k| (k.lamport, k.session))
+        .collect();
+    let marks = history
+        .keys
+        .iter()
+        .map(|k| {
+            let other = effective.contains(k);
+            let wide = wide_active.contains(k);
+            (other || wide).then(|| {
+                let mut mark = k.lamport | BY_RULES;
+                if other {
+                    mark |= APPLIES_OTHER;
+                }
+                if wide {
+                    mark |= APPLIES_WIDE;
+                }
+                (mark, k.session)
+            })
+        })
+        .collect();
+    Plan {
+        keys,
+        marks,
+        wide: rules.wide_ids(history),
+    }
+}
+
+/// Applies the changes of the entry at `key` that its `mark` says the branch applies: those to
+/// project wide data, the others or both.
+///
+/// Which data is project wide depends on the history, but a change to data created later in
+/// the history applies nothing either way, so a snapshot at `key` holds the same state.
+fn apply_entry(
+    rules: &Rules,
+    plan: &Plan,
+    mark: Key,
+    key: &LogKey,
+    state: &mut State,
+    ctx: &Apply,
+) -> Result<(), ProjectViewError> {
+    let (LogPayload::Changes(changes) | LogPayload::UserState(changes)) = &rules.entry(key).payload
+    else {
+        return Ok(());
+    };
+    let user = rules.user_of(key.session);
+    for change in changes {
+        let wide = rules::target(change).is_some_and(|id| plan.wide.contains(&id));
+        let applies = if wide {
+            mark.0 & APPLIES_WIDE != 0
+        } else {
+            mark.0 & APPLIES_OTHER != 0
+        };
+        if applies {
+            apply_change(change, state, ctx, *key, user)?;
+        }
+    }
+    Ok(())
+}
+
+/// What `branch` shows at `history` by the rules of version 2.
+pub fn state_at(
+    rules: &Rules,
+    reg: &ModuleRegistry,
+    viewer: UserId,
+    branch: BranchId,
+    history: &Rc<History>,
+) -> Result<State, ProjectViewError> {
+    replay_history(
+        rules,
+        &Apply::new(reg, viewer, Some(rules)),
+        branch,
+        history,
+    )
+}
+
+/// [`state_at`] with the sources of copies `ctx` holds.
+fn replay_history(
+    rules: &Rules,
+    ctx: &Apply,
+    branch: BranchId,
+    history: &Rc<History>,
+) -> Result<State, ProjectViewError> {
+    let plan = plan(rules, branch, history);
+    let mut state = State::default();
+    for (index, key) in history.keys.iter().enumerate() {
+        if let Some(mark) = plan.marks[index] {
+            apply_entry(rules, &plan, mark, key, &mut state, ctx)?;
+        }
+    }
+    Ok(state)
+}
+
+/// What a replay reads of a registry: its modules, sorted, with the hooks replay calls.
+pub type Registered = Vec<(ModuleId, ReplayHooks)>;
+
+/// What a replay with `reg` reads of it. A replay goes on, or starts from a snapshot, only where
+/// this is the same.
+pub fn registered(reg: &ModuleRegistry) -> Registered {
+    let mut registered: Registered = reg
+        .0
+        .iter()
+        .map(|(id, entry)| (*id, entry.hooks.of_replay()))
+        .collect();
+    registered.sort_unstable_by_key(|(id, _)| *id);
+    registered
 }
 
 /// Group entries by session and union their per-session active sets into a
@@ -327,11 +621,75 @@ fn compute_active_keys(ordered: &[&LogEntry]) -> HashSet<(u64, SessionId)> {
     active_key
 }
 
-/// Apply a single `Change` to the in-progress view state.
+/// What applying a change reads besides the state.
+struct Apply<'a> {
+    reg: &'a ModuleRegistry,
+    /// The user the view is built for, whose user state applies after that of `local`.
+    viewer: UserId,
+    /// The rules of a log of version 2, which a copy reads its source with.
+    rules: Option<&'a Rules<'a>>,
+    /// What each branch showed at each history a copy took, which every copy shares: a history
+    /// taken after earlier copies replays those too.
+    sources: RefCell<HashMap<(BranchId, blake3::Hash), Rc<State>>>,
+}
+
+impl<'a> Apply<'a> {
+    fn new(reg: &'a ModuleRegistry, viewer: UserId, rules: Option<&'a Rules<'a>>) -> Self {
+        Self {
+            reg,
+            viewer,
+            rules,
+            sources: RefCell::default(),
+        }
+    }
+
+    /// What `branch` shows at `history`, replayed once.
+    fn source(
+        &self,
+        rules: &Rules,
+        branch: BranchId,
+        history: &Rc<History>,
+    ) -> Result<Rc<State>, ProjectViewError> {
+        let taken = (branch, history.id);
+        if let Some(state) = self.sources.borrow().get(&taken) {
+            return Ok(Rc::clone(state));
+        }
+        let state = Rc::new(replay_history(rules, self, branch, history)?);
+        self.sources.borrow_mut().insert(taken, Rc::clone(&state));
+        Ok(state)
+    }
+}
+
+/// Applies `args` to the persistent data `id`.
+fn apply_transaction(
+    data: &mut HashMap<DataId, Arc<module_data::ErasedData>>,
+    id: DataId,
+    args: &ErasedDataTransactionArgs,
+    reg: &ModuleRegistry,
+) -> Result<(), ProjectViewError> {
+    let entry = reg
+        .0
+        .get(&args.module)
+        .ok_or(ProjectViewError::UnknownModule(args.module))?;
+    match data.get_mut(&id) {
+        Some(d) if d.module == args.module => {
+            if let Err(err) = (entry.apply_data_transaction)(Arc::make_mut(d), args) {
+                error!("Failed to apply Transaction: {err}");
+            }
+        }
+        Some(_) => {
+            error!("Data and DataArgs of {id} do not have the same Module type");
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+/// Applies a single `Change` of the entry at `key`, written by `user`, to the in-progress view
+/// state.
 ///
-/// `session_user_map` maps a `SessionId` to the `UserId` that
-/// owns it (populated from `NewSession` entries). `viewer` is the user
-/// the view is being constructed for; this gates `UserTransaction`.
+/// User state written as the `local` user applies at once, that of the viewer after all of it
+/// (`docs/specs/saved-format.md` section 6), that of other users not at all.
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per change kind, the folder arms already live in `folder`"
@@ -339,19 +697,14 @@ fn compute_active_keys(ordered: &[&LogEntry]) -> HashSet<(u64, SessionId)> {
 fn apply_change(
     change: &Change,
     state: &mut State,
-    session_user_map: &HashMap<SessionId, UserId>,
-    viewer: UserId,
-    issuing_session: SessionId,
-    reg: &ModuleRegistry,
+    ctx: &Apply,
+    key: LogKey,
+    user: Option<UserId>,
 ) -> Result<(), ProjectViewError> {
-    let State {
-        data,
-        documents,
-        folders,
-    } = state;
+    let reg = ctx.reg;
     match change {
         Change::CreateDocument { id, path, primary } => {
-            documents.insert(
+            state.documents.insert(
                 *id,
                 Document {
                     primary: *primary,
@@ -361,14 +714,15 @@ fn apply_change(
             );
         }
         Change::DeleteDocument(document_id) => {
-            if let Some((_, document)) = documents.remove_entry(document_id) {
+            if let Some((_, document)) = state.documents.remove_entry(document_id) {
                 for data_id in &document.data {
-                    data.remove(data_id);
+                    state.data.remove(data_id);
+                    state.forget_user(*data_id);
                 }
             }
         }
         Change::RenameDocument { id, new_name } => {
-            if let Some(document) = documents.get_mut(id) {
+            if let Some(document) = state.documents.get_mut(id) {
                 document.path = document
                     .path
                     .as_ref()
@@ -380,10 +734,10 @@ fn apply_change(
         | Change::MoveFolder { .. }
         | Change::CreateFolder(_)
         | Change::DeleteFolder(_) => {
-            folder::apply_folder_change(change, documents, folders);
+            folder::apply_folder_change(change, &mut state.documents, &mut state.folders);
         }
         Change::CreateData { id, module, owner } => {
-            data.insert(
+            state.data.insert(
                 *id,
                 Arc::new((reg
                     .0
@@ -391,72 +745,214 @@ fn apply_change(
                     .ok_or(ProjectViewError::UnknownModule(*module))?
                     .init_data)()),
             );
-            if let Some(document) = owner.and_then(|owner| documents.get_mut(&owner)) {
+            state.forget_user(*id);
+            if let Some(document) = owner.and_then(|owner| state.documents.get_mut(&owner)) {
                 document.data.push(*id);
             }
         }
+        Change::EnsureData {
+            id,
+            module,
+            owner,
+            purpose,
+        } => match state.data.get(id) {
+            Some(d)
+                if d.module != *module
+                    || state
+                        .fixed
+                        .get(id)
+                        .is_none_or(|(o, p)| o != owner || p != purpose) =>
+            {
+                state.reports.push(ViewReport::OtherData {
+                    entry: key,
+                    id: *id,
+                });
+            }
+            Some(_) => {}
+            None => {
+                state.data.insert(
+                    *id,
+                    Arc::new((reg
+                        .0
+                        .get(module)
+                        .ok_or(ProjectViewError::UnknownModule(*module))?
+                        .init_data)()),
+                );
+                state.forget_user(*id);
+                state.fixed.insert(*id, (*owner, purpose.clone()));
+                if let Some(document) = owner.and_then(|owner| state.documents.get_mut(&owner)) {
+                    if !document.data.contains(id) {
+                        document.data.push(*id);
+                    }
+                }
+            }
+        },
         Change::DeleteData(id) => {
-            data.remove(id);
-            for document in documents.values_mut() {
+            state.data.remove(id);
+            state.forget_user(*id);
+            for document in state.documents.values_mut() {
                 document.data.retain(|data_id| data_id != id);
             }
         }
         Change::AddAttachment(_) => {}
-        // Nothing writes these yet.
-        Change::EnsureData { .. } | Change::Resolve { .. } | Change::DuplicateDocument { .. } => {}
         Change::MoveData { id, new_owner } => {
-            if !data.contains_key(id) {
+            if !state.data.contains_key(id) {
                 return Ok(());
             }
-            for document in documents.values_mut() {
+            for document in state.documents.values_mut() {
                 document.data.retain(|data_id| data_id != id);
             }
-            if let Some(document) = new_owner.and_then(|owner| documents.get_mut(&owner)) {
+            if let Some(document) = new_owner.and_then(|owner| state.documents.get_mut(&owner)) {
                 document.data.push(*id);
             }
         }
         Change::Transaction { id, args } => {
+            apply_transaction(&mut state.data, *id, args, reg)?;
+        }
+        Change::Resolve { kind, id, args, .. } => {
+            if kind != crate::oplog::FIELD {
+                state.reports.push(ViewReport::UnknownKind {
+                    entry: key,
+                    kind: kind.clone(),
+                });
+            } else if let (Some(id), Some(args)) = (id, args) {
+                apply_transaction(&mut state.data, *id, args, reg)?;
+            }
+        }
+        Change::UserTransaction { id, args } => {
+            let Some(user) = user else {
+                return Ok(());
+            };
+            let own = user == ctx.viewer && user != UserId::local();
+            if user != UserId::local() && !own {
+                return Ok(());
+            }
             let entry = reg
                 .0
                 .get(&args.module)
                 .ok_or(ProjectViewError::UnknownModule(args.module))?;
-            match data.get_mut(id) {
+            match state.data.get_mut(id) {
                 Some(d) if d.module == args.module => {
-                    if let Err(err) = (entry.apply_data_transaction)(Arc::make_mut(d), args) {
+                    if own {
+                        state.own_user.push((*id, args.clone()));
+                    } else if let Err(err) =
+                        (entry.apply_user_data_transaction)(Arc::make_mut(d), args)
+                    {
                         error!("Failed to apply Transaction: {err}");
                     }
                 }
                 Some(_) => {
-                    error!("Data and DataArgs of {id} do not have the same Module type");
+                    error!("UserData and UserDataArgs of {id} do not have the same Module type");
                 }
                 None => {}
             }
         }
-        Change::UserTransaction { id, args } => {
-            if let Some(user) = session_user_map.get(&issuing_session) {
-                if viewer == *user {
-                    let entry = reg
-                        .0
-                        .get(&args.module)
-                        .ok_or(ProjectViewError::UnknownModule(args.module))?;
-                    match data.get_mut(id) {
-                        Some(d) if d.module == args.module => {
-                            if let Err(err) =
-                                (entry.apply_user_data_transaction)(Arc::make_mut(d), args)
-                            {
-                                error!("Failed to apply Transaction: {err}");
-                            }
-                        }
-                        Some(_) => {
-                            error!(
-                                "UserData and UserDataArgs of {id} do not have the same Module type"
-                            );
-                        }
-                        None => {}
-                    }
-                }
+        Change::DuplicateDocument {
+            source,
+            branch,
+            taken,
+            document,
+            path,
+            data,
+        } => duplicate(
+            state,
+            ctx,
+            key,
+            &Copy {
+                source: *source,
+                branch: *branch,
+                taken,
+                document: *document,
+                path,
+                named: data,
+            },
+        )?,
+    }
+    Ok(())
+}
+
+/// A `DuplicateDocument` change.
+struct Copy<'a> {
+    source: DocumentId,
+    branch: BranchId,
+    taken: &'a [LogKey],
+    document: DocumentId,
+    path: &'a Path,
+    named: &'a [(DataId, DataId)],
+}
+
+/// Adds the copy of the document `copy.source` as its branch showed it at the history it took
+/// (`docs/specs/history-semantics.md` section 9). Data with an id fixed by its purpose and the
+/// source takes the id fixed for the copy, the rest the id the change names. The copy starts
+/// without user state.
+fn duplicate(
+    state: &mut State,
+    ctx: &Apply,
+    key: LogKey,
+    copy: &Copy,
+) -> Result<(), ProjectViewError> {
+    let Some(rules) = ctx.rules else {
+        return Ok(());
+    };
+    let history = rules.reached(copy.taken);
+    let src = ctx.source(rules, copy.branch, &history)?;
+    let Some(src_doc) = src.documents.get(&copy.source) else {
+        state.reports.push(ViewReport::MissingSource {
+            entry: key,
+            document: copy.source,
+        });
+        return Ok(());
+    };
+    let named: HashMap<DataId, DataId> = copy.named.iter().copied().collect();
+    let root = rules.index.root_among(&history.keys).or(rules.root);
+    let mut ids: HashMap<DataId, DataId> = HashMap::new();
+    for id in &src_doc.data {
+        let new = match src.fixed.get(id) {
+            Some((owner, purpose)) => (*owner == Some(copy.source) && !named.contains_key(id))
+                .then_some(root)
+                .flatten()
+                .map(|root| crate::fixed::fixed_id(root, Some(copy.document), purpose)),
+            None => named.get(id).copied(),
+        };
+        let Some(new) = new else {
+            state.reports.push(ViewReport::IncompleteCopy {
+                entry: key,
+                document: copy.source,
+            });
+            return Ok(());
+        };
+        ids.insert(*id, new);
+    }
+    for old in &src_doc.data {
+        let Some(d) = src.data.get(old) else {
+            continue;
+        };
+        let mut d = d.as_ref().clone();
+        if let Some(entry) = ctx.reg.0.get(&d.module) {
+            (entry.reset_user)(&mut d);
+            if let Some(remap) = entry.hooks.remap {
+                remap(&mut d, &ids);
             }
         }
+        let new = ids[old];
+        state.forget_user(new);
+        if let Some((_, purpose)) = src.fixed.get(old) {
+            state
+                .fixed
+                .insert(new, (Some(copy.document), purpose.clone()));
+        }
+        state.data.insert(new, Arc::new(d));
     }
+    state.documents.insert(
+        copy.document,
+        Document {
+            primary: ids
+                .get(&src_doc.primary)
+                .copied()
+                .unwrap_or(src_doc.primary),
+            data: src_doc.data.iter().map(|id| ids[id]).collect(),
+            path: Some(copy.path.clone()),
+        },
+    );
     Ok(())
 }

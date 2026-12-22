@@ -178,7 +178,6 @@ mod document;
 pub mod fixed;
 mod folder;
 pub mod format;
-#[allow(dead_code, reason = "the replay reads it from the next commit on")]
 mod graph;
 mod history;
 mod hooks;
@@ -192,7 +191,6 @@ mod references;
 mod replay;
 mod replica;
 mod resolve;
-#[allow(dead_code, reason = "the replay reads it from the next commit on")]
 mod rules;
 mod saved;
 mod snapshots;
@@ -230,12 +228,14 @@ pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
+pub use hooks::RemapReferences;
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
 pub use project::ProjectView;
 pub use read_only::UserStateAt;
 pub use references::DataReferences;
+pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
@@ -576,17 +576,44 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
-        let (mut data, documents, folders) = if latest {
-            let state = replay.state.to_view();
+        let parts = if latest {
+            let state = replay.state.to_view(reg);
             *self
                 .replay
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
             state
         } else {
-            replay.state.into_view()
+            replay.state.into_view(reg)
         };
+        self.finish_view(reg, parts)
+    }
 
+    /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
+    /// `docs/specs/history-semantics.md`. A history a review showed or an import, pin or copy
+    /// took gives the same view on every peer that holds it.
+    ///
+    /// # Errors
+    /// Returns an error if a required module is not found in the registry.
+    pub fn view_at_history(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        heads: &[LogKey],
+        viewer: UserId,
+    ) -> Result<ProjectView, ProjectViewError> {
+        let rules = rules::Rules::new(&self.log, reg);
+        let history = rules.reached(heads);
+        let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
+        self.finish_view(reg, state.into_view(reg))
+    }
+
+    /// The view of the replayed `parts` with this project's session and shared data.
+    fn finish_view(
+        &self,
+        reg: &ModuleRegistry,
+        (mut data, documents, folders, reports, fixed): replay::ViewParts,
+    ) -> Result<ProjectView, ProjectViewError> {
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
                 Some(d) if d.module == session_data.module => {
@@ -632,6 +659,8 @@ impl Project {
             references: reg.reference_fns(),
             uuid: self.uuid,
             read_only_copy: self.read_only_copy,
+            reports,
+            fixed,
         })
     }
 
