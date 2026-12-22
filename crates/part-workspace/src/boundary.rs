@@ -467,6 +467,11 @@ impl Workspace for PartWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // A tab closes after its document went, with nothing left to read or save.
+        if cx.view.module_of(cx.data).is_none() {
+            cx.shared.preview_guards.disarm(cx.path, cx.data);
+            return;
+        }
         self.forget_hovered_rows();
         self.end_typing(cx);
         self.left_draft = Self::draft(&cx.read()).map(|d| d.item.clone());

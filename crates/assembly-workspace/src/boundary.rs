@@ -1364,6 +1364,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // A tab closes after its document went, with nothing left to read or save.
+        if cx.view.module_of(cx.data).is_none() {
+            cx.shared.preview_guards.disarm(cx.path, cx.data);
+            return;
+        }
         // No blur reaches a focused field once the tab goes to the background.
         self.focused_number = None;
         self.typed_number = None;
