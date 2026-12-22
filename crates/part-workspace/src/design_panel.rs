@@ -103,13 +103,21 @@ impl PartWorkspace {
         target: &MenuTarget,
         position: iced::Point,
     ) {
-        if let MenuTarget::Step(id) = target {
-            if Self::draft(cx).is_some() {
-                return;
+        // The keys the menu names act on the selected row.
+        match target {
+            MenuTarget::Step(id) => {
+                if Self::draft(cx).is_some() {
+                    return;
+                }
+                self.tree_selected = Some(*id);
+                self.tree_focused = true;
+                self.clear_parameter_selection();
             }
-            self.tree_selected = Some(*id);
-            self.tree_focused = true;
-            self.clear_parameter_selection();
+            MenuTarget::Part(PartId::Body(body)) => {
+                self.blur_tree();
+                self.body_selected = Some(body.clone());
+            }
+            MenuTarget::Parameter(_) => {}
         }
         self.menu = Some((target.clone(), position));
         self.menu_submenu = None;
@@ -943,13 +951,16 @@ impl PartWorkspace {
                         || picked)
             });
         if feature_pick || plane_pick {
-            row = row.on_press(Message::Step(StepMessage::SelectRow(step.id)));
+            row = row
+                .picks(true)
+                .on_press(Message::Step(StepMessage::SelectRow(step.id)));
         } else if !drafting {
             let id = step.id;
             row = row
                 .on_press(Message::Step(StepMessage::SelectRow(id)))
                 .on_double_click(Message::Step(StepMessage::EditStep(id)))
-                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at));
+                .on_right_press(move |at| Message::OpenMenu(MenuTarget::Step(id), at))
+                .leaves_keys();
         }
         let row = iced::widget::mouse_area(row)
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
