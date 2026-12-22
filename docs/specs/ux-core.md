@@ -500,7 +500,7 @@ suggestion bar can never disagree with the toolbar.
 - The label names the selection (`1 face`, `2 points`, `Extrude 1`), or the
   state while nothing is selected (`Empty part`, `Nothing selected`, in
   sketch mode the sketch's name with its free count). Under the name of a
-  selected Hole row stands its screw size, if it has one (`hole.md`).
+  selected Hole row stands its thread or screw size, if it has one (`hole.md`).
 - While a tool is armed (a sketch tool, or Sketch while it picks a plane)
   the label is the tool's name with its prompt under it
   (`sketch_mode::next_click`, `constrain::prompt`), and the first tile is
@@ -906,7 +906,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink,
-    clearance, tap, screw. Fillet by round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
+    clearance, tap, screw, thread. Fillet by round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference

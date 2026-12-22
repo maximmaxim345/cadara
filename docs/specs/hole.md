@@ -116,7 +116,21 @@ frames (sketch.md).
    one. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
-9. Every number has its label and unit in the dialog. Diameter takes
+9. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
+   screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
+   on a Custom hole without a thread. The line under Size then names the
+   thread, like "M5 x 0.8 thread", and so does the suggestion bar for a
+   selected hole row. The model stays a plain hole: the view draws the
+   thread as a right-hand helix on the wall and three quarters of a circle
+   at the thread's outer diameter around each flat opening, the sign for a
+   thread on a drawing (`crates/model-mesh/src/thread.rs`). The copies of a
+   pattern and of an instance show it too. The ray traced view draws no
+   lines and so no thread, and zoomed far out the lines of a small hole run
+   together into a dark spot. A thread of over 100 turns skips some.
+   Another size brings its own thread, a clearance fit takes the thread
+   away, and a typed diameter keeps it, so a printed hole can be drilled a
+   little wider. The next new hole is threaded like the last one.
+10. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
@@ -130,8 +144,9 @@ frames (sketch.md).
    hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
-10. The preview draws what the hole removes in red, like a cut extrude.
-11. Errors show in the dialog's status block. A missing face, sketch point
+11. The preview draws what the hole removes in red, like a cut extrude,
+   with the helix of its thread.
+12. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
 
 ## What the user sees, in errors and warnings
@@ -144,6 +159,12 @@ frames (sketch.md).
 - "The countersink must be shallower than the hole. Make the hole deeper or
   enter a smaller countersink diameter." for a Distance or To face hole.
 - "The hole depth must be above 0."
+- "The hole is too wide for its M5 x 0.8 thread. Enter a smaller diameter
+  or turn Threaded off." as a warning, for a hole as wide as the screw or
+  wider.
+- "The hole is too narrow for its M5 x 0.8 thread. Enter a larger diameter
+  or turn Threaded off." as a warning, for a hole narrower than the thread's
+  inner diameter, 4.134 mm for M5.
 - "The end face is no longer in the model. Pick it again." and "The end
   face is not flat. Pick a flat face." (Pick again on End face).
 - "The end plane is no longer in the model. Pick another face or plane."
@@ -203,6 +224,8 @@ pub struct Hole {
     pub drill: Option<Drill>,           // None: a hole saved before drilling
     #[serde(default)]
     pub size: Option<HoleSize>,         // None: Custom, left out of the file
+    #[serde(default)]
+    pub thread: Option<Thread>,         // None: no thread, left out of the file
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
@@ -212,6 +235,7 @@ pub enum HoleTip { Flat, Angle { angle: f64 } }
 pub struct HoleSize { pub standard: HoleStandard, pub designation: String, pub fit: HoleFit }
 pub enum HoleStandard { IsoMetric }
 pub enum HoleFit { Close, Normal, Loose, TapDrill }
+pub struct Thread { pub standard: HoleStandard, pub designation: String, pub diameter: f64, pub pitch: f64 }
 
 pub enum HoleKind {              // unchanged
     Simple { diameter: f64 },
@@ -223,6 +247,7 @@ HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
 HoleChange::SetReferences(Vec<EdgeDistance>)
 HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
+HoleChange::SetThread(Option<Thread>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
@@ -335,13 +360,17 @@ has no floor.
     are wider than those of slotted and cross recessed screws (ISO 7046) at
     M3 and from M5 up. The largest M4 cross recessed head sits 0.1 mm high
     in it.
+13. A thread runs the full depth of the bore and is only drawn, never
+    modeled. Fusion's Tapped hole asks for a thread depth too and starts the
+    same way, without a modeled thread. The thread is stored apart from the
+    size with its own diameter and pitch, so a hole drilled wider keeps it.
 
 ## Size tables
 
 | Numbers | Standard |
 |---|---|
 | Close, Normal, Loose | ISO 273:1979, series fine, medium and coarse |
-| Tap drill | ISO 2306:1972, table 1, coarse pitch |
+| Tap drill and pitch of the thread | ISO 2306:1972, table 1, coarse pitch |
 | Counterbore | DIN 974-1:2008-02, row 1, for ISO 4762 screws without a washer |
 | Countersink | DIN 74:2003-04, form F, for ISO 10642 screws |
 
@@ -353,7 +382,7 @@ and M18.
 
 ## Left out
 
-- Threads (Fusion's Tapped), fine pitches, inch sizes and counterbores for a
+- Modeled threads, a thread depth, threads in a STEP file, fine pitches, inch sizes and counterbores for a
   washer or a hexagon head.
 - To a curved face or a body, an offset from the To face, holes on curved
   faces, placement on vertices or circle centers by a click, or by a drag
@@ -364,8 +393,7 @@ and M18.
 
 ## Adding to it later
 
-A thread fits as a new optional field with a default, such as
-`thread: Option<Thread>`, and another standard as a variant at the end of
-`HoleStandard`. A hole on a curved face or across
+Another standard fits as a variant at the end of `HoleStandard`, and a
+thread depth as a new optional field with a default on `Thread`. A hole on a curved face or across
 several faces would need a placement other than `plane` and its frame,
 added the same way.

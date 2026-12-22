@@ -104,6 +104,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3: the screw size of a Hole (`hole.md`). Older args and drafts read
     unchanged.
+  - 4: the thread of a Hole (`hole.md`). Older args and drafts read
+    unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
