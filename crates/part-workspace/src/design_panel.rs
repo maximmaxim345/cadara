@@ -676,8 +676,9 @@ impl PartWorkspace {
         position: iced::Point,
         items: &[icara::MenuItem<Message>],
     ) -> iced::Element<'_, Message> {
+        let items = cx.guard_menu(items.to_vec(), Self::reads);
         let window = cx.viewport.bounds();
-        let height = icara::menu::menu_height(items);
+        let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(
             position
                 .x
@@ -686,7 +687,7 @@ impl PartWorkspace {
         );
         icara::context_menu(
             position,
-            items,
+            &items,
             self.menu_submenu,
             Message::HoverMenu,
             Message::CloseMenu,

@@ -281,6 +281,12 @@ impl ViewportPipelineState {
         self.scenegraph_cache.cache.lock().unwrap().pending()
             || self.host.as_ref().is_some_and(|host| host.pending())
     }
+
+    /// The version of the project view the scene graph last computed with.
+    #[must_use]
+    pub const fn computed_version(&self) -> u64 {
+        self.scenegraph_cache.version
+    }
 }
 
 /// Represents the position of a plugin in the viewport pipeline.

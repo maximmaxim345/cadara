@@ -19,6 +19,7 @@ mod gallery;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
+mod history_mode;
 mod home;
 mod in_place;
 mod keys;
@@ -167,6 +168,7 @@ enum Message {
     HoverMenu(Option<usize>),
     Escape,
     Title(title::TitleMessage),
+    History(history_mode::HistoryMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -332,9 +334,9 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
-        let panels_shown = self.panels_shown;
+        let panels_shown = self.panels_shown();
         let task = self.handle(message);
-        if panels_shown && !self.panels_shown {
+        if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
                 tab.workspace.side_panels_hidden();
             }
@@ -356,9 +358,9 @@ impl App {
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::Touched => icara::density::set_touched(true),
-            Message::TogglePanels => self.panels_shown = !self.panels_shown,
+            Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
-            Message::CloseDrawer => self.panels_shown = false,
+            Message::CloseDrawer => self.show_panels(false),
             Message::Gallery(gallery) => {
                 self.gallery = gallery;
                 self.tool_search = self.gallery_tool_search();
@@ -432,6 +434,7 @@ impl App {
                 }
             }
             Message::Title(message) => return self.update_title(message),
+            Message::History(message) => self.update_history(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
                 tabs::TabMessage::CloseActive

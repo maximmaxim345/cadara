@@ -177,6 +177,16 @@ impl ViewportState {
     pub fn pending(&self) -> bool {
         self.state.lock().unwrap().pending()
     }
+
+    /// The [`Viewport::project_view_version`] the view last computed or drew with, so a
+    /// caller can tell that it took up a new project view.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn computed_version(&self) -> u64 {
+        self.state.lock().unwrap().computed_version()
+    }
 }
 
 #[derive(Clone)]

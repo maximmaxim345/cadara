@@ -35,7 +35,8 @@ impl SelectionDrag {
 impl PartWorkspace {
     /// Offers the handle of the tool the selection fills completely, while no dialog is open.
     pub(crate) fn sync_handle_offer(&self, cx: &ViewCx<'_>) {
-        let open = Self::draft(cx).is_some()
+        let open = cx.read_only
+            || Self::draft(cx).is_some()
             || self.selected_step.is_some()
             || Self::session(cx).active_sketch.is_some()
             || self.analysis.measuring()

@@ -20,6 +20,8 @@ the saved view in `saved-format.md` section 6.
   judged by the shape of the box around it seen from the camera's
   direction (`view_frame::dialog_insets`).
 - A bottom sheet counts the floating buttons on its edge as covered.
+- In History the timeline counts as covered in the suggestion bar's place,
+  and opening, stepping and leaving History never frame (`history.md`).
 
 ## A dialog opening
 

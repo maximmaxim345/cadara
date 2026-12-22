@@ -29,6 +29,8 @@ pub struct Tab {
     pub menu: Option<(ShellMenu, iced::Point)>,
     /// What the tab says once it is on screen again, as when editing in place ended off screen.
     pub notice: Option<String>,
+    /// The earlier state the tab shows in History, `None` in the present.
+    pub history: Option<Box<crate::history_mode::HistoryMode>>,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -107,6 +109,7 @@ impl Tab {
             doc_rename: None,
             menu: None,
             notice: None,
+            history: None,
         })
     }
 }
@@ -255,7 +258,7 @@ impl App {
             }
             return;
         }
-        self.with_workspace(WorkspaceState::leave);
+        self.leave_tab();
         self.refresh_shown_thumbnail();
         if !self.activate_project(&path) {
             return;
@@ -263,9 +266,21 @@ impl App {
         self.active_doc = Some(index);
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
         self.with_workspace(WorkspaceState::enter);
-        let view = self.project_view.clone();
-        self.tabs[index].viewport.update(view);
+        // A tab in History shows its copy, which its workspace hands its viewport.
+        if self.tabs[index].history.is_none() {
+            let view = self.project_view.clone();
+            self.tabs[index].viewport.update(view);
+        }
         self.sync_retained_images();
+    }
+
+    /// Sends the tab on screen to the background or lets it close. In History its own workspace
+    /// saves its camera too, which nothing else would before the tab closes.
+    fn leave_tab(&mut self) {
+        self.with_workspace(WorkspaceState::leave);
+        if self.tab().is_some_and(|tab| tab.history.is_some()) {
+            self.in_present(|app| app.with_workspace(WorkspaceState::leave));
+        }
     }
 
     /// Makes the open project at `path` the one the App fields edit, `false` when it is not open.
@@ -298,7 +313,7 @@ impl App {
     /// Closes the tabs of the project at `path` and drops it without writing, since its folder is gone.
     pub(crate) fn drop_deleted_project(&mut self, path: &Path) {
         if self.project_path() == Some(path) {
-            self.with_workspace(WorkspaceState::leave);
+            self.leave_tab();
             self.show_no_document();
         }
         self.open_projects
@@ -342,11 +357,13 @@ impl App {
         if index >= self.tabs.len() {
             return;
         }
+        // The tab's own workspace saves its camera from before History.
+        self.close_history(index);
         let closing = &self.tabs[index];
         let (closing_path, closing_data) = (closing.path.clone(), closing.data);
         self.refresh_with_users(&closing_path, closing_data);
         if self.active_doc == Some(index) {
-            self.with_workspace(WorkspaceState::leave);
+            self.leave_tab();
             let next = if index + 1 < self.tabs.len() {
                 Some(index + 1)
             } else {
@@ -517,7 +534,7 @@ impl App {
     /// Puts the Projects page on screen, sending the shown document tab to the background.
     pub(crate) fn show_projects_page(&mut self) {
         if self.active_tab == home::ActiveTab::Document {
-            self.with_workspace(WorkspaceState::leave);
+            self.leave_tab();
             self.refresh_shown_thumbnail();
         }
         self.active_tab = home::ActiveTab::Projects;

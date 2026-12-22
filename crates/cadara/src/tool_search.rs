@@ -64,8 +64,8 @@ impl Operation<bool> for AnyFocused {
 
 impl App {
     /// The tools the search lists for its text.
-    fn found_tools(&self, text: &str) -> Vec<icara::FoundTool<Message>> {
-        let mut found = icara::find_tools(&self.toolbar_groups(true), text);
+    pub(crate) fn found_tools(&self, text: &str) -> Vec<icara::FoundTool<Message>> {
+        let mut found = icara::find_tools(&self.listed_groups(), text);
         found.truncate(MOST_ROWS);
         found
     }

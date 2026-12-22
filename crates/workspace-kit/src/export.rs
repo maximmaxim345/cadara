@@ -229,16 +229,24 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
     })
 }
 
-/// Asks where to save the file `name` and writes `product` there, or downloads it in the browser, naming the file made.
+/// The name of the file of `name` in `format`, with `stamp` after the name.
+fn file_name(name: &str, stamp: Option<&str>, format: Format) -> String {
+    let stamp = stamp.map(|stamp| format!(" {stamp}"));
+    format!("{name}{}.{}", stamp.unwrap_or_default(), format.extension())
+}
+
+/// Asks where to save the file `name`, with `stamp` after it, and writes `product` there, or
+/// downloads it in the browser, naming the file made.
 ///
 /// # Errors
 /// Returns [`ExportError`] when `product` can not be written.
 pub fn save(
     name: &str,
+    stamp: Option<&str>,
     choices: Choices,
     product: &Product,
 ) -> Result<Option<String>, ExportError> {
-    let file_name = format!("{name}.{}", choices.format.extension());
+    let file_name = file_name(name, stamp, choices.format);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let extensions: &[&str] = if choices.format == Format::Step {

@@ -93,6 +93,10 @@ impl PartWorkspace {
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
             {
+                // Enter and Delete on a row edit it, which History refuses.
+                if cx.refuses(false) {
+                    return Some(iced::Task::none());
+                }
                 let key = if matches!(message, Message::Confirm) {
                     design_panel::TreeKey::Edit
                 } else {
@@ -198,24 +202,24 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`].
-    pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) {
+    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) {
-            return;
+            return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
-            return;
+            return true;
         }
         if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
         {
             self.cancel_typing(cx);
-            return;
+            return true;
         }
         if self.cancel_draw_size(&cx.read()) {
-            return;
+            return true;
         }
         if self.cancel_value_drag(cx) {
-            return;
+            return true;
         }
         let cancelled = cx
             .viewport
@@ -223,7 +227,7 @@ impl PartWorkspace {
             .with_plugin_state_mut(ModelingViewportState::cancel_sketch_drag)
             .unwrap_or(false);
         if cancelled {
-            return;
+            return true;
         }
         if Self::fillet_draft(&cx.read()).is_some() {
             if self.fillet_picking {
@@ -257,11 +261,12 @@ impl PartWorkspace {
                 SectionEscape::BackedOut => {}
                 SectionEscape::NotOpen => {
                     if self.menu.take().is_none() && self.renaming.take().is_none() {
-                        self.back_out(cx);
+                        return self.back_out(cx);
                     }
                 }
             }
         }
+        true
     }
 
     /// Escape backs out one level per press: the Measure
@@ -269,39 +274,39 @@ impl PartWorkspace {
     /// tool ends, then selections clear, then the free sketch geometry stops
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
-    /// discards a changed draft, which Esc says.
-    pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) {
+    /// discards a changed draft, which Esc says. `false` when there was none of them.
+    pub(crate) fn back_out(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.analysis.escape_measure(cx.viewport) {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());
             }
-            return;
+            return true;
         }
         if self.calibration.is_some() {
             self.end_calibration(&cx.read());
-            return;
+            return true;
         }
         if self.drop_ruler_edit(&cx.read()) {
-            return;
+            return true;
         }
         if self.plane_pick.is_some() {
             self.leave_plane_pick(cx);
-            return;
+            return true;
         }
         if Self::clear_constraint_picks(&cx.read()) {
-            return;
+            return true;
         }
         if Self::end_line_chain(&cx.read()) {
-            return;
+            return true;
         }
         let session = Self::session(&cx.read());
         let sketching = session.active_sketch.is_some();
         if sketching && session.active_tool != SketchTool::Select {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
-            return;
+            return true;
         }
         if workspace_kit::box_select::end_box_next(cx.viewport) {
-            return;
+            return true;
         }
         let drafting = session.draft.is_some();
         let changed = session.draft.as_ref().is_some_and(Draft::has_changes);
@@ -338,11 +343,11 @@ impl PartWorkspace {
                     s.tools.sketch_selection.clear();
                 });
             self.selected_constraint = None;
-            return;
+            return true;
         }
         if sketching && Self::showing_free(&cx.read()) {
             Self::toggle_show_free(&cx.read());
-            return;
+            return true;
         }
         if self.active_field.is_some() {
             self.deactivate_field(cx);
@@ -362,8 +367,9 @@ impl PartWorkspace {
         } else if drafting {
             self.cancel_keeping(cx);
         } else {
-            self.selected_step = None;
+            return self.selected_step.take().is_some();
         }
+        true
     }
 }
 

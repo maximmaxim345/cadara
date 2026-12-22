@@ -16,7 +16,7 @@ mod embedding;
 mod layout;
 mod panels;
 
-pub use context::{Context, Read, Request, ViewContext};
+pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHORT};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
 pub use layout::{Column, DialogPlace, Layout};
 pub use panels::{Dialog, History, Panels, Suggestion, SuggestionBar};
@@ -64,14 +64,17 @@ pub trait Workspace {
     /// Undo or redo of the open draft, else of the data's history through
     /// [`Context::step_history`], naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
-    /// One level of the Esc ladder.
-    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// One level of the Esc ladder, `false` when nothing was left to back out of.
+    fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
     fn enter(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// The tab shows another point in History: `cx` holds a new copy of the project, whose
+    /// session holds nothing yet of what the user hid.
+    fn point_changed(&mut self, _cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, read without an open tab.
@@ -95,6 +98,21 @@ pub trait Workspace {
         held: bool,
         cb: &mut ChangeBuilder,
     ) -> Result<(), RestoreError>;
+    /// Whether `message`, sent by a tool, a title menu entry or a shortcut, only looks at the
+    /// data, so it works while the tab shows an earlier state in History, like Measure, Section
+    /// and Export.
+    fn reads_only(&self, _message: &Self::Message) -> bool {
+        false
+    }
+    /// What `changes`, the changes of one entry of the log, did to the data, as the tip of Undo
+    /// names it, `None` where the workspace has no name for them.
+    fn change_name(
+        &self,
+        _cx: &ViewContext<'_, Self::Shared>,
+        _changes: &[project::Change],
+    ) -> Option<String> {
+        None
+    }
     /// Runs the debug driver message `name` with `arg`, `None` when the workspace has no such message.
     fn debug_message(
         &mut self,

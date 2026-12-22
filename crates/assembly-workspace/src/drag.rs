@@ -85,19 +85,27 @@ impl AssemblyWorkspace {
     /// Lets the view drag the parts that can move, and shows the joint handles of the selected part
     /// placed by one joint, or the offset arrow of the open joint dialog.
     pub(crate) fn sync_part_motions(&self, cx: &ViewCx<'_>) {
-        let motions = self.part_motions(cx);
+        // History moves nothing, so it offers no drag and no handle.
+        let motions = if cx.read_only {
+            Vec::new()
+        } else {
+            self.part_motions(cx)
+        };
         let hidden = &Self::session(cx).hidden;
-        let handles = self.offset_handle(cx).or_else(|| {
-            Self::selected_instance(cx)
-                .filter(|id| !hidden.contains(id))
-                .and_then(|id| motions.iter().find(|(i, _)| *i == id))
-                .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
-                .map(|(instance, motion)| JointHandles {
-                    instance: *instance,
-                    motion: *motion,
-                    slide_from_px: SLIDE_FROM_PX,
-                })
-        });
+        let handles = self
+            .offset_handle(cx)
+            .filter(|_| !cx.read_only)
+            .or_else(|| {
+                Self::selected_instance(cx)
+                    .filter(|id| !hidden.contains(id))
+                    .and_then(|id| motions.iter().find(|(i, _)| *i == id))
+                    .filter(|(_, motion)| matches!(motion, PartMotion::Joint { .. }))
+                    .map(|(instance, motion)| JointHandles {
+                        instance: *instance,
+                        motion: *motion,
+                        slide_from_px: SLIDE_FROM_PX,
+                    })
+            });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {

@@ -117,6 +117,10 @@ impl PartWorkspace {
     }
 
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
+        // History refuses its messages first, this catches what the view starts.
+        if cx.refuses(false) {
+            return;
+        }
         self.cancelled = None;
         self.reopened = None;
         workspace_kit::box_select::end_box_next(cx.viewport);

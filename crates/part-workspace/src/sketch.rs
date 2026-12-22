@@ -567,7 +567,7 @@ impl PartWorkspace {
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
     pub(crate) fn enter_sketch(&mut self, cx: &mut Cx<'_>, step_id: Uuid) {
-        if Self::draft(&cx.read()).is_some() {
+        if cx.refuses(false) || Self::draft(&cx.read()).is_some() {
             return;
         }
         let Some(step) = Self::steps(&cx.read())

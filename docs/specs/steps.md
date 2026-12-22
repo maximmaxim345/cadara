@@ -32,6 +32,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - Opening Measure or Section ends the Design tree and Parameters
   selection, so Esc reaches them: an Esc drops Measure's picks, the next
   closes it.
+- In History a draft of the present is out of sight and takes no Esc, and
+  once no dialog, menu or selection (a selected row of the Design tree or
+  the Parameters panel too) takes it, Esc returns to the present
+  (`history.md`).
 
 ## The status block
 

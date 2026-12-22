@@ -1,6 +1,7 @@
 //! The document title box above the Design panel and its menu.
 
 use crate::explorer::{Item, DOC_TITLE_ID};
+use crate::history_mode::HistoryMessage;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
@@ -25,6 +26,17 @@ impl App {
         let Some(index) = self.active_doc else {
             return iced::Task::none();
         };
+        let writes = matches!(
+            message,
+            TitleMessage::StartDocRename
+                | TitleMessage::CommitDocRename
+                | TitleMessage::MoveToOwnDocument
+        );
+        if writes && self.shown_history().is_some() {
+            self.tabs[index].menu = None;
+            self.show_notice(workspace::READ_ONLY.into());
+            return iced::Task::none();
+        }
         match message {
             TitleMessage::StartDocRename => {
                 let name = self.document_name();
@@ -144,6 +156,11 @@ impl App {
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
         };
+        let under = match (under, self.shown_history().is_some()) {
+            (Some(under), true) => Some(format!("{under} · Read only")),
+            (None, true) => Some("Read only".into()),
+            (under, false) => under,
+        };
         let page = self.page();
         let lead = (!page.small())
             .then(|| icara::panel_button(true, icara::PanelButton::Inline, Message::TogglePanels));
@@ -212,13 +229,41 @@ impl App {
             let history = workspace.history(show);
             history.export.map(|export| (export, history.export_tip))
         });
+        let read_only = self.shown_history().is_some();
+        let writes = |item: icara::MenuItem<Message>| {
+            if read_only {
+                item.greyed_unless(&|_| false, workspace::READ_ONLY_SHORT)
+            } else {
+                item
+            }
+        };
+        let history = if read_only {
+            menu_item(
+                "Back to present",
+                Some(Message::MenuPick(Box::new(Message::History(
+                    HistoryMessage::Close,
+                )))),
+            )
+        } else {
+            self.history_blocked().map_or_else(
+                || {
+                    menu_item(
+                        "History",
+                        Some(Message::MenuPick(Box::new(Message::History(
+                            HistoryMessage::Open,
+                        )))),
+                    )
+                },
+                |reason| menu_item("History", None).detail(reason),
+            )
+        };
         let inline_entries = inline
             .then(|| {
                 [
-                    menu_item(
+                    writes(menu_item(
                         "Move to own document",
                         Some(Message::Title(TitleMessage::MoveToOwnDocument)),
-                    ),
+                    )),
                     menu_item(
                         "Show assembly",
                         Some(Message::Title(TitleMessage::ShowAssembly)),
@@ -227,10 +272,10 @@ impl App {
             })
             .into_iter()
             .flatten();
-        std::iter::once(menu_item(
+        std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
-        ))
+        )))
         .chain(inline_entries)
         .chain(entries)
         .chain(export.map(|(export, blocker)| {
@@ -245,6 +290,7 @@ impl App {
             )
         }))
         .chain([
+            history,
             menu_separator(),
             menu_item(
                 "Show in project",

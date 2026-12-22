@@ -432,6 +432,8 @@ pub struct Project {
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
+    /// Made by [`Project::read_only_at`].
+    read_only_copy: bool,
     /// What this session can undo and redo, with the log length and session it was read at.
     history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
     /// The replay of the last view of the whole log, without session and shared data.
@@ -452,6 +454,7 @@ impl Default for Project {
             session_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
+            read_only_copy: false,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
@@ -611,6 +614,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             references: reg.reference_fns(),
             uuid: self.uuid,
+            read_only_copy: self.read_only_copy,
         })
     }
 
@@ -643,6 +647,7 @@ impl Project {
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
+            read_only_copy: false,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),

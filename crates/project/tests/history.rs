@@ -652,6 +652,25 @@ fn a_grouped_edit_and_its_undo_mark_each_data_it_changed() {
 }
 
 #[test]
+fn a_data_is_held_from_its_creation_on_but_not_while_it_is_deleted() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let document = view.owner_of(data[0]).unwrap();
+    view.open_document(document).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    project.undo();
+    let history = project.history(&reg).unwrap();
+    let held: Vec<bool> = (0..5).map(|p| history.holds(p, data[0])).collect();
+    assert_eq!(
+        held,
+        [false, true, false, true, false],
+        "the session, created, deleted, the delete undone, past the end"
+    );
+}
+
+#[test]
 fn a_data_beside_the_primary_is_marked_with_its_document_only_when_deleted() {
     let reg = registry();
     let (mut project, data) = documents(&reg, &["Assembly"]);
