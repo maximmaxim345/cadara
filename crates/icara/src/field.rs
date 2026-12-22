@@ -11,6 +11,9 @@ use std::borrow::Cow;
 /// The widest note a field's line keeps room for beside its box.
 const NOTE_ROOM: &str = "= -0000.00 mm";
 
+/// Width of a field's box, which fits a number and its unit.
+const BOX_WIDTH: f32 = 110.0;
+
 /// Whether a field keeps the line under its box for a note while none shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NoteLine {
@@ -36,6 +39,7 @@ pub struct ValueField<'a, Message> {
     caption: Option<Cow<'a, str>>,
     id: Option<iced::widget::Id>,
     ready: bool,
+    wide: bool,
 }
 
 /// A field for `value` in `unit` with its label on the left, disabled without `on_input`.
@@ -61,6 +65,7 @@ pub fn value_field<'a, Message>(
         caption: None,
         id: None,
         ready: false,
+        wide: false,
     }
 }
 
@@ -100,6 +105,13 @@ impl<'a, Message> ValueField<'a, Message> {
     #[must_use]
     pub const fn ready(mut self, ready: bool) -> Self {
         self.ready = ready;
+        self
+    }
+
+    /// Widens the box to the chip of a [`selection_field`](crate::selection_field()), for a name.
+    #[must_use]
+    pub const fn wide(mut self) -> Self {
+        self.wide = true;
         self
     }
 
@@ -195,7 +207,11 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             .align_y(iced::Alignment::Center),
         )
         .padding([1, 6])
-        .width(110)
+        .width(if field.wide {
+            Length::Fill
+        } else {
+            BOX_WIDTH.into()
+        })
         .style(move |_theme| container::Style {
             background: Some(Background::Color(PANEL)),
             border: Border {
@@ -236,6 +252,7 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
             label_width,
             crate::text_width(NOTE_ROOM, TEXT_CAPTION),
             reserve,
+            field.wide,
         );
         // One shape with or without the hint, so the input keeps its focus.
         let below = field
