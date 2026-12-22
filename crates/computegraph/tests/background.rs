@@ -233,3 +233,29 @@ fn a_landing_taken_by_another_output_reaches_this_one() {
     assert_eq!(compute(2, true), 21);
     assert_eq!(compute(2, false), 22);
 }
+
+#[test]
+fn the_wait_counts_from_the_start_of_the_work_under_way() {
+    let (slow, queue, mut cache) = (
+        Slow(Arc::default()),
+        Arc::new(Queue::default()),
+        ComputationCache::new(),
+    );
+    compute(1, &slow, &queue, &mut cache);
+    assert_eq!(cache.pending_since(), None);
+
+    compute(2, &slow, &queue, &mut cache);
+    let first = cache.pending_since().expect("the work for 2 runs");
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    compute(3, &slow, &queue, &mut cache);
+    assert_eq!(cache.pending_since(), Some(first), "3 waits for 2");
+
+    queue.run_all();
+    compute(3, &slow, &queue, &mut cache);
+    let second = cache.pending_since().expect("the work for 3 runs");
+    assert!(second > first, "the work for 3 started once 2 landed");
+
+    queue.run_all();
+    compute(3, &slow, &queue, &mut cache);
+    assert_eq!(cache.pending_since(), None);
+}
