@@ -84,6 +84,19 @@ pub fn decode(
     Ok(drafts)
 }
 
+/// Replaces the recovery file of the project folder `project` with `file`, or removes it when
+/// `empty`, as no draft is open.
+pub(crate) fn replace(project: &Path, file: &[u8], empty: bool) -> std::io::Result<()> {
+    let path = crate::layout::recovery_path(project);
+    if !empty {
+        return crate::fs::store().write_atomic(&path, file);
+    }
+    if crate::fs::store().exists(&path) {
+        crate::fs::store().remove_file(&path)?;
+    }
+    Ok(())
+}
+
 /// Writes the recovery file of the project folder `project`, removing it when no draft is open.
 ///
 /// # Errors
@@ -93,14 +106,7 @@ pub fn write(
     drafts: &[KeptDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<(), crate::files::SaveError> {
-    let path = crate::layout::recovery_path(project);
-    if drafts.is_empty() {
-        if crate::fs::store().exists(&path) {
-            crate::fs::store().remove_file(&path)?;
-        }
-        return Ok(());
-    }
-    crate::fs::store().write_atomic(&path, &encode(drafts, registry)?)?;
+    replace(project, &encode(drafts, registry)?, drafts.is_empty())?;
     Ok(())
 }
 

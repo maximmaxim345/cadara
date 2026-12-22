@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
+use crate::save::{Save, SaveDrafts, SaveLog, Saved, SavedLog};
+
 /// Error loading a project file.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -157,23 +159,6 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
     })
 }
 
-/// Writes the attachments of `project` not in `stored` to the projects root's store.
-fn store_attachments(
-    project: &project::Project,
-    stored: &mut BTreeSet<project::AttachmentId>,
-) -> Result<(), SaveError> {
-    let root = crate::layout::projects_root();
-    for (id, attachment) in project.attachments() {
-        if stored.insert(id) {
-            if let Err(e) = crate::layout::store_attachment(&root, id, attachment) {
-                stored.remove(&id);
-                return Err(e.into());
-            }
-        }
-    }
-    Ok(())
-}
-
 /// The drafts open in a view that the recovery file keeps.
 pub type KeepDrafts =
     fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
@@ -205,6 +190,8 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// The saved form of the log so far.
+    growing: project::GrowingLog,
 }
 
 impl Autosave {
@@ -219,11 +206,9 @@ impl Autosave {
         let stored = crate::fs::store()
             .read(&crate::layout::log_path(&path))
             .ok();
-        let base = stored.as_deref().map(crate::fs::Revision::of);
-        Self {
-            base,
-            ..Self::opened(path, project, keep, &[], false)
-        }
+        let mut autosave = Self::opened(path, project, keep, &[], false);
+        autosave.base = stored.as_deref().map(crate::fs::Revision::of);
+        autosave
     }
 
     /// Tracks `project`, read from the project log `stored` in the project folder `path`, which
@@ -251,6 +236,7 @@ impl Autosave {
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
+            growing: project::GrowingLog::default(),
         }
     }
 
@@ -332,8 +318,7 @@ impl Autosave {
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
-            self.seen_len = project.log_len();
-            self.seen_view = std::sync::Arc::downgrade(view);
+            self.note_seen(project, view);
             self.changed = Some((self.changed.map_or(now, |(first, _)| first), now));
         }
         let (first, last) = self.changed?;
@@ -342,13 +327,36 @@ impl Autosave {
             None if now - last < Self::QUIET && now - first < Self::MAX_DELAY => return None,
             _ => {}
         }
-        match self.write_changes(project, view, registry) {
-            Ok(wrote) => wrote.then_some(Ok(())),
+        self.changed = None;
+        let saved = match self.save(project, view, registry) {
+            Ok(save) if save.is_empty() => Ok(false),
+            Ok(save) => {
+                let saved = save.run(&mut self.growing);
+                self.settle(saved)
+            }
+            Err(e) => Err(e),
+        };
+        self.report(saved, now)
+    }
+
+    /// What [`Self::poll`] tells of the save that ended with `saved`, trying a failed one again
+    /// later.
+    fn report(
+        &mut self,
+        saved: Result<bool, SaveError>,
+        now: web_time::Instant,
+    ) -> Option<Result<(), SaveError>> {
+        match saved {
+            Ok(wrote) => {
+                self.retry = None;
+                wrote.then_some(Ok(()))
+            }
             Err(e) => {
                 let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
                     (wait * 2).min(Self::MAX_RETRY_WAIT)
                 });
                 self.retry = Some((now + wait, wait));
+                self.changed.get_or_insert((now, now));
                 Some(Err(e))
             }
         }
@@ -364,34 +372,89 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<(), SaveError> {
-        self.write_changes(project, view, registry).map(|_| ())
+        let save = self.save(project, view, registry)?;
+        let saved = save.run(&mut self.growing);
+        self.settle(saved)?;
+        self.note_seen(project, view);
+        self.changed = None;
+        self.retry = None;
+        Ok(())
     }
 
-    /// Writes every change not yet on disk, `true` when anything was written.
-    fn write_changes(
+    fn note_seen(
+        &mut self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) {
+        self.seen_len = project.log_len();
+        self.seen_view = std::sync::Arc::downgrade(view);
+    }
+
+    /// Everything a save writes now, with the entries of the log taken by `growing`.
+    fn save(
         &mut self,
         project: &project::Project,
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
-    ) -> Result<bool, SaveError> {
-        let log_changed = self.log_due(project);
-        if log_changed {
-            store_attachments(project, &mut self.stored)?;
-            let bytes = serialize_project(project, registry)?;
-            if self.backup_due && self.backup_at.is_none() {
-                let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
-                self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
-            }
-            let backup = self.backup_due.then(|| self.backup_at.clone()).flatten();
-            let wrote = crate::fs::store().write_guarded(
-                &crate::layout::log_path(&self.path),
-                &bytes,
-                self.base,
-                backup.as_deref(),
-            )?;
-            self.held = !wrote;
-            if wrote {
-                self.base = Some(crate::fs::Revision::of(&bytes));
+    ) -> Result<Save, SaveError> {
+        let log = self.due_log(project, registry)?;
+        Ok(Save {
+            root: crate::layout::projects_root(),
+            folder: self.path.clone(),
+            log,
+            drafts: self.due_drafts(view, registry),
+        })
+    }
+
+    /// The log for its file with the attachments not stored yet, `None` when no write is due.
+    fn due_log(
+        &mut self,
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<Option<SaveLog>, SaveError> {
+        if !self.log_due(project) {
+            return Ok(None);
+        }
+        self.growing.take(project, registry)?;
+        if self.backup_due && self.backup_at.is_none() {
+            let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
+            self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
+        }
+        Ok(Some(SaveLog {
+            attachments: project
+                .attachments()
+                .filter(|(id, _)| !self.stored.contains(id))
+                .map(|(id, attachment)| (id, attachment.clone()))
+                .collect(),
+            len: project.log_len(),
+            base: self.base,
+            backup: self.backup_due.then(|| self.backup_at.clone()).flatten(),
+        }))
+    }
+
+    /// The drafts for the recovery file, `None` when it holds them.
+    fn due_drafts(
+        &self,
+        view: &project::ProjectView,
+        registry: &project::ModuleRegistry,
+    ) -> Result<Option<SaveDrafts>, serde_json::Error> {
+        let kept = (self.keep)(view)?;
+        if kept == self.kept {
+            return Ok(None);
+        }
+        let file = crate::recovery::encode(&kept, registry)?;
+        Ok(Some(SaveDrafts { kept, file }))
+    }
+
+    /// Takes over what the save that ended with `saved` did, `true` when it wrote anything.
+    fn settle(&mut self, saved: Saved) -> Result<bool, SaveError> {
+        let any = saved.any();
+        self.stored.extend(saved.attachments);
+        if let Some((len, log)) = saved.log {
+            self.saved_len = len;
+            self.held = matches!(log, SavedLog::Held);
+            if let SavedLog::Written { revision, backup } = log {
+                self.base = Some(revision);
                 if self.backup_due {
                     self.backup_due = false;
                     self.backup_at = None;
@@ -399,19 +462,9 @@ impl Autosave {
                 }
             }
         }
-        if log_changed {
-            self.saved_len = project.log_len();
-        }
-        let kept = (self.keep)(view)?;
-        let kept_changed = kept != self.kept;
-        if kept_changed {
-            crate::recovery::write(&self.path, &kept, registry)?;
+        if let Some(kept) = saved.drafts {
             self.kept = kept;
         }
-        self.seen_len = project.log_len();
-        self.seen_view = std::sync::Arc::downgrade(view);
-        self.changed = None;
-        self.retry = None;
-        Ok(log_changed || kept_changed)
+        saved.error.map_or(Ok(any), Err)
     }
 }
