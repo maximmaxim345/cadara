@@ -112,7 +112,7 @@ pub use tab_to::tab_to;
 pub use tap_area::{tap_area, TapArea};
 pub use tap_outside::tap_outside;
 pub use theme::theme;
-pub use timeline::{timeline, RailMark};
+pub use timeline::{timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
     TOOL_STRIP_HEIGHT,

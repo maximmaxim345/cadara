@@ -667,10 +667,24 @@ selects the rows from the last clicked one like Shift+click,
 `Select more` is on (`debug dump selected rows:`). `msg eye:<n>` clicks its eye, `msg select:<n>`
 or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
-`msg renamecommit` rename it, and `msg treekey:<up|down|shiftup|shiftdown|enter|f2|delete|h>`
+`msg renamecommit` rename it, and
+`msg treekey:<up|down|shiftup|shiftdown|left|right|enter|f2|delete|h|group|ungroup>`
 sends a tree key. `msg delete` deletes the selected rows. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
-and `dump` lists the suppressed steps. `msg title_menu`
+and `dump` lists the suppressed steps.
+
+`f<n>` names the n-th folder of the tree, counted from 0, in place of a step
+in `msg row`, `addrow`, `rowsto`, `selectmore`, `menu` and `rename`
+(`msg row:f0`). `msg group` puts the selected steps into a folder and opens
+its name for typing like Ctrl/Cmd+G, `msg ungroup:f<n>` removes a folder and
+`msg togglefolder:f<n>` clicks its triangle. `msg moverow:<row>:<to>` drops
+the row of a step or folder into the gap below `to` steps, with `:f<n>`
+behind it inside that folder (`msg moverow:4:2:f0`). `dump` lists the rows of
+the tree from the top, each folder with its number of steps, whether it is
+open, held open or collapsed and the sign it shows, the steps in one
+indented (`debug dump tree:`).
+
+`msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
 `msg doccommit` rename the document (`msg docname:Desk lamp`). `msg part:<n>`, `msg parthide:<n>`,
 `msg partrename:<n>` and `msg partmenu:<n>` select, hide or show, rename, or

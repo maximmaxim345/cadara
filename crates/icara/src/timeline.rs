@@ -63,9 +63,27 @@ pub fn timeline<'a, Message: Clone + 'a>(
     }
 }
 
+/// Where a dragged row would drop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    /// Rows above the gap other than the cursor.
+    pub rows_above: usize,
+    /// The drag is still over the row above the gap, not past it.
+    pub over_above: bool,
+}
+
+/// How the insertion line of a drop draws.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DropLine {
+    /// Red when not.
+    pub allowed: bool,
+    /// How far right of the rows' left edge it starts, at the row above the gap when indented.
+    pub indent: f32,
+}
+
 type Reorder<'a, Message> = (
-    Box<dyn Fn(usize, usize) -> bool + 'a>,
-    Box<dyn Fn(usize, usize) -> Message + 'a>,
+    Box<dyn Fn(usize, Gap) -> DropLine + 'a>,
+    Box<dyn Fn(usize, Gap) -> Message + 'a>,
 );
 
 pub struct Timeline<'a, Message> {
@@ -102,14 +120,14 @@ impl<'a, Message> Timeline<'a, Message> {
     }
 
     /// Makes rows draggable. A drop of row `from` into gap `to` sends
-    /// `on_drop(from, to)`, and `allowed(from, to)` colors the insertion line.
+    /// `on_drop(from, to)`, and `line(from, to)` is its insertion line.
     #[must_use]
     pub fn on_reorder(
         mut self,
-        allowed: impl Fn(usize, usize) -> bool + 'a,
-        on_drop: impl Fn(usize, usize) -> Message + 'a,
+        line: impl Fn(usize, Gap) -> DropLine + 'a,
+        on_drop: impl Fn(usize, Gap) -> Message + 'a,
     ) -> Self {
-        self.on_reorder = Some((Box::new(allowed), Box::new(on_drop)));
+        self.on_reorder = Some((Box::new(line), Box::new(on_drop)));
         self
     }
 
@@ -158,10 +176,10 @@ impl<'a, Message> Timeline<'a, Message> {
             return;
         };
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
-            let gap = self.gap_at(layout, position.y);
             if let Some((_, moving)) = &mut state.moving {
-                *moving = gap;
+                *moving = self.drop_at(layout, position.y);
             }
+            let gap = self.gap_at(layout, position.y);
             if state.dragging.is_some_and(|dragging| dragging != gap) {
                 state.dragging = Some(gap);
                 if let Some(on_drag) = &self.on_cursor_drag {
@@ -188,17 +206,23 @@ impl<'a, Message> Timeline<'a, Message> {
         None
     }
 
-    /// Height of the insertion line of `gap`, between the rows around it.
-    fn gap_y(&self, layout: Layout<'_>, gap: usize) -> f32 {
-        let rows: Vec<Rectangle> = layout
+    /// The bounds of the rows other than the cursor.
+    fn row_bounds(&self, layout: Layout<'_>) -> Vec<Rectangle> {
+        layout
             .children()
             .zip(&self.marks)
             .filter(|(_, mark)| **mark != RailMark::Cursor)
             .map(|(row, _)| row.bounds())
-            .collect();
+            .collect()
+    }
+
+    /// Height of the insertion line of the gap below `gap` rows, against the row above it when `above`.
+    fn gap_y(&self, layout: Layout<'_>, gap: usize, above: bool) -> f32 {
+        let rows = self.row_bounds(layout);
         match (gap.checked_sub(1).and_then(|i| rows.get(i)), rows.get(gap)) {
-            (_, Some(below)) => below.y,
-            (Some(above), None) => above.y + above.height,
+            (_, Some(below)) if !above => below.y,
+            (Some(above), _) => above.y + above.height,
+            (None, Some(below)) => below.y,
             (None, None) => layout.bounds().y,
         }
     }
@@ -239,7 +263,7 @@ impl<'a, Message> Timeline<'a, Message> {
                     }
                     _ => return false,
                 };
-                state.moving = Some((from, self.gap_at(layout, position.y)));
+                state.moving = Some((from, self.drop_at(layout, position.y)));
                 shell.request_redraw();
                 true
             }
@@ -347,7 +371,9 @@ impl<'a, Message> Timeline<'a, Message> {
                                 }
                             }
                         }
-                        TouchTarget::Row(from) => state.moving = Some((from, gap)),
+                        TouchTarget::Row(from) => {
+                            state.moving = Some((from, self.drop_at(layout, position.y)));
+                        }
                     }
                 }
                 shell.request_redraw();
@@ -446,6 +472,18 @@ impl<'a, Message> Timeline<'a, Message> {
             .filter(|(row, mark)| **mark != RailMark::Cursor && row.bounds().center_y() < y)
             .count()
     }
+
+    /// The gap under `y` and whether `y` is still over the row above it.
+    fn drop_at(&self, layout: Layout<'_>, y: f32) -> Gap {
+        let rows_above = self.gap_at(layout, y);
+        let above = rows_above
+            .checked_sub(1)
+            .and_then(|i| self.row_bounds(layout).get(i).copied());
+        Gap {
+            rows_above,
+            over_above: above.is_some_and(|row| y < row.y + row.height),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -455,7 +493,7 @@ struct State {
     /// Row pressed and where, until it moves far enough to drag.
     pressed: Option<(usize, Point)>,
     /// Row being moved and the gap it would drop into.
-    moving: Option<(usize, usize)>,
+    moving: Option<(usize, Gap)>,
     /// Row count of the last view, whose change cancels every drag.
     rows: usize,
     /// A finger press that a long press turns into a cursor or row drag.
@@ -598,13 +636,15 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Timeline<'
             &Path::line(dot_center, Point::new(RAIL_X, rail_end)),
             stroke(),
         );
-        if let (Some((from, gap)), Some((allowed, _))) =
+        if let (Some((from, gap)), Some((line, _))) =
             (tree.state.downcast_ref::<State>().moving, &self.on_reorder)
         {
-            let y = self.gap_y(layout, gap) - bounds.y;
-            let color = if allowed(from, gap) { ACCENT } else { DANGER };
+            let line = line(from, gap);
+            let y = self.gap_y(layout, gap.rows_above, line.indent > 0.0) - bounds.y;
+            let color = if line.allowed { ACCENT } else { DANGER };
+            let left = GUTTER + line.indent;
             frame.stroke(
-                &Path::line(Point::new(GUTTER, y), Point::new(bounds.width, y)),
+                &Path::line(Point::new(left, y), Point::new(bounds.width, y)),
                 Stroke::default().with_width(2.0).with_color(color),
             );
         }
