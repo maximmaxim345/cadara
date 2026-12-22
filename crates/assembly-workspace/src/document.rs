@@ -161,6 +161,21 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| data.apply_session(change, cb));
     }
 
+    /// Gives the open draft's numbers the values the parameters have now, as the assembly does to its own.
+    pub(crate) fn sync_draft_numbers(cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let Some(draft) = Self::draft(&read) else {
+            return;
+        };
+        let parameters = Self::assembly(&read).parameters();
+        let mut synced = draft.draft.item.clone();
+        synced.sync(parameters);
+        if synced != draft.draft.item {
+            let parameters = parameters.to_vec();
+            Self::commit_session(cx, SessionChange::SyncDraft(parameters));
+        }
+    }
+
     /// Shows or hides an instance, saving the choice for this user outside undo, like the camera.
     pub(crate) fn toggle_hidden(cx: &mut Cx<'_>, id: Uuid) {
         let hidden = !Self::session(&cx.read()).hidden.contains(&id);

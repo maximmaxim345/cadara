@@ -76,3 +76,77 @@ fn a_click_on_a_suggestion_leaves_the_field_so_enter_accepts() {
         "one Enter after the click accepts the dialog: {dump:#?}"
     );
 }
+
+/// Sets the parameter `turn` in the Parameters panel.
+fn set_turn(assembly: &mut WorkspaceHarness, value: &str) {
+    assembly.msg("editparamvalue:turn");
+    assembly.msg(&format!("paramexpr:{value}"));
+    assembly.msg("paramcommit");
+}
+
+fn joint_angle(assembly: &WorkspaceHarness) -> f64 {
+    let dump = assembly.dump();
+    let line = dump
+        .iter()
+        .find(|line| line.starts_with("debug dump joint:"))
+        .expect("the assembly has a joint");
+    let angle = line
+        .split(" angle=")
+        .nth(1)
+        .and_then(|l| l.split(' ').next());
+    angle
+        .and_then(|angle| angle.parse().ok())
+        .expect("a joint has an angle")
+}
+
+#[test]
+fn an_open_joint_dialog_follows_the_parameter_its_angle_reads() {
+    for typed_last in [true, false] {
+        let mut assembly = slider();
+        assembly.msg("jtype:revolute");
+        assembly.msg("addparam:turn=30 deg");
+        assembly.msg("jlimit:maximum_angle");
+        assembly.msg("value:maximum_angle=90");
+        assembly.msg("value:angle=turn");
+        if !typed_last {
+            assembly.msg("value:maximum_angle=100");
+        }
+
+        set_turn(&mut assembly, "75 deg");
+
+        let fields = assembly.ui_field_texts();
+        assert!(fields.iter().any(|text| text == "turn"), "{fields:?}");
+        assert!(
+            assembly.ui_text("= 75\u{b0}").is_some(),
+            "the field shows its value"
+        );
+        for held in [30, 75] {
+            let warning = format!("Angle: Held at the maximum, {held}\u{b0}.");
+            assert_eq!(assembly.ui_text(&warning), None);
+        }
+        assert!((joint_angle(&assembly) - 75.0).abs() < 1e-9);
+        assembly.msg("accept");
+        assert!((joint_angle(&assembly) - 75.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn an_open_joint_dialog_holds_a_parameter_past_its_maximum() {
+    let mut assembly = slider();
+    assembly.msg("jtype:revolute");
+    assembly.msg("addparam:turn=30 deg");
+    assembly.msg("jlimit:maximum_angle");
+    assembly.msg("value:maximum_angle=90");
+    assembly.msg("value:angle=turn");
+
+    set_turn(&mut assembly, "120 deg");
+
+    assert!((joint_angle(&assembly) - 90.0).abs() < 1e-9);
+    assert!(assembly
+        .ui_text("Angle: Held at the maximum, 90\u{b0}.")
+        .is_some());
+
+    set_turn(&mut assembly, "45 deg");
+
+    assert!((joint_angle(&assembly) - 45.0).abs() < 1e-9);
+}
