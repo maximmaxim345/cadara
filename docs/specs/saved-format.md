@@ -609,8 +609,8 @@ message:
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
+- `crates/cadara/tests/format_upgrade.rs`: every baseline of version 1, a
+  `.cadara` export, opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
