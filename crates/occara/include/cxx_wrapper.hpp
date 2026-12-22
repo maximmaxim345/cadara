@@ -1,4 +1,5 @@
 #pragma once
+#include "draft.hpp"
 #include "failure.hpp"
 #include "geom.hpp"
 #include "pipe_shell.hpp"
@@ -817,6 +818,30 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<FaceDraft> FaceDraft_create(const Shape& solid, const ShapeList& faces, const geom::Direction& pull, double angle, const geom::Point& neutral) {
+    return std::make_unique<FaceDraft>(FaceDraft::create(solid, faces, pull, angle, neutral));
+}
+
+inline uint8_t FaceDraft_status(const FaceDraft& d) {
+    return static_cast<uint8_t>(d.status);
+}
+
+inline int32_t FaceDraft_stopped_on(const FaceDraft& d) {
+    return d.stopped_on;
+}
+
+inline std::unique_ptr<Shape> FaceDraft_problem(const FaceDraft& d) {
+    return std::make_unique<Shape>(Shape{d.problem});
+}
+
+inline std::unique_ptr<Shape> FaceDraft_shape(const FaceDraft& d) {
+    return std::make_unique<Shape>(d.shape());
+}
+
+inline std::unique_ptr<Shape> FaceDraft_image(const FaceDraft& d, const Shape& sub) {
+    return std::make_unique<Shape>(d.image(sub));
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {

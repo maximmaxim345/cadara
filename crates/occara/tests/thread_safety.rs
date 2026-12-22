@@ -1,6 +1,7 @@
 use std::{sync::Arc, thread};
 
 use occara::{
+    draft::FaceDraft,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{SameDomainUnion, Shape, ShapeOperation},
@@ -13,6 +14,7 @@ fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
     assert_send::<SameDomainUnion>();
     assert_send::<PipeShell>();
+    assert_send::<FaceDraft>();
 }
 
 #[test]

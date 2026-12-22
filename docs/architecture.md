@@ -1688,7 +1688,8 @@ each on five bodies: `triangulate` (and the meshing that calls it),
 `unify_same_domain`, a boolean with a body that touches in a flush face,
 `fillet`, `chamfer`, `shell`, `Face::extrude_op`, `Face::from_wires` and
 `Compound::add` (one flag). The queries, the copies, `transform_op`,
-`moved_op` and a boolean that crosses the body wrote nothing. Every caller
+`moved_op` and a boolean that crosses the body wrote nothing, and neither did
+`FaceDraft` on two bodies (`crates/occara/tests/draft.rs`). Every caller
 outside the walk hands the writing ones shapes no other thread holds yet,
 except that `Compound::add` sets the same flag on shared ones. The code states the rule
 at `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`).
