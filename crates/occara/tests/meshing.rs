@@ -154,3 +154,15 @@ fn a_shape_never_meshed_is_not_triangulated_even_when_its_faces_are_slivers() {
     let sliver = coil_turn().faces().nth(2).unwrap();
     assert!(!Shape::from_face(&sliver).triangulated(0.01));
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_counts_the_triangles_of_its_kept_triangulation() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let shape = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    let triangles = || shape.faces().map(|f| f.triangle_count()).sum::<usize>();
+    assert_eq!(triangles(), 0);
+    shape.triangulate(0.01).unwrap();
+    let mesh = shape.mesh_mapped(0.01).unwrap();
+    assert_eq!(triangles(), mesh.indices().len() / 3);
+}

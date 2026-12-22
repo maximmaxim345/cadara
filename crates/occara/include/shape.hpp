@@ -214,6 +214,8 @@ struct Face {
   void centroid_and_area(double *out) const;
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
+  // The triangles of its triangulation, 0 without one.
+  size_t triangle_count() const;
   bool cylinder_radius(double &radius) const;
   // The axis of a cylindrical or conical face through the middle of the face's extent along it.
   bool revolution_axis(geom::Axis &axis) const;
