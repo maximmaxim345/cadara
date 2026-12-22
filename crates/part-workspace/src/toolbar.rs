@@ -4,6 +4,7 @@ use crate::{Message, PartWorkspace, ViewCx};
 use workspace_kit::analysis::AnalysisMessage;
 
 use crate::design_panel::StepMessage;
+use crate::drawing_import::DrawingMessage;
 use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
 use crate::params::{DatumType, DraftMessage};
@@ -15,7 +16,7 @@ use modeling_module::operation::ModelingOperation;
 use workspace::History;
 
 /// Why the toolbar greys out while a step dialog is open.
-const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_STEP_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Why the toolbar greys out while a sketch dialog is open outside sketch mode.
 const OPEN_SKETCH_TIP: &str = "Finish or cancel the open sketch first";
 
@@ -70,6 +71,10 @@ fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
             entry("Midway datum", Preset::Datum(DatumType::Midway)),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        StepKind::Sketch => vec![icara::menu_item(
+            "Import DXF",
+            Some(Message::Drawing(DrawingMessage::Start)),
+        )],
         _ => Vec::new(),
     }
 }
@@ -88,7 +93,8 @@ impl PartWorkspace {
             label: if sketching { "Sketch" } else { "Document" },
             can_undo: session.draft.as_ref().map_or_else(
                 || reopens.is_some() || cx.project.can_undo_in(cx.data),
-                |d| !d.history.is_empty(),
+                // The import dialog takes Undo as its Cancel, also before anything came in.
+                |d| !d.history.is_empty() || self.open_drawing().is_some(),
             ),
             can_redo: session
                 .draft

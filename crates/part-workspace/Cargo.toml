@@ -23,6 +23,7 @@ workspace.workspace = true
 workspace-kit.workspace = true
 module.workspace = true
 modeling-workspace.workspace = true
+model-io.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 model-cache.workspace = true

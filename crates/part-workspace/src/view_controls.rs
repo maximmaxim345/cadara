@@ -42,7 +42,7 @@ impl PartWorkspace {
                 insets
             });
         }
-        let layout = Self::dialog_layout(cx);
+        let layout = self.shown_layout(cx);
         let insets = workspace_kit::view_frame::dialog_insets(
             cx.viewport,
             &layout,
@@ -76,25 +76,34 @@ impl PartWorkspace {
         }
     }
 
+    /// [`Self::dialog_layout`], with the import dialog in the place of its sketch's chip.
+    fn shown_layout(&self, cx: &ViewCx<'_>) -> workspace::Layout {
+        if self.open_drawing().is_some() {
+            cx.layout
+        } else {
+            Self::dialog_layout(cx)
+        }
+    }
+
     /// The floating panels over the sketch: the header, the left column, the sketch dialog, the view cube and the suggestion bar.
-    fn sketch_covers(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
-        let layout = Self::dialog_layout(cx);
+    fn sketch_covers(cx: &ViewCx<'_>, layout: &workspace::Layout) -> Vec<iced::Rectangle> {
         let mut covers =
-            workspace_kit::view_frame::covers(cx.viewport, &layout, cx.shared.dialog_height);
+            workspace_kit::view_frame::covers(cx.viewport, layout, cx.shared.dialog_height);
         covers.push(workspace_kit::view_frame::suggestion_bar_cover(
             cx.viewport,
-            &layout,
+            layout,
             Some(cx.shared.dialog_height),
         ));
         covers
     }
 
-    /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view.
-    pub(crate) fn request_sketch_fit(cx: &ViewCx<'_>) {
+    /// Frames the scene beside the open dialog when the sketch reaches under a panel or out of the view, with `zoom_in` also when it shows small.
+    pub(crate) fn request_sketch_fit(&self, cx: &ViewCx<'_>, zoom_in: bool) {
         let fit = FitIfCovered {
             draft: Self::draft(cx).map(|d| d.item.id),
-            covers: Self::sketch_covers(cx),
+            covers: Self::sketch_covers(cx, &self.shown_layout(cx)),
             zoom_out: true,
+            zoom_in,
             ..FitIfCovered::default()
         };
         cx.viewport
@@ -107,7 +116,7 @@ impl PartWorkspace {
     /// Pans `focus` into the free area beside the open dialog when it reaches under a panel or out of the view.
     pub(crate) fn request_sketch_focus(cx: &ViewCx<'_>, focus: Vec<glam::Vec3>) {
         let fit = FitIfCovered {
-            covers: Self::sketch_covers(cx),
+            covers: Self::sketch_covers(cx, &Self::dialog_layout(cx)),
             zoom_out: true,
             focus,
             ..FitIfCovered::default()
@@ -127,7 +136,7 @@ impl PartWorkspace {
             self.viewport_insets(cx),
         );
         let covers = if Self::session(cx).active_sketch.is_some() {
-            Self::sketch_covers(cx)
+            Self::sketch_covers(cx, &self.shown_layout(cx))
         } else {
             vec![]
         };
@@ -199,7 +208,7 @@ impl PartWorkspace {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
             pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
-            polygon: Self::polygon_draft(cx).is_some(),
+            polygon: Self::polygon_draft(cx).is_some() || self.open_drawing().is_some(),
             section: self.analysis.section_edited(),
         }
     }
@@ -208,7 +217,7 @@ impl PartWorkspace {
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
         let frames = key.step.is_some() || key.section.is_some();
-        let layout = Self::dialog_layout(&cx.read());
+        let layout = self.shown_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
         let cx = &cx.read();
@@ -231,8 +240,9 @@ impl PartWorkspace {
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.fit_if_covered.take_if(|r| r.changed);
                 });
-            if std::mem::take(&mut self.pattern_fit_pending) {
-                Self::request_sketch_fit(cx);
+            let drawing = std::mem::take(&mut self.drawing_fit_pending);
+            if std::mem::take(&mut self.pattern_fit_pending) || drawing {
+                self.request_sketch_fit(cx, drawing);
             }
             return;
         }

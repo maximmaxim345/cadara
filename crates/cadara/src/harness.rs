@@ -1140,6 +1140,12 @@ impl WorkspaceHarness {
         (history.undo_name, history.redo_name)
     }
 
+    /// Whether the Undo button takes a press.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        self.workspace.history(self.show()).can_undo
+    }
+
     /// Undoes, or redoes for `redo`, like `msg undo`, returning the notice naming what changed.
     pub fn undo_notice(&mut self, redo: bool) -> Option<String> {
         let notice = self.with_workspace(|workspace, lend| workspace.undo(lend, redo));

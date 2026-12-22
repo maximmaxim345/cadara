@@ -30,10 +30,12 @@ impl PartWorkspace {
         use iced::widget::column;
 
         let prompt = if self.plane_pick.is_some() {
-            Some(icara::prompt_line(
-                "Pick a plane or a flat face in the view.",
-                false,
-            ))
+            let prompt = if self.drawing.is_some() {
+                "Pick a plane or a flat face for the drawing."
+            } else {
+                "Pick a plane or a flat face in the view."
+            };
+            Some(icara::prompt_line(prompt, false))
         } else {
             self.constraint_prompt(cx, sketch)
                 .map(|(prompt, blink)| icara::prompt_line(prompt, blink))

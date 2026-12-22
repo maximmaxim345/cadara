@@ -29,6 +29,9 @@ impl PartWorkspace {
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
+        if let Some(task) = self.gate_drawing(cx, message) {
+            return Some(task);
+        }
         match message {
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
@@ -126,6 +129,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || self.open_drawing().is_some()
         {
             return;
         }
@@ -229,6 +233,9 @@ impl PartWorkspace {
             .with_plugin_state_mut(ModelingViewportState::cancel_sketch_drag)
             .unwrap_or(false);
         if cancelled {
+            return true;
+        }
+        if self.escape_drawing(cx) {
             return true;
         }
         if Self::fillet_draft(&cx.read()).is_some() {

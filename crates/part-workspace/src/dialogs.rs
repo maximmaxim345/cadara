@@ -285,7 +285,8 @@ impl PartWorkspace {
                 && self.plane_pick.is_none()
                 && Self::pattern_draft(cx).is_none()
                 && Self::polygon_draft(cx).is_none()
-                && Self::fillet_draft(cx).is_none();
+                && Self::fillet_draft(cx).is_none()
+                && self.open_drawing().is_none();
             return Some((
                 "Plane",
                 pick.then_some(Message::Sketch(SketchMessage::ChangeSketchPlane)),
@@ -306,6 +307,9 @@ impl PartWorkspace {
     ) -> Option<icara::Dialog<'a, Message>> {
         let step = self.selected_step.and_then(|id| Self::step(cx, id))?;
         if let ModelingOperation::Sketch(sketch) = &step.operation {
+            if self.open_drawing().is_some() {
+                return self.drawing_dialog(cx);
+            }
             if Self::pattern_draft(cx).is_some() {
                 return self.pattern_dialog(cx);
             }

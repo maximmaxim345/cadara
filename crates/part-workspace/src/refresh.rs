@@ -137,6 +137,7 @@ impl PartWorkspace {
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
+        self.guard_drawing(cx);
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.
@@ -194,6 +195,7 @@ impl PartWorkspace {
         }
         self.open_tapped_shape(cx);
         self.catch_up_polygons(cx, &drained, clicked);
+        self.catch_up_drawing(cx);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);
         let pill_clicked = cx

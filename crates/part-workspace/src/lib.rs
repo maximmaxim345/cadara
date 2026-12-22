@@ -16,6 +16,7 @@ mod document;
 mod draft;
 mod draw_size;
 mod draw_tools;
+mod drawing_import;
 mod export;
 mod glyphs;
 mod history;
@@ -197,6 +198,8 @@ pub struct PartWorkspace {
     pattern_target: Option<modeling_module::operation::sketch_pattern::PatternValue>,
     /// The polygon dialog's Sides field has the focus.
     polygon_focused: bool,
+    /// A DXF drawing being imported.
+    drawing: Option<crate::drawing_import::DrawingImport>,
     /// What the polygon dialog's Sides held when typing into it started.
     polygon_typing: Option<(u32, Option<String>)>,
     /// The drag on the selection's handle in progress.
@@ -209,6 +212,8 @@ pub struct PartWorkspace {
     typed_fit_pending: bool,
     /// A pick or the end of a handle drag changed the sketch pattern, which frames its copies into the free view.
     pattern_fit_pending: bool,
+    /// The preview of a drawing changed, which frames it into the free view, also when it shows small.
+    drawing_fit_pending: bool,
     draw_size: crate::draw_size::DrawSize,
 }
 
@@ -278,11 +283,13 @@ impl PartWorkspace {
             pattern_drag_start: None,
             pattern_target: None,
             polygon_focused: false,
+            drawing: None,
             polygon_typing: None,
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,
             pattern_fit_pending: false,
+            drawing_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
         }

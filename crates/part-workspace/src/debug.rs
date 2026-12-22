@@ -750,6 +750,7 @@ impl PartWorkspace {
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
+                lines.push(format!("debug dump drawing: {}", self.drawing_dump()));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 lines.push(format!(
@@ -776,7 +777,7 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" if cx.refuses(false) => {}
+            "addparam" | "image" | "dxf" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => {
                 cx.viewport
@@ -786,6 +787,7 @@ impl PartWorkspace {
                     });
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "dxf" => self.import_drawing_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {
@@ -800,6 +802,9 @@ impl PartWorkspace {
     /// Maps a debug command name to a message of the part.
     #[allow(clippy::too_many_lines)]
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        if let Some(message) = self.debug_drawing_message(head, arg) {
+            return Some(message);
+        }
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
             return Some(message);
         }

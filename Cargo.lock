@@ -3282,6 +3282,7 @@ dependencies = [
  "iced",
  "image",
  "model-cache",
+ "model-io",
  "modeling-module",
  "modeling-workspace",
  "module",

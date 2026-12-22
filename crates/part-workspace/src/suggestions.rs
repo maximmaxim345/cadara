@@ -224,6 +224,7 @@ impl PartWorkspace {
             Self::pattern_draft(cx).is_some()
                 || Self::polygon_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
+                || self.open_drawing().is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))

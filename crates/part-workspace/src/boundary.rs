@@ -104,6 +104,7 @@ pub enum Message {
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
     SketchFillet(sketch_fillets::FilletMessage),
+    Drawing(crate::drawing_import::DrawingMessage),
     Panel(parts_panel::PanelMessage),
     Step(design_panel::StepMessage),
     OpenMenu(design_panel::MenuTarget, iced::Point),
@@ -249,6 +250,7 @@ impl PartWorkspace {
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
             Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
+            Message::Drawing(message) => return self.update_drawing(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
@@ -479,6 +481,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_fillet(cx, FilletMessage::Cancel);
             Some("Undid the sketch fillet".into())
+        } else if self.open_drawing().is_some() {
+            if redo {
+                return None;
+            }
+            let _ = self.update_drawing(cx, crate::drawing_import::DrawingMessage::Cancel);
+            Some("Undid the import".into())
         } else if self.confirm_delete_step.is_none() {
             self.undo_redo(cx, !redo)
         } else {

@@ -423,12 +423,19 @@ impl PartWorkspace {
             ]
             .into_iter()
             .chain(Self::fillet_tools(cx))
+            .chain(std::iter::once(self.drawing_tool(cx)))
             .collect(),
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
         groups.extend(
             Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch, locked)),
         );
+        if self.open_drawing().is_some() {
+            for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
+                tool.on_press = None;
+                tool.tip = Some(crate::toolbar::OPEN_STEP_TIP.into());
+            }
+        }
         groups
     }
 
