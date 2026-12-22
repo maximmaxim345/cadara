@@ -32,7 +32,8 @@ fn reach(cursor: mouse::Cursor, bounds: Rectangle) -> (mouse::Cursor, Vector) {
         grow(bounds.height),
         grow(bounds.width),
     ]));
-    if bounds.contains(at) || !reach.contains(at) {
+    let squeezed = bounds.width < 1.0 || bounds.height < 1.0;
+    if squeezed || bounds.contains(at) || !reach.contains(at) {
         return (cursor, Vector::ZERO);
     }
     let inner = bounds.shrink(0.5);
