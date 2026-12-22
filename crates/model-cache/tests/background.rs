@@ -4,7 +4,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
-use project::DataId;
+use project::{DataId, ProjectSource};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -234,6 +234,64 @@ fn a_panicking_build_keeps_the_last_model_and_builds_the_next_change() {
     f.cube(part, 6.0, 5);
     let _ = cache.shown_ready(&f.view(), part);
     assert!(cache.building(part));
+}
+
+#[test]
+fn a_stand_in_for_a_stopped_or_failed_build_never_counts_as_landed() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let first = f.view();
+    assert!(!cache.shown_landed(&first, part), "nothing asked for it");
+    let _ = cache.shown_ready(&first, part);
+    assert!(cache.shown_landed(&first, part));
+
+    f.cube(part, 3.0, 3);
+    let stopped = f.view();
+    let _ = cache.shown_ready(&stopped, part).unwrap();
+    assert!(!cache.shown_landed(&stopped, part), "it still builds");
+    cache.stop(part);
+    let _ = cache.shown_ready(&stopped, part).unwrap();
+    assert!(!cache.building(part));
+    assert!(!cache.shown_landed(&stopped, part), "it was stopped");
+    queue.run();
+
+    f.cube(part, 6.0, 5);
+    let failing = f.view();
+    queue.panics.store(true, Ordering::SeqCst);
+    let _ = cache.shown_ready(&failing, part).unwrap();
+    queue.run();
+    let _ = cache.shown_ready(&failing, part).unwrap();
+    assert!(!cache.building(part));
+    assert!(!cache.shown_landed(&failing, part), "it failed");
+
+    queue.panics.store(false, Ordering::SeqCst);
+    f.cube(part, 9.0, 7);
+    let landing = f.view();
+    let _ = cache.shown_ready(&landing, part).unwrap();
+    queue.run();
+    assert!(cache.shown_landed(&landing, part));
+    assert!(cache.shown_landed(&first, part), "the first build is kept");
+}
+
+#[test]
+fn a_model_names_the_copy_it_was_built_from() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let first_cube = f.project().log_len() - 1;
+    f.cube(part, 3.0, 3);
+    let (queue, cache) = queued();
+    let view = f.view();
+    let own = cache.shown_ready(&view, part).unwrap();
+    let (one, other) = (copy_at(&f, first_cube), copy_at(&f, first_cube));
+    let stand_in = cache.shown_ready(&one, part).unwrap();
+    assert!(!cache.built_from(stand_in.model(), one.uuid(), part));
+    assert!(cache.built_from(stand_in.model(), view.uuid(), part));
+    queue.run();
+    let landed = cache.shown_ready(&one, part).unwrap();
+    assert!(cache.built_from(landed.model(), one.uuid(), part));
+    assert!(!cache.built_from(landed.model(), other.uuid(), part));
+    assert!(!cache.built_from(own.model(), one.uuid(), part));
 }
 
 /// The project of `f` as it was right after the entry at `position` of its log.

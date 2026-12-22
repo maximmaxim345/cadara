@@ -15,6 +15,7 @@ use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProject
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 /// How long the first caller asking for a new state waits for its build before taking the stand-in.
 const WAIT: Duration = Duration::from_millis(16);
@@ -204,6 +205,37 @@ impl ModelCache {
     #[must_use]
     pub fn building(&self, data: DataId) -> bool {
         self.running().keys().any(|(running, _)| *running == data)
+    }
+
+    /// Whether the model of `data` as `view` shows it is built, so [`Self::shown_ready`] gives it
+    /// and no stand-in, starting no build. Stays `false` once its build was stopped or failed.
+    #[must_use]
+    pub fn shown_landed(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
+        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+            return true;
+        };
+        let key = (data, build);
+        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        let answered = self
+            .answers()
+            .get(&key)
+            .filter(|answer| answer.generation == generation && Arc::ptr_eq(&answer.view, view))
+            .and_then(|answer| Some(answer.shown.as_ref()?.1.is_some()));
+        answered.unwrap_or_else(|| self.cached(view, key).is_some())
+    }
+
+    /// Whether `model` was built from `data` in a view of the project or copy with the id `project`.
+    #[must_use]
+    pub fn built_from(&self, model: &Arc<BuiltModel>, project: Uuid, data: DataId) -> bool {
+        self.lock()
+            .iter()
+            .filter(|((of, _), _)| *of == data)
+            .flat_map(|(_, kept)| kept)
+            .filter(|entry| entry.view.uuid() == project)
+            .any(|entry| {
+                let built = entry.value.as_ref();
+                built.is_ok_and(|shown| Arc::ptr_eq(shown.model(), model))
+            })
     }
 
     /// Whether the first model of `data` still builds in the background, an empty model standing in.
