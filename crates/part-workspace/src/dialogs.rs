@@ -224,8 +224,8 @@ impl PartWorkspace {
         for number in Number::of(&step.operation) {
             if let Some(Err(hint)) = self
                 .numbers
-                .get(number)
-                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
+                .get(&number)
+                .map(|text| self.evaluate_field(cx, Field::Step(number), text))
             {
                 lines.push(icara::StatusLine::error(format!(
                     "{}: {hint}",
@@ -816,7 +816,7 @@ impl PartWorkspace {
     ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            fields = fields.push(self.step_number_field(cx, operation, *number));
+            fields = fields.push(self.step_number_field(cx, operation, number));
         }
         fields.into()
     }
@@ -941,9 +941,9 @@ impl PartWorkspace {
         });
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(&blind) {
-            fields = fields.push(if shown.contains(number) {
-                self.step_number_field(cx, operation, *number)
-            } else if *number == Number::TipAngle {
+            fields = fields.push(if shown.contains(&number) {
+                self.step_number_field(cx, operation, number)
+            } else if number == Number::TipAngle {
                 icara::value_field::<Message>(number.label(), "No tip", "").into()
             } else if to_face {
                 // A short sheet shows the End face field the hole needs.

@@ -363,8 +363,8 @@ impl PartWorkspace {
                 .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
             let numbers: Vec<String> = crate::numbers::Number::of(&draft.item.operation)
-                .iter()
-                .map(|&number| {
+                .into_iter()
+                .map(|number| {
                     let text = self
                         .field_text(cx, crate::numbers::Field::Step(number))
                         .unwrap_or_default();
@@ -1098,12 +1098,11 @@ impl PartWorkspace {
                 Self::draft(cx)
                     .and_then(|d| {
                         crate::numbers::Number::of(&d.item.operation)
-                            .iter()
+                            .into_iter()
                             .find(|n| {
                                 name.is_empty()
                                     || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
                             })
-                            .copied()
                     })
                     .map_or_else(
                         || Message::Draft(DraftMessage::ValueInput(text.into())),

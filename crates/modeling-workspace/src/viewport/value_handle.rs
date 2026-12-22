@@ -168,7 +168,7 @@ pub fn value_handle(
         });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None => (*Number::of(operation).first()?, preview.handle?),
+        None => (Number::of(operation).first().copied()?, preview.handle?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {

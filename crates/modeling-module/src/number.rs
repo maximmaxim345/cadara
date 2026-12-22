@@ -172,7 +172,12 @@ impl Number {
 
     /// The inputs a step dialog shows, in order.
     #[must_use]
-    pub const fn of(operation: &ModelingOperation) -> &'static [Self] {
+    pub fn of(operation: &ModelingOperation) -> Vec<Self> {
+        Self::fixed(operation).to_vec()
+    }
+
+    /// The inputs every operation of this kind and extent has.
+    const fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
                 ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],

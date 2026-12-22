@@ -107,7 +107,7 @@ impl PartWorkspace {
         if let (Some(before), Some(after)) = (before, after) {
             for number in Number::of(&after) {
                 if number.get(&before) != number.get(&after) {
-                    Self::set_step_expression(cx, moved.step, Input::Number(*number), None);
+                    Self::set_step_expression(cx, moved.step, Input::Number(number), None);
                 }
             }
         }
