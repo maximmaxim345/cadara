@@ -432,12 +432,19 @@ fn draw_labels(frame: &mut Frame, dots: &[Dot], scale: Scale, width: f32) {
     }
 }
 
+/// The font [`icara::text_width`] measures, which a canvas doesn't take from the app.
+const FONT: iced::Font = iced::Font {
+    family: icara::theme::SANS,
+    ..iced::Font::DEFAULT
+};
+
 fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: bool) {
     frame.fill_text(canvas::Text {
         content: content.to_owned(),
         position: at,
         color,
         size: TEXT_CAPTION.into(),
+        font: FONT,
         align_x: if right {
             iced::alignment::Horizontal::Right.into()
         } else {
@@ -449,11 +456,12 @@ fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: 
 
 /// The tip of the mark at `x`, above the line and inside the timeline.
 fn draw_tip(frame: &mut Frame, tip: &str, x: f32, width: f32) {
-    let wide = icara::text_width(tip, TEXT_SMALL) + 12.0;
-    let left = (x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
+    let wide = (icara::text_width(tip, TEXT_SMALL) + 12.0).ceil();
+    let left = (x - wide / 2.0).clamp(0.0, (width - wide).max(0.0)).floor();
     let rect = Path::rounded_rectangle(
-        Point::new(left, 0.0),
-        Size::new(wide, 17.0),
+        // Half a pixel in, so the outline isn't cut at the edges of the timeline.
+        Point::new(left + 0.5, 0.5),
+        Size::new(wide - 1.0, 16.0),
         icara::theme::RADIUS_XS.into(),
     );
     frame.fill(&rect, PANEL);
@@ -463,6 +471,7 @@ fn draw_tip(frame: &mut Frame, tip: &str, x: f32, width: f32) {
         position: Point::new(left + 6.0, 2.0),
         color: INK,
         size: TEXT_SMALL.into(),
+        font: FONT,
         ..canvas::Text::default()
     });
 }

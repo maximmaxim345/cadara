@@ -1848,6 +1848,40 @@ impl ShellHarness {
         find.found
     }
 
+    /// The window drawn with a pointer resting at `at`, without the model, as
+    /// rows of RGBA pixels.
+    #[must_use]
+    pub fn picture(&self, at: iced::Point) -> Vec<Vec<[u8; 4]>> {
+        use iced::advanced::renderer::Headless;
+        let mut renderer = headless_renderer();
+        let window = self.app.window;
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        ui.draw(
+            &mut renderer,
+            &icara::theme(),
+            &iced::advanced::renderer::Style {
+                text_color: icara::theme::INK,
+            },
+            iced::mouse::Cursor::Available(at),
+        );
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a window has whole positive sides"
+        )]
+        let size = iced::Size::new(window.width as u32, window.height as u32);
+        let pixels = renderer.screenshot(size, 1.0, icara::theme::CANVAS);
+        pixels
+            .chunks_exact(size.width as usize * 4)
+            .map(|row| row.as_chunks().0.to_vec())
+            .collect()
+    }
+
     /// Runs `operation` over the widgets the window shows.
     fn operate(&self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = headless_renderer();
@@ -2028,6 +2062,12 @@ impl ShellHarness {
     #[must_use]
     pub fn history_dump(&self) -> Vec<String> {
         self.app.debug_history_dump()
+    }
+
+    /// The tip of each mark of the timeline, oldest first, empty outside History.
+    #[must_use]
+    pub fn history_tips(&self) -> Vec<String> {
+        self.app.debug_history_tips()
     }
 
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without

@@ -204,6 +204,33 @@ fn esc_returns_to_the_present_once_nothing_else_takes_it() {
 }
 
 #[test]
+fn the_tip_of_a_mark_is_as_wide_as_its_box_is_measured_for() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    let back = shell
+        .text_bounds("Back to present")
+        .expect("the timeline shows");
+    // The last mark lies at the right end of the line, which ends where the buttons above it do.
+    let mark = iced::Point::new(back.x + back.width - 10.0, back.center_y() + 48.0);
+    let tip = shell.history_tips().pop().expect("the present has a mark");
+    let room = icara::text_width(&tip, icara::theme::TEXT_SMALL);
+
+    let without = shell.picture(iced::Point::ORIGIN);
+    let with = shell.picture(mark);
+    // iced's software renderer clips the shapes of this canvas away, so only the text differs.
+    let drawn: Vec<usize> = (0..with[0].len())
+        .filter(|x| (0..with.len()).any(|y| with[y][*x] != without[y][*x]))
+        .collect();
+    let (first, last) = (drawn[0], drawn[drawn.len() - 1]);
+    let wide = f32::from(u16::try_from(last - first).expect("inside the window"));
+    assert!(
+        wide > 0.9 * room && wide <= room + 1.0,
+        "{tip} is drawn {wide} wide in {room}"
+    );
+}
+
+#[test]
 fn history_waits_while_a_sketch_is_open() {
     let _serial = serial();
     let mut shell = ShellHarness::new();

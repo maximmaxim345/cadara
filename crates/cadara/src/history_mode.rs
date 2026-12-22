@@ -1062,6 +1062,13 @@ impl App {
         Some(Message::History(message))
     }
 
+    /// The tip of each mark of the timeline on screen.
+    pub(crate) fn debug_history_tips(&self) -> Vec<String> {
+        self.shown_history().map_or_else(Vec::new, |history| {
+            history.dots.iter().map(|dot| dot.tip.clone()).collect()
+        })
+    }
+
     /// The `dump` lines of the tab on screen in History.
     pub(crate) fn debug_history_dump(&self) -> Vec<String> {
         let Some(history) = self.shown_history() else {
