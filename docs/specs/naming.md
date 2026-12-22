@@ -271,13 +271,46 @@ a suppressed or deleted step is lost (`NameRegistry::repair_only`).
 3. Several left, or no adjacency stored: fingerprint v2 among them, with the
    margin.
 
+A name can also still be there but on another subshape. A cut names the
+pieces it leaves on several bodies by the order of their oldest faces, and
+twins (section 13) are numbered by their keys, so both may trade names when a
+curve is drawn again. When what the name leads to does not have the stored
+fingerprint and there are other pieces or twins of the same name, the walk
+looks among them (`NameRegistry::other_piece`):
+1. The only one with the stored fingerprint is what was picked. The named one
+   stays, with the warning, when it still touches every stored neighbor and
+   the one with the fingerprint does not: a resize put that one there.
+2. Else, when the size changed too, the one that touches every stored
+   neighbor the named one touches and more of the others than any other
+   piece. When several touch as many, the named one stays, with the warning.
+   It also stays with the warning when a stored neighbor is gone and another
+   piece touches as many of the rest, since the gone one may have told them
+   apart, but not when it is clearly the nearest to the stored fingerprint. A
+   neighbor a fillet separates from the named one says nothing.
+3. Else the named one stays, without a warning: a resized part keeps its
+   names.
+The step warns and offers Looks right as for a repair, and an open dialog
+highlights the subshape the pick leads to.
+
+So a resize alone can move a right pick, always with the warning. A tube has
+an outer and an inner wall that touch the same two caps, so only their
+position tells them apart. When the tube is resized so that its inner wall
+gets the radius the outer one had, a pick on the outer wall goes to the inner
+one. An edge of the outer rim stays, since the two rims run in opposite
+directions.
+
 `dependencies.rs` stops counting adjacency steps: the neighbors are a repair
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
 - Saved format: none (the field exists, it now holds data).
 - User sees: picks survive edits that move or resize the picked face, as
-  long as its neighbors are still there.
+  long as its neighbors are still there. A pick on one half of a cut body, or
+  on one wall of a tube, stays there when a line or a circle is drawn again.
+- Not covered: the plane of a Section put on a face, which stores the name
+  alone.
+- Tests: `tests/other_half_picks.rs`, and `tests/twin_selection.rs` in
+  `modeling-workspace`.
 
 ## 11. Trim keeps the id and the constraints
 
@@ -529,14 +562,15 @@ the same faces are the exception: once the part is resized their centers match
 no more and they count as unmarked, so picking the region again ends their
 warning, and a piece picked after the redraw may warn.
 
-Still without a warning: the name and the eye of a part, an instance of one
-body and picked faces and edges, which hold no mark, and a step without a
-mark when the region was picked again since, when the step that made the
-body or the cut swept all regions of its sketch, or when it is a Loft or a
-Coil with a profile, whose changed curves are not looked at. With a mark too
-when the region was picked again and the other half got faces of more steps
-than the picked one kept. A piece whose stored id is gone fails its step with
-Pick again, with a mark too.
+Still without a warning: the name and the eye of a part and an instance of
+one body, which hold no mark, and a step without a mark when the region was
+picked again since, when the step that made the body or the cut swept all
+regions of its sketch, or when it is a Loft or a Coil with a profile, whose
+changed curves are not looked at. With a mark too when the region was picked
+again and the other half got faces of more steps than the picked one kept. A
+piece whose stored id is gone fails its step with Pick again, with a mark too.
+Picked faces and edges are told apart by their position and neighbors
+(section 10).
 
 - Saved format: `Step::piece_marks` and `ModelingTransaction::MarkPieces`,
   modeling version 3 (`saved-format.md` section 2). A body whose id is gone
