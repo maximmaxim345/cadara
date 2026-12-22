@@ -1,4 +1,5 @@
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::flat_pattern::{BendAllowance, FlatPattern, KFactor};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::pattern::{Pattern, PatternSource};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
@@ -113,6 +114,51 @@ fn a_named_mirror_copy_keeps_its_name_when_a_chamfer_of_its_source_moves_up() {
         pd.body_name_in(&built, &body_at(&built, -4.0)),
         Some("Copy")
     );
+}
+
+#[test]
+fn a_mirror_copy_keeps_its_flat_pattern_when_a_chamfer_of_its_source_moves_up() {
+    let (mut pd, copy) = chamfer_after_mirror();
+    let built = pd.build();
+    let top = built.body_faces(&copy).swap_remove(0);
+    let named = built.names.resolve_single(&top).expect("the face is there");
+    let corner = |face: &Shape| face.bounding_box().expect("a face has bounds").0;
+    let before = corner(named);
+    let pattern = FlatPattern {
+        base: Some(top.clone()),
+        bend: BendAllowance::KFactor(KFactor::new(0.33).unwrap()),
+    };
+    pd.apply(ModelingTransaction::SetFlatPattern {
+        body: copy.clone(),
+        pattern: Some(Box::new(pattern.clone())),
+    });
+    move_chamfer_above_mirror(&mut pd);
+
+    let built = pd.build();
+    let now = body_at(&built, -4.0);
+    assert_ne!(now, copy, "the reorder changes the id");
+    let (stored, found) = pd.flat_pattern_in(&built, &now).expect("it is found");
+    assert_eq!((stored, found), (&copy, &pattern));
+    let base = built.names.resolve_single(&top).expect("the base is there");
+    assert_eq!(corner(base), before);
+
+    // Another one under the id it was found by takes its place.
+    let other = FlatPattern {
+        base: None,
+        bend: BendAllowance::KFactor(KFactor::new(0.5).unwrap()),
+    };
+    pd.apply(ModelingTransaction::SetFlatPattern {
+        body: copy.clone(),
+        pattern: Some(Box::new(other.clone())),
+    });
+    assert_eq!(pd.flat_pattern_in(&built, &now), Some((&copy, &other)));
+
+    // None under that id takes it away, so no older one is left behind it.
+    pd.apply(ModelingTransaction::SetFlatPattern {
+        body: copy.clone(),
+        pattern: None,
+    });
+    assert_eq!(pd.flat_pattern_in(&built, &now), None);
 }
 
 #[test]

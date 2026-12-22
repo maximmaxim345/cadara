@@ -198,7 +198,7 @@ impl PartWorkspace {
                     T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
-                    T::SetUnits(_) => None,
+                    T::SetUnits(_) | T::SetFlatPattern { .. } => None,
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(

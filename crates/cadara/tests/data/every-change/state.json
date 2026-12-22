@@ -89,6 +89,92 @@
                 "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
               ]
             ],
+            "flat_patterns": [
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Edge",
+                    "parents": [
+                      {
+                        "kind": "Vertex",
+                        "parents": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "9bae1dd5-5c16-5325-66d2-ed8714d816c3",
+                            "tag": {
+                              "SplitPiece": {
+                                "index": 3
+                              }
+                            }
+                          }
+                        ],
+                        "step": "974e4f49-9455-b0f6-386b-7b276821e617",
+                        "tag": "CombineTool"
+                      }
+                    ],
+                    "step": "97f20998-fa4f-f7c4-fe95-d98094e8192b",
+                    "tag": "Inserted"
+                  },
+                  "step": "1432d2a1-48e8-6d28-226c-4dc4d223f7f2"
+                },
+                {
+                  "base": {
+                    "adjacency": [
+                      {
+                        "kind": "Edge",
+                        "parents": [],
+                        "step": "2d3c99fb-3f75-3305-4cac-9da6c261b823",
+                        "tag": "Inserted"
+                      }
+                    ],
+                    "fingerprint": {
+                      "centroid": [
+                        1.75,
+                        0.5,
+                        7.5
+                      ],
+                      "geometry": {
+                        "Sphere": {
+                          "radius": 5.25
+                        }
+                      },
+                      "size": 9.0
+                    },
+                    "name": {
+                      "kind": "Face",
+                      "parents": [
+                        {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "4ed6954f-3c0b-b019-8510-2112d4ee8139",
+                          "tag": {
+                            "CoilCap": {
+                              "side": "Start"
+                            }
+                          }
+                        }
+                      ],
+                      "step": "6d1885b0-5a34-b89e-da83-92914c63366f",
+                      "tag": {
+                        "FaceExtrudeSide": {
+                          "index": 1
+                        }
+                      }
+                    },
+                    "selector": {
+                      "Fragment": {
+                        "index": 1
+                      }
+                    }
+                  },
+                  "bend": {
+                    "KFactor": 3.75
+                  }
+                }
+              ]
+            ],
             "parameters": [
               {
                 "expression": {

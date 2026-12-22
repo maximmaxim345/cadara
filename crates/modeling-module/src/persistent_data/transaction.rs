@@ -1,5 +1,6 @@
 use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
+use crate::flat_pattern::FlatPattern;
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Settled, SettledStep};
@@ -56,6 +57,11 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
     },
+    /// Lays a body flat this way from now on, `None` for the default way.
+    SetFlatPattern {
+        body: BodyId,
+        pattern: Option<Box<FlatPattern>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -109,7 +115,8 @@ impl ModelingTransaction {
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
-            | Self::SetUnits(_) => None,
+            | Self::SetUnits(_)
+            | Self::SetFlatPattern { .. } => None,
         }
     }
 
@@ -172,6 +179,7 @@ impl ModelingTransaction {
             Self::DeleteParameter { .. } => "Delete parameter",
             Self::SetUnits(_) => "Set units",
             Self::ReplaceReferences { .. } => "Accept repair",
+            Self::SetFlatPattern { .. } => "Set flat pattern",
         }
         .into()
     }
