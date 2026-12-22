@@ -31,7 +31,7 @@ reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
 `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
 `crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
@@ -59,6 +59,7 @@ the browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `web-check` | Tests only: the app's shell runs in a browser |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -1122,10 +1123,13 @@ shared data and turns anything else, and `step_history`, into the notice
 the notice (`Context::refuses`), the
 row menus grey their other entries (`ViewContext::guard_menu`), the
 toolbar, the gallery and the title menu grey them and the shortcuts show
-the notice. `Context::export_stamp` carries the shown point's date and
+the notice. A control a workspace draws in a panel of its own takes its
+message from `ViewContext::writing`, and a test clicking every control the
+window shows in History (`ShellHarness::active_refused`) fails for one that
+forgot. It makes no double click and no drag. `Context::export_stamp` carries the shown point's date and
 time into the name of an exported file, and
 `Workspace::change_name` names one entry's changes as Undo does, for the
-timeline. Spec: `docs/specs/document-kinds.md` section 4.
+timeline, by the names things have in the views it gets. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
@@ -1257,7 +1261,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   stand-in, and did not build when nothing builds it any more and it has
   no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
   too, and `HistoryMode::panels` keeps the side panels of a tab in History
-  apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
+  apart from the shell's `panels_shown`. The words of a mark come from the
+  views right before and after its change (`Project::view_right_after`):
+  `Workspace::change_name` names it and `Workspace::numbers_set` compares
+  the two for the numbers it set. Only the marks the timeline names or is
+  about to get theirs (`HistoryMode::wanted`: the selected one, those near
+  it, the one under the pointer and those with room for a name), kept by the
+  change's key and position (`HistoryMode::found`). `poll_history` stops for
+  the frame after the change that takes it past 4 ms, and one change alone
+  can take longer. The view after one change is kept as the one before the
+  next (`LastView`). `history_mode/timeline.rs` draws
   the line on a canvas, `history_mode/local_time.rs` makes the local date
   labels. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
@@ -1470,6 +1483,13 @@ share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
+
+`std::time::SystemTime::now()` and `Instant::now()` panic in the browser. The
+wall clock is `project::now_wall_clock` and a timer `iced::time::Instant`.
+`crates/web-check/tests/` drives the shell in a browser through
+`cadara_lib::web_harness`, which the feature `web-harness` of `cadara` adds in
+place of the page's start function. It is a crate of its own since
+`wasm-pack test` builds every test of a crate and those of `cadara` are native.
 
 ### 3.13 Caches and what bounds them
 
@@ -1757,7 +1777,8 @@ takes grows with every gesture. Fields stay for state both sides read.
 only dependencies, so tools and tests use every other crate without a
 window. `ci/check-layers.sh` checks every other workspace crate, so a new
 crate is checked from the start, and prints the path that brings a UI crate
-in. A new front end, view or workspace crate joins its list of UI crates. `scene` sits
+in. A new front end, view or workspace crate joins its list of UI crates, which
+also names `web-check`, whose tests run the app. `scene` sits
 between them and the core: it is not a UI crate, and the same script fails
 when a crate `scene` is made from (`model-mesh`, `modeling-module` and
 what they use) depends on it, or when the overlay layer of the modeling
