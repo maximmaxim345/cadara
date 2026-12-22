@@ -50,7 +50,7 @@ impl module::Module for AssemblyModule {
 
     // Versions 2 and 3 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        3
+        4
     }
 }
 

@@ -101,7 +101,13 @@ fn content(project: &Project, view: &ProjectView, data: DataId, yaw: f32) -> Vie
         lens: ViewContent::default_lens(),
         frame: Some([292.0, 64.0, 1148.0, 776.0]),
         aim: None,
-        shown: kind_view::<ModelingModule>(project, user.persistent_user).unwrap(),
+        shown: kind_view::<ModelingModule>(
+            project,
+            user.persistent,
+            user.persistent_user,
+            user.session_data,
+        )
+        .unwrap(),
     }
 }
 
@@ -236,8 +242,13 @@ fn saving_updating_renaming_and_deleting_views_build_nothing() {
             .open_data_by_id::<assembly_module::AssemblyModule>(assembly.1)
             .unwrap();
         ViewContent {
-            shown: kind_view::<assembly_module::AssemblyModule>(&project, user.persistent_user)
-                .unwrap(),
+            shown: kind_view::<assembly_module::AssemblyModule>(
+                &project,
+                user.persistent,
+                user.persistent_user,
+                user.session_data,
+            )
+            .unwrap(),
             ..content(&project, &view, data, 0.0)
         }
     };
@@ -338,7 +349,7 @@ impl Eyes<'_> {
             .clone();
         let user = view.open_data_by_id::<ModelingModule>(self.data).unwrap();
         let changes = render_setup::recall_changes::<ModelingModule>(user.persistent_user, &named);
-        self.write(changes.unwrap());
+        self.write(changes.unwrap().user);
     }
 
     /// The name and offset of each section `id` holds.

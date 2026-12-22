@@ -520,7 +520,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         *version = 2.into();
     }
     expected["modules"][<assembly_module::AssemblyModule as module::Module>::uuid().to_string()] =
-        3.into();
+        4.into();
     for draft in expected["drafts"].as_array_mut().unwrap() {
         draft["branch"] = serde_json::json!(project::BranchId::main());
     }

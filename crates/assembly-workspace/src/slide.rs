@@ -88,6 +88,13 @@ impl Slides {
         }
     }
 
+    /// Has the eye of an exploded view show it as `exploded` does.
+    pub fn show(&mut self, exploded: Exploded) {
+        if let Some(amount) = exploded.extent.amount() {
+            self.amounts.insert(exploded.explosion, amount);
+        }
+    }
+
     /// Shows the exploded view `id` fully apart when its eye opens next.
     pub fn forget(&mut self, id: Uuid) {
         self.amounts.remove(&id);

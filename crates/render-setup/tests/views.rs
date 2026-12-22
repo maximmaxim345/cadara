@@ -332,7 +332,7 @@ fn a_view_of_an_older_kind_version_migrates_before_it_recalls_and_a_newer_one_re
     view.content.shown.version = 1;
     view.content.shown.state = render_setup::KindState(serde_json::json!({ "off": [3] }));
     let changes = render_setup::recall_changes::<NoteKind>(&Hidden::default(), &view).unwrap();
-    assert_eq!(changes, [SetHidden(3, true)]);
+    assert_eq!(changes.user, [SetHidden(3, true)]);
 
     view.content.shown.version = 3;
     assert!(matches!(

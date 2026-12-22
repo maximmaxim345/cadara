@@ -870,6 +870,145 @@ fn a_reopened_tab_keeps_the_open_dialog_and_shows_its_view() {
     assert_shown(&assembly, &apart);
 }
 
+#[test]
+fn a_named_view_recalls_the_parts_as_far_apart_as_it_was_saved() {
+    let mut assembly = apart();
+    let explosion = stored(&assembly).explosions()[0].id;
+    assembly.msg("slide:600");
+    let far = shown(&assembly);
+    assembly.msg("saveview");
+    assembly.msg("puttogether");
+    let together = shown(&assembly);
+    assembly.msg("saveview");
+    let mark = assembly.project().history_mark();
+
+    assembly.msg("recallview:View 1");
+    let exploded = Some(Exploded {
+        explosion,
+        extent: Extent::Amount(600),
+    });
+    assert_eq!(session(&assembly).exploded, exploded);
+    assert_shown(&assembly, &far);
+    assembly.msg("recallview:View 2");
+    assert_eq!(session(&assembly).exploded, None);
+    assert_shown(&assembly, &together);
+    assembly.msg("explosioneye:0");
+    assert_eq!(
+        session(&assembly).exploded,
+        exploded,
+        "the eye shows it as the view did"
+    );
+    assert_eq!(assembly.project().history_mark(), mark, "no undo step");
+    assert_eq!(assembly.take_notices(), Vec::<String>::new());
+
+    assembly.msg("explode:0");
+    assembly.msg("step:0");
+    assembly.msg("value:distance=90");
+    assembly.msg("accept");
+    assembly.msg("puttogether");
+    assembly.msg("recallview:View 1");
+    assert_shown(
+        &assembly,
+        &moved(moved(together, 2, [0.0, 0.0, 90.0]), 1, [5.0, 0.0, 0.0]),
+    );
+}
+
+#[test]
+fn a_named_view_of_a_deleted_exploded_view_shows_the_parts_together_and_says_so() {
+    let mut assembly = apart();
+    assembly.msg("saveview");
+    assembly.msg("explosiondelete:0");
+    let together = shown(&assembly);
+    assembly.take_notices();
+    assembly.msg("recallview:View 1");
+    assert_eq!(session(&assembly).exploded, None);
+    assert_shown(&assembly, &together);
+    assert_eq!(
+        assembly.take_notices(),
+        ["The exploded view was deleted, so the parts show together again."]
+    );
+    assembly.msg("undo");
+    assembly.msg("recallview:View 1");
+    assert_eq!(
+        amount(&assembly),
+        Some(Extent::FULL),
+        "Undo of the delete brings it back"
+    );
+}
+
+#[test]
+fn a_named_view_saved_in_the_dialog_keeps_only_an_exploded_view_that_is_saved() {
+    let mut assembly = plates();
+    assembly.msg("part:2");
+    assembly.msg("explode");
+    assembly.msg("value:distance=15");
+    assembly.msg("saveview");
+    assembly.msg("cancel");
+    let together = shown(&assembly);
+    assembly.take_notices();
+    assembly.msg("recallview:View 1");
+    assert_eq!(session(&assembly).exploded, None);
+    assert_shown(&assembly, &together);
+    assert_eq!(
+        assembly.take_notices(),
+        Vec::<String>::new(),
+        "nothing was deleted"
+    );
+
+    let mut assembly = apart();
+    let apart = shown(&assembly);
+    assembly.msg("explode:0");
+    assembly.msg("value:distance=90");
+    assembly.msg("saveview");
+    assembly.msg("cancel");
+    assembly.msg("puttogether");
+    assembly.msg("recallview:View 1");
+    assert_eq!(amount(&assembly), Some(Extent::FULL));
+    assert_shown(&assembly, &apart);
+}
+
+#[test]
+fn a_named_view_recalls_its_exploded_view_in_history() {
+    let mut shell = shell();
+    lift(&mut shell);
+    shell.workspace_msg("saveview");
+    shell.workspace_msg("puttogether");
+    shell.settle();
+    let shown = |shell: &ShellHarness| {
+        let lines = shell.dump();
+        lines
+            .iter()
+            .any(|line| line.contains("exploded view: Lid off shown=true"))
+    };
+
+    shell.msg("history");
+    shell.settle();
+    shell.workspace_msg("recallview:View 1");
+    shell.settle();
+    assert!(shown(&shell));
+    assert_eq!(shell.notice(), None);
+    shell.msg("present");
+    shell.settle();
+    assert!(!shown(&shell));
+}
+
+#[test]
+fn a_recall_leaves_an_open_dialog_together_and_closes_measure() {
+    let mut assembly = apart();
+    assembly.msg("saveview");
+    assembly.msg("move:2");
+    assert_eq!(session(&assembly).exploded, None);
+    assembly.msg("recallview:View 1");
+    assert!(session(&assembly).draft.is_some(), "the dialog stays open");
+    assert_eq!(session(&assembly).exploded, None, "it places parts");
+    assembly.msg("cancel");
+
+    assembly.msg("measure");
+    assembly.msg("recallview:View 1");
+    assert_eq!(amount(&assembly), Some(Extent::FULL));
+    assert_ne!(assembly.view_state().inbox.pick_mode, PickMode::Measure);
+}
+
 /// The shell showing the Assembly of the pair of plates in a window of 1440 by 900.
 fn shell() -> ShellHarness {
     let projects =
