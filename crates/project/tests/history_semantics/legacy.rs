@@ -321,9 +321,9 @@ macro_rules! recorder {
                 uuid::Uuid::parse_str($uuid).expect("a module id")
             }
 
-            // At least the newest version a baseline was saved at, or loading refuses it as newer.
+            // Above the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                2
+                100
             }
         }
     };
@@ -393,6 +393,7 @@ baselines!(
     "holes",
     "joint-conflict",
     "pin-in-hole",
+    "pipes",
     "polygons",
     "settled-angle",
     "settled-sketch",

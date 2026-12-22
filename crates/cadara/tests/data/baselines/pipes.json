@@ -1,0 +1,156 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "86bc5e30-b3cf-4c52-9df0-c3c823f6bf29",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            20.0,
+            15.0,
+            10.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 12000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            20.000000000000032,
+            15.0,
+            10.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Sweep 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 11905.752220392305,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            20.000000000000032,
+            15.0,
+            10.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "3D path 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 11905.752220392305,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            71.3737164096688,
+            112.77372464154212,
+            68.0000001
+          ],
+          "edges": 37,
+          "error": null,
+          "faces": 19,
+          "name": "Sweep 2",
+          "solids": 2,
+          "vertices": 22,
+          "volume": 15250.296934566877,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            71.3737164096688,
+            112.77372464154212,
+            68.0000001
+          ],
+          "edges": 37,
+          "error": null,
+          "faces": 19,
+          "name": "3D path 2",
+          "solids": 2,
+          "vertices": 22,
+          "volume": 15250.296934566877,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -20.0,
+            -15.0,
+            0.0,
+            71.3737164096688,
+            112.77372464154212,
+            68.0000001
+          ],
+          "edges": 37,
+          "error": null,
+          "faces": 19,
+          "name": "Sketch 2",
+          "solids": 2,
+          "vertices": 22,
+          "volume": 15250.296934566877,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -44.000000000000014,
+            -64.0,
+            0.0,
+            71.3737164096688,
+            112.77372464154212,
+            68.0000001
+          ],
+          "edges": 101,
+          "error": null,
+          "faces": 51,
+          "name": "Sweep 3",
+          "solids": 3,
+          "vertices": 54,
+          "volume": 28891.45801061734,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

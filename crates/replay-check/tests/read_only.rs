@@ -163,6 +163,7 @@ baselines! {
     holes: "holes",
     joint_conflict: "joint-conflict",
     pin_in_hole: "pin-in-hole",
+    pipes: "pipes",
     polygons: "polygons",
     settled_angle: "settled-angle",
     settled_sketch: "settled-sketch",
