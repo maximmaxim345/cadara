@@ -931,14 +931,15 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
-`turns`, `slides`, `turns+slides`), placement, world bounds, stored
-overrides and the Parts row note they give, and errors, each
+`turns`, `slides`, `turns+slides`, `linkage` on a loop that moves),
+placement, world bounds, stored overrides and the Parts row note they give, and errors, each
 joint with its kind, axis, offset, angle, limits, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
-drag, the dragged instance, the angle and offset it sets, its shift and the
-joint handle it grabbed), the selected part's joint handles, the hovered one
+drag, for a part on a loop the joint that places it with its angle and
+offset, the dragged instance, the angle and offset it sets, its shift and the
+joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's
