@@ -122,7 +122,7 @@ pub(super) fn create_flat_pipeline(
 }
 
 /// Translucent preview volume pipeline drawing the faces `cull` leaves,
-/// depth-tested like highlights so faces it shares with the model show, or
+/// moved toward the camera so faces it shares with the model show, or
 /// faded only where the model hides them when `hidden`.
 pub(super) fn create_ghost_pipeline(
     device: &wgpu::Device,
@@ -137,7 +137,7 @@ pub(super) fn create_ghost_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some("vs_ghost"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[Vertex::desc()],
         },
@@ -168,10 +168,7 @@ pub(super) fn create_ghost_pipeline(
                 wgpu::CompareFunction::LessEqual
             },
             stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState {
-                constant: -2,
-                ..Default::default()
-            },
+            bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
