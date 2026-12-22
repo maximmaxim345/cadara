@@ -101,7 +101,7 @@ pub enum Constraint {
     },
 }
 
-type Vec2 = (f64, f64);
+pub type Vec2 = (f64, f64);
 
 /// `d(u, v) = v - u`
 fn d(u: Vec2, v: Vec2) -> Vec2 {
@@ -122,7 +122,15 @@ fn len(a: Vec2) -> f64 {
 
 /// Wraps an angle into `(-pi, pi]`.
 fn wrap(x: f64) -> f64 {
-    let w = x.rem_euclid(std::f64::consts::TAU);
+    use std::f64::consts::TAU;
+    // Angles within a turn, nearly all of them, skip the slow remainder.
+    let w = if x.abs() >= TAU {
+        x.rem_euclid(TAU)
+    } else if x < 0.0 {
+        x + TAU
+    } else {
+        x
+    };
     if w > std::f64::consts::PI {
         w - std::f64::consts::TAU
     } else {
