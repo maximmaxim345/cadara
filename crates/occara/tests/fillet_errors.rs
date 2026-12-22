@@ -1,5 +1,5 @@
 use occara::{
-    geom::{Point, Vector},
+    geom::{Direction, PlaneAxis, Point, Vector},
     shape::{Edge, Shape, Wire},
 };
 use wasm_bindgen_test::*;
@@ -101,4 +101,51 @@ fn test_only_the_edges_along_a_fillet_are_smooth() {
     assert!(smooth(14.5, 18.0, 4.0));
     assert!(smooth(14.5, 11.0, 11.0));
     assert!(!smooth(14.5, 0.0, 11.0));
+}
+
+/// A shaft of radius 5 along Z and a block whose side at y = 0 meets the shaft along its seam.
+fn block_beside_a_seam() -> Shape {
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    let base = PlaneAxis::new(&Point::new(0.0, 0.0, 0.0), &up);
+    let shaft = Shape::cylinder(&base, 5.0, 30.0).unwrap();
+    let corners =
+        [(0.0, 0.0), (8.0, 0.0), (8.0, 3.0), (0.0, 3.0)].map(|(x, y)| Point::new(x, y, 10.0));
+    let side = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    let block = Wire::new(&[&side(0), &side(1), &side(2), &side(3)])
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 4.0))
+        .unwrap();
+    shaft.fuse(&block).unwrap()
+}
+
+/// The arc where the top of the block meets the shaft.
+fn arc_on_the_shaft(shape: &Shape) -> Edge {
+    shape
+        .edges()
+        .find(|e| {
+            let c = e.centroid().unwrap();
+            e.circle_radius().is_some() && (c.z() - 14.0).abs() < 1e-6
+        })
+        .expect("the block meets the shaft in an arc")
+}
+
+// The kernel reads points it never found where the fillet ends along the seam, a segfault without its own checks.
+#[wasm_bindgen_test(unsupported = test)]
+fn test_fillet_ending_along_a_seam_returns_err_not_crash() {
+    wasm_libc::init();
+    let shape = block_beside_a_seam();
+    let mut fillet = shape.fillet().unwrap();
+    fillet.add(1.0, &arc_on_the_shaft(&shape)).unwrap();
+    assert!(fillet.build().is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_chamfer_ending_along_a_seam_returns_err_not_crash() {
+    wasm_libc::init();
+    let shape = block_beside_a_seam();
+    let mut chamfer = shape.chamfer().unwrap();
+    chamfer.add(1.0, &arc_on_the_shaft(&shape)).unwrap();
+    assert!(chamfer.build().is_err());
 }
