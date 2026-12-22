@@ -1,15 +1,21 @@
 # History semantics: what a writer had seen, sessions, frozen history, the review and fixed ids
 
-Status: rules for step 16a of the foundations plan. Nothing here is built
-in the app or in the saved format. The owner decided on 2026-12-18 that a
-merge happens on its own and the user keeps working with unresolved items
-(1.1A, 1.2A, 1.3A), and that Duplicate is one command naming a frozen
-source (10.2C). Section 13 lists the rules the drafts of that day settle,
-and everything under "Open points" is a proposal. The rules run on three
-in memory peers in a prototype written for the tests
-(`crates/project/tests/history_semantics/`), natively and on the web
-(`cargo make test-wasm`). The stored form of the new
-fields waits for the owner's approval after those tests pass (step 21).
+Status: rules of step 16a of the foundations plan, stored by format
+version 2 (`saved-format.md` section 14, step 21). The owner decided on
+2026-12-18 that a merge happens on its own and the user keeps working with
+unresolved items (1.1A, 1.2A, 1.3A), and that Duplicate is one command
+naming a frozen source (10.2C). Section 13 lists the rules the drafts of
+that day settle. The points that were open are settled by the lead's
+decisions on the format review of 2026-12-20, which the owner delegated
+(section 15). A prototype in the tests states the rules on three in
+memory peers (`crates/project/tests/history_semantics/prototype/`), and
+each of its peers holds a real `Project` that takes every entry the peer
+writes or exposes in its stored form: what a branch shows, the review items
+and user state are compared with the prototype's after every step, natively
+and on the web (`cargo make test-wasm`). Receiving (section 3) runs in the
+prototype alone until the app has it. The comparison skips a log in which a writer's `seen` leaves
+out its own previous entry, where the real replay reads history as what
+the names reach (section 15, point 5) and the prototype does not.
 
 Scope: which entries a branch shows at a point of its history, what a new
 entry records about the history its writer had, what a session is, what
@@ -94,11 +100,15 @@ Read at ff8cdea23.
   section 8). A session belongs to one user and one branch, declared by
   its first entry (`NewSession`). Its entries have rising clocks, with
   gaps where its writer wrote on other branches.
-- Position: a key `(c, s)` standing for that entry and every entry of
-  session `s` before it.
-- History: a set of entries that holds, for each of its entries, every
-  earlier entry of the same session. It is written as one position per
-  session.
+- Reach: an entry names the entries of its `seen`, and an old entry the
+  entry before it in its session. The entries `X` reaches are `X` and
+  every entry they name, and so on.
+- History: a set of entries holding every entry its entries reach. It is
+  stored as its heads and read as the entries they reach, never as one
+  position per session, so an entry a faulty writer adds inside the past
+  of a session later stays out of a history taken before it (section 15,
+  point 5). For entries written by the rules, the entries of one session
+  in a history are a prefix of the session.
 - Heads of a history: the entries of it that no other entry of it lists
   in its own history. The heads and their histories give back the whole
   history (section 2).
@@ -119,26 +129,32 @@ Read at ff8cdea23.
 
 ## 2. What an entry records
 
-- `seen`: the heads of the history its writer had when writing it,
-  including the writer's own previous entry. That is every entry the
-  writer had exposed, on every branch, not only the branch it edits. The
-  first entry of a resumed session names what arrived and what its
-  writer wrote on other branches while it was parked. User state entries
-  record it too (open point 2).
+- `seen`: the heads of the history its writer had when writing it, and
+  the previous entry of its own session, also when a head reaches it.
+  That is every entry the writer had exposed, on every branch, not only
+  the branch it edits. The first entry of a resumed session names what
+  arrived and what its writer wrote on other branches while it was
+  parked. User state entries record it too.
 - The history of an entry is the union of each of its heads and the
   history of that head. An old entry has no `seen`, and its history is
   its own session before it. A missing `seen` and an empty list are
   different: the first entry of a new project has an empty list.
 - A `NewSession` whose writer's history holds no root records `root`:
   the root its host gave a guest on joining, else the project id of the
-  writer's project (section 14).
-- The clock of a new entry is above every clock in its history. Receiving
-  checks it (section 3).
+  writer's project (section 14). It also records the writer's display
+  name, when the install has one.
+- The clock of a new entry is one above the highest clock its `seen`
+  names, 0 when it names none (`saved-format.md` section 14.2). The entry
+  with the highest clock of a history is always a head, so that is one
+  above every clock its writer holds.
 - An import also records `taken`: the heads of the source history the
   review showed, captured when the review opened. `taken` lies inside the
   history its `seen` names.
 - A pin and a duplicate record `taken` the same way: the heads of their
-  writer's history at the time.
+  writer's history at the time. A fork records the heads of the history
+  it starts at: the writer's whole history for the newest point of the
+  open branch, the heads of a history row for a past point or a
+  previewed branch, which lie strictly inside `seen` (section 5).
 - Receiving, viewing, deriving review items and replay write nothing.
   Only a user's action writes an entry, so two peers never answer each
   other's records.
@@ -167,7 +183,7 @@ Read at ff8cdea23.
   with the lower key declares the session's user and branch on every
   peer, the other declares nothing and is reported once. A resumed
   session writes no second start. No other entry is refused for it.
-- A refused entry is refused alone (open point 7): the content held first
+- A refused entry is refused alone (section 15, point 7): the content held first
   stays and the delivery carries on. The peer keeps its key and content,
   reports it once, and lists it in the summary of what it holds, so no
   peer sends it again (step 28). The same entry arriving again is a
@@ -184,7 +200,7 @@ Read at ff8cdea23.
   session is exposed, unless it is its session's `NewSession`. Old
   sessions have consecutive clocks (Today), so this exposes an old session
   only as a whole prefix, and a `seen` or a `taken` naming an old entry
-  names exactly the entries before it (open point 1). The upgrade checks
+  names exactly the entries before it (section 15, point 1). The upgrade checks
   this for every file and reports one that fails (section 10).
 - Exposing an entry raises the peer's clock above that entry's.
 - For entries every peer admitted with one content per key, neither a
@@ -203,8 +219,15 @@ Everything here is a function of the exposed entries alone. `H` is the
 history the view is taken at: all exposed entries for the live view, or
 a history row (section 5).
 
+Positions. `X[s]` is the set of the entries of session `s` in a history
+`X`, its position there. For entries written by the rules it is a prefix
+of the session, so it stands for its last entry, and of two positions of
+one session the larger holds the other. Where this section takes the
+furthest of several positions, it takes their union, which is the
+furthest for entries written by the rules.
+
 Walk. `Walk(s, p)` is today's walk of one session: the `Changes` and
-import entries of session `s` up to clock `p`, in clock order, where an
+import entries of session `s` in the position `p`, in clock order, where an
 Undo cancels the newest active entry of its own scope, a Redo restores
 the newest cancelled one of its scope, and a new entry of a scope clears
 that scope's redo. User state takes no part in it.
@@ -251,7 +274,7 @@ user state entries that some route covers, whatever the walk. So:
 
 State. The effective entries of all sessions apply in key order, the
 changes inside an entry in their order, as `apply` does today.
-`Duplicate` and `Pin` read their source branch at the history of their
+`DuplicateDocument` and a pin read their source branch at the history of their
 `taken` (sections 5 and 9).
 
 What follows from these rules:
@@ -265,7 +288,7 @@ What follows from these rules:
   route includes one of its sessions further, the furthest position
   decides for that session, so a Redo after a later refresh that saw the
   source undo or withdraw something brings back only what the refresh
-  left (1.3A, open point 10).
+  left (1.3A, section 15, point 10).
 - Undoing a refresh brings back what the import before it took.
 - A source Undo changes the source alone until it is imported. Then it
   counts on the target even while another route still carries the undone
@@ -283,12 +306,14 @@ What follows from these rules:
   with a key up to `k`, which holds everything those entries had seen
   since receiving checks their clocks. A late entry with a lower key
   changes what a row shows when it arrives. Browsing is not frozen.
-- Creating a branch writes the fork, an import of the parent into the new
-  branch taking the writer's whole history, as the first entry of the new
-  branch's session after its start, in the scope `forks`, which no tab
-  undoes. Then the branch's line in the branch list (section 14), in the
-  list's scope, which no tab undoes either. The branch starts at that
-  history and grows on its own.
+- Creating a branch writes the fork, an import into the new branch, as
+  the first entry of the new branch's session after its start, in the
+  forks scope, which no tab undoes. From the newest point of the open
+  branch it takes the writer's whole history. From a past point, of the
+  open branch or of a previewed one, it imports that branch and takes the
+  heads of the history row (`branches.md` section 4). Then the branch's
+  line in the branch list (section 14), in the list's scope, which no tab
+  undoes either. The branch starts at that history and grows on its own.
 - A branch other than Main shows once an import into it is exposed: its
   fork, or a later import whose writer held the fork. A branch of old
   entries shows once a session on it is exposed. Only a shown branch can
@@ -310,7 +335,7 @@ working while items are open, and steps show their normal build errors
 Writes. A write is a field set (`Set`) or a choice (`Resolve`) on a field
 of a data, in an effective `Changes` entry that has `seen`. Within one
 entry the last write of a field counts. Old entries hold no writes, so an
-old write competes with no write, old or new (open point 8). User state
+old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
 Input. `w` was an input of `v` when `w` is effective on the branch of
@@ -344,7 +369,7 @@ even when two hold the same value, which the review may show together)
 and the value the field shows now. The data, the field, the kind (a
 field write) and these keys identify it. Every peer holding the same
 entries derives the same items, in the same order. Competing writes to
-data that no longer exists open no item (open point 9), and undoing the
+data that no longer exists open no item (section 15, point 9), and undoing the
 deletion brings the item back. Project wide data gets no items.
 
 A later ordinary edit does not close an item, even one made after seeing
@@ -408,8 +433,8 @@ open branch) is
 per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
-- A user state entry has `seen` like any entry, is exposed the same way
-  and reaches every peer of the project (open point 2).
+- A user state entry has `seen` like any entry and is exposed the same
+  way, so it travels with the log to every peer (section 15, point 2).
 - It is never undone, takes no undo slot and clears no redo
   (`user_state_takes_no_undo_slot_clears_no_redo_and_never_competes`).
 - A viewer's user state is the module's `apply` of every user state
@@ -422,32 +447,33 @@ per user and outside every undo history, as today
   an old section works for that user alone. This stores nothing.
 - It applies wherever a route covers it, whatever the walk: on its own
   branch, and on a branch that imports it through the history the import
-  took, as today's visibility does (open point 6)
+  took, as today's visibility does (section 15, point 6)
   (`an_import_brings_the_user_state_its_history_took`). User state of
   project wide data shows on every branch.
 - It never competes: two user state writes to one field apply in key
   order and open no item.
 - The user state seeded on a duplicate (10.3A) is written beside the
-  `Duplicate` and is not copied by it.
+  `DuplicateDocument` and is not copied by it.
 
 ## 9. Duplicate
 
-Duplicate is one change, `Duplicate { source, branch, taken, document,
-path, map }`, written in the project scope of the session (10.2C):
+Duplicate is one change, `DuplicateDocument { source, branch, taken,
+document, path, data }`, written in the project scope of the session
+(10.2C, stored form in `saved-format.md` section 14.8):
 
-- `taken`: the heads of the writer's history when duplicating. `map`:
+- `taken`: the heads of the writer's history when duplicating. `data`:
   for every data with a random id the source document holds, the fresh
   id of its copy, chosen once by the writer. `document` and `path` are
   the copy's fresh document id and its path.
 - Data with an id fixed by its purpose and the source document as its
-  owner, such as the render setup, is not in `map`: its copy takes the id
+  owner, such as the render setup, is not in `data`: its copy takes the id
   fixed for the same purpose with the copy as its owner (section 14),
   the id every peer derives when it first uses that data of the copy. So
   a view saved on the copy later, also offline and on another peer,
   lands in the one render setup the copy holds (`duplicate.md` section
   6.3).
 - Applying it reads the source document on `branch` at the history of
-  `taken`. When the source is missing there, `map` lacks one of its data
+  `taken`. When the source is missing there, `data` lacks one of its data
   with a random id or names one with a fixed id, nothing is created and
   the change is reported. Otherwise each data is copied under its new
   id, owned by the new document, a reference to a data of the copy is
@@ -486,13 +512,12 @@ path, map }`, written in the project scope of the session (10.2C):
 - An old `MergeBranch`, which only test logs hold, replays as today: it
   routes its source below its clock, with the source's walk over the
   whole history. Nothing else here refers to it.
-- The prototype reads the 16 baseline projects, which pass the upgrade
-  check, and gives, at five clocks each, the same documents, names, data,
-  every transaction applied to each data and the user's state as today's
-  replay. It reads random logs
-  of today's crate with branches, `MergeBranch` and replica unions too
-  and gives the same data as today's replay on every branch and at four
-  clocks.
+- The 16 baseline projects pass the upgrade check, and replayed by these
+  rules give, at five clocks each, the same documents, names, data, every
+  transaction applied to each data and the user's state as the replay of
+  format version 1. Random logs of version 1 entries with branches,
+  `MergeBranch` and replica unions give the same data as that replay on
+  every branch and at four clocks.
 
 ## 11. Between two packets
 
@@ -504,7 +529,7 @@ has arrived:
   ends the same.
 - A write stays effective on its branch and either shows or is an
   alternative of an open item, unless its data is gone by then (open
-  point 9) or an old write with a higher key replaced it (open point 8).
+  point 9) or an old write with a higher key replaced it (section 15, point 8).
 - A child shows exactly what its source showed when it was forked, and
   the history it took holds the source's own fork (section 5).
 - An import keeps every entry it showed when written effective, unless
@@ -537,8 +562,10 @@ above says. The run takes about 45 seconds natively.
 
 These hold for entries written by the rules. Entries of a faulty writer
 that start one session twice, or that add an entry inside the past of a
-session, end the same on every peer but can change what an earlier
-import, pin or copy showed (open point 5).
+session, end the same on every peer. An entry added inside the past of a
+session stays out of every import, pin or copy that took the session
+before it, since a history is what its heads reach (section 15, point 5),
+while two starts of one session can change what an earlier import showed.
 
 ## 12. Worked examples
 
@@ -547,10 +574,11 @@ with a session on Main. Branches Detail and Review start with a fork from
 Main. The tests named are in `crates/project/tests/history_semantics/`.
 
 1. Sequential. A writes 8 mm at (10,A). B receives it and writes 12 mm at
-   (14,B). C, in every order of the two: 12 mm and no item. C receiving
+   (11,B). C, in every order of the two: 12 mm and no item. C receiving
    B's entry first holds it aside and shows 5 mm until A's arrives
    (`an_edit_made_after_seeing_another_wins_without_review_in_every_order`).
-2. Concurrent. As 1, but B has not received A's entry: 12 mm and one item
+2. Concurrent. As 1, but B has not received A's entry and writes at
+   (14,B): 12 mm and one item
    with 8 mm and 12 mm. Receiving only B's entry first shows 12 mm without
    an item, which appears with A's
    (`edits_made_without_seeing_each_other_take_the_higher_key_and_list_both`).
@@ -920,10 +948,13 @@ settle these, beyond the owner's decisions:
 Data that belongs to a purpose and not to an edit (the material library,
 the branch list, a document's render setup) has a fixed id.
 
-- The fixed id is derived from the root of the project, the purpose and
-  the owner, so all writers derive the same id without looking in a view
-  first (open point 11). Data with a fixed id exists in no file today, so
-  no old id has to be found.
+- The fixed id is derived from the root of the project, the owner and
+  the purpose, so all writers derive the same id without looking in a
+  view first (section 15, point 11): a UUID version 5 of one CADara
+  namespace and the bytes of root, owner and purpose, each purpose tied
+  to one module and one kind of owner (`saved-format.md` section 14.6).
+  Data with a fixed id exists in no file of version 1, so no old id has
+  to be found.
 - The root is recorded once by each session that finds none: its
   `NewSession` records the project id of the writer's project when the
   writer's history holds no `NewSession` recording one. A guest records
@@ -939,6 +970,10 @@ the branch list, a document's render setup) has a fixed id.
   which breaks that rule, the lowest recording entry by key decides, the
   same on every peer in every order of arrival
   (`a_log_holding_two_roots_derives_from_the_lowest_in_every_order`).
+  An entry's fixed ids are judged, and a copy's derived, under the root
+  of that entry's own history, which no later arrival moves, so no order
+  of arrival refuses an entry another order takes
+  (`a_second_root_arriving_first_refuses_nothing_the_other_order_takes`).
 - A copy under a new project id (the example, the local copy of refused
   work, `as_new_project`) keeps the root its log holds, so its fixed ids
   still name the data it holds, and never exchanges entries with its
@@ -962,7 +997,9 @@ the branch list, a document's render setup) has a fixed id.
 - Creating it is a change `EnsureData { id, module, owner, purpose }`.
   When the data exists with the same module, owner and purpose, the
   change does nothing and keeps what it holds. When it exists as other
-  data, the change is refused and reported. Otherwise it creates the
+  data, the change applies nothing and is reported, and receiving refuses
+  an `EnsureData` whose id is not the one derived for it, or whose module
+  or owner does not fit its purpose. Otherwise it creates the
   data empty and joins it to its owner once.
 - A document's render setup holds its saved views. Saving a view on a
   document whose render setup the branch lacks creates it first, in the
@@ -979,151 +1016,101 @@ the branch list, a document's render setup) has a fixed id.
   field (section 6).
 - `CreateData` keeps today's behavior for random ids.
 
-The branch list is project wide data (open point 13):
+The branch list is project wide data of the Branches module (section 15,
+point 13, stored form in `saved-format.md` section 14.9):
 
 - Its module declares its data project wide. Every branch shows the same
   project wide data, built from the active entries and the user state of
   every session in `H`, whatever its branch, in key order. Writes to it
   on a branch's own route are not applied a second time.
 - Creating a branch adds a line, the branch's name with its parent, in
-  the branch list's scope, after the fork (section 5, open point 12). The
+  the branch list's scope, after the fork (section 5, section 15, point
+  12). The
   line names the fork in its `seen`, so a list never names a branch its
   peer does not show yet. Two peers creating branches offline end with
   one list holding both.
 - The branch a user has open is that user's state of the branch list, so
   every branch shows each user's open branch, and it is never undone.
 
-## Open points
+## 15. Settled points
 
-Each gives the question, the options with what each stores, and the pick
-the prototype follows. 1 to 5 shape the stored bytes, 6 to 10 store
-nothing and change only how entries replay, so they can be settled later
-but before step 21 ships, since no rule may change the replay of a log
-written before it. 11 to 13 belong to data with a fixed id and the
-branch list and shape the stored bytes too.
+The open points of step 16a, settled by the lead's decisions on the format
+review of 2026-12-20, which the owner delegated (1A and 2A of that day).
+Points 1 to 5 and 11 to 13 shape the stored bytes, 6 to 10 store nothing
+and change only how entries replay. None of them can change for a log
+written by format version 2. Each names the pick and the alternative
+left.
 
-1. Old entries proven complete. A peer must know it holds every old entry
-   before the one a new entry names, but old entries name nothing. Every
-   build wrote a session's entries at consecutive clocks starting with
-   its `NewSession`.
-   - A (pick): an old entry waits for the one a clock below it. The
-     upgrade reports a file whose old sessions skip clocks and opens it,
-     and only its sharing is held back. Stores nothing.
-   - B: the first version 2 entry a device writes records, per old session
-     it names, the number of its entries, and an entry naming an old head
-     waits for that many. Stores one number per old session per device
-     that upgrades, and also makes a file with gaps shareable, which no
-     build wrote and the format 1 API no longer can.
-2. User state in the history. The camera, sections and hidden parts are
-   per user and never undone, and a later entry of any kind may follow
-   one. Including them in the history order means every peer holds every
-   user's state.
-   - A (pick): user state records `seen` like any entry and reaches every
-     peer, and a viewer's state is every `local` change, then its own,
-     applied in key order (section 8). Stores `seen` on every user state
-     entry (part of the 0.7 % to 3 % measured), and nothing for the
-     `local` rule.
-   - B: no `seen` on user state, kept out of other entries' history, so it
-     can stay on its user's devices. Stores nothing on it, but an entry
-     can then follow a user state entry its reader cannot check, and the
-     `local` baseline of old files still has to reach every peer.
-3. The form of `seen`. Each entry names the history its writer had, and
-   the history can be named by its last entries or by a position per
-   session.
-   - A (pick): the heads, the entries of the history no other entry of it
-     names, usually one or two keys. Stores a short list per entry.
-   - B: one position per session ever seen. Stores a list growing with
-     every session of the project, since each opening starts one,
-     repeated on every entry.
-4. What a pin and a duplicate record as `taken`. They keep their source
-   as their writer saw it, so they name a history.
-   - A (pick): the writer's whole history, as heads. Stores the heads.
-   - B: only the positions of the sessions reaching the source branch.
-     Stores a list that can be shorter, but whose content depends on the
-     route rules of the writer's build.
-5. One session written in two places. A faulty writer, or a format 1
-   union that continued a session (before `merge_remote` ended it), could
-   write two starts of
-   one session, or entries of one session that do not see each other,
-   one of them inside the past of the other.
-   - A (pick): the start with the lower key declares the session and the
-     other is reported, and a history keeps one position per session, so
-     both lines count by key and every peer ends the same. An entry
-     arriving later inside a session's past can change what an earlier
-     import, pin or copy showed. Stores nothing.
-   - B: every entry names its session's previous entry in `seen`, and a
-     history taken is the entries its heads name, not a position per
-     session, so an entry added inside a session's past stays out of
-     what was taken. Stores one key more on an entry whose writer
-     received, since its own previous entry, an entry that had seen it,
-     and needs histories as named sets.
-6. User state across imports. An import brings what its source's
-   sessions wrote, and user state is written in those sessions too.
-   - A (pick): user state applies wherever a route covers it, as today's
-     visibility does. Stores nothing.
-   - B: user state applies only on the branch it was written on. Stores
-     nothing.
-7. A refused entry. A peer refuses an entry that breaks a receive rule,
-   and the rest of the delivery may be fine.
-   - A (pick): refuse that entry alone, keep it and report it once, and
-     let entries naming it wait. Stores nothing in the log, the peer keeps
-     the refused entries beside it.
-   - B: refuse the whole delivery from that peer. Stores nothing.
-8. Old writes and new writes. Old entries record nothing seen, so
-    whether a new writer had an old write as an input can only be guessed
-    from whether it held it.
-    - A (pick): old writes never compete, with old or new ones (example
-      26). Stores nothing.
-    - B: an old write competes with a new write whose history does not
-      hold it. Stores nothing.
-9. Competing writes to deleted data. Two writes competing for a field of
-    a step that is then deleted have nothing to show.
-    - A (pick): no item until the deletion is undone, step 22 reports the
-      lost edits. Stores nothing.
-    - B: an item with no current value. Stores nothing.
-10. Redo of an import after a refresh. B undoes its import of Detail,
-    Detail then withdraws an edit and C refreshes Detail on Main, and B
-    redoes its import (example 14). The draft says both "Redo restores
-    exactly its original inputs" and "use the furthest included position"
-    (1.3A).
-    - A (pick): the furthest position decides, so the Redo brings back
-      only what the refresh left (5 mm). Undoing the refresh gives 8 mm.
-      Stores nothing.
-    - B: a redone import brings back exactly what it took (8 mm) until the
-      next refresh. Stores nothing, and needs per route positions for
-      redone imports, so one edit could count on one route and not on
-      another.
-11. The root of fixed ids. Data such as the material library gets an id
-    every peer derives on its own, from something all copies of a project
-    share. A new project is saved with an empty log, so copies made before
-    the first edit share no entry, only the project id.
-    - A (pick): each session that finds no root in its history records the
-      project id in its `NewSession`, and entries pass only between peers
-      of one project id, checked per connection, a guest taking the host's
-      id and root first (section 3). Stores one project id on those
-      session starts, in practice once per device that starts on an empty
-      or old log.
-    - B: creating a project writes a first entry at once, and the root is
-      that entry's key. Stores one more entry per new project, and still
-      needs A's rule for empty files and old files copied before their
-      first edit, which have two first entries.
-    - C: a random lineage id written once into the log. Stores one id, and
-      copies of an empty log write two different ones.
-12. Undoing the creation of a branch. A branch starts with a fork, an
-    import of its parent, and Undo on the new branch walks the entries of
-    its session.
-    - A (pick): the fork is in the scope `forks` and the branch's line,
-      written after it, in the branch list's scope, neither undone by a
-      tab, and removing a branch is its own action (step 26). Stores the
-      scope on two entries.
-    - B: the fork in the project scope, an Undo of it deleting the branch.
-      Stores the same, and needs a rule for a branch others edited.
-13. The branch list and the open branch. Every branch shows the list of
-    branches, and each user has one branch open.
-    - A (pick): project wide data with a fixed id, a line per branch in an
-      ordinary entry, and the open branch as user state on it. Stores
-      `EnsureData`, one `Set` per branch and one user state entry per
-      switch.
-    - B: a payload of its own for creating a branch, read by every view,
-      and the open branch in a field of the file body. Stores a new
-      payload and a body field, which differs per device.
+1. Old entries proven complete: an old entry waits for the one a clock
+   below it in its session, the upgrade reports a file whose old sessions
+   skip clocks and opens it, and only its sharing is held back. Stores
+   nothing. Left: a count of entries per old session on the first version
+   2 entry, which would make such files shareable.
+2. User state in the history: user state records `seen` like any entry,
+   and what a user sees is every `local` change, then its own, applied in
+   key order. Left: no `seen` on user state.
+3. The form of `seen`: the heads of the writer's history, a short list
+   per entry. Left: one position per session ever seen.
+4. What a pin and a duplicate record as `taken`: the writer's whole
+   history, as heads. Left: only the positions of the sessions reaching
+   the source branch.
+5. One session written in two places: every entry names its session's
+   previous entry in `seen`, also when another head reaches it, and a
+   history is the entries its heads reach, so an entry added inside the
+   past of a session stays out of what was taken before it. Of two starts
+   of one session the lower key declares it and the other is reported.
+   Stores one key more on an entry whose writer received, since its own
+   previous entry, an entry that had seen it. Left: heads alone and one
+   position per session, where a late entry inside a session's past
+   changes what an earlier import, pin or copy showed.
+6. User state across imports: it applies wherever a route covers it, as
+   today's visibility does. Left: only on the branch it was written on.
+7. A refused entry: it is refused alone and reported once, and entries
+   naming it wait. Left: refusing the whole delivery.
+8. Old writes and new writes: old writes never compete, with old or new
+   ones (example 26). Left: an old write competes with a new write whose
+   history does not hold it.
+9. Competing writes to deleted data: no item until the deletion is
+   undone, step 22 reports the lost edits. Left: an item with no current
+   value.
+10. Redo of an import after a refresh: the furthest position decides, so
+    the Redo brings back only what the refresh left (example 14). Left: a
+    redone import brings back exactly what it took until the next
+    refresh. This departs from the owner's draft, which also says "Redo
+    restores exactly its original inputs", and is one of the two picks
+    that can never change once files exist.
+11. The root of fixed ids: each session that finds no root in its
+    history records the project id in its `NewSession`, entries pass only
+    between peers of one project id, and a guest takes the host's id and
+    root first (section 3). Stores one id on those session starts. Left: a
+    first entry written when a project is created, or a random lineage
+    id. This is the other pick that can never change once files exist.
+12. Undoing the creation of a branch: the fork is in the forks scope and
+    the branch's line in the branch list's scope, neither undone by a
+    tab, and removing a branch is its own action (step 26). Left: the fork
+    in the project scope, an Undo of it deleting the branch.
+13. The branch list and the open branch: project wide data with a fixed
+    id, a line per branch, and the open branch as user state on it.
+    Left: a payload of its own for creating a branch and the open branch
+    in the file body.
+
+## Open work
+
+- Receiving entries of another peer (section 3) and the report of an old
+  session with a gap (section 10) are not built.
+  `merge_remote` joins two files of one project by key in key order, where
+  every entry finds the entries it names.
+- `Project::history`, which the timeline reads, still follows the rules of
+  format 1: undone flags and what an import brings come from the clock
+  bound, not from what each entry had seen. It agrees for every log a user
+  has today, which holds no import. Steps 17 and 25 move it.
+- No module has the hooks yet (field writes, taken histories, the remap
+  of a copy), so no data has review items, a copy keeps its references
+  where section 9 remaps them, and only the branch list is project wide.
+  Each hook lands with the module that needs it.
+- A history row is a clock in `Project::create_view_at`, not the full key
+  section 5 names, so a row at (14, B) also holds (14, C).
+  `Project::read_only_at` takes the full key.
+- A loaded file is not checked for a `taken` below its merge's clock
+  (receiving refuses one, a load never refuses). Routes through such a
+  merge still end, though the merge may be decided twice.

@@ -181,7 +181,9 @@ names the open point.
   the preview showed it: a change arriving later with an earlier time
   (from another device, once projects sync) never enters it. Then the
   project switches to it as in section 3, and the tab shows its present,
-  ready to edit. The next change goes onto the new branch.
+  ready to edit. The next change goes onto the new branch. The fork
+  names the branch it starts from and the history of the selected point
+  (`saved-format.md` section 14.4).
 - Open drafts stay on the branch they were made on.
 - Undoing the creation of a branch is open point 9.
 - Once sessions with roles arrive (plan decision 24), `Branch from here`
@@ -346,9 +348,7 @@ say what a session is here and where a merge and its choices undo.
 - A resumed session is one session of the log: its entries keep rising
   clocks and record what their writer had seen, the entries written on
   the other branch in between included, and its Undo walks only its own
-  entries (`history-semantics.md` sections 2 and 4). Section 1 of that
-  spec still ends a session at a switch and changes with this one
-  (section 12).
+  entries (`history-semantics.md` sections 2 and 4).
 - Closing the project or quitting ends every session. The next time the
   project opens, each branch starts a new session with nothing to undo,
   as today, and only the kept drafts come back (section 3).
@@ -474,15 +474,14 @@ New debug messages, proposed:
   on each size, and the placement of the review and the confirm.
 - `saved-format.md` section 7: kept drafts come back on their branch.
   Sections 6 and "Branches and history": the open branch is the user's
-  own. How it is stored is decided with the format of stage B.
+  own. Stored as user state on the branch list since format version 2
+  (`saved-format.md` section 14).
 - `document-kinds.md`, Collaboration and branches: merges keep their
   review items.
 - `steps.md`, Undo: Undo resumed after switching back to a branch, a
   merge undone on the Projects page and a choice undone in the tab of its
   data.
 - `projects.md`: Undo on the Projects page reaches a merge.
-- `history-semantics.md` section 1: a session ends when the project
-  closes, and a switch parks it until the user switches back (section 8).
 - `sessions.md`: competing edits of two people on one branch wait as
   items of that branch (section 7).
 - `materials.md`: library items group under `Materials` in the review.
