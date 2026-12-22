@@ -116,7 +116,8 @@ impl Part {
             let mut extrude = Extrude::default();
             extrude::start(&mut extrude, tool.steps());
             let mut operation = ModelingOperation::Extrude(extrude);
-            tool.seed_only_region(&mut operation, |_, stored| stored.clone());
+            let unsettled = tool.seed_only_region(&mut operation, |_, stored| stored.clone());
+            assert_eq!(unsettled, None, "no projection cuts the region later");
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(
                 EXTRUDE,

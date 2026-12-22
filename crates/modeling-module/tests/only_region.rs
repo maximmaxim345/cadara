@@ -13,7 +13,7 @@ use modeling_module::operation::sweep::Sweep;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::profile::RegionRef;
-use modeling_module::session_data::SessionData;
+use modeling_module::session_data::{SessionChange, SessionData};
 use modeling_module::tool::StepTool;
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, FragmentStart, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
@@ -342,4 +342,55 @@ fn a_new_revolve_and_a_new_sweep_pick_the_cut_region_whole() {
     );
     assert_eq!(picks.len(), 1);
     assert_step_builds(&pd, 4.0 * PI * 30.0);
+}
+
+#[test]
+fn a_pick_changed_before_the_sketch_built_stays_as_the_user_left_it() {
+    let pd = block(None, &[BOTTOM], circle((20.0, 0.0), 5.0));
+    let seed = |walked: Option<Sketch>| {
+        let mut operation = extrude();
+        StepTool::new(&pd, &SessionData::default())
+            .seed_only_region(&mut operation, |_, stored| {
+                walked.unwrap_or_else(|| stored.clone())
+            })
+            .expect("the sketch has projections")
+    };
+    let sketches = pd.build().sketches;
+    let (_, walked) = sketches
+        .iter()
+        .find(|(step, _)| *step == id(SKETCH))
+        .unwrap();
+    let drawn = seed(None);
+    let whole = seed(Some(walked.clone()));
+    assert_ne!(drawn, whole);
+    let clicked = RegionRef {
+        boundary: whole.accepted[0].boundary.clone(),
+        key: whole.accepted[0].clone(),
+        ..drawn.clone()
+    };
+
+    for (picks, settled) in [
+        (vec![clicked.clone()], vec![clicked.clone()]),
+        (
+            vec![drawn.clone(), clicked.clone()],
+            vec![whole.clone(), clicked],
+        ),
+    ] {
+        let mut operation = extrude();
+        *operation.regions_mut().unwrap() = RegionSelection::Regions(picks);
+        let draft = StepTool::new_draft(id(STEP), "Extrude".into(), operation, None, None);
+        let mut session = SessionData {
+            draft: Some(draft),
+            ..SessionData::default()
+        };
+        session.apply(SessionChange::SettleRegion {
+            from: drawn.clone(),
+            to: whole.clone(),
+        });
+        let mut operation = session.draft.unwrap().item.operation;
+        assert_eq!(
+            *operation.regions_mut().unwrap(),
+            RegionSelection::Regions(settled)
+        );
+    }
 }

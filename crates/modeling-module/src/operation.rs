@@ -218,4 +218,14 @@ impl ModelingOperation {
             _ => None,
         }
     }
+
+    /// The profiles picked in the sketch of an Extrude, Revolve or Sweep.
+    pub const fn regions_mut(&mut self) -> Option<&mut extrude::RegionSelection> {
+        match self {
+            Self::Extrude(e) => Some(&mut e.regions),
+            Self::Revolve(r) => Some(&mut r.regions),
+            Self::Sweep(s) => Some(&mut s.regions),
+            _ => None,
+        }
+    }
 }

@@ -291,12 +291,13 @@ impl PartWorkspace {
         }
     }
 
-    /// Once the model landed, drops the picks it lost and keeps the sizes of
-    /// the finished step, unless the step failed there.
+    /// Once the model landed, settles the region a new step picked by itself, drops the picks it
+    /// lost and keeps the sizes of the finished step, unless the step failed there.
     fn settle_landed(&mut self, cx: &mut Cx<'_>) {
         if self.cache.building(cx.data) {
             return;
         }
+        self.settle_only_region(cx);
         if self.recheck_picks {
             self.drop_vanished_picks(&cx.read());
         }

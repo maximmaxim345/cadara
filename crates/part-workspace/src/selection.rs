@@ -14,7 +14,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
-    sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
+    sketch::{Plane, PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
 };
@@ -22,7 +22,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::extrude;
+use modeling_module::tool::{extrude, StepTool};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -1345,6 +1345,7 @@ impl Preselection {
         Filled {
             took,
             dropped: describe(&left, body.is_some()),
+            only_region: None,
         }
     }
 
@@ -1369,6 +1370,8 @@ pub struct Filled {
     pub took: bool,
     /// The picks no field took, as "2 edges and 1 region".
     pub dropped: Option<String>,
+    /// The only region of a sketch with projections, which the step picked by itself.
+    pub only_region: Option<RegionRef>,
 }
 
 /// The picks of `state`, and a selected body row when `body`, counted by kind.
@@ -1825,9 +1828,18 @@ fn seed_regions(
         .iter()
         .find(|(id, _, _)| *id == sketch_id)
         .map(|(_, _, walked)| walked);
-    let Some(profile) = walked
-        .or_else(|| sketch_of(steps, sketch_id))
-        .and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
+    let sketch = walked.or_else(|| sketch_of(steps, sketch_id));
+    regions_in(sketch, sketch_id, list)
+}
+
+/// The regions the picks `list` cover in `sketch`, the picks themselves without one.
+fn regions_in(
+    sketch: Option<&Sketch>,
+    sketch_id: Uuid,
+    list: &[RegionRef],
+) -> Vec<(Uuid, RegionRef)> {
+    let Some(profile) =
+        sketch.and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
     else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
@@ -2388,6 +2400,57 @@ impl PartWorkspace {
         {
             self.body_selected = None;
         }
+    }
+
+    /// Accepts the pieces projected edges cut the region into that the new step picked by itself,
+    /// once the model holds its sketch as walked. A pick the user changed stays.
+    pub(crate) fn settle_only_region(&mut self, cx: &mut Cx<'_>) {
+        let Some((step, region)) = self.only_region.clone() else {
+            return;
+        };
+        if Self::draft(&cx.read()).is_none_or(|draft| {
+            draft.item.id != step || !matches!(draft.origin, DraftOrigin::New(_))
+        }) {
+            return;
+        }
+        let Some(shown) = self.shown_ready(&cx.read()) else {
+            return;
+        };
+        let sketch_id = region.key.sketch;
+        let model = std::sync::Arc::clone(shown.model());
+        let walked = model.sketches.iter().find(|(id, _)| *id == sketch_id);
+        let Some((_, walked)) = walked.filter(|_| !self.cache.building(cx.data)) else {
+            return;
+        };
+        self.only_region = None;
+        // Picks made since the last refresh belong to the draft before its region settles.
+        self.sync_field(cx);
+        let writes = StepTool::settle_only_region(&region, walked);
+        if writes.is_empty() {
+            return;
+        }
+        Self::commit_writes(cx, writes);
+        let mut operation = Self::draft(&cx.read()).map(|draft| draft.item.operation.clone());
+        let regions = operation.as_mut().and_then(ModelingOperation::regions_mut);
+        let (Some(PickField::Profiles), Some(RegionSelection::Regions(regions))) =
+            (self.active_field, regions)
+        else {
+            return;
+        };
+        if regions.iter().any(|r| r.key.sketch != sketch_id) {
+            return;
+        }
+        let picks = regions_in(Some(walked), sketch_id, regions);
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view.picked_regions = picks;
+            });
+        self.read_picks = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .map(|s| pick_snapshot(&s));
     }
 
     /// Seeds the active field from the model without the draft's preview once it landed, unless a pick came first.

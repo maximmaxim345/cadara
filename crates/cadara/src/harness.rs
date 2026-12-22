@@ -86,11 +86,13 @@ pub struct WorkspaceHarness {
     ui: Ui,
     /// The mesh work held back for a frame, once [`Self::lag_meshes`] made meshes lag.
     held: Option<Arc<HeldWork>>,
+    /// The model builds held back, once [`Self::reopen_unbuilt`] made builds wait.
+    held_builds: Option<Arc<HeldWork>>,
     /// The page holds the side panels in the left column, once [`Self::show_side_panels`] asked.
     side_panels: bool,
 }
 
-/// Work of the view's background outputs, held until the harness lands it.
+/// Work for other threads, held until the harness lands it.
 #[derive(Default)]
 struct HeldWork(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
 
@@ -106,7 +108,23 @@ impl computegraph::Spawn for HeldWork {
     }
 }
 
+impl model_cache::Background for HeldWork {
+    fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
+        computegraph::Spawn::spawn(self, build);
+    }
+
+    fn landed(&self) {}
+
+    fn first_away(&self) -> bool {
+        true
+    }
+}
+
 impl HeldWork {
+    fn is_empty(&self) -> bool {
+        self.0.lock().expect("no held work panics").is_empty()
+    }
+
     fn land(&self) {
         let held = std::mem::take(&mut *self.0.lock().expect("no held work panics"));
         for work in held {
@@ -317,6 +335,7 @@ impl WorkspaceHarness {
             layout,
             measured: None,
             held: None,
+            held_builds: None,
             side_panels: false,
             ui: Ui {
                 cache: Some(iced_runtime::user_interface::Cache::default()),
@@ -352,6 +371,34 @@ impl WorkspaceHarness {
         self.viewport = self.workspace.viewport(&self.view);
         self.measured = None;
         self.show_tab();
+    }
+
+    /// Like [`Self::reopen`], but with nothing built yet and every build of the app's kinds held
+    /// back until [`Self::land_builds`], an empty model standing in.
+    ///
+    /// # Panics
+    /// Panics when the document's kind has no workspace.
+    pub fn reopen_unbuilt(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            Kinds::default().builds,
+            Arc::clone(&held) as Arc<dyn model_cache::Background>,
+        ));
+        self.held_builds = Some(held);
+        self.reopen();
+    }
+
+    /// Lands the builds held back and those their models ask for, refreshing after each like the
+    /// shell once a build lands.
+    pub fn land_builds(&mut self) {
+        let Some(held) = self.held_builds.clone() else {
+            return;
+        };
+        while !held.is_empty() {
+            held.land();
+            self.refresh();
+            self.settle();
+        }
     }
 
     /// Adds a new document of `kind` at `path` and opens it in a tab on screen, before the

@@ -156,6 +156,8 @@ pub struct PartWorkspace {
     reopened: Option<modeling_module::session_data::Draft>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
+    /// The new step whose sketch was not read as walked yet, with the region it picked by itself.
+    only_region: Option<(Uuid, modeling_module::profile::RegionRef)>,
     /// The active field seeds its picks once the model without the draft's preview lands.
     seed_on_land: bool,
     /// A finished step whose sizes new steps start from once its model lands without its error.
@@ -256,6 +258,7 @@ impl PartWorkspace {
             cancelled: None,
             reopened: None,
             recheck_picks: false,
+            only_region: None,
             seed_on_land: false,
             sizes_to_remember: None,
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),

@@ -228,41 +228,57 @@ impl<'a> StepTool<'a> {
     /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its
     /// sketch, while no step builds on that sketch. The pick is the region as drawn. The pieces
     /// projected edges cut it into in the sketch as walked, which `shown` gives, are accepted
-    /// like with Looks right.
+    /// like with Looks right. Returns the pick when the sketch has projections, for
+    /// [`Self::settle_only_region`].
     pub fn seed_only_region(
         &self,
         operation: &mut ModelingOperation,
         shown: impl FnOnce(Uuid, &Sketch) -> Sketch,
-    ) {
+    ) -> Option<RegionRef> {
         let (sketch_id, regions) = match operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
             ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
             ModelingOperation::Sweep(s) => (s.profile_sketch, &mut s.regions),
-            _ => return,
+            _ => return None,
         };
         if !matches!(regions, RegionSelection::Regions(list) if list.is_empty()) {
-            return;
+            return None;
         }
         let steps = self.steps();
         if steps
             .iter()
             .any(|s| !s.suppressed && s.operation.referenced_steps().contains(&sketch_id))
         {
-            return;
+            return None;
         }
-        let only = steps.iter().find_map(|s| match &s.operation {
+        let (sketch, mut region) = steps.iter().find_map(|s| match &s.operation {
             ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
                 Some((sketch, sizes::only_region(sketch_id, sketch)?))
             }
             _ => None,
-        });
-        let Some((sketch, mut region)) = only else {
-            return;
-        };
-        if sketch.has_projections() {
+        })?;
+        let projected = sketch.has_projections();
+        if projected {
             region = with_pieces(region, &shown(sketch_id, sketch));
         }
-        *regions = RegionSelection::Regions(vec![region]);
+        *regions = RegionSelection::Regions(vec![region.clone()]);
+        projected.then_some(region)
+    }
+
+    /// Accepts the pieces `region`, which [`Self::seed_only_region`] picked before its sketch was
+    /// walked, has in the sketch as `walked`, wherever the draft still holds the pick, without an
+    /// undo step.
+    #[must_use]
+    pub fn settle_only_region(region: &RegionRef, walked: &Sketch) -> Writes {
+        let mut writes = Writes::new();
+        let settled = with_pieces(region.clone(), walked);
+        if settled != *region {
+            writes.session(SessionChange::SettleRegion {
+                from: region.clone(),
+                to: settled,
+            });
+        }
+        writes
     }
 
     /// The draft edits that make the draft's operation `operation`, one per changed field,
