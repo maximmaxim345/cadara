@@ -10,6 +10,7 @@ use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
 
+use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
@@ -18,7 +19,7 @@ use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::dimension_layout;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{drag_draws, SketchPick};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -490,6 +491,8 @@ impl PartWorkspace {
         }
         let conflicts = self.shown_conflicts(cx);
         let bar_shown = self.bar_shown(cx);
+        // A click meant for the shape being drawn never opens a value it lands on.
+        let drawing = drag_draws(Self::session(cx).active_tool);
         let mut overlays = Vec::new();
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
@@ -505,29 +508,43 @@ impl PartWorkspace {
                     offset = dimension::pill_offset(&label);
                     pill_width = Some(dimension::drawn_pill_width(&label));
                     let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
-                    let pill: iced::Element<'_, Message> = if driven {
+                    let conflicting = conflicts.contains(&id);
+                    let pill: iced::Element<'_, Message> = if drawing {
+                        let (ink, outline) = match (driven, conflicting) {
+                            (true, _) => (DISABLED_INK, OUTLINE),
+                            (false, true) => (DANGER, DANGER),
+                            (false, false) => (INK, OUTLINE),
+                        };
+                        icara::passive_pill(label, ink, outline)
+                    } else if driven {
                         icara::tooltip(
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
                         )
-                    } else if conflicts.contains(&id) {
+                    } else if conflicting {
                         icara::alert_pill_button(label, select).into()
                     } else {
                         icara::pill_button(label, select).into()
                     };
-                    row = row.push(icara::grab(
-                        pill,
-                        Message::Constraint(ConstraintMessage::GrabDimension(id)),
-                        Message::Constraint(ConstraintMessage::ReleaseDimension),
-                    ));
+                    row = row.push(if drawing {
+                        pill
+                    } else {
+                        icara::grab(
+                            pill,
+                            Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                            Message::Constraint(ConstraintMessage::ReleaseDimension),
+                        )
+                    });
                 }
                 Plate::Offset(label) => {
                     offset = dimension::pill_offset(&label);
                     pill_width = Some(dimension::drawn_pill_width(&label));
-                    row = row.push(icara::pill_button(
-                        label,
-                        Some(Message::SketchPattern(PatternMessage::Edit(id))),
-                    ));
+                    let edit = Message::SketchPattern(PatternMessage::Edit(id));
+                    row = row.push(if drawing {
+                        icara::passive_pill(label, INK, OUTLINE)
+                    } else {
+                        icara::pill_button(label, Some(edit)).into()
+                    });
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.selected_constraint == Some(id);

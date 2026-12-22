@@ -81,6 +81,30 @@ pub fn pill_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A pill drawn like [`pill_button`], lettered in `ink` and outlined in `outline`, which lets presses and hover through to what lies below it.
+pub fn passive_pill<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    ink: iced::Color,
+    outline: iced::Color,
+) -> Element<'a, Message> {
+    container(text(label).size(TEXT_BODY))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+        .style(move |_theme| {
+            let style = button_style(Status::Active, false, 1.2, RADIUS_MD);
+            container::Style {
+                background: style.background,
+                border: Border {
+                    color: outline,
+                    ..style.border
+                },
+                text_color: Some(ink),
+                shadow: style.shadow,
+                snap: false,
+            }
+        })
+        .into()
+}
+
 /// A pill drawn like [`pill_button`] holding `parts` in a row, such as values typed into apart.
 pub fn joined_pill<'a, Message: 'a>(
     parts: impl IntoIterator<Item = Element<'a, Message>>,

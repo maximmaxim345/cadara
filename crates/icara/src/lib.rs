@@ -63,7 +63,7 @@ pub mod value_box;
 
 pub use button::{
     alert_pill_button, button, colored_segment_button, glyph_button, icon_button, icon_pill_button,
-    joined_pill, joined_value, labeled_button, link_button, menu_button, pill_button,
+    joined_pill, joined_value, labeled_button, link_button, menu_button, passive_pill, pill_button,
     quiet_pill_button, segment_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, display_heading};
