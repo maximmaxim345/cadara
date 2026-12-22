@@ -199,6 +199,8 @@ thumbnails of the shown project are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
+`msg build:again` presses Build again in the notice of the steps left out
+since the app closed while it built them.
 
 `msg add:sketch`, `msg plane:yz`, `msg tool:circle`, `msg value:0.8`,
 `msg extent:blind`, `msg field:edges`, `msg clear:profiles`, `msg finish` (or

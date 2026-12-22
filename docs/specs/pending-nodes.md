@@ -2,8 +2,9 @@
 
 Scope: values in the viewport's compute graph that take long to compute,
 how they compute on another thread while the view keeps drawing what it
-has, how the web build gets the same through a Web Worker, and how a build
-that never ends is stopped.
+has, how the web build gets the same through a Web Worker, how a build
+that never ends is stopped, and what the next start does after the app
+closed in the middle of one.
 
 Builds on: `docs/specs/background-rebuild.md`, which builds a part's model
 on its own thread inside the model cache (`crates/model-cache`) while the
@@ -244,11 +245,87 @@ How it works:
   or another tab's, builds its remaining parts and keeps none of them. The kernel's fillet and offset code keeps a few file statics,
   counters only written or read for debug names, so builds at once race on
   them with no effect on shapes. A kernel crash (a segfault, an abort)
-  still ends the app, which the draft recovery file and `draft.opening`
-  recover from. Quitting skips the kernel's static teardown while such a
-  thread runs, since tearing down what it still uses would crash. Running
-  the kernel in a child process would avoid these costs, at the price of
-  sending every model between processes as the web does.
+  still ends the app, which the draft recovery file, `draft.opening` and
+  the section below recover from. Quitting skips the kernel's static
+  teardown while such a thread runs, since tearing down what it still uses
+  would crash. Running the kernel in a child process would avoid these
+  costs, at the price of sending every model between processes as the web
+  does.
+
+## After the app closed during a build
+
+A kernel crash ends the desktop app, and building the same step again would
+end it again, already when the Projects page makes the thumbnail. So the
+next start leaves that step out until the user asks for it.
+
+What the user sees:
+- The document has no thumbnail but its last one or the plain icon, and so
+  has every assembly placing it. The Projects page builds neither. No
+  thumbnail is made from a model without one of its steps, also after Stop.
+  Build again makes those thumbnails anew, and a change does as always.
+- Opening the document builds it without the step, as after Stop. The step
+  is marked and its tip says "CADara closed while building this step, so
+  it is left out. Press Build again to try it once more, or edit, suppress
+  or delete the step."
+- A notice where the one of a build shows says "CADara closed while building
+  Fillet 1. It is left out. You can also edit, suppress or delete it.", with
+  "Build again" (`msg build:again`, `ModelCache::build_again`). An Assembly
+  names the part too ("Fillet 1 in Bracket"), so nobody has to open the
+  part. Several steps share one notice and one press. A long name wraps
+  before the button. In History, which is read only, the notice says only
+  that the step is left out.
+- A crash under an open dialog leaves its step out too: the dialog reopens
+  from the recovery file, and picking the same again shows that sentence in
+  it instead of crashing. Other values are tried again.
+- Build again builds the steps once more while the model without them stands
+  in. When that crashes the app too, the next start leaves them out again.
+- The step stays left out over restarts until Build again. It builds without
+  asking once it or a step before it changes, as after Stop, and an undo
+  back to the old values leaves it out again.
+- Every step being built when the app ended is left out, since nothing
+  tells which one crashed: with several builds at once, a thumbnail's say,
+  also steps that build well. Each document takes one press.
+- A process killed during a build and a logout leave the step out as well.
+  Closing the window does so only for a step that ran for 2 s, from when the
+  notice offers Stop. A shorter one was no reason to close the app.
+- A stopped build (Stop, Cancel) is not noted any more, though its thread
+  runs on. A crash of it ends the app and the step is tried again at the
+  next start.
+
+How it works:
+- Each window notes the steps its builds are on in a file of its own,
+  `.library/building/<process>-<time>.json`, made with its first build
+  (`storage::building`, `builds.rs`). The file holds one line, a JSON array
+  of the part id, step id and values hash (`PartStep`) of each running build.
+  The model cache tells it before each step starts, and once the build ended,
+  failed or was stopped (`model_cache::Notes`). The model is triangulated
+  before its build ends, so a crash there names the last step, and one while
+  a step looks up its picks names the step before it. Leaving out the wrong
+  step doesn't help, so the app closes again, and each start leaves out one
+  more step until it stays open.
+- It is outside the project folder, so a rename, copy, export or deletion of
+  a project never meets it and the saved format doesn't change.
+- The window holds a lock on its file while it runs, and the system lets go
+  of the lock however the process ends. A file that can be locked was left by
+  a window that is gone, one that can't may belong to a running window and is
+  no crash. A window never reads its own file as left. On a file system
+  without locks no window notes anything, and a crash there leaves no step
+  out.
+- In a projects folder synced between two computers no lock reaches the other
+  one. A project opened there leaves out what this one builds at that moment,
+  until Build again.
+- Opening a project reads the notes left over and hands their steps to its
+  model cache as halted (`Halt::Closed`). A step matches only with the same
+  resolved values, so an edited one builds. Build again removes the step from
+  the notes.
+- The line is written in one call without waiting for the disk, about 15 µs
+  per step, so also the shortest builds are noted. A power cut can lose it. A
+  note that can't be written logs a warning once, and builds run as without
+  notes.
+- The web build has no notes: there a crash ends only the worker, and a step
+  that ends it twice is left out.
+- Not covered: kernel calls outside a build, such as export writing a file or
+  Measure, and an assembly's own work between its parts.
 
 ## Left out
 
@@ -259,7 +336,7 @@ How it works:
   shared by all open projects.
 - Moving the page's kernel reads to data the worker sends, so the page
   build could drop the kernel.
-- Saving which steps were stopped.
+- Saving which steps were stopped with Stop.
 - Stopping a build while no document tab shows, such as a thumbnail on the
   Projects page that never finishes. On the web it holds the worker until
   a tab whose build waits behind it offers Stop.

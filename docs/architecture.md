@@ -891,6 +891,13 @@ started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
+`src/notes.rs` tells the app the step each build is on (`Notes`), which a
+crash of the process leaves noted, and leaves out the steps an earlier run
+of the app closed on (`Halt::Closed`) until `ModelCache::build_again`. That
+changes a model without a change of the project, so the views of every open
+project ask again each frame while a step is left out this way
+(`track_left_out`). A model without one of its steps makes no thumbnail
+(`ModelCache::is_partial`).
 A stopped build of a read only copy fails instead of leaving a step out,
 which would leave it out of the project's builds too.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
@@ -1303,6 +1310,11 @@ through the parts (`overlay_layer/ghosts.rs`).
   workspaces, reopens them and guards a draft whose preview crashed the
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
+- **Notes of builds.** `crates/storage/src/building.rs` keeps the steps a
+  window builds in a locked file of `.library/building` and finds those of
+  windows that are gone. `builds.rs` joins what the model caches of the open
+  projects build into it and hands what is left over to each new cache. Spec:
+  `docs/specs/pending-nodes.md`, After the app closed during a build.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
@@ -1312,7 +1324,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
-  "Building" notice and Stop).
+  "Building" notice and Stop, and the notice of the steps left out since the
+  app closed on them, with Build again).
 - **Debug driver.** `debug_driver.rs` and `debug_commands.rs`, compiled only
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
   assertions or the `debug-driver` feature, never the web. Commands:
@@ -1573,7 +1586,9 @@ bytes. Nothing in the code knows how much memory the device has.
 of every module, documents, folders, attachment ids) in `project.log`,
 attachments in `.library/attachments/`, open drafts in `draft.recovery`
 (outside the compatibility promise), per user app settings in
-`.library/state.json` and the user id of the install in `.library/user.json` (outside it too). Per user document state (camera,
+`.library/state.json`, the user id of the install in `.library/user.json`
+and the steps a running window builds in `.library/building/` (outside it
+too). Per user document state (camera,
 sections, shown steps, hidden parts) is `PersistentUserData`
 (`crates/modeling-module/src/persistent_user_data.rs`,
 `crates/assembly-module/src/user_data.rs`), saved through
@@ -1974,7 +1989,9 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Building, naming and solving a part: `crates/modeling-module/tests/`,
   through `PersistentData::build` (`src/walk.rs`).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
-  the web worker's path).
+  the web worker's path). The start after a crash: `notes.rs` there and
+  `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
+  has the kernel crash another.
 - The view, picking and gestures: `crates/modeling-workspace/tests/`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in

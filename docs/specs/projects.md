@@ -237,6 +237,11 @@ press outside while the name can't name it.
 - Documents with no geometry show an outline cube placeholder in
   `DISABLED_OUTLINE`. A document that fails to build shows its last good
   thumbnail.
+- After the app closed while it built a step, that document and those placing
+  it keep their last thumbnail or the outline until Build again, or until a
+  tab showing one of them is closed after a change that builds
+  (`pending-nodes.md`, After the app closed during a build). A model without
+  one of its steps never makes a thumbnail.
 
 ## Search
 

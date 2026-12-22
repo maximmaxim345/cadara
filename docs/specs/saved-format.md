@@ -52,6 +52,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   its `project.log` changes, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
+- `.library/building/` holds what each running desktop window builds, one
+  file per window, for the start after a crash (`pending-nodes.md`, After
+  the app closed during a build). Never in a project, an export or the
+  browser.
 - Attachments stay in the shared `.library/attachments/<blake3>` store,
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
