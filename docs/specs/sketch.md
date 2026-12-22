@@ -120,7 +120,7 @@ In sketch mode the header replaces the Document and Create groups with:
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
-- `Move`, last in Modify, moves, turns and copies the selection
+- `Move`, last in Modify, moves, turns, scales and copies the selection
   (sketch-transform.md).
 - `Project` keeps its name with tooltip "Project model edges into this sketch".
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in

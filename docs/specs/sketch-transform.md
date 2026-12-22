@@ -1,4 +1,4 @@
-# Moving, turning and copying sketch geometry
+# Moving, turning, scaling and copying sketch geometry
 
 Scope: the Move tool of the sketch's Modify group: what it moves, its dialog
 and handles, what happens to constraints and dimensions, and its copies.
@@ -11,15 +11,17 @@ patterns (sketch-patterns.md) and the handles of a placement (ux-core.md).
 
 1. In sketch mode, `Move` at the end of the Modify group opens its dialog in
    place of the Sketch dialog and ends the active drawing tool. The gallery
-   also finds it as transform, translate, rotate, copy and duplicate. While
-   a pattern, offset, polygon or fillet dialog is open it is greyed with
-   "Finish the open dialog first.", and while the move dialog is open so are
-   Mirror, Linear, Circular, Offset, Fillet and Chamfer.
+   also finds it as transform, translate, rotate, scale, resize, copy and
+   duplicate. While a pattern, offset, polygon or fillet dialog is open it is
+   greyed with "Finish the open dialog first.", and while the move dialog is
+   open so are Mirror, Linear, Circular, Offset, Fillet and Chamfer.
 2. What was selected fills `Curves and points`. The field picks: a click
    adds a curve or point, a second click takes it out, a box only adds.
 3. `X distance` and `Y distance` shift along the sketch's axes, `Angle`
    turns counterclockwise about the center, which the shift then takes
-   along. Each takes negative values, expressions and typing like the fillet
+   along. `Scale` makes the selection that many times as large about the
+   center, before the turn. It stays above 0, the others take negative
+   values. Each takes expressions and typing like the fillet
    dialog's numbers: the first digit goes to `X distance`, Tab goes on.
 4. Handles sit on the center: an arrow along each axis, a square for both
    and an arc that turns. They are the handles of a reference image and snap
@@ -44,6 +46,7 @@ patterns (sketch-patterns.md) and the handles of a placement (ux-core.md).
 │ X distance        [ 25 mm       ] │
 │ Y distance        [ 0 mm        ] │
 │ Angle             [ 30 °        ] │
+│ Scale             [ 1 x         ] │
 │ Center  [ Middle of the selection]│
 │ ☐ Copy                            │
 ├─────────────────┬─────────────────┤
@@ -88,8 +91,10 @@ and Construction answer "Finish the move first." while the dialog is open.
   holds the selection."). No tool marks one.
 - A move or copy that would close a curve or loop to nothing is refused with
   the words of a dimension that does it. One that takes a point further than
-  1 km from the origin is refused with "This goes too far away. Type smaller
-  numbers.", unless the sketch reaches that far already.
+  1 km from the origin, or makes a radius larger than that, is refused, unless
+  the sketch reaches that far already: "This goes too far away. Type smaller
+  numbers.", or with a scale "This scale takes the sketch beyond 1 km. Type a
+  smaller one."
 
 ## Constraints and dimensions
 
@@ -100,6 +105,14 @@ and Construction answer "Finish the move first." while the dialog is open.
   breaks them. A driven dimension stays and reads its new value.
 - The dialog names what goes before Accept ("Accept removes Horizontal and
   Distance 12 mm."), at most four and then how many more.
+- A scale multiplies the lengths, radii and labels of the dimensions whose
+  geometry is all picked. Angles stay. When one of them follows an
+  expression, the scale is refused with its name ("Distance 40 mm follows an
+  expression. Cancel and type a plain value into it first, or tick Copy."),
+  since a new value would drop the expression.
+- A dimension on a point the selection lets go of scales only when it measures
+  a picked curve or polygon, like the length of a picked line. Another one,
+  like the size of a polygon that stays, is left alone.
 - One that did not hold before the move is left alone.
 
 A constraint holds when the largest residual the solver has for it is within
@@ -113,9 +126,11 @@ copied curve on the corner of a polygon that is not copied ends on a point of
 its own. It takes along the constraints and dimensions among the picks, their
 labels, driven and automatic marks, construction, polygons as polygons and a
 fillet when all its corners are copied. A copied dimension with an expression
-keeps the expression. What the copy cannot hold, like Horizontal after a
-turn, it goes without, and the dialog says so ("The copy goes without
-Horizontal."). Patterns are not copied, only the geometry picked.
+keeps the expression, in a scaled copy a length takes its scaled value
+instead. What the copy cannot hold, like Horizontal after a turn, it goes
+without, and the dialog says so ("The copy goes without Horizontal.").
+Patterns are not copied, only the geometry picked, and a scale leaves their
+spacing alone.
 
 ## How it is stored
 
@@ -132,6 +147,8 @@ raises the Part module to version 3 (`saved-format.md` section 2).
 ## Decisions
 
 - One Move tool with a Copy box instead of Move and Copy tools, like Fusion.
+- Scale is a field of Move, not a tool of its own: it shares the selection,
+  the center and Copy, and searching for scale finds it.
 - The turn runs before the shift, so the typed distances always run along
   the sketch's axes and the handles stay on the center.
 - The move removes what it breaks, as Fusion and Onshape's transform do,
