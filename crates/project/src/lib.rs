@@ -1154,9 +1154,16 @@ impl Project {
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {
+        self.write_entry(scope, payload);
+    }
+
+    /// Writes `payload` in the session of the open branch, starting it when needed.
+    pub(crate) fn write_entry(&mut self, scope: Option<DataId>, payload: LogPayload) -> LogKey {
         let session = self.ensure_session();
         let entry = self.new_entry(session, scope, payload);
+        let key = entry.key();
         self.expose(entry);
+        key
     }
 
     /// Imports `from` into `into`, taking this project's whole history.
@@ -1170,8 +1177,18 @@ impl Project {
     /// Imports `from` into `into` at the history `taken`, the heads a review showed when it
     /// opened.
     pub fn merge_branch_at(&mut self, from: BranchId, into: BranchId, taken: Vec<LogKey>) {
+        self.merge_branch_in(from, into, taken, None);
+    }
+
+    pub(crate) fn merge_branch_in(
+        &mut self,
+        from: BranchId,
+        into: BranchId,
+        taken: Vec<LogKey>,
+        scope: Option<DataId>,
+    ) {
         let taken = (!self.version_1_writer).then_some(taken);
-        self.push_scoped(None, LogPayload::MergeBranch { from, into, taken });
+        self.push_scoped(scope, LogPayload::MergeBranch { from, into, taken });
     }
 
     /// Starts the session of the open branch now, unless one is there to resume.
