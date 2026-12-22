@@ -42,6 +42,11 @@ Worker and stopping a build.
   shows a notice at the bottom: "Building this change failed, so the view
   shows the model from before it." The same state never builds again, and
   the next change builds as usual.
+- On the web a worker that dies while it builds, or that the kernel leaves
+  without memory (`web.md`, "Out of memory"), is replaced, and the new one
+  runs the build again (`pending-nodes.md`, "Stopping a build"). When it
+  died before it named a step or after the last one, such as while it
+  meshed, the build counts as failed unexpectedly.
 - The first build of a document runs in the background too: natively after
   0.1 s, on the web at once, an empty model standing in until it lands.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
