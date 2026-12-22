@@ -135,7 +135,20 @@ pub struct MeshingNode {
 #[node(MeshingNode)]
 fn run(&self, model: &SharedModel) -> Background<std::sync::Arc<RichMesh>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || cache.0.attached::<MeshCache>().mesh(&model))
+    Background::new(move || {
+        let mesh = cache.0.attached::<MeshCache>().mesh(&model);
+        index_ahead(&mesh);
+        mesh
+    })
+}
+
+/// Makes the pick index of `mesh` with it, so the first hover doesn't wait for it.
+///
+/// On the web this would hold up the page for every pose of a drag, so there the first pick makes it.
+fn index_ahead(mesh: &RichMesh) {
+    if cfg!(not(target_arch = "wasm32")) {
+        let _ = mesh.pick_index();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,7 +196,11 @@ pub struct BeforeDraftMeshingNode {
 #[expect(clippy::ref_option, reason = "node inputs arrive by reference")]
 fn run(&self, model: &Option<SharedModel>) -> Background<Option<std::sync::Arc<RichMesh>>> {
     let (cache, model) = (self.cache.clone(), model.clone());
-    Background::new(move || model.map(|model| cache.0.attached::<MeshCache>().mesh(&model)))
+    Background::new(move || {
+        let mesh = cache.0.attached::<MeshCache>().mesh(&model?);
+        index_ahead(&mesh);
+        Some(mesh)
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

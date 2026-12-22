@@ -7,5 +7,6 @@
 //! The mesh of a built model, its faces and edges named for picking, made without a UI crate.
 
 pub mod mesh_cache;
+pub mod pick_index;
 pub mod rich_mesh;
 pub mod snap;

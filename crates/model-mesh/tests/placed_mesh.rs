@@ -2,6 +2,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, Instanc
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::pick_index::boxed;
 use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
@@ -18,7 +19,9 @@ use module::DataSection;
 use occara::geom::{Direction, Point};
 use occara::shape::Shape;
 use project::DataId;
+use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -312,6 +315,113 @@ fn moving_one_instance_keeps_the_pieces_of_the_others() {
     assert_eq!(before[..2], after[..2]);
     assert_ne!(before[2], after[2]);
     assert!(before.iter().zip(&edited).take(2).all(|(b, e)| b != e));
+}
+
+#[test]
+fn moving_an_instance_puts_no_triangle_in_boxes_again() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let index = |moved: f64| {
+        let start = boxed();
+        // The two plates left place the same model.
+        let built = assembly(&sources, moved, 2);
+        let mesh = cache.mesh(&SharedModel(built, true));
+        let index = mesh.pick_index();
+        let shown = index.triangle_count() + index.segment_count();
+        (boxed() - start, shown, mesh.bounds())
+    };
+
+    let (first, shown, before) = index(0.0);
+    let (moved, _, after) = index(-30.0);
+
+    assert!(0 < first && first < shown, "both plates share boxes");
+    assert_eq!(moved, 0);
+    assert_ne!(before, after);
+}
+
+#[test]
+fn a_model_whose_settled_flag_changes_keeps_its_boxes() {
+    let cache = MeshCache::default();
+    let built = Arc::clone(&assembly(&sources(), 0.0, 2).occurrences[0].source);
+    let settled = cache.mesh(&SharedModel(Arc::clone(&built), true));
+    assert!(settled.pick_index().triangle_count() > 0);
+    let start = boxed();
+    let standing_in = cache.mesh(&SharedModel(built, false));
+    assert_ne!(standing_in.model, settled.model);
+    assert!(std::ptr::eq(standing_in.pick_index(), settled.pick_index()));
+    assert_eq!(boxed(), start);
+}
+
+#[test]
+fn the_bounds_of_a_mesh_put_nothing_in_boxes() {
+    let built = assembly(&sources(), 0.0, 2);
+    let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
+    let start = boxed();
+    assert!(read.bounds().is_some());
+    assert_eq!(boxed(), start);
+    let _ = read.pick_index();
+    assert!(boxed() > start);
+}
+
+/// Every triangle and segment of `mesh` lies in each box its pick index opens for it.
+fn assert_boxed(mesh: &RichMesh) {
+    let index = mesh.pick_index();
+    let inside = |(min, max): (glam::Vec3, glam::Vec3), points: &[glam::Vec3]| {
+        points
+            .iter()
+            .all(|p| p.cmpge(min).all() && p.cmple(max).all())
+    };
+    // The last box opened before an item is handed out is the one holding it.
+    let last = Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO));
+    let open = |min, max| {
+        last.set((min, max));
+        Some(0.0)
+    };
+
+    let mut triangles = Vec::new();
+    index.visit_triangles(open, |face, first| {
+        let corners: Vec<_> = mesh.mesh.indices[first..first + 3]
+            .iter()
+            .map(|i| mesh.mesh.vertices[*i as usize])
+            .collect();
+        assert!(inside(last.get(), &corners));
+        triangles.push((face, first));
+        ControlFlow::Continue(())
+    });
+    triangles.sort_unstable();
+    let all = mesh.faces.iter().enumerate().flat_map(|(face, span)| {
+        (span.start..span.start + span.count)
+            .step_by(3)
+            .map(move |first| (face, first))
+    });
+    assert_eq!(triangles, all.collect::<Vec<_>>());
+
+    let mut segments = Vec::new();
+    index.visit_segments(open, |edge, first| {
+        assert!(inside(
+            last.get(),
+            &mesh.edges[edge].polyline[first..first + 2]
+        ));
+        segments.push((edge, first));
+        ControlFlow::Continue(())
+    });
+    segments.sort_unstable();
+    let all =
+        mesh.edges.iter().enumerate().flat_map(|(edge, shape)| {
+            (0..shape.polyline.len() - 1).map(move |first| (edge, first))
+        });
+    assert_eq!(segments, all.collect::<Vec<_>>());
+}
+
+#[test]
+fn the_boxes_of_turned_instances_hold_their_triangles_and_edges() {
+    let built = assembly(&sources(), 0.0, HIDDEN);
+    assert_boxed(&rich_mesh(&built));
+    assert_boxed(&rich_mesh(&built.occurrences[0].source));
+    // Read back from a worker's bytes, the pieces have no source mesh at hand.
+    let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
+    assert!(read.pieces.iter().all(|piece| piece.mesh.is_none()));
+    assert_boxed(&read);
 }
 
 /// `built` meshed in a worker and read back on the page.

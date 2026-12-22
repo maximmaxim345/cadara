@@ -52,9 +52,11 @@ impl MeshCache {
                         .as_ref()
                         .is_some_and(|shown| Arc::ptr_eq(&shown.0, &model.0))
                 })?;
+                let same = kept.meshes.remove(index);
                 Some(Arc::new(RichMesh {
                     model: Some(model.clone()),
-                    ..Arc::unwrap_or_clone(kept.meshes.remove(index))
+                    index: same.index.shared(),
+                    ..Arc::unwrap_or_clone(same)
                 }))
             });
         let mesh = found.unwrap_or_else(|| {

@@ -13,10 +13,11 @@ use occara::shape::{FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
+    pick_index::{PickIndex, PickIndexSlot, PieceBoxes},
     snap::{SnapKind, SnapPoint},
 };
 
@@ -63,6 +64,7 @@ pub struct RichMesh {
     pub preview: Option<PreviewMesh>,
     /// The runs of the mesh each placed model makes, in order, one for a part.
     pub pieces: Vec<MeshPiece>,
+    pub index: PickIndexSlot,
 }
 
 /// The run of a mesh one model makes where it is placed, the same key while it neither changes nor moves.
@@ -75,19 +77,24 @@ pub struct MeshPiece {
     /// mesh read from bytes.
     #[serde(skip)]
     pub mesh: Option<Arc<SourceMesh>>,
+    /// Where it places that mesh, the identity for a Part.
+    pub placement: Isometry3<f64>,
     pub vertices: Range<usize>,
     pub indices: Range<usize>,
+    pub faces: Range<usize>,
     pub edges: Range<usize>,
     pub unnamed_edges: Range<usize>,
 }
 
-/// Two pieces are equal whether or not they carry their source mesh, which `source` names.
+/// Two pieces are equal whether or not they carry their source mesh, which `source` names. The
+/// key tells their placements apart.
 impl PartialEq for MeshPiece {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
             && self.source == other.source
             && self.vertices == other.vertices
             && self.indices == other.indices
+            && self.faces == other.faces
             && self.edges == other.edges
             && self.unnamed_edges == other.unnamed_edges
     }
@@ -447,7 +454,20 @@ impl RichMesh {
             model: None,
             preview,
             pieces: sent.pieces,
+            index: PickIndexSlot::default(),
         })
+    }
+
+    /// Where the triangles and edges lie, made on the first call.
+    #[must_use]
+    pub fn pick_index(&self) -> &PickIndex {
+        self.index.of(self)
+    }
+
+    /// The box around every vertex, `None` for an empty mesh. It needs no [`Self::pick_index`].
+    #[must_use]
+    pub fn bounds(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        self.index.bounds(self)
     }
 }
 
@@ -486,6 +506,7 @@ pub(crate) fn placed_mesh(
         model: None,
         preview: None,
         pieces: Vec::new(),
+        index: PickIndexSlot::default(),
     };
     let mut first = 0;
     for occurrence in &built.occurrences {
@@ -576,6 +597,8 @@ pub struct SourceMesh {
     edges: Vec<(PickableEdge, Vec<Exact>, Option<Anchor>)>,
     unnamed_edges: Vec<Vec<Exact>>,
     unnamed: usize,
+    /// Shared by the pick index of every mesh placing this one, made on first use.
+    boxes: OnceLock<Arc<PieceBoxes>>,
 }
 
 /// Two source meshes are equal when they are one meshing of a model.
@@ -726,7 +749,22 @@ impl SourceMesh {
             edges,
             unnamed_edges,
             unnamed,
+            boxes: OnceLock::new(),
         }
+    }
+
+    /// Where the triangles and edges lie in the model's own frame.
+    pub(crate) fn boxes(&self) -> Arc<PieceBoxes> {
+        let boxes = self.boxes.get_or_init(|| {
+            Arc::new(PieceBoxes::new(
+                self.faces().map(|face| (face.start, face.count)),
+                |index| point(&self.nodes[self.indices[index] as usize]),
+                self.edges
+                    .iter()
+                    .map(|(_, polyline, _)| polyline.iter().map(point).collect()),
+            ))
+        });
+        Arc::clone(boxes)
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
@@ -757,6 +795,7 @@ impl SourceMesh {
                 number_handles: preview.number_handles.clone(),
             }),
             pieces: Vec::new(),
+            index: PickIndexSlot::default(),
         };
         self.add(&mut mesh, None, 0, key(&id), None);
         mesh.normals = self.normals;
@@ -814,7 +853,8 @@ impl SourceMesh {
         let fingerprint = |f: Fingerprint| at.map_or(f, |(_, placement)| f.transformed(placement));
         let snaps = |anchor: Option<Anchor>| anchor.map_or_else(Vec::new, |a| a.snaps(&moved));
         let (vertices, indices) = (into.mesh.vertices.len(), into.mesh.indices.len());
-        let (edges, unnamed_edges) = (into.edges.len(), into.unnamed_edges.len());
+        let (faces, edges) = (into.faces.len(), into.edges.len());
+        let unnamed_edges = into.unnamed_edges.len();
         let offset = u32::try_from(vertices).expect("a mesh holds fewer than 2^32 vertices");
         into.mesh.vertices.extend(self.nodes.iter().map(moved));
         if let Some((_, placement)) = at {
@@ -866,8 +906,10 @@ impl SourceMesh {
             key,
             source: self.id,
             mesh,
+            placement: at.map_or_else(Isometry3::identity, |(_, placement)| *placement),
             vertices: vertices..into.mesh.vertices.len(),
             indices: indices..into.mesh.indices.len(),
+            faces: faces..into.faces.len(),
             edges: edges..into.edges.len(),
             unnamed_edges: unnamed_edges..into.unnamed_edges.len(),
         });
