@@ -34,6 +34,7 @@ mod jacobian;
 pub mod math;
 #[doc(hidden)]
 pub mod rank;
+pub mod real;
 mod solve;
 #[doc(hidden)]
 pub mod sparse;

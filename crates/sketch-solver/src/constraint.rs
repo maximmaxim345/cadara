@@ -1,6 +1,6 @@
 //! Constraint vocabulary and residual evaluation.
 
-use crate::math;
+use crate::real::{mul_add, Real};
 use crate::system::{PointHandle, ScalarHandle, System};
 
 /// One geometric constraint between variables of a [`System`].
@@ -101,30 +101,30 @@ pub enum Constraint {
     },
 }
 
-type Vec2 = (f64, f64);
+type Vec2<T> = (T, T);
 
 /// `d(u, v) = v - u`
-fn d(u: Vec2, v: Vec2) -> Vec2 {
+fn d<T: Real>(u: Vec2<T>, v: Vec2<T>) -> Vec2<T> {
     (v.0 - u.0, v.1 - u.1)
 }
 
-fn cross(a: Vec2, b: Vec2) -> f64 {
-    math::mul_add(a.0, b.1, -(a.1 * b.0))
+fn cross<T: Real>(a: Vec2<T>, b: Vec2<T>) -> T {
+    mul_add(a.0, b.1, -(a.1 * b.0))
 }
 
-fn dot(a: Vec2, b: Vec2) -> f64 {
-    math::mul_add(a.0, b.0, a.1 * b.1)
+fn dot<T: Real>(a: Vec2<T>, b: Vec2<T>) -> T {
+    mul_add(a.0, b.0, a.1 * b.1)
 }
 
-fn len(a: Vec2) -> f64 {
-    math::hypot(a.0, a.1)
+fn len<T: Real>(a: Vec2<T>) -> T {
+    a.0.hypot(a.1)
 }
 
 /// Wraps an angle into `(-pi, pi]`.
-fn wrap(x: f64) -> f64 {
-    let w = x.rem_euclid(std::f64::consts::TAU);
-    if w > std::f64::consts::PI {
-        w - std::f64::consts::TAU
+fn wrap<T: Real>(x: T) -> T {
+    let w = x.wrapped(std::f64::consts::TAU);
+    if w.value() > std::f64::consts::PI {
+        w - std::f64::consts::TAU.into()
     } else {
         w
     }
@@ -167,60 +167,72 @@ impl Constraint {
     }
 
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
+        self.equations(&|slot| sys.vars[slot], sys, out);
+    }
+
+    /// The residuals with the variable of each slot at `var`.
+    pub(crate) fn equations<T: Real>(
+        &self,
+        var: &impl Fn(usize) -> T,
+        sys: &System,
+        out: &mut Vec<T>,
+    ) {
+        let at = |h: PointHandle| sys.point_at(h, var);
+        let size = |h: ScalarHandle| sys.scalar_at(h, var);
         match *self {
             Self::Coincident(p, q) => {
-                let (p, q) = (sys.point(p), sys.point(q));
+                let (p, q) = (at(p), at(q));
                 out.push(p.0 - q.0);
                 out.push(p.1 - q.1);
             }
-            Self::Horizontal(a, b) => out.push(sys.point(a).1 - sys.point(b).1),
-            Self::Vertical(a, b) => out.push(sys.point(a).0 - sys.point(b).0),
+            Self::Horizontal(a, b) => out.push(at(a).1 - at(b).1),
+            Self::Vertical(a, b) => out.push(at(a).0 - at(b).0),
             Self::Distance(p, q, value) => {
-                out.push(len(d(sys.point(p), sys.point(q))) - value);
+                out.push(len(d(at(p), at(q))) - value.into());
             }
             Self::HorizontalDistance(p, q, value) => {
-                out.push(sys.point(q).0 - sys.point(p).0 - value);
+                out.push(at(q).0 - at(p).0 - value.into());
             }
             Self::VerticalDistance(p, q, value) => {
-                out.push(sys.point(q).1 - sys.point(p).1 - value);
+                out.push(at(q).1 - at(p).1 - value.into());
             }
             Self::PointAtRadius {
                 center,
                 point,
                 radius,
             } => {
-                out.push(len(d(sys.point(center), sys.point(point))) - sys.scalar(radius));
+                out.push(len(d(at(center), at(point))) - size(radius));
             }
-            Self::ScalarValue(s, value) => out.push(sys.scalar(s) - value),
-            Self::EqualScalar(r1, r2) => out.push(sys.scalar(r1) - sys.scalar(r2)),
+            Self::ScalarValue(s, value) => out.push(size(s) - value.into()),
+            Self::EqualScalar(r1, r2) => out.push(size(r1) - size(r2)),
             Self::PointOnLine { point, a, b } => {
-                let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
+                let (a, b, p) = (at(a), at(b), at(point));
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, p)) / len(ab).max(1e-12));
+                out.push(cross(ab, d(a, p)) / len(ab).at_least(1e-12));
             }
             Self::PointLineDistance { point, a, b, value } => {
-                let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
+                let (a, b, p) = (at(a), at(b), at(point));
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, p)) / len(ab).max(1e-12) - value);
+                out.push(cross(ab, d(a, p)) / len(ab).at_least(1e-12) - value.into());
             }
             Self::Parallel { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(cross(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
+                let da = d(at(a.0), at(a.1));
+                let db = d(at(b.0), at(b.1));
+                out.push(cross(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12)));
             }
             Self::Perpendicular { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(dot(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
+                let da = d(at(a.0), at(a.1));
+                let db = d(at(b.0), at(b.1));
+                out.push(dot(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12)));
             }
             Self::Angle { a, b, radians } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
-                out.push(wrap(math::atan2(cross(da, db), dot(da, db)) - radians));
+                let da = d(at(a.0), at(a.1));
+                let db = d(at(b.0), at(b.1));
+                out.push(wrap(cross(da, db).atan2(dot(da, db)) - radians.into()));
             }
             Self::EqualLength { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
+                let da = d(at(a.0), at(a.1));
+                let db = d(at(b.0), at(b.1));
                 out.push(len(da) - len(db));
             }
             Self::TangentLineCircle {
@@ -229,9 +241,9 @@ impl Constraint {
                 center,
                 radius,
             } => {
-                let (a, b, c) = (sys.point(a), sys.point(b), sys.point(center));
+                let (a, b, c) = (at(a), at(b), at(center));
                 let ab = d(a, b);
-                out.push(cross(ab, d(a, c)).abs() / len(ab).max(1e-12) - sys.scalar(radius));
+                out.push(cross(ab, d(a, c)).abs() / len(ab).at_least(1e-12) - size(radius));
             }
             Self::TangentCircles {
                 c1,
@@ -240,28 +252,28 @@ impl Constraint {
                 r2,
                 internal,
             } => {
-                let dist = len(d(sys.point(c1), sys.point(c2)));
-                let (r1, r2) = (sys.scalar(r1), sys.scalar(r2));
+                let dist = len(d(at(c1), at(c2)));
+                let (r1, r2) = (size(r1), size(r2));
                 let target = if internal { (r1 - r2).abs() } else { r1 + r2 };
                 out.push(dist - target);
             }
             Self::Symmetric { p, q, a, b } => {
-                let (p, q, a, b) = (sys.point(p), sys.point(q), sys.point(a), sys.point(b));
+                let (p, q, a, b) = (at(p), at(q), at(a), at(b));
                 let ab = d(a, b);
-                let mid = (f64::midpoint(p.0, q.0), f64::midpoint(p.1, q.1));
-                let norm = len(ab).max(1e-12);
+                let mid = (p.0.midpoint(q.0), p.1.midpoint(q.1));
+                let norm = len(ab).at_least(1e-12);
                 out.push(cross(ab, d(a, mid)) / norm);
                 out.push(dot(ab, d(q, p)) / norm);
             }
             Self::Midpoint { p, a, b } => {
-                let (p, a, b) = (sys.point(p), sys.point(a), sys.point(b));
-                out.push(p.0 - f64::midpoint(a.0, b.0));
-                out.push(p.1 - f64::midpoint(a.1, b.1));
+                let (p, a, b) = (at(p), at(a), at(b));
+                out.push(p.0 - a.0.midpoint(b.0));
+                out.push(p.1 - a.1.midpoint(b.1));
             }
             Self::Drag { p, target, weight } => {
-                let p = sys.point(p);
-                out.push(weight * (p.0 - target.0));
-                out.push(weight * (p.1 - target.1));
+                let p = at(p);
+                out.push(T::from(weight) * (p.0 - target.0.into()));
+                out.push(T::from(weight) * (p.1 - target.1.into()));
             }
         }
     }
