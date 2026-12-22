@@ -1,7 +1,7 @@
 use glam::Vec3;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::joint_handle::JointHandle;
-use modeling_workspace::viewport::part_drag::{AcrossMotion, PartDrag, PartMotion};
+use modeling_workspace::viewport::part_drag::{AcrossMotion, BallMotion, PartDrag, PartMotion};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use uuid::Uuid;
 
@@ -36,6 +36,7 @@ fn joint(axis: Vector3<f64>, turns: bool, slides: bool) -> PartMotion {
         angle_range: [f64::NEG_INFINITY, f64::INFINITY],
         offset_range: [f64::NEG_INFINITY, f64::INFINITY],
         across: None,
+        ball: None,
     }
 }
 
@@ -133,6 +134,7 @@ fn a_drag_past_the_limits_holds_the_part_at_them() {
         angle_range: [-2.5, 2.5],
         offset_range: [-1.0, 1.0],
         across: None,
+        ball: None,
     };
     let moved = drag(
         StandardView::Top,
@@ -162,6 +164,7 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
         angle_range: [f64::NEG_INFINITY, f64::INFINITY],
         offset_range: [f64::NEG_INFINITY, f64::INFINITY],
         across: None,
+        ball: None,
     };
     let grab = Vec3::new(0.0, -6.0, 8.0);
     let mut drag = PartDrag::new(
@@ -217,6 +220,7 @@ fn planar() -> PartMotion {
             offsets: [10.0, 20.0],
             ranges: [[5.0, 15.0], free],
         }),
+        ball: None,
     }
 }
 
@@ -314,4 +318,102 @@ fn a_planar_part_dragged_past_the_horizon_of_its_plane_stays_in_reach() {
         far = moved;
     }
     assert!(far > 0.0, "the part moved");
+}
+
+/// A Ball motion about the origin whose joint axis is world X.
+fn ball(reversed: bool) -> PartMotion {
+    let PartMotion::Joint { joint, axis, .. } = joint(Vector3::x(), true, false) else {
+        unreachable!("`joint` makes a joint motion");
+    };
+    let free = [f64::NEG_INFINITY, f64::INFINITY];
+    PartMotion::Joint {
+        joint,
+        axis,
+        turns: true,
+        slides: false,
+        angle_deg: 20.0,
+        offset: 1.0,
+        angle_range: free,
+        offset_range: free,
+        across: None,
+        ball: Some(BallMotion {
+            frame: axis,
+            reversed,
+            swing_deg: [0.0; 2],
+        }),
+    }
+}
+
+/// How `drag` turns its part in the world.
+fn rolled(drag: &PartDrag) -> UnitQuaternion<f64> {
+    let PartMotion::Joint {
+        ball: Some(ball), ..
+    } = drag.motion
+    else {
+        panic!("the drag is of a Ball joint");
+    };
+    let turn = if ball.reversed {
+        drag.roll.inverse()
+    } else {
+        drag.roll
+    };
+    ball.frame.rotation * turn * ball.frame.rotation.inverse()
+}
+
+/// `p` of the viewport's numbers as the joints count.
+fn wide(p: Vec3) -> Vector3<f64> {
+    Vector3::from(p.to_array().map(f64::from))
+}
+
+#[test]
+fn a_ball_part_rolls_the_grab_under_the_cursor_the_shortest_way() {
+    // Points of a sphere of 5 mm on the side the camera above sees.
+    let (grab, to) = (Vec3::new(3.0, 0.0, 4.0), Vec3::new(0.0, -4.0, 3.0));
+    for reversed in [false, true] {
+        let drag = drag(StandardView::Top, ball(reversed), grab, to, true);
+        let turn = rolled(&drag);
+        let at = turn * wide(grab);
+        assert!((at - wide(to)).norm() < 1e-3, "{at:?}");
+        let axis = turn.axis().unwrap();
+        assert!(axis.dot(&wide(grab)).abs() < 1e-3, "no spin about the grab");
+        assert_eq!((drag.angle_deg, drag.offset), (20.0, 1.0));
+    }
+}
+
+#[test]
+fn a_ball_part_grabbed_on_its_far_side_follows_there() {
+    let (grab, to) = (Vec3::new(3.0, 0.0, -4.0), Vec3::new(0.0, -4.0, -3.0));
+    let turn = rolled(&drag(StandardView::Top, ball(false), grab, to, true));
+    let at = turn * wide(grab);
+    assert!((at - wide(to)).norm() < 1e-3, "{at:?}");
+}
+
+#[test]
+fn a_ball_part_stays_at_the_outline_when_the_cursor_leaves_the_sphere() {
+    let grab = Vec3::new(3.0, 0.0, 4.0);
+    let to = Vec3::new(0.0, 20.0, 0.0);
+    let turn = rolled(&drag(StandardView::Top, ball(false), grab, to, true));
+    let at = turn * wide(grab);
+    // The camera sees the outline a little nearer than the middle of the sphere.
+    assert!(at.x.abs() < 1e-2 && at.y > 4.9, "{at:?}");
+}
+
+#[test]
+fn a_ball_part_grabbed_at_its_center_does_not_roll() {
+    let to = Vec3::new(5.0, 0.0, 0.0);
+    let drag = drag(StandardView::Top, ball(false), Vec3::ZERO, to, true);
+    assert_eq!(drag.roll, UnitQuaternion::identity());
+}
+
+#[test]
+fn the_turn_handle_of_a_ball_part_turns_it_about_its_own_axis() {
+    let camera = camera(StandardView::Right);
+    let grab = Vec3::new(0.0, 10.0, 0.0);
+    let at = screen(&camera, grab);
+    let mut drag = PartDrag::new(Uuid::nil(), ball(false), grab, &camera, bounds(), at, false);
+    drag.handle = Some(JointHandle::Turn);
+    let to = screen(&camera, Vec3::new(0.0, 0.0, 10.0));
+    drag.update(&camera, bounds(), to, true);
+    assert!((drag.angle_deg - 110.0).abs() < 0.01, "{}", drag.angle_deg);
+    assert_eq!(drag.roll, UnitQuaternion::identity());
 }

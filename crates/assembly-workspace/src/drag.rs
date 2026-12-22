@@ -212,6 +212,7 @@ impl AssemblyWorkspace {
                 angle_range: range(joint.limits.angle, !joint.kind.turns()),
                 offset_range: range(joint.limits.offset, !joint.kind.slides()),
                 across: None,
+                ball: None,
             },
             slide_from_px: OFFSET_FROM_PX,
         })
@@ -251,7 +252,7 @@ impl AssemblyWorkspace {
                 };
                 s.outbox
                     .take(|request| match request {
-                        ViewRequest::PartDropped(drag) if offsets(drag) => Some(drag.clone()),
+                        ViewRequest::PartDropped(drag) if offsets(drag) => Some(PartDrag::clone(drag)),
                         _ => None,
                     })
                     .pop()
@@ -356,6 +357,7 @@ impl AssemblyWorkspace {
                                         !stored.kind.slides(),
                                     ),
                                     across: across.map(|along| across_motion(stored, along)),
+                                    ball: None,
                                 }
                             }
                         };
@@ -376,7 +378,7 @@ impl AssemblyWorkspace {
                 let dropped = s
                     .outbox
                     .take(|request| match request {
-                        ViewRequest::PartDropped(drag) => Some(drag.clone()),
+                        ViewRequest::PartDropped(drag) => Some(PartDrag::clone(drag)),
                         _ => None,
                     })
                     .pop();

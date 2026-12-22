@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use modeling_module::topo::name::NameTag;
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, UnitQuaternion};
 use uuid::Uuid;
 
 use super::camera::Camera;
@@ -26,6 +26,10 @@ const SETTLED: f64 = 1e-9;
 /// toward the horizon of the plane later pulls no farther than a ray this flat reaches.
 const FLAT: f32 = 0.1;
 
+/// Above this cosine between the view ray and the way from a ball's center to the grab, the grab
+/// rolls on the far side of the sphere.
+const OUTLINE: f32 = 0.1;
+
 /// The slides a Planar joint leaves a part in the plane across its axis.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AcrossMotion {
@@ -35,6 +39,17 @@ pub struct AcrossMotion {
     pub offsets: [f64; 2],
     /// The lowest and highest of each offset, infinite where unlimited.
     pub ranges: [[f64; 2]; 2],
+}
+
+/// The turns every way about a point a Ball joint leaves a part.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BallMotion {
+    /// The center, with the axes [`PartDrag::roll`] turns about.
+    pub frame: Isometry3<f64>,
+    /// Whether the joint's numbers count the turn the other way round than the part turns.
+    pub reversed: bool,
+    /// The joint's stored tilt and direction in degrees.
+    pub swing_deg: [f64; 2],
 }
 
 /// How a part moves when dragged, set by the application per instance.
@@ -59,6 +74,8 @@ pub enum PartMotion {
         offset_range: [f64; 2],
         /// Set for a Planar joint, whose part slides across the axis and turns by its handle only.
         across: Option<AcrossMotion>,
+        /// Set for a Ball joint, whose part rolls about its center and turns about `axis` by its handle only.
+        ball: Option<BallMotion>,
     },
     /// Loops hold the part, which `joint` places: the application solves where the joints of the
     /// loops go from [`PartDrag::sight`].
@@ -89,6 +106,8 @@ pub struct PartDrag {
     pub offset: f64,
     /// The offsets across the joint axis the drag sets, in millimeters, the stored ones until the drag slides them.
     pub across: [f64; 2],
+    /// The turn a Ball joint gets before its stored one, in the frame of its [`BallMotion`].
+    pub roll: UnitQuaternion<f64>,
     /// Shift of a free drag in world millimeters.
     pub shift: [f64; 3],
     /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
@@ -117,6 +136,19 @@ fn on_cylinder(ray: &Ray, origin: Vec3, z: Vec3, radius: f32) -> Vec3 {
         .then(|| [(-b - disc.sqrt()) / a, (-b + disc.sqrt()) / a])
         .and_then(|roots| roots.into_iter().find(|t| *t > 0.0));
     off + dir * near.unwrap_or(-b / a)
+}
+
+/// Where `ray` meets the sphere of `radius` about `center`, on its `far` side or the near one,
+/// else the point of its outline the ray passes closest to, as an offset off the center.
+fn on_sphere(ray: &Ray, center: Vec3, radius: f32, far: bool) -> Option<Vec3> {
+    let dir = ray.dir.try_normalize()?;
+    let off = ray.origin - center;
+    let beside = off - dir * off.dot(dir);
+    let depth = radius.mul_add(radius, -beside.length_squared());
+    if depth <= 0.0 {
+        return Some(beside.try_normalize()? * radius);
+    }
+    Some(beside + dir * if far { depth.sqrt() } else { -depth.sqrt() })
 }
 
 /// `value`, or `stored` when they differ only by rounding, so a drag back to the start stores nothing.
@@ -186,6 +218,7 @@ impl PartDrag {
             angle_deg,
             offset,
             across,
+            roll: UnitQuaternion::identity(),
             shift: [0.0; 3],
             handle: None,
         }
@@ -221,6 +254,7 @@ impl PartDrag {
                 angle_range,
                 offset_range,
                 across,
+                ball,
                 ..
             } => {
                 let origin = vec3(axis.translation.vector);
@@ -246,6 +280,9 @@ impl PartDrag {
                 if let Some(across) = across.filter(|_| self.slides_across()) {
                     self.slide_across(&ray, z, across, per_px, fine);
                 }
+                if let Some(ball) = ball.filter(|_| self.rolls()) {
+                    self.roll_to(&ray, &ball, per_px);
+                }
                 if self.turns() {
                     self.turn_to(&ray, origin, z, raw_slide, per_px, angle_deg, fine);
                     let [low, high] = angle_range;
@@ -260,7 +297,15 @@ impl PartDrag {
     pub const fn turns(&self) -> bool {
         match (self.motion, self.handle) {
             (PartMotion::Joint { turns, .. }, Some(JointHandle::Turn)) => turns,
-            (PartMotion::Joint { turns, across, .. }, None) => turns && across.is_none(),
+            (
+                PartMotion::Joint {
+                    turns,
+                    across,
+                    ball,
+                    ..
+                },
+                None,
+            ) => turns && across.is_none() && ball.is_none(),
             _ => false,
         }
     }
@@ -283,6 +328,37 @@ impl PartDrag {
                     ..
                 }
             )
+    }
+
+    /// Whether the drag rolls the part of a Ball joint.
+    #[must_use]
+    pub const fn rolls(&self) -> bool {
+        self.handle.is_none() && matches!(self.motion, PartMotion::Joint { ball: Some(_), .. })
+    }
+
+    /// Rolls the grab over the sphere about the center of `ball` toward `ray`, the shortest way.
+    fn roll_to(&mut self, ray: &Ray, ball: &BallMotion, per_px: f32) {
+        let center = vec3(ball.frame.translation.vector);
+        let grabbed = self.grab - center;
+        let radius = grabbed.length();
+        if radius <= per_px * AXIS_PX {
+            return;
+        }
+        // A grab about at the outline comes toward the viewer.
+        let far = grabbed.normalize().dot(self.press.dir) > OUTLINE;
+        let at = |ray: &Ray| {
+            on_sphere(ray, center, radius, far)
+                .map(|at| nalgebra::Vector3::from(at.to_array().map(f64::from)))
+        };
+        let Some((from, to)) = at(&self.press).zip(at(ray)) else {
+            return;
+        };
+        // Opposite points leave the way open, so the part waits for the next move.
+        let Some(turn) = UnitQuaternion::rotation_between(&from, &to) else {
+            return;
+        };
+        let turn = ball.frame.rotation.inverse() * turn * ball.frame.rotation;
+        self.roll = if ball.reversed { turn.inverse() } else { turn };
     }
 
     /// Slides the grab in the plane along `normal` toward `ray`.

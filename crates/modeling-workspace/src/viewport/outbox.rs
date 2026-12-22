@@ -55,7 +55,7 @@ pub enum ViewRequest {
     /// A lost or second finger dropped the handle drag, until the application puts its value back.
     ValueDragDropped,
     /// The part drag the last release ended.
-    PartDropped(PartDrag),
+    PartDropped(Box<PartDrag>),
     /// A two-finger tap asks to undo.
     Undo,
     /// A click or tap stopped the animation.
