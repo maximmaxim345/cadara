@@ -7,10 +7,11 @@ use crate::graph::Index;
 use crate::history::LogKey;
 use crate::module_data::{ModuleId, ModuleRegistry};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::reach::Reach;
 use crate::replay::Upto;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -78,6 +79,8 @@ pub struct Rules<'a> {
     wide_modules: HashSet<ModuleId>,
     /// The root of fixed ids the log records.
     pub root: Option<uuid::Uuid>,
+    /// What each writer had, told from counts, `None` for a log that needs the whole histories.
+    reach: OnceCell<Option<Reach>>,
     memo: RefCell<Memo>,
 }
 
@@ -110,6 +113,7 @@ impl<'a> Rules<'a> {
                 .map(|(id, _)| *id)
                 .collect(),
             root: crate::graph::recorded_root(log),
+            reach: OnceCell::new(),
             memo: RefCell::default(),
         }
     }
@@ -160,6 +164,31 @@ impl<'a> Rules<'a> {
     /// The history the writer of `key` had: what its names reach.
     pub fn history_of(&self, key: &LogKey) -> Rc<History> {
         self.reached(&self.index.names(self.entry(key)))
+    }
+
+    fn reach(&self) -> Option<&Reach> {
+        self.reach
+            .get_or_init(|| Reach::new(&self.index, |session| self.branch_of(session)))
+            .as_ref()
+    }
+
+    /// Whether the writer of `later` had the changes at `earlier` as input: their branch applied
+    /// them at the history they had.
+    pub fn used(&self, earlier: &LogKey, later: &LogKey) -> bool {
+        if !matches!(
+            self.entry(earlier).payload,
+            LogPayload::Changes(_) | LogPayload::UserState(_)
+        ) {
+            return false;
+        }
+        if let Some(reach) = self.reach() {
+            return reach.used(earlier, later);
+        }
+        let Some(branch) = self.branch_of(later.session) else {
+            return false;
+        };
+        let history = self.history_of(later);
+        history.contains(earlier) && self.effective(branch, &history).contains(earlier)
     }
 
     /// The clocks of the `Changes` and merges of `session` active after its entries `clocks`.

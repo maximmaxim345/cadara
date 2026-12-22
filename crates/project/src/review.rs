@@ -41,16 +41,6 @@ struct Write {
     settles: Option<Vec<LogKey>>,
 }
 
-/// Whether the writer of `later` used `earlier` as input: `earlier` was effective on the branch
-/// of `later` at the history its writer had.
-fn precedes(rules: &Rules, earlier: &LogKey, later: &LogKey) -> bool {
-    let Some(branch) = rules.branch_of(later.session) else {
-        return false;
-    };
-    let history = rules.history_of(later);
-    history.contains(earlier) && rules.effective(branch, &history).contains(earlier)
-}
-
 /// The writes of each field among the effective entries of `branch` at `history`, leaving out
 /// entries of format version 1. Within one entry the last write of a field counts.
 fn writes(
@@ -144,7 +134,7 @@ fn items(
             continue;
         }
         let n = writes.len();
-        let before = |i: usize, j: usize| precedes(rules, &writes[i].key, &writes[j].key);
+        let before = |i: usize, j: usize| rules.used(&writes[i].key, &writes[j].key);
         let apart = |i: usize, j: usize| i != j && !before(i, j) && !before(j, i);
         // The newest write of each line of edits that competes with `i`.
         let rivals = |i: usize| -> Vec<usize> {
