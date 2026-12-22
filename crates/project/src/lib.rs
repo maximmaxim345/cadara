@@ -175,6 +175,7 @@ mod branches;
 mod checkpoint;
 mod data;
 mod document;
+mod duplicate;
 pub mod fixed;
 mod folder;
 pub mod format;
@@ -225,6 +226,7 @@ pub use document::DocumentView;
 pub use document::Path;
 pub use document::PathCreationError;
 pub use document::PlannedDocument;
+pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
