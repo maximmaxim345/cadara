@@ -518,7 +518,8 @@ pub fn run(
         && matches!(tool, SketchTool::Select | SketchTool::Constrain(_))
         && session.sketch_pattern.is_none()
         && session.sketch_polygon.is_none()
-        && session.sketch_fillet.is_none();
+        && session.sketch_fillet.is_none()
+        && session.sketch_transform.is_none();
     // Box select gives way to an armed drawing tool.
     if in_sketch_mode && tool != SketchTool::Select {
         state.inbox.box_next = false;
@@ -678,6 +679,11 @@ pub fn run(
                     mesh,
                     event.bounds,
                 );
+                // The move dialog's handles are the only ones that drag geometry.
+                if session.sketch_transform.is_some() {
+                    state.tools.point_drag = None;
+                    state.tools.curve_drag = None;
+                }
                 drag_to(
                     &mut state,
                     at,

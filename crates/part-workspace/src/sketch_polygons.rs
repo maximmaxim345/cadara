@@ -150,6 +150,7 @@ impl PartWorkspace {
         if Self::polygon_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::fillet_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }

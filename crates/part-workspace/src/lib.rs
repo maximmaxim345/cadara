@@ -37,6 +37,7 @@ mod sketch_fillets;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;
+mod sketch_transforms;
 mod step_kind;
 mod suggestions;
 mod tool_fit;
@@ -138,6 +139,17 @@ pub struct PartWorkspace {
     )>,
     /// The fillet dialog number Tab moved typing to.
     fillet_target: Option<modeling_module::operation::sketch_fillet::FilletValue>,
+    /// The field of the open move dialog that clicks go to.
+    transform_field: Option<crate::sketch_transforms::TransformField>,
+    /// The move dialog number being typed into, with the dialog as typing found it.
+    transform_typing: Option<(
+        modeling_module::operation::sketch_transform::TransformValue,
+        modeling_module::session_data::TransformDraft,
+    )>,
+    /// The move dialog number Tab moved typing to.
+    transform_target: Option<modeling_module::operation::sketch_transform::TransformValue>,
+    /// The sketch the open move dialog started from.
+    move_start: Option<crate::sketch_transforms::MoveStart>,
     /// Constraint glyph under the cursor.
     hovered_glyph: Option<Uuid>,
     /// Step waiting for the confirmation to delete it.
@@ -169,6 +181,7 @@ pub struct PartWorkspace {
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    transform_built: std::cell::RefCell<crate::sketch_transforms::TransformState>,
     /// The draft's number being typed into.
     number_edit: Option<crate::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
@@ -249,6 +262,10 @@ impl PartWorkspace {
             fillet_curve: None,
             fillet_typing: None,
             fillet_target: None,
+            transform_field: None,
+            transform_typing: None,
+            transform_target: None,
+            move_start: None,
             hovered_glyph: None,
             confirm_delete_step: None,
             params: crate::parameters::ParamsUi::default(),
@@ -263,6 +280,7 @@ impl PartWorkspace {
             suggestion_cache: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            transform_built: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,
             timeline_hovered: false,

@@ -4,6 +4,7 @@ use crate::numbers::Field;
 use crate::params::DraftMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
+use crate::sketch_transforms::TransformMessage;
 use crate::step_kind::StepKind;
 use crate::{
     constraint_tool, design_panel, export, numbers, parameters, params, parts_panel, pick_list,
@@ -12,7 +13,9 @@ use crate::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
-use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
+use modeling_module::session_data::{
+    Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
+};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
@@ -32,6 +35,9 @@ pub struct KeptDraft {
     pattern: Option<PatternDraft>,
     /// The sketch fillet dialog open over the sketch.
     fillet: Option<FilletDraft>,
+    /// The sketch move dialog open over the sketch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transform: Option<TransformDraft>,
 }
 
 impl KeptDraft {
@@ -43,6 +49,7 @@ impl KeptDraft {
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
+            transform: data.session_data.sketch_transform.clone(),
         })
     }
 
@@ -59,6 +66,9 @@ impl KeptDraft {
         if let Some(fillet) = &mut self.fillet {
             fillet.history = fillet.history.saturating_sub(dropped);
             fillet.preview_from = fillet.preview_from.and_then(|at| at.checked_sub(dropped));
+        }
+        if let Some(transform) = &mut self.transform {
+            transform.history = transform.history.saturating_sub(dropped);
         }
         self
     }
@@ -87,6 +97,7 @@ impl KeptDraft {
             data.apply_session(SessionChange::EnterSketch(id), cb);
             data.apply_session(SessionChange::SetSketchPattern(self.pattern), cb);
             data.apply_session(SessionChange::SetSketchFillet(self.fillet), cb);
+            data.apply_session(SessionChange::SetSketchTransform(self.transform), cb);
         }
     }
 }
@@ -104,6 +115,7 @@ pub enum Message {
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
     SketchFillet(sketch_fillets::FilletMessage),
+    SketchTransform(TransformMessage),
     Panel(parts_panel::PanelMessage),
     Step(design_panel::StepMessage),
     OpenMenu(design_panel::MenuTarget, iced::Point),
@@ -249,6 +261,7 @@ impl PartWorkspace {
             Message::SketchPattern(message) => self.update_sketch_pattern(cx, message),
             Message::SketchPolygon(message) => self.update_sketch_polygon(cx, message),
             Message::SketchFillet(message) => self.update_sketch_fillet(cx, message),
+            Message::SketchTransform(message) => self.update_sketch_transform(cx, message),
             Message::Step(message) => return self.update_tree(cx, &message),
             Message::OpenMenu(target, position) => self.open_menu(&cx.read(), &target, position),
             Message::CloseMenu => self.menu = None,
@@ -479,6 +492,12 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_fillet(cx, FilletMessage::Cancel);
             Some("Undid the sketch fillet".into())
+        } else if Self::transform_draft(&cx.read()).is_some() {
+            if redo {
+                return None;
+            }
+            self.update_sketch_transform(cx, TransformMessage::Cancel);
+            Some("Undid the move".into())
         } else if self.confirm_delete_step.is_none() {
             self.undo_redo(cx, !redo)
         } else {

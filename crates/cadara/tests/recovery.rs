@@ -282,6 +282,74 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
     )
 }
 
+#[test]
+fn an_open_sketch_move_dialog_is_kept_and_reopened_where_it_opened() {
+    use modeling_module::operation::sketch::Point2D;
+    use modeling_module::operation::sketch_transform::{
+        TransformCenter, TransformValue, TransformValues,
+    };
+    use modeling_module::session_data::{TransformDialog, TransformDraft};
+    let (mut p, kept) = two_parts();
+    let data = p.parts[0].1;
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
+    let sketch = session_of(&p, data).draft.unwrap().item.id;
+    session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::EnterSketch(sketch),
+    );
+    let opened_at = storage::recovery::KEPT_CHECKPOINTS + 1;
+    for _ in 0..=opened_at {
+        session(&mut p.project, &p.reg, data, SessionChange::CheckpointDraft);
+    }
+    let opened = TransformDialog {
+        picks: vec![Uuid::new_v4()],
+        center: TransformCenter::Middle,
+        values: TransformValues::default(),
+        copy: false,
+    };
+    let dialog = TransformDraft {
+        id: Uuid::new_v4(),
+        dialog: TransformDialog {
+            center: TransformCenter::At(Point2D::new(1.5, -2.0)),
+            values: TransformValues {
+                angle: 30.0,
+                ..TransformValues::default()
+            },
+            copy: true,
+            ..opened.clone()
+        },
+        opened,
+        texts: [(TransformValue::Angle, "15*2".to_string())].into(),
+        history: opened_at,
+    };
+    let view = session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::SetSketchTransform(Some(dialog.clone())),
+    );
+
+    let kept = recovery::kept_drafts(&kinds(), &view).unwrap();
+    let stored = storage::recovery::encode(&kept, &p.reg).unwrap();
+    std::fs::write(recovery_path(&p.dir), stored).unwrap();
+    let kept = storage::recovery::read(&p.dir, &p.reg).unwrap();
+    session(&mut p.project, &p.reg, data, SessionChange::CloseDraft);
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
+
+    let dropped = opened_at + 1 - storage::recovery::KEPT_CHECKPOINTS;
+    assert_eq!(
+        session_of(&p, data).sketch_transform,
+        Some(TransformDraft {
+            history: opened_at - dropped,
+            ..dialog
+        })
+    );
+    std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
 fn mark_crashed(dir: &std::path::Path, data: project::DataId) {
     std::fs::write(opening_path(dir), serde_json::to_vec(&[data]).unwrap()).unwrap();
 }

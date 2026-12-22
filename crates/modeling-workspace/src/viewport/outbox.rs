@@ -26,6 +26,8 @@ pub enum ViewRequest {
     Projection(SelectedPick),
     /// A click in the sketch, so the application can drop a glyph selection.
     SketchClick,
+    /// Where a click landed in the sketch while its move dialog is open.
+    SketchPlace(Point2D),
     /// The boundary of the region a click in the sketch picked.
     RegionClicked(Vec<CurveFragmentKey>),
     /// The polygon, fillet or pattern a double tap in sketch mode asks to open.

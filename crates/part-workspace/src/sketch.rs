@@ -423,6 +423,7 @@ impl PartWorkspace {
             ]
             .into_iter()
             .chain(Self::fillet_tools(cx))
+            .chain([Self::transform_tool(cx)])
             .collect(),
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
