@@ -29,6 +29,7 @@ fn real_replicas(
     reg: &ModuleRegistry,
 ) -> (Vec<Project>, Vec<DataId>, Vec<BranchId>) {
     let mut origin = Project::new();
+    origin.write_as_version_1(true);
     let mut cb = ChangeBuilder::from(&origin);
     let view = origin.create_view(reg).expect("registered");
     let d1 = view

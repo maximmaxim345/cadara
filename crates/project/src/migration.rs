@@ -8,7 +8,16 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// Upgrades of the saved body from each format version to the next, the first from version 1.
-const FORMAT_STEPS: [fn(&mut Value); FORMAT_VERSION as usize - 1] = [];
+const FORMAT_STEPS: [fn(&mut Value); FORMAT_VERSION as usize - 1] = [drop_branch_and_clock];
+
+/// Version 1 to 2: the open branch and the clock leave the body, since the user state holds the
+/// one and the log gives the other. Every entry stays as it was.
+fn drop_branch_and_clock(body: &mut Value) {
+    if let Some(body) = body.as_object_mut() {
+        body.remove("branch");
+        body.remove("lamport_clock");
+    }
+}
 
 /// Upgrades `body` saved at format version `from` to [`FORMAT_VERSION`].
 pub fn upgrade_format(from: u16, body: &mut Value) {

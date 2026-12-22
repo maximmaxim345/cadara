@@ -1,6 +1,5 @@
 //! Saving and loading a [`Project`] in the saved [format](mod@crate::format).
 
-use crate::branch::BranchId;
 use crate::format::{self, DecodeError};
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
@@ -12,8 +11,6 @@ use serde::{Deserialize, Serialize};
 struct BodyRef<'a> {
     modules: ModuleVersions,
     uuid: uuid::Uuid,
-    branch: BranchId,
-    lamport_clock: u64,
     log: &'a [LogEntry],
 }
 
@@ -25,8 +22,6 @@ struct Header {
 #[derive(Deserialize)]
 struct Body {
     uuid: uuid::Uuid,
-    branch: BranchId,
-    lamport_clock: u64,
     log: Vec<LogEntry>,
 }
 
@@ -66,14 +61,13 @@ impl Project {
         let json = serde_json::to_vec(&BodyRef {
             modules,
             uuid: self.uuid,
-            branch: self.branch,
-            lamport_clock: self.lamport_clock,
             log: &self.log,
         })?;
         Ok(format::encode(&json))
     }
 
-    /// Loads a project saved by [`Project::to_bytes`], for the local user and without a session.
+    /// Loads a project saved by [`Project::to_bytes`], for the local user, on Main and without a
+    /// session.
     ///
     /// # Errors
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
@@ -106,14 +100,15 @@ impl Project {
             migration::upgrade_args(&mut body, &header.modules, reg);
             with_registry(reg, || serde_json::from_value(body))?
         };
+        let mut project = Self {
+            log: body.log,
+            uuid: body.uuid,
+            ..Self::default()
+        };
+        project.rebuild_heads();
+        project.rebuild_clock();
         Ok(Loaded {
-            project: Self {
-                branch: body.branch,
-                lamport_clock: body.lamport_clock,
-                log: body.log,
-                uuid: body.uuid,
-                ..Self::default()
-            },
+            project,
             upgraded: !current,
         })
     }

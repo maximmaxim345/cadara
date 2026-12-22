@@ -89,12 +89,15 @@ impl Project {
             later.sort_by_key(key_of);
             log.extend(later);
         }
-        Ok(Self {
+        let mut copy = Self {
             user: self.user,
             session: None,
+            name: self.name.clone(),
             branch: self.branch,
             lamport_clock: self.lamport_clock,
             log,
+            given_root: Some(self.root()),
+            version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
@@ -103,7 +106,10 @@ impl Project {
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),
-        })
+            ..Self::default()
+        };
+        copy.rebuild_heads();
+        Ok(copy)
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first
@@ -129,6 +135,7 @@ impl Project {
             self.lamport_clock = self.lamport_clock.max(last + 1);
         }
         self.log.extend(carried);
+        self.rebuild_heads();
         self.shared_data.clone_from(&from.shared_data);
     }
 }

@@ -1,5 +1,6 @@
+use crate::history::LogKey;
 use crate::module_data::ModuleId;
-use crate::user::SessionId;
+use crate::oplog::LogEntry;
 use crate::{ModuleRegistry, Project, ProjectSource};
 use std::collections::HashSet;
 
@@ -33,15 +34,16 @@ impl Project {
             return Err(MergeError::UnknownModule(unknown));
         }
 
-        // Dedup by (lamport, session): the same op from both replicas is
-        // byte-identical.
-        let have: HashSet<(u64, SessionId)> =
-            self.log.iter().map(|e| (e.lamport, e.session)).collect();
-
-        for e in &other.log {
-            if !have.contains(&(e.lamport, e.session)) {
-                self.log.push(e.clone());
-            }
+        // In key order an entry comes after every entry it names.
+        let held: HashSet<LogKey> = self.log.iter().map(LogEntry::key).collect();
+        let mut missing: Vec<&LogEntry> = other
+            .log
+            .iter()
+            .filter(|entry| !held.contains(&entry.key()))
+            .collect();
+        missing.sort_by_key(|entry| entry.key());
+        for entry in missing {
+            self.expose(entry.clone());
         }
 
         for (id, attachment) in other.attachments() {
@@ -50,9 +52,6 @@ impl Project {
             }
         }
 
-        if let Some(m) = other.log.iter().map(|e| e.lamport).max() {
-            self.lamport_clock = self.lamport_clock.max(m + 1);
-        }
         self.reset_session();
         Ok(())
     }

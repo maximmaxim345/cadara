@@ -128,8 +128,6 @@ fn with_stored_solves(log: &[u8]) -> (Vec<u8>, usize) {
     let body = String::from_utf8(project::format::decode(log).expect("a CADara file"))
         .expect("the body is UTF-8");
     let saved: Value = serde_json::from_str(&body).expect("the body is JSON");
-    let branch: project::BranchId =
-        serde_json::from_value(saved["branch"].clone()).expect("a branch");
     let modeling =
         serde_json::to_value(<ModelingModule as module::Module>::uuid()).expect("a module id");
     // The loader reads `module` before `data`, so the changes are put in place as text.
@@ -164,7 +162,7 @@ fn with_stored_solves(log: &[u8]) -> (Vec<u8>, usize) {
         let lamport = entry["lamport"].as_u64().expect("a Lamport time");
         let before = lamport.checked_sub(1).map(|as_of| {
             project
-                .create_view_at(&reg, branch, as_of)
+                .create_view_at(&reg, project.current_branch(), as_of)
                 .expect("the baseline replays")
         });
         let mut settled: BTreeMap<&str, std::vec::IntoIter<ModelingTransaction>> = transactions
