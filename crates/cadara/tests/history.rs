@@ -512,7 +512,7 @@ fn pin_in_hole(doc: usize) -> ShellHarness {
     shell.resize(1280.0, 800.0);
     shell.click_text("Pin in hole");
     shell.msg(&format!("opendoc:{doc}"));
-    shell.settle_view();
+    shell.settle();
     shell
 }
 
