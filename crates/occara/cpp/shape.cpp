@@ -259,6 +259,16 @@ void ChamferBuilder::add_edge(double distance, const Edge &edge) {
   make_chamfer.Add(distance, edge.edge);
 }
 
+void ChamferBuilder::add_two_distances(double on_face, double other,
+                                       const Edge &edge, const Face &face) {
+  make_chamfer.Add(on_face, other, edge.edge, face.face);
+}
+
+void ChamferBuilder::add_angle(double on_face, double angle, const Edge &edge,
+                               const Face &face) {
+  make_chamfer.AddDA(on_face, angle, edge.edge, face.face);
+}
+
 Shape ChamferBuilder::build() { return built_shape(make_chamfer); }
 
 // ShellBuilder
