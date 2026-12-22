@@ -1,6 +1,7 @@
 #pragma once
 #include "failure.hpp"
 #include "geom.hpp"
+#include "hidden_lines.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -1147,6 +1148,9 @@ inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
 }
+inline std::unique_ptr<std::vector<double>> Face_edge_curve_points(const Face& f, const Edge& edge, std::size_t per) {
+    return std::make_unique<std::vector<double>>(f.edge_curve_points(edge, per));
+}
 
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {
     return f.contains_point(point);
@@ -1372,6 +1376,18 @@ inline const std::vector<size_t>& MappedMesh_edge_starts(const MappedMesh& m) {
 inline const std::vector<size_t>& MappedMesh_edge_counts(const MappedMesh& m) {
     return m.edge_counts;
 }
+
+inline std::unique_ptr<HiddenLines> HiddenLines_of(const Shape& s, rust::Slice<const double> right, rust::Slice<const double> up, double deflection) {
+    if (right.size() != 3 || up.size() != 3) {
+        throw std::out_of_range("HiddenLines_of got no 3D directions");
+    }
+    return std::make_unique<HiddenLines>(HiddenLines::of(s, right.data(), up.data(), deflection));
+}
+inline const std::vector<double>& HiddenLines_points(const HiddenLines& l) { return l.points; }
+inline const std::vector<size_t>& HiddenLines_starts(const HiddenLines& l) { return l.starts; }
+inline const std::vector<size_t>& HiddenLines_counts(const HiddenLines& l) { return l.counts; }
+inline const std::vector<std::uint8_t>& HiddenLines_kinds(const HiddenLines& l) { return l.kinds; }
+inline const std::vector<std::uint8_t>& HiddenLines_hidden(const HiddenLines& l) { return l.hidden; }
 
 } // namespace shape
 

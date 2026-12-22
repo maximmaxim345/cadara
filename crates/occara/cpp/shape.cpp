@@ -1366,6 +1366,31 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
   return false;
 }
 
+std::vector<double> Face::edge_curve_points(const Edge &edge, std::size_t per) const {
+  std::vector<double> out;
+  TopLoc_Location loc;
+  const Handle(Poly_Triangulation) triangulation = BRep_Tool::Triangulation(face, loc);
+  const Handle(Poly_PolygonOnTriangulation) polygon = BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
+  if (polygon.IsNull() || !polygon->HasParameters() || per == 0) {
+    return out;
+  }
+  const BRepAdaptor_Curve curve(edge.edge);
+  const auto put = [&](double at) {
+    const gp_Pnt p = curve.Value(at);
+    out.insert(out.end(), {p.X(), p.Y(), p.Z()});
+  };
+  const int count = polygon->NbNodes();
+  for (int i = 1; i < count; ++i) {
+    const double from = polygon->Parameter(i);
+    const double step = (polygon->Parameter(i + 1) - from) / static_cast<double>(per);
+    for (std::size_t k = 0; k < per; ++k) {
+      put(from + step * static_cast<double>(k));
+    }
+  }
+  put(polygon->Parameter(count));
+  return out;
+}
+
 bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,
                         double *out) const {
   for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
