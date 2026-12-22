@@ -92,13 +92,7 @@ impl PersistentData {
     #[must_use]
     pub fn build_cached(&self, sources: &dyn ProjectInputs, cache: &Walking<'_>) -> BuiltModel {
         let plan = Plan::until(&self.steps, crate::session_data::Rollback::End);
-        self.walk(
-            &self.steps,
-            &plan,
-            sources,
-            &BTreeSet::new(),
-            Some(cache.cache),
-        )
+        self.walk(&self.steps, &plan, sources, &BTreeSet::new(), Some(cache))
     }
 
     /// Replays every step with `draft` spliced in as if accepted, taking the leading steps
@@ -113,13 +107,7 @@ impl PersistentData {
         let mut steps = self.steps.clone();
         draft.splice_into(&mut steps);
         let plan = Plan::until(&steps, crate::session_data::Rollback::End);
-        self.walk(
-            &steps,
-            &plan,
-            sources,
-            &BTreeSet::new(),
-            cache.map(|walking| walking.cache),
-        )
+        self.walk(&steps, &plan, sources, &BTreeSet::new(), cache)
     }
 
     /// Replays steps as this session sees them, up to an open draft or else the rollback bar.
@@ -157,14 +145,14 @@ impl PersistentData {
         sources: &dyn ProjectInputs,
         cache: &Walking<'_>,
     ) -> BuiltModel {
-        self.build_shown_in(session, sources, Some(cache.cache))
+        self.build_shown_in(session, sources, Some(cache))
     }
 
     fn build_shown_in(
         &self,
         session: crate::session_data::ShownSession<'_>,
         sources: &dyn ProjectInputs,
-        cache: Option<&WalkCache>,
+        cache: Option<&Walking<'_>>,
     ) -> BuiltModel {
         let Some(draft) = session.draft else {
             let plan = Plan::until(&self.steps, session.rollback);
@@ -185,7 +173,7 @@ impl PersistentData {
         plan: &Plan<'_>,
         sources: &dyn ProjectInputs,
         hidden: &BTreeSet<PartId>,
-        cache: Option<&WalkCache>,
+        cache: Option<&Walking<'_>>,
     ) -> BuiltModel {
         let recorder = cache::Recorder::new(sources);
         let mut state = WalkState::new(&recorder, steps);
@@ -216,18 +204,20 @@ impl PersistentData {
                 }
             })
             .collect();
-        let mut links = cache.map_or_else(Vec::new, |cache| {
-            cache.resume(&mut state, &planned, &recorder)
-        });
+        let (taken, mut links) = cache.map_or_else(
+            || (0, Vec::new()),
+            |cache| cache.resume(&mut state, &planned, &recorder),
+        );
         state
             .names
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
-        for planned in &planned[links.len()..] {
+        for planned in &planned[taken..] {
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    if cache.is_some() {
+                    if let Some(cache) = cache.filter(|cache| cache.keeps()) {
                         links.push(cache::Link::after(planned, &state, &recorder));
+                        cache.walked(&state, &links);
                     }
                 }
                 Role::Trial => {
@@ -240,7 +230,7 @@ impl PersistentData {
                 }
             }
         }
-        if let Some(cache) = cache {
+        if let Some(cache) = cache.filter(|cache| cache.keeps()) {
             cache.keep(&state, links);
         }
         state.into_built(hidden)
@@ -271,13 +261,7 @@ impl PersistentData {
             preview: None,
             handle_drag: false,
         };
-        self.walk(
-            &self.steps,
-            &plan,
-            sources,
-            before.hidden_parts,
-            cache.map(|walking| walking.cache),
-        )
+        self.walk(&self.steps, &plan, sources, before.hidden_parts, cache)
     }
 
     #[must_use]
