@@ -140,8 +140,14 @@ fn extrude(sketch: u128, depth: f64) -> ModelingOperation {
 
 /// A unit cube with its corner at (`x0`, 0, 0), built from steps `base` and `base + 1`.
 pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
-    let ids = base * 100;
     let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+    block(pd, corners, 1.0, base);
+}
+
+/// A block over the rectangle `corners`, `depth` up from the XY plane, built from steps `base` and
+/// `base + 1`.
+fn block(pd: &mut PersistentData, corners: [(f64, f64); 4], depth: f64, base: u128) {
+    let ids = base * 100;
     let points = (0..4u128)
         .map(|i| (ids + i, corners[i as usize].0, corners[i as usize].1))
         .collect();
@@ -157,7 +163,15 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
         })
         .collect();
     add(pd, base, ModelingOperation::Sketch(sketch(points, lines)));
-    add(pd, base + 1, extrude(base, 1.0));
+    add(pd, base + 1, extrude(base, depth));
+}
+
+/// A plate of 60 x 60 x 5 mm around the origin, standing on the XY plane, as steps 1 and 2.
+pub fn plate() -> PersistentData {
+    let mut plate = PersistentData::default();
+    let corners = [(-30.0, -30.0), (30.0, -30.0), (30.0, 30.0), (-30.0, 30.0)];
+    block(&mut plate, corners, 5.0, 1);
+    plate
 }
 
 pub fn source_cube() -> Arc<BuiltModel> {
@@ -196,12 +210,23 @@ pub fn post(pd: &mut PersistentData, step: u128, radius: f64, depth: f64) {
 
 /// A hole at (0.5, 0.5) drilled up from the XY plane as step `step`.
 pub fn drill(pd: &mut PersistentData, step: u128, kind: HoleKind, extent: ExtrudeExtent) {
+    drill_at(pd, step, &[(0.5, 0.5)], kind, extent);
+}
+
+/// Holes at `centers` drilled up from the XY plane as step `step`.
+pub fn drill_at(
+    pd: &mut PersistentData,
+    step: u128,
+    centers: &[(f64, f64)],
+    kind: HoleKind,
+    extent: ExtrudeExtent,
+) {
     add(
         pd,
         step,
         ModelingOperation::Hole(Hole {
             plane: SketchPlane::World(Plane::XY),
-            centers: vec![Point2D::new(0.5, 0.5)],
+            centers: centers.iter().map(|(x, y)| Point2D::new(*x, *y)).collect(),
             kind,
             extent,
             points: None,

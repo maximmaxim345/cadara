@@ -65,6 +65,8 @@ pub struct AssemblyWorkspace {
     /// What the Pattern dialog keeps beside its draft, `None` until it is read off a draft that
     /// came back without it.
     pattern_dialog: Option<assembly_module::tool::pattern::PatternDialog>,
+    /// The joints the parts of the open Pattern dialog or the selected part can fill holes by.
+    holes: Option<patterns::SeenHoles>,
     /// The patterns whose copies have rows in the Parts panel.
     open_patterns: std::collections::BTreeSet<Uuid>,
     /// Text typed into the open dialog's number fields.
@@ -131,6 +133,7 @@ impl AssemblyWorkspace {
             pattern_field: None,
             shown_parts: Vec::new(),
             pattern_dialog: None,
+            holes: None,
             open_patterns: std::collections::BTreeSet::new(),
             numbers: BTreeMap::new(),
             typed_number: None,

@@ -4,7 +4,10 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
-use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COPIES};
+use crate::pattern::{
+    copy_id, held_elsewhere, CopyKey, InstancePattern, InstancePatternKind, PatternError,
+    PlacedCopy, MAX_COPIES,
+};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
@@ -12,7 +15,7 @@ use modeling_module::holes::ModelHoles;
 use modeling_module::occurrence::{isometry, joined_names, CopyOf, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
-use modeling_module::snap::SnapError;
+use modeling_module::snap::{SnapError, SnapGeometry};
 use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
@@ -20,7 +23,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -220,10 +223,11 @@ impl Assembly {
         for pattern in &patterns {
             let (resolved, error) = pattern.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (pattern.id, e)));
-            if let Err(error) = state.fill(&resolved, &instances) {
+            if let Err(error) = state.fill(&resolved, &instances, &joints) {
                 state.pattern_errors.push((pattern.id, error));
             }
         }
+        state.find_holes(&joints);
         state.into_built(session.map(|s| s.hidden))
     }
 }
@@ -524,6 +528,7 @@ impl BuildState {
         &mut self,
         pattern: &InstancePattern,
         instances: &[Instance],
+        joints: &[Joint],
     ) -> Result<(), PatternError> {
         let mut originals: Vec<Original> = Vec::new();
         for part in &pattern.parts {
@@ -544,16 +549,41 @@ impl BuildState {
         if originals.iter().all(|o| self.occurrence(o.id).is_none()) {
             return Err(PatternError::NoParts);
         }
-        let places = pattern.kind.places(&self.occurrences)?;
-        if pattern.kind.axis().found_by_position(&self.occurrences) {
+        let ids: Vec<Uuid> = originals.iter().map(|o| o.id).collect();
+        let places = pattern.kind.places(&self.occurrences, joints, &ids)?;
+        let axis = pattern.kind.axis();
+        if axis.is_some_and(|a| a.found_by_position(&self.occurrences)) {
             self.pattern_warnings.push(pattern.id);
         }
-        if places.len() * originals.len() > MAX_COPIES as usize {
-            return Err(PatternError::TooMany);
+        let mut going = originals.clone();
+        let mut taken = Vec::new();
+        // After the hole, whose own reason says more.
+        if let InstancePatternKind::Holes { joint: Some(by) } = pattern.kind {
+            let works = |joint: &&Joint| self.joint_errors.iter().all(|(id, _)| *id != joint.id);
+            let mut working = joints.iter().filter(works);
+            let Some(by) = working.clone().find(|j| j.id == by) else {
+                return Err(PatternError::JointFailed);
+            };
+            for (part, hole) in held_elsewhere(&self.occurrences, &mut working, by, &ids) {
+                going.retain(|o| o.id != part);
+                taken.push(CopyKey::Hole(hole));
+            }
         }
-        let mut filled = originals.clone();
+        let copies = places.len() * going.len();
+        if copies > MAX_COPIES as usize {
+            return Err(match pattern.kind {
+                InstancePatternKind::Holes { .. } => PatternError::TooManyHoles {
+                    holes: places.len() + 1,
+                    copies,
+                },
+                _ => PatternError::TooMany,
+            });
+        }
+        let mut filled = originals;
+        let mut known: HashSet<Uuid> = instances.iter().map(|i| i.id).collect();
         for (key, motion) in places {
-            for original in &originals {
+            let left_out = pattern.skipped.contains(&key) || taken.contains(&key);
+            for original in &going {
                 let id = copy_id(pattern.id, &key, original.id);
                 // A place left out keeps its number, so the names of the others stay.
                 let number = self.numbers.entry(original.of).or_insert(1);
@@ -563,7 +593,7 @@ impl BuildState {
                     id,
                     of: original.of,
                 });
-                if pattern.skipped.contains(&key) || instances.iter().any(|i| i.id == id) {
+                if left_out || !known.insert(id) {
                     continue;
                 }
                 let Some(from) = self.occurrence(original.id) else {
@@ -591,6 +621,23 @@ impl BuildState {
         }
         self.filled.insert(pattern.id, filled);
         Ok(())
+    }
+
+    /// Searches the holes of parts joined at round edges or faces, so that the drawing thread, which
+    /// asks for the holes a joined part can fill, does not have to.
+    fn find_holes(&self, joints: &[Joint]) {
+        for snap in joints.iter().flat_map(|j| [&j.first, &j.second]).flatten() {
+            let round = matches!(
+                snap.at,
+                SnapGeometry::CircleCenter(_)
+                    | SnapGeometry::CylinderAxis(_)
+                    | SnapGeometry::CylinderEnd { .. }
+                    | SnapGeometry::FaceCenter(_)
+            );
+            if let Some(part) = self.occurrence(snap.instance).filter(|_| round) {
+                part.source.find_holes(snap.face_normal());
+            }
+        }
     }
 
     fn part_grounded(&self, instance: Uuid) -> bool {

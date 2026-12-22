@@ -93,7 +93,7 @@ impl AssemblyWorkspace {
         suggestions
     }
 
-    /// Joint, Move or Edit joint, Pattern or Edit pattern, Open, Hide or Show, Ground or Unground,
+    /// Joint, Move or Edit joint, Pattern, Fill holes or Edit pattern, Open, Hide or Show, Ground or Unground,
     /// and Edit in place, each in its own slot whatever the part's state, so a second press never lands on another action.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
@@ -140,7 +140,11 @@ impl AssemblyWorkspace {
         );
         let hide = hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(id));
         let pattern = Self::pattern_of(cx, id).map_or_else(
-            || tile("Pattern", Icon::Pattern, Message::AddPattern),
+            || match self.free_holes(id) {
+                0 => tile("Pattern", Icon::Pattern, Message::AddPattern),
+                1 => tile("Fill 1 hole", Icon::Hole, Message::FillHoles),
+                n => tile(&format!("Fill {n} holes"), Icon::Hole, Message::FillHoles),
+            },
             |pattern| {
                 tile(
                     "Edit pattern",

@@ -114,6 +114,11 @@ impl AssemblyWorkspace {
             }),
             "joint" => Message::AddJoint,
             "pattern" => Message::AddPattern,
+            "fillholes" => Message::FillHoles,
+            "pjoin" => Message::Draft(DraftMessage::JoinPatternPart),
+            "pjoint" => Message::Draft(DraftMessage::SetPatternJoint(
+                self.seen_holes().get(arg.parse::<usize>().ok()?)?.joint,
+            )),
             "ptype" => Message::Draft(DraftMessage::SetPatternType(
                 PatternType::ALL
                     .into_iter()
@@ -399,7 +404,7 @@ impl AssemblyWorkspace {
                 expressions(&pattern.expressions),
                 self.pattern_error(cx, pattern.id),
                 self.pattern_warning(cx, &pattern),
-                Self::pattern_note(cx, &pattern),
+                self.pattern_note(cx, &pattern),
             ));
         }
         for copy in built.iter().flat_map(|b| b.copies.iter()) {
@@ -488,6 +493,13 @@ impl AssemblyWorkspace {
             ));
         }
         lines.push(self.animation_dump(cx));
+        if let Some(bar) = self.suggestion_bar(cx) {
+            let labels: Vec<&str> = bar.suggestions.iter().map(|s| s.label.as_str()).collect();
+            lines.push(format!(
+                "debug dump suggestions: selection={:?} {labels:?}",
+                bar.label
+            ));
+        }
         lines.push(format!(
             "debug dump assembly: field={:?} draft={:?} picker={:?} hidden={:?}",
             self.field,

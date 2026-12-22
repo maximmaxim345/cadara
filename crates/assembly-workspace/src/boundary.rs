@@ -51,6 +51,8 @@ pub enum Message {
     AddJoint,
     /// Opens the dialog of a new pattern of the selected parts.
     AddPattern,
+    /// Puts copies of the selected part into the other holes like the one it is joined in.
+    FillHoles,
     /// Grounds or ungrounds the selected instance.
     Ground,
     /// Opens the Move dialog of the selected instance.
@@ -125,6 +127,10 @@ pub enum DraftMessage {
     SetPatternType(PatternType),
     /// Runs the drafted pattern along or about an axis of the assembly.
     SetPatternAxis(WorldAxis),
+    /// Fills the holes like the one this joint is in.
+    SetPatternJoint(Uuid),
+    /// Leaves the drafted pattern to join its part to a hole.
+    JoinPatternPart,
     ActivatePattern(PatternField),
     ClearPattern(PatternField),
     /// Text typed into the field of a part parameter, by its id.
@@ -380,6 +386,7 @@ impl AssemblyWorkspace {
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
             Message::AddPattern => self.add_pattern(cx),
+            Message::FillHoles => self.fill_holes(cx),
             Message::Ground => {
                 let read = cx.read();
                 let part = Self::selected_part(&read).filter(|_| Self::draft(&read).is_none());
@@ -513,6 +520,8 @@ impl AssemblyWorkspace {
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
             DraftMessage::SetPatternType(ty) => self.set_pattern_type(cx, ty),
             DraftMessage::SetPatternAxis(axis) => self.set_pattern_world_axis(cx, axis),
+            DraftMessage::SetPatternJoint(joint) => self.set_pattern_joint(cx, joint),
+            DraftMessage::JoinPatternPart => self.join_pattern_part(cx),
             DraftMessage::ActivatePattern(field) => self.toggle_pattern_field(&cx.read(), field),
             DraftMessage::ClearPattern(field) => self.clear_pattern_field(cx, field),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
@@ -1156,6 +1165,7 @@ impl AssemblyWorkspace {
         self.sync_pattern_field(cx);
         self.sync_joint_draft(cx);
         self.sync_pattern_view(&cx.read());
+        self.sync_holes(&cx.read());
         self.drop_gone_selection(&cx.read());
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());

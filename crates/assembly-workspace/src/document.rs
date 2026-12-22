@@ -13,7 +13,9 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, Instanc
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::pattern::{PatternDialog, PatternField};
 use assembly_module::tool::ItemTool;
@@ -343,11 +345,17 @@ impl AssemblyWorkspace {
         }
         let writes = Self::tool(&cx.read()).accept();
         let id = draft.draft.item.id();
+        let built = self.built(&cx.read());
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit_writes(cx, writes);
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
+        }
+        if let (DraftItem::Joint(joint), DraftOrigin::New(()), Some(built)) =
+            (&draft.draft.item, &draft.draft.origin, built)
+        {
+            Self::offer_filling(&cx.read(), joint, &built);
         }
     }
 

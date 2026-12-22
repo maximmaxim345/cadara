@@ -120,7 +120,13 @@ impl Number {
     pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
-            DraftItem::Pattern(pattern) => pattern.kind.numbers().map(Self::from).to_vec(),
+            DraftItem::Pattern(pattern) => pattern
+                .kind
+                .numbers()
+                .iter()
+                .copied()
+                .map(Self::from)
+                .collect(),
             DraftItem::Joint(joint) => [Self::Offset, Self::Angle]
                 .into_iter()
                 .chain(
@@ -823,7 +829,7 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.pattern_errors {
-                lines.push(icara::StatusLine::error(error.to_string()));
+                lines.push(self.pattern_status(cx, *error));
             }
             for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));

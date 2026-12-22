@@ -6042,6 +6042,58 @@
                     "Index": 2
                   }
                 ]
+              },
+              {
+                "expressions": [
+                  [
+                    "Angle",
+                    {
+                      "text": "193e991b54c761be49352730c61dcb2df66b533e97f5741b162bf24db394de61",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ]
+                ],
+                "id": "500e9f14-7a63-2dae-121a-97aa2f034075",
+                "kind": {
+                  "Holes": {
+                    "joint": "1bb287f7-69a0-bf2f-aff7-0365539bd591"
+                  }
+                },
+                "name": "52824dac202507c7fb29a42b8c0ddb3032807084f10f554d16794b7a8224231c",
+                "parts": [
+                  "1517e260-e9ad-b619-79de-a30b63ba4b35"
+                ],
+                "skipped": [
+                  {
+                    "Hole": {
+                      "point": "3c69788d-2b04-0bc6-4bf2-ce06158a3251",
+                      "wall": {
+                        "kind": "Vertex",
+                        "parents": [
+                          {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "ff4f4692-f34d-d0b6-5227-5d59f2e7a697",
+                            "tag": "ShellInnerFace"
+                          }
+                        ],
+                        "step": "702bb80d-7756-67b6-82b0-ab65b925e6f9",
+                        "tag": {
+                          "LoftSide": {
+                            "boundary": {
+                              "entity": "c268dce8-b488-ebee-9b9c-94a0d9d4c1b9",
+                              "start": "Own"
+                            },
+                            "section": 2
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
               }
             ]
           },

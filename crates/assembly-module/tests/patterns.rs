@@ -281,7 +281,7 @@ fn an_axis_on_a_part_follows_the_part() {
 #[test]
 fn a_lost_axis_places_no_copies_and_says_why() {
     let (mut assembly, sources, _) = around_a_table();
-    let mut axis = assembly.patterns()[0].kind.axis().clone();
+    let mut axis = assembly.patterns()[0].kind.axis().unwrap().clone();
     let AxisRef::Edge(edge) = &mut axis.reference else {
         panic!("the axis is an edge");
     };
@@ -334,7 +334,7 @@ fn a_hole_made_again_a_little_aside_turns_the_copies_about_it_and_warns() {
         flip: false,
     };
     let mut around = circular(4, 360.0);
-    *around.axis_mut() = axis;
+    *around.axis_mut().unwrap() = axis;
     assembly.apply(AssemblyTransaction::AddPattern(pattern(
         PATTERN,
         &[leg()],

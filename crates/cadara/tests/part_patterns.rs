@@ -152,11 +152,9 @@ fn clicks_pick_the_parts_and_the_axis() {
     harness.msg("accept");
     let kind = kind(&harness);
     let plate = assembly(&harness).instances()[1].id;
-    assert_eq!(kind.axis().on, Some(plate));
-    assert!(
-        matches!(kind.axis().reference, AxisRef::Edge(_)),
-        "{kind:?}"
-    );
+    let axis = kind.axis().expect("the pattern turns about an axis");
+    assert_eq!(axis.on, Some(plate));
+    assert!(matches!(axis.reference, AxisRef::Edge(_)), "{kind:?}");
 
     harness.msg("move:1");
     harness.msg("value:x=10");

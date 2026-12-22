@@ -11,17 +11,21 @@ use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::joint::Joint;
 use assembly_module::number::Numbered;
-use assembly_module::pattern::{InstancePattern, PatternAxis, PlacedCopy};
+use assembly_module::pattern::{
+    CopyKey, InstancePattern, InstancePatternKind, PatternAxis, PatternError, PlacedCopy,
+};
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::{
-    selected_pattern, PatternDialog, PatternField, PatternRefusal, PatternType,
+    selected_pattern, HoleJoint, PatternDialog, PatternField, PatternRefusal, PatternType,
 };
 use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, ShownAxis};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// How far the rows of copies sit in from the row of their pattern.
@@ -31,7 +35,15 @@ const fn icon(ty: PatternType) -> icara::Icon {
     match ty {
         PatternType::Linear => icara::Icon::LinearPattern,
         PatternType::Circular => icara::Icon::CircularPattern,
+        PatternType::Holes => icara::Icon::Hole,
     }
+}
+
+/// The joints `parts` can fill holes by in `built`.
+pub struct SeenHoles {
+    parts: Vec<Uuid>,
+    built: Arc<BuiltAssembly>,
+    joints: Vec<HoleJoint>,
 }
 
 /// The dialog's button of an origin axis.
@@ -163,12 +175,142 @@ impl AssemblyWorkspace {
         self.picker = None;
         self.close_analysis(&read);
         let field = if pattern.parts.is_empty() {
-            PatternField::Parts
+            Some(PatternField::Parts)
         } else {
-            PatternField::Axis
+            pattern.kind.axis().map(|_| PatternField::Axis)
         };
         self.open_draft(cx, DraftItem::Pattern(pattern), true, false);
-        self.activate_pattern_field(&cx.read(), field);
+        if let Some(field) = field {
+            self.activate_pattern_field(&cx.read(), field);
+        }
+    }
+
+    /// Looks up which holes the parts of the open Pattern dialog or the selected part can fill,
+    /// once per build and not while a part is dragged.
+    pub(crate) fn sync_holes(&mut self, cx: &ViewCx<'_>) {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return;
+        };
+        if state.tools.part_drag.is_some() || state.tools.manipulator_drag.is_some() {
+            return;
+        }
+        let parts = match Self::draft_pattern(cx) {
+            Some(pattern) if matches!(pattern.kind, InstancePatternKind::Holes { .. }) => {
+                pattern.parts.clone()
+            }
+            None if self.bar_shown(cx) => Self::selected_part(cx)
+                .filter(|id| Self::assembly(cx).instance(*id).is_some())
+                .filter(|id| Self::pattern_of(cx, *id).is_none())
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        };
+        let Some(built) = self.built(cx).filter(|_| !parts.is_empty()) else {
+            self.holes = None;
+            return;
+        };
+        let known = |seen: &SeenHoles| seen.parts == parts && Arc::ptr_eq(&seen.built, &built);
+        if self.holes.as_ref().is_some_and(known) {
+            return;
+        }
+        let joints = Self::tool(cx).hole_joints(&parts, &built);
+        self.holes = Some(SeenHoles {
+            parts,
+            built,
+            joints,
+        });
+    }
+
+    /// The joints the open Pattern dialog or the selected part can fill holes by.
+    pub(crate) fn seen_holes(&self) -> &[HoleJoint] {
+        self.holes.as_ref().map_or(&[], |seen| &seen.joints)
+    }
+
+    /// How many holes one click fills with copies of the selected `part`.
+    pub(crate) fn free_holes(&self, part: Uuid) -> usize {
+        self.holes
+            .as_ref()
+            .filter(|seen| seen.parts == [part])
+            .and_then(|seen| seen.joints.iter().map(HoleJoint::free).find(|n| *n > 0))
+            .unwrap_or(0)
+    }
+
+    /// Puts copies of the selected part into the free holes like the one it is joined in, as one
+    /// undo step.
+    pub(crate) fn fill_holes(&self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        if Self::draft(&read).is_some() || cx.refuses(false) {
+            return;
+        }
+        let read = cx.read();
+        let pattern = Self::selected_part(&read)
+            .zip(self.built(&read))
+            .and_then(|(part, built)| Self::tool(&read).fill_pattern(&[part], &built));
+        if let Some(pattern) = pattern {
+            Self::commit_tx(cx, AssemblyTransaction::AddPattern(pattern));
+        }
+    }
+
+    /// Selects the part the new `joint` holds in a hole with free ones like it, so the suggestion
+    /// bar offers to fill them. `built` is a build with the joint.
+    pub(crate) fn offer_filling(cx: &ViewCx<'_>, joint: &Joint, built: &BuiltAssembly) {
+        let tool = Self::tool(cx);
+        let ends = [&joint.first, &joint.second].into_iter().flatten();
+        let filling = ends.map(|snap| snap.instance).find(|part| {
+            Self::pattern_of(cx, *part).is_none()
+                && tool
+                    .hole_joints(&[*part], built)
+                    .iter()
+                    .any(|by| by.joint == joint.id && by.free() > 0)
+        });
+        if filling.is_some() {
+            Self::select_instance(cx, filling);
+        }
+    }
+
+    pub(crate) fn set_pattern_joint(&mut self, cx: &mut Cx<'_>, joint: Uuid) {
+        let Some(by) = self.seen_holes().iter().find(|j| j.joint == joint) else {
+            return;
+        };
+        let edits = Self::tool(&cx.read()).with_pattern_joint(by);
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Cancels the drafted pattern, which Undo opens again, and opens a joint of its first part.
+    pub(crate) fn join_pattern_part(&mut self, cx: &mut Cx<'_>) {
+        let part = Self::draft_pattern(&cx.read()).and_then(|p| p.parts.first().copied());
+        self.cancel_keeping(cx);
+        let read = cx.read();
+        Self::select_instance(
+            &read,
+            part.filter(|id| Self::assembly(&read).instance(*id).is_some()),
+        );
+        self.add_joint(cx);
+    }
+
+    /// The status line of an error of the drafted pattern.
+    pub(crate) fn pattern_status(
+        &self,
+        cx: &ViewCx<'_>,
+        error: PatternError,
+    ) -> icara::StatusLine<'static, Message> {
+        let join = (Self::assembly(cx).instances().len() >= 2)
+            .then_some(Message::Draft(DraftMessage::JoinPatternPart));
+        match error {
+            PatternError::NoJoint => {
+                let names = Self::draft_pattern(cx).map_or_default(|p| Self::copied_names(cx, p));
+                let part = match names.as_slice() {
+                    [name] => name,
+                    _ => "one of the parts",
+                };
+                icara::StatusLine::warning(format!("Join {part} to one of the holes first."))
+                    .action("Joint", join)
+            }
+            PatternError::JointGone if self.seen_holes().is_empty() => {
+                icara::StatusLine::error(error.to_string()).action("Joint", join)
+            }
+            _ => icara::StatusLine::error(error.to_string()),
+        }
     }
 
     /// Opens the dialog of a committed pattern.
@@ -395,9 +537,12 @@ impl AssemblyWorkspace {
         self.edit_draft(cx, None, edits);
         let read = cx.read();
         let waits = Self::draft_pattern(&read)
-            .is_some_and(|p| !p.parts.is_empty() && p.kind.axis().on.is_none());
-        if waits {
-            self.activate_pattern_field(&read, PatternField::Axis);
+            .filter(|p| !p.parts.is_empty())
+            .map(|p| p.kind.axis().map(|axis| axis.on.is_none()));
+        match waits {
+            Some(Some(true)) => self.activate_pattern_field(&read, PatternField::Axis),
+            Some(None) => self.deactivate_pattern_field(&read),
+            _ => {}
         }
     }
 
@@ -413,7 +558,10 @@ impl AssemblyWorkspace {
         let vector = |v: [f64; 3]| glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
         let shown = Self::draft_pattern(cx)
             .zip(self.built(cx))
-            .and_then(|(pattern, built)| pattern.kind.axis().line(&built.model.occurrences).ok())
+            .and_then(|(pattern, built)| {
+                let axis = pattern.kind.axis()?;
+                axis.line(&built.model.occurrences).ok()
+            })
             .map(|(origin, direction)| ShownAxis {
                 origin: vector(origin.coords.into()),
                 direction: vector(direction.into_inner().into()),
@@ -471,17 +619,16 @@ impl AssemblyWorkspace {
     /// The line under the dialog naming what the active field waits for.
     pub(crate) fn pattern_prompt(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let pattern = Self::draft_pattern(cx)?;
-        Some(
-            match (self.pattern_field?, PatternType::of(&pattern.kind)) {
-                (PatternField::Parts, _) => "Click the parts to copy.",
-                (PatternField::Axis, PatternType::Linear) => {
-                    "Click a straight edge, a flat face or an origin axis."
-                }
-                (PatternField::Axis, PatternType::Circular) => {
-                    "Click a round edge, a round face or an origin axis."
-                }
-            },
-        )
+        match (self.pattern_field?, PatternType::of(&pattern.kind)) {
+            (PatternField::Parts, _) => Some("Click the parts to copy."),
+            (PatternField::Axis, PatternType::Linear) => {
+                Some("Click a straight edge, a flat face or an origin axis.")
+            }
+            (PatternField::Axis, PatternType::Circular) => {
+                Some("Click a round edge, a round face or an origin axis.")
+            }
+            (PatternField::Axis, PatternType::Holes) => None,
+        }
     }
 
     pub(crate) fn pattern_fields<'a>(
@@ -506,42 +653,50 @@ impl AssemblyWorkspace {
                 .on_clear(Message::Draft(DraftMessage::ClearPattern(field)))
         };
         let parts = (!pattern.parts.is_empty()).then(|| Self::copied_names(cx, pattern).join(", "));
-        let axis = pattern.kind.axis();
-        let mut origin = row![];
-        for world in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z] {
-            origin = origin.push(icara::segment_button(
-                axis_name(world),
-                axis.reference == AxisRef::World(world),
-                Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
-            ));
-        }
         let mut fields = column![
             icara::caption("Type", types),
             field(PatternField::Parts, "Parts", parts, "Pick a part"),
-            column![
-                field(
-                    PatternField::Axis,
-                    current.axis_label(),
-                    Some(Self::axis_summary(cx, axis)),
-                    "Pick an edge or face",
-                ),
-                icara::caption(
-                    "Origin axis",
-                    row![
-                        origin,
-                        icara::segment_button(
-                            "Flip",
-                            axis.flip,
-                            Some(Message::Draft(DraftMessage::ToggleFlip)),
-                        ),
-                    ]
-                    .spacing(8),
-                ),
-            ]
-            .spacing(3),
         ]
         .spacing(6);
-        for number in pattern.kind.numbers().into_iter().map(Number::from) {
+        if let Some((axis, label)) = pattern.kind.axis().zip(current.axis_label()) {
+            let mut origin = row![];
+            for world in [WorldAxis::X, WorldAxis::Y, WorldAxis::Z] {
+                origin = origin.push(icara::segment_button(
+                    axis_name(world),
+                    axis.reference == AxisRef::World(world),
+                    Some(Message::Draft(DraftMessage::SetPatternAxis(world))),
+                ));
+            }
+            fields = fields.push(
+                column![
+                    field(
+                        PatternField::Axis,
+                        label,
+                        Some(Self::axis_summary(cx, axis)),
+                        "Pick an edge or face",
+                    ),
+                    icara::caption(
+                        "Origin axis",
+                        row![
+                            origin,
+                            icara::segment_button(
+                                "Flip",
+                                axis.flip,
+                                Some(Message::Draft(DraftMessage::ToggleFlip)),
+                            ),
+                        ]
+                        .spacing(8),
+                    ),
+                ]
+                .spacing(3),
+            );
+        }
+        if let InstancePatternKind::Holes { joint } = pattern.kind {
+            fields = self
+                .hole_fields(cx, pattern, joint)
+                .fold(fields, iced::widget::Column::push);
+        }
+        for number in pattern.kind.numbers().iter().copied().map(Number::from) {
             let input = self.number_field(cx, number);
             fields = fields.push(if number == Number::Count {
                 icara::short_end(input)
@@ -550,6 +705,52 @@ impl AssemblyWorkspace {
             });
         }
         fields.into()
+    }
+
+    /// The joints the drafted pattern can fill holes by, `joint` pressed, and how many holes and
+    /// copies there are.
+    fn hole_fields<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        pattern: &InstancePattern,
+        joint: Option<Uuid>,
+    ) -> impl Iterator<Item = iced::Element<'a, Message>> {
+        use iced::widget::{row, text};
+        let assembly = Self::assembly(cx);
+        let mut joints = row![].spacing(3);
+        for by in self.seen_holes() {
+            let name = assembly.joint(by.joint).map_or_default(|j| j.name.clone());
+            joints = joints.push(icara::segment_button(
+                format!("{name}, on {}", Self::instance_name(cx, by.holder)),
+                joint == Some(by.joint),
+                Some(Message::Draft(DraftMessage::SetPatternJoint(by.joint))),
+            ));
+        }
+        let joints = (!self.seen_holes().is_empty())
+            .then(|| icara::caption("Joint", joints.wrap().vertical_spacing(3)));
+        let count = |n: usize, one: &str, many: &str| match n {
+            1 => format!("1 {one}"),
+            n => format!("{n} {many}"),
+        };
+        let summary = self
+            .seen_holes()
+            .iter()
+            .find(|by| joint == Some(by.joint))
+            .map(|by| {
+                let skipped =
+                    |key: &&CopyKey| pattern.skipped.contains(key) || by.held.contains(key);
+                let left = by.others.iter().filter(skipped).count();
+                let mut line = count(by.others.len() + 1, "hole", "holes");
+                if by.fits() {
+                    let copies = by.others.len() - left;
+                    line = format!("{line}, {}", count(copies, "copy", "copies"));
+                }
+                if by.fits() && left > 0 {
+                    line = format!("{line}, {left} filled already");
+                }
+                text(line).size(icara::theme::TEXT_SMALL).into()
+            });
+        joints.into_iter().chain(summary)
     }
 
     /// Why the pattern `id` places no copies or which of its expressions does not evaluate.
@@ -577,10 +778,31 @@ impl AssemblyWorkspace {
     }
 
     /// What the row of `pattern` notes beside its name, "6 x Leg", `None` without parts.
-    pub(crate) fn pattern_note(cx: &ViewCx<'_>, pattern: &InstancePattern) -> Option<String> {
+    pub(crate) fn pattern_note(
+        &self,
+        cx: &ViewCx<'_>,
+        pattern: &InstancePattern,
+    ) -> Option<String> {
         let (counted, _) = pattern.resolved(Self::assembly(cx).parameters());
+        let places = counted.kind.count().map_or_else(
+            || {
+                let built = self.built(cx);
+                let copies = built.iter().flat_map(|b| b.copies.iter());
+                let mut places: Vec<&CopyKey> = Vec::new();
+                for copy in copies.filter(|c| c.pattern == pattern.id) {
+                    if !places.contains(&&copy.key) {
+                        places.push(&copy.key);
+                    }
+                }
+                places.len() + 1
+            },
+            |count| count as usize,
+        );
         let names = and_list(&Self::copied_names(cx, pattern));
-        (!pattern.parts.is_empty()).then(|| format!("{} x {names}", counted.kind.count()))
+        (!pattern.parts.is_empty()).then(|| match places {
+            1 => format!("{names}, no copies"),
+            places => format!("{places} x {names}"),
+        })
     }
 
     /// The patterns whose rows go below the row of `part`, an instance or a pattern: those whose
@@ -648,7 +870,7 @@ impl AssemblyWorkspace {
             .filter(|c| c.pattern == id)
             .collect();
         let whole = !copies.is_empty() && copies.iter().all(|c| selected.contains(&c.id));
-        let note = Self::pattern_note(cx, pattern);
+        let note = self.pattern_note(cx, pattern);
         let name = self.name_cell(target, pattern.name.clone(), note);
         let eye = icara::eye_toggle(
             self.copies_hidden(cx, id),
