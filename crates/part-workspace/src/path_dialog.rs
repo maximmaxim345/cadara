@@ -22,7 +22,7 @@ const OPEN_POINT: iced::widget::Id = iced::widget::Id::new("path-open-point");
 const DOT_RADIUS: f32 = 10.0;
 
 /// Messages of the 3D path dialog, see `PartWorkspace::update_path`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PathMessage {
     /// Shows the numbers of the point and types into its X.
     Open(Uuid),
@@ -124,7 +124,7 @@ impl PartWorkspace {
             PathMessage::Open(point) => self.open_path_point(point),
             PathMessage::Add => {
                 let new = Uuid::new_v4();
-                let edits = tool.add_path_point(open.id, new, &outer);
+                let edits = tool.add_path_point(open.id, new, &|_| None, &outer);
                 self.edit_path(cx, edits);
                 self.open_path_point(new);
             }
@@ -148,7 +148,7 @@ impl PartWorkspace {
                 }
             }
             PathMessage::From(base) => {
-                let edits = tool.measure_path_point(open.id, base, &outer);
+                let edits = tool.measure_path_point(open.id, base, &|_| None, &outer);
                 self.edit_path(cx, edits);
             }
             PathMessage::ToggleOwnRadius => {
@@ -371,12 +371,16 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let open = self.open_point(&path).map(|point| point.id);
         let bounds = cx.viewport.bounds();
-        let dots = (path.points.iter().zip(path.positions()).enumerate())
-            .filter_map(|(i, (point, at))| {
-                let at = state.view.camera.world_to_screen(at, bounds)?;
-                Some((at, path_dot(i + 1, point.id, Some(point.id) == open)))
-            })
-            .collect();
+        let dots = (path
+            .points
+            .iter()
+            .zip(path.positions(&|_| None))
+            .enumerate())
+        .filter_map(|(i, (point, at))| {
+            let at = state.view.camera.world_to_screen(at, bounds)?;
+            Some((at, path_dot(i + 1, point.id, Some(point.id) == open)))
+        })
+        .collect();
         Some(icara::pinned::pinned(dots))
     }
 
@@ -404,7 +408,12 @@ impl PartWorkspace {
             path.closed
         ));
         let bounds = cx.viewport.bounds();
-        for (i, (point, at)) in path.points.iter().zip(path.positions()).enumerate() {
+        for (i, (point, at)) in path
+            .points
+            .iter()
+            .zip(path.positions(&|_| None))
+            .enumerate()
+        {
             lines.push(format!(
                 "debug dump path point: {} at={at:?} from={:?} radius={:?} dot={:?}",
                 i + 1,

@@ -1,5 +1,6 @@
 //! 3D path steps: points in space joined by straight legs, with a round bend at each turn.
 
+use super::point::PointRef;
 use super::sweep::is_default;
 use crate::step_error::{Length, PathShapeError};
 use nalgebra::Vector3;
@@ -31,12 +32,27 @@ pub struct PathPoint {
 }
 
 /// What the offset of a path point is measured from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PathBase {
     /// The point before, the part's origin for the first.
     Previous,
     Origin,
+    /// A picked point of the model or a sketch.
+    Point(PointRef),
 }
+
+impl PathBase {
+    #[must_use]
+    pub const fn picked(&self) -> Option<&PointRef> {
+        match self {
+            Self::Point(point) => Some(point),
+            Self::Previous | Self::Origin => None,
+        }
+    }
+}
+
+/// Where a picked point lies in the part, `None` once it is gone.
+pub type PointAt<'a> = &'a dyn Fn(&PointRef) -> Option<[f64; 3]>;
 
 /// One number of a path point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,6 +152,8 @@ pub enum SegmentCurve {
 pub struct BuiltPath {
     /// Every point with its id and where it lies in the part.
     pub points: Vec<(Uuid, [f64; 3])>,
+    /// The picked points some of them are measured from and where those lie.
+    pub picked: Vec<(PointRef, [f64; 3])>,
     /// The legs and bends in order, none when the path failed.
     pub curves: Vec<PathSegment>,
 }
@@ -187,16 +205,18 @@ impl Path3d {
         self.points.iter().position(|point| point.id == id)
     }
 
-    /// Where the points lie in the part.
+    /// Where the points lie in the part, measuring from the picked ones where `picked` says.
+    /// A point whose picked one is gone is measured from the point before.
     #[must_use]
-    pub fn positions(&self) -> Vec<[f64; 3]> {
+    pub fn positions(&self, picked: PointAt<'_>) -> Vec<[f64; 3]> {
         let mut at = [0.0; 3];
         self.points
             .iter()
             .map(|point| {
-                let base = match point.from {
+                let base = match &point.from {
                     PathBase::Previous => at,
                     PathBase::Origin => [0.0; 3],
+                    PathBase::Point(point) => picked(point).unwrap_or(at),
                 };
                 at = std::array::from_fn(|i| base[i] + point.offset[i]);
                 at
@@ -204,13 +224,14 @@ impl Path3d {
             .collect()
     }
 
-    /// The legs and bends of the path in order, none before it has two points.
+    /// The legs and bends of the path through its points `at`, see [`Path3d::positions`], in
+    /// order, none before it has two points.
     ///
     /// # Errors
     /// Returns [`PathShapeError`] when two neighboring points share a place, the path turns back
     /// on itself or a bend is larger than its legs.
-    pub fn curves(&self) -> Result<Vec<PathSegment>, PathShapeError> {
-        let at: Vec<Vector3<f64>> = self.positions().into_iter().map(Vector3::from).collect();
+    pub fn curves(&self, at: &[[f64; 3]]) -> Result<Vec<PathSegment>, PathShapeError> {
+        let at: Vec<Vector3<f64>> = at.iter().copied().map(Vector3::from).collect();
         let count = at.len();
         if count < 2 {
             return Ok(Vec::new());

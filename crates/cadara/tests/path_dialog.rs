@@ -109,7 +109,7 @@ fn typed_points_make_a_path_that_its_dialog_opens_again() {
     let ModelingOperation::Path(path) = &step.operation else {
         panic!("a path, got {:?}", step.operation);
     };
-    assert_eq!(path.positions(), POINTS);
+    assert_eq!(path.positions(&|_| None), POINTS);
     assert!(draft(&part).is_none());
 
     part.click_world([0.0, 30.0, 40.0]);
@@ -208,10 +208,14 @@ fn removing_the_open_point_opens_the_one_before_it() {
     part.msg("pathremove:3");
     assert!(line(&part, "path").contains("open=Some(2)"));
     let expected = [POINTS[0], POINTS[1], POINTS[3]];
-    assert_eq!(path(&part).positions(), expected);
+    assert_eq!(path(&part).positions(&|_| None), expected);
 
     part.msg("undo");
-    assert_eq!(path(&part).positions(), POINTS, "one undo brings it back");
+    assert_eq!(
+        path(&part).positions(&|_| None),
+        POINTS,
+        "one undo brings it back"
+    );
     part.msg("pathremove:1");
     part.msg("pathremove:1");
     part.msg("pathremove:1");
@@ -226,7 +230,7 @@ fn a_point_measured_from_the_origin_stays_when_the_one_before_moves() {
     part.msg("value:z=70");
     let path = path(&part);
     assert_eq!(path.points[3].from, PathBase::Origin);
-    let [_, _, third, fourth] = path.positions()[..] else {
+    let [_, _, third, fourth] = path.positions(&|_| None)[..] else {
         panic!("four points");
     };
     assert_eq!((third, fourth), ([0.0, 60.0, 70.0], POINTS[3]));

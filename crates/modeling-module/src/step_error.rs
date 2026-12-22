@@ -73,6 +73,9 @@ pub enum WalkError {
     Coil(#[from] CoilError),
     #[error(transparent)]
     Path(#[from] PathShapeError),
+    /// The picked point a point of a 3D path is measured from, counting from 1.
+    #[error("Point {point}: {error}")]
+    PathPoint { point: usize, error: PointError },
     #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.

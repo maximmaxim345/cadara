@@ -3,7 +3,8 @@
 use super::StepTool;
 use crate::expression::{Expression, Parameter};
 use crate::number::{Input, Number};
-use crate::operation::path::{Path3d, Path3dChange, PathBase, PathPoint, PointValue};
+use crate::operation::path::{Path3d, Path3dChange, PathBase, PathPoint, PointAt, PointValue};
+use crate::operation::point::PointRef;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::ModelingTransaction;
 use uuid::Uuid;
@@ -29,17 +30,60 @@ pub fn new_path([first, second]: [Uuid; 2]) -> Path3d {
     }
 }
 
+/// A path through picked points between new points with their ids, one alone with a leg up from it.
+#[must_use]
+pub fn path_through(picked: Vec<(Uuid, PointRef)>, end: Uuid) -> Path3d {
+    let mut points: Vec<PathPoint> = picked
+        .into_iter()
+        .map(|(id, point)| PathPoint {
+            id,
+            from: PathBase::Point(point),
+            offset: [0.0; 3],
+            radius: None,
+        })
+        .collect();
+    if points.len() < FEWEST_POINTS {
+        points.push(PathPoint {
+            id: end,
+            from: PathBase::Previous,
+            offset: [0.0, 0.0, NEW_LEG],
+            radius: None,
+        });
+    }
+    Path3d {
+        points,
+        ..Path3d::default()
+    }
+}
+
 /// The drafted path being edited, with the expressions of its points.
 struct Edit<'a> {
     step: Uuid,
     /// The points as stored, whose numbers typed as expressions may be out of date.
     points: Vec<PathPoint>,
+    stored: &'a [PathPoint],
     /// The path with the values its expressions have now.
     now: Path3d,
     held: &'a [(Input, Expression)],
     parameters: Vec<Parameter>,
     /// The expressions to write, `None` for a plain number.
     typed: Vec<(Input, Option<Expression>)>,
+}
+
+/// A path point as a drag took hold of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPoint {
+    /// The point with the values its expressions had.
+    point: PathPoint,
+    /// The expressions of its distances along X, Y and Z.
+    typed: [Option<Expression>; 3],
+}
+
+impl HeldPoint {
+    #[must_use]
+    pub const fn id(&self) -> Uuid {
+        self.point.id
+    }
 }
 
 const fn input(point: Uuid, value: PointValue) -> Input {
@@ -64,6 +108,9 @@ impl Edit<'_> {
 
     /// The changes that make the draft hold the edited points.
     fn done(self) -> Vec<ModelingTransaction> {
+        if self.points == self.stored && self.typed.is_empty() {
+            return vec![];
+        }
         let step_id = self.step;
         let points = ModelingChange::Path(Path3dChange::SetPoints(self.points));
         std::iter::once(ModelingTransaction::Edit {
@@ -94,6 +141,7 @@ impl<'a> StepTool<'a> {
         Some(Edit {
             step: item.id,
             points: path.points.clone(),
+            stored: &path.points,
             now,
             held: &item.expressions,
             parameters: self.persistent.parameters().scoped(outer).into_owned(),
@@ -109,6 +157,7 @@ impl<'a> StepTool<'a> {
         &self,
         after: Uuid,
         new: Uuid,
+        picked: PointAt<'_>,
         outer: &[Parameter],
     ) -> Vec<ModelingTransaction> {
         let Some(mut edit) = self.path_edit(outer) else {
@@ -117,7 +166,7 @@ impl<'a> StepTool<'a> {
         let Some(index) = edit.now.index(after) else {
             return vec![];
         };
-        let at = edit.now.positions();
+        let at = edit.now.positions(picked);
         let mut offset = [0.0, 0.0, NEW_LEG];
         if let Some(next) = edit.now.points.get(index + 1).cloned() {
             offset = std::array::from_fn(|i| (at[index + 1][i] - at[index][i]) / 2.0);
@@ -197,13 +246,15 @@ impl<'a> StepTool<'a> {
         edit.done()
     }
 
-    /// The draft edits that measure `point` from `base`, leaving it where it is. A distance that
-    /// stays the same keeps its expression, the others become plain numbers.
+    /// The draft edits that measure `point` from `base`, which moves it onto a picked point and
+    /// else leaves it where it is. A distance that stays the same keeps its expression, the
+    /// others become plain numbers.
     #[must_use]
     pub fn measure_path_point(
         &self,
         point: Uuid,
         base: PathBase,
+        picked: PointAt<'_>,
         outer: &[Parameter],
     ) -> Vec<ModelingTransaction> {
         let Some(mut edit) = self.path_edit(outer) else {
@@ -212,13 +263,16 @@ impl<'a> StepTool<'a> {
         let Some(index) = edit.now.index(point) else {
             return vec![];
         };
-        if edit.now.points[index].from == base {
+        let held = &edit.now.points[index];
+        if held.from == base && (base.picked().is_none() || held.offset.iter().all(|mm| *mm == 0.0))
+        {
             return vec![];
         }
-        let at = edit.now.positions();
-        let from = match base {
+        let at = edit.now.positions(picked);
+        let from = match &base {
             PathBase::Previous if index > 0 => at[index - 1],
             PathBase::Previous | PathBase::Origin => [0.0; 3],
+            PathBase::Point(_) => at[index],
         };
         edit.points[index].from = base;
         for (i, value) in PointValue::OFFSETS.into_iter().enumerate() {
@@ -227,6 +281,52 @@ impl<'a> StepTool<'a> {
                 edit.points[index].offset[i] = offset;
                 edit.write(point, value, None);
             }
+        }
+        edit.done()
+    }
+
+    /// `point` as a drag starting now takes hold of it.
+    #[must_use]
+    pub fn hold_path_point(&self, point: Uuid, outer: &[Parameter]) -> Option<HeldPoint> {
+        let edit = self.path_edit(outer)?;
+        Some(HeldPoint {
+            point: edit.now.point(point)?.clone(),
+            typed: PointValue::OFFSETS.map(|value| edit.expression(point, value)),
+        })
+    }
+
+    /// The draft edits that put a dragged point `offset` from the base it was `held` with, or
+    /// onto a picked point. A distance the drag left alone keeps its expression, the others
+    /// become plain numbers.
+    #[must_use]
+    pub fn drag_path_point(
+        &self,
+        held: &HeldPoint,
+        offset: [f64; 3],
+        onto: Option<PointRef>,
+        outer: &[Parameter],
+    ) -> Vec<ModelingTransaction> {
+        let Some(mut edit) = self.path_edit(outer) else {
+            return vec![];
+        };
+        let id = held.id();
+        let Some(index) = edit.now.index(id) else {
+            return vec![];
+        };
+        let (from, offset) = onto.map_or_else(
+            || (held.point.from.clone(), offset),
+            |point| (PathBase::Point(point), [0.0; 3]),
+        );
+        let same_base = from == held.point.from;
+        edit.points[index].from = from;
+        for (i, value) in PointValue::OFFSETS.into_iter().enumerate() {
+            let left_alone = same_base && (offset[i] - held.point.offset[i]).abs() < 1e-9;
+            let typed = held.typed[i].clone().filter(|_| left_alone);
+            // The stored number of an expression may be out of date, which is no change.
+            if typed.is_none() || edit.expression(id, value) != typed {
+                edit.points[index].offset[i] = offset[i];
+            }
+            edit.write(id, value, typed);
         }
         edit.done()
     }
