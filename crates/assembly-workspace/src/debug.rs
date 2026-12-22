@@ -193,6 +193,7 @@ impl AssemblyWorkspace {
             "slide" => Message::Slide(SlideMessage::To(arg.parse().ok()?)),
             "playexploded" => Message::Slide(SlideMessage::TogglePlay),
             "playframe" => Message::Slide(self.play_frame_at(arg.parse().ok()?)?),
+            "evenly" => explode(ExplodeMessage::Evenly(!Self::tool(cx).open_step()?.evenly)),
             "traillines" => explode(ExplodeMessage::Trails(!Self::draft_explosion(cx)?.trails)),
             "step" => explode(ExplodeMessage::Open(nth_step(arg)?)),
             "nextstep" => explode(ExplodeMessage::NextStep),
@@ -521,8 +522,9 @@ impl AssemblyWorkspace {
                         .map(|id| Self::instance_name(cx, *id))
                         .collect();
                     format!(
-                        "{}mm along={:?} of={:?} parts={parts:?}",
+                        "{}mm{} along={:?} of={:?} parts={parts:?}",
                         step.distance,
+                        if step.evenly { " each" } else { "" },
                         step.along.direction,
                         step.along.of.map(|id| Self::instance_name(cx, id)),
                     )

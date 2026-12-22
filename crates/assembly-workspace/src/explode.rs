@@ -54,6 +54,8 @@ pub enum ExplodeMessage {
     /// Along an axis of the assembly.
     Axis(usize),
     Flip,
+    /// Moves the parts of the open step by one, two, three times its distance, or all by one.
+    Evenly(bool),
     /// Shows or leaves out the lines of the way each part took.
     Trails(bool),
 }
@@ -337,6 +339,7 @@ impl AssemblyWorkspace {
                 self.explode.chosen = true;
                 self.edit_step(cx, |step| step.along = step.along.flipped());
             }
+            ExplodeMessage::Evenly(evenly) => self.edit_step(cx, |step| step.evenly = evenly),
             ExplodeMessage::Trails(trails) => {
                 let edits = Self::tool(&cx.read()).set_trails(trails);
                 self.edit_draft(cx, None, edits);
@@ -861,10 +864,20 @@ impl AssemblyWorkspace {
             ]
             .spacing(12),
             self.number_field(cx, Number::Distance(open.id)),
+        ]
+        .push((open.instances.len() > 1).then(|| {
+            icara::tooltip(
+                icara::checkbox("Space evenly", open.evenly, move |evenly| {
+                    send(ExplodeMessage::Evenly(evenly))
+                }),
+                "Moves the next part along the line by twice the distance, the one after by three times",
+            )
+        }))
+        .push(
             icara::checkbox("Trail lines", explosion.trails, move |trails| {
                 send(ExplodeMessage::Trails(trails))
             }),
-        ]
+        )
         .spacing(6)
         .into()
     }

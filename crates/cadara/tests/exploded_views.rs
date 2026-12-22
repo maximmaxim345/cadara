@@ -414,6 +414,30 @@ fn accept_waits_for_parts_and_a_distance_and_drops_empty_steps() {
 }
 
 #[test]
+fn an_even_step_spreads_its_parts() {
+    let mut assembly = plates();
+    let together = shown(&assembly);
+    assembly.msg("part:1");
+    assembly.msg("explode");
+    assembly.msg("part:2");
+    assembly.msg("along:x");
+    assembly.msg("value:distance=30");
+    let alike = moved(
+        moved(together.clone(), 1, [30.0, 0.0, 0.0]),
+        2,
+        [30.0, 0.0, 0.0],
+    );
+    assert_shown(&assembly, &alike);
+    assembly.msg("evenly");
+    // The free plate was inserted beside the others, so it lies farther along X.
+    assert_eq!(steps(&assembly).len(), 1);
+    assert!(drafted(&assembly).steps[0].evenly);
+    assert_shown(&assembly, &moved(alike.clone(), 2, [30.0, 0.0, 0.0]));
+    assembly.msg("evenly");
+    assert_shown(&assembly, &alike);
+}
+
+#[test]
 fn a_direction_picked_on_a_part_follows_the_part() {
     let mut assembly = plates();
     let parts = ids(&assembly);
@@ -1178,6 +1202,7 @@ fn lift(shell: &mut ShellHarness) -> (DataId, Uuid) {
                 instances: [part].into(),
                 along: Along::of_assembly([0.0, 0.0, 1.0]),
                 distance: 5.0,
+                evenly: false,
             }],
             trails: true,
         }),

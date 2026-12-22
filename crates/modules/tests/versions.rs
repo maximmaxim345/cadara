@@ -13,7 +13,7 @@ use std::marker::PhantomData;
 
 /// The versions of today, which `docs/specs/saved-format.md` section 2 lists.
 const MODELING: u32 = 2;
-const ASSEMBLY: u32 = 4;
+const ASSEMBLY: u32 = 5;
 
 /// `M` as a build before the bump registered it.
 #[derive(Clone, Default, Debug)]

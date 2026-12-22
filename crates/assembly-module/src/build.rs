@@ -15,7 +15,7 @@ use modeling_module::snap::SnapError;
 use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
-use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -569,9 +569,15 @@ impl BuildState {
     /// and the way they took.
     fn explode(&mut self, explosion: &Explosion, extent: Extent) -> (Places, Trails) {
         let mut together = self.poses();
-        let shifts = explosion.shifts(&together, extent);
+        let middle = |part: Uuid| {
+            let occurrence = self.occurrences.iter().find(|o| o.id == part)?;
+            let (min, max) = occurrence.source.enclosing_box()?;
+            let middle = nalgebra::center(&Point3::from(min), &Point3::from(max));
+            Some(occurrence.placement * middle)
+        };
+        let shifts = explosion.shifts(&together, extent, &middle);
         let trails = if explosion.trails {
-            explosion.trails(&together, extent)
+            explosion.trails(&together, extent, &middle)
         } else {
             Trails::new()
         };

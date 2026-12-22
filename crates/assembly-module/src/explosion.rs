@@ -1,7 +1,7 @@
 //! Exploded views: named lists of steps that move parts apart along straight lines, over
 //! where the joints put them.
 
-use nalgebra::{Isometry3, Vector3};
+use nalgebra::{Isometry3, Point3, Vector3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -27,6 +27,9 @@ pub struct ExplodeStep {
     pub along: Along,
     /// In millimeters, against `along` when negative.
     pub distance: f64,
+    /// The parts move by one, two, three times the distance, the farthest that way the most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evenly: bool,
 }
 
 /// A direction in the frame of the placed part `of`, which it turns with, or of the assembly.
@@ -44,6 +47,7 @@ impl Hash for ExplodeStep {
         self.instances.hash(state);
         self.along.hash(state);
         self.distance.to_bits().hash(state);
+        self.evenly.hash(state);
     }
 }
 
@@ -114,6 +118,53 @@ pub type Places = BTreeMap<Uuid, Isometry3<f64>>;
 /// corner and at the end of its way.
 pub type Trails = BTreeMap<Uuid, Vec<Vector3<f64>>>;
 
+/// Gives the middle of a placed part when put together, asked only for parts a step spaces
+/// evenly, `None` for one without a shape, which then counts by its origin.
+pub type Middles<'m> = &'m dyn Fn(Uuid) -> Option<Point3<f64>>;
+
+/// Parts whose middles are closer than this along a line, in millimeters, lie at one height.
+///
+/// A middle is that of the box around the triangles of a part, which leave a round one by up to
+/// 0.01 mm (`model-cache` makes them), so it can be off by half of that. Saved steps read this,
+/// so another value moves their parts.
+const SAME_HEIGHT: f64 = 0.05;
+
+/// Which of `heights` each part is at, counted from 1 for the lowest, parts at one height alike.
+fn ranks(heights: impl IntoIterator<Item = (Uuid, f64)>) -> BTreeMap<Uuid, f64> {
+    let mut sorted: Vec<(Uuid, f64)> = heights.into_iter().collect();
+    sorted.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+    let (mut rank, mut last) = (0.0, f64::NEG_INFINITY);
+    let ranked = sorted.into_iter().map(|(part, height)| {
+        if height - last > SAME_HEIGHT {
+            rank += 1.0;
+        }
+        last = height;
+        (part, rank)
+    });
+    ranked.collect()
+}
+
+/// A step so far on its way.
+struct Move<'e> {
+    step: &'e ExplodeStep,
+    shift: Vector3<f64>,
+    /// How many times `shift` each part moves, empty when all move once.
+    times: BTreeMap<Uuid, f64>,
+}
+
+impl Move<'_> {
+    /// The parts of `places` it moves, each with how far.
+    fn parts<'p>(&'p self, places: &'p Places) -> impl Iterator<Item = (Uuid, Vector3<f64>)> + 'p {
+        let parts = self.step.instances.iter().copied();
+        parts.filter(|part| places.contains_key(part)).map(|part| {
+            (
+                part,
+                self.shift * self.times.get(&part).copied().unwrap_or(1.0),
+            )
+        })
+    }
+}
+
 impl Along {
     /// Along `direction` of the assembly.
     #[must_use]
@@ -177,6 +228,24 @@ impl ExplodeStep {
             .then_some(StepProblem::DirectionGone)
     }
 
+    /// How many times the distance each part of `places` moves by `shift`, empty when all move once.
+    fn times(
+        &self,
+        places: &Places,
+        shift: &Vector3<f64>,
+        middles: Middles<'_>,
+    ) -> BTreeMap<Uuid, f64> {
+        let Some(line) = shift.try_normalize(0.0).filter(|_| self.evenly) else {
+            return BTreeMap::new();
+        };
+        let heights = self.instances.iter().filter_map(|part| {
+            let origin = places.get(part)?.translation.vector;
+            let middle = middles(*part).map_or(origin, |middle| middle.coords);
+            Some((*part, middle.dot(&line)))
+        });
+        ranks(heights)
+    }
+
     /// Whether the step moves parts some distance, wherever they are.
     #[must_use]
     pub fn moves(&self) -> bool {
@@ -216,8 +285,8 @@ impl Explosion {
     }
 
     /// The steps shown at `extent`, each with how far it moves its parts there.
-    fn moves_at(&self, places: &Places, extent: Extent) -> Vec<(&ExplodeStep, Vector3<f64>)> {
-        match extent {
+    fn moves_at(&self, places: &Places, extent: Extent, middles: Middles<'_>) -> Vec<Move<'_>> {
+        let moves: Vec<_> = match extent {
             Extent::UpTo(last) => {
                 let last = self.steps.iter().position(|step| step.id == last);
                 let shown = &self.steps[..last.map_or(self.steps.len(), |last| last + 1)];
@@ -241,16 +310,27 @@ impl Explosion {
                     .filter(|(_, shift)| *shift != Vector3::zeros())
                     .collect()
             }
-        }
+        };
+        let moves = moves.into_iter().map(|(step, shift)| Move {
+            step,
+            shift,
+            times: step.times(places, &shift, middles),
+        });
+        moves.collect()
     }
 
     /// How far each part of `places` moves at `extent`, which parts that stay are not among.
     #[must_use]
-    pub fn shifts(&self, places: &Places, extent: Extent) -> BTreeMap<Uuid, Vector3<f64>> {
+    pub fn shifts(
+        &self,
+        places: &Places,
+        extent: Extent,
+        middles: Middles<'_>,
+    ) -> BTreeMap<Uuid, Vector3<f64>> {
         let mut shifts = BTreeMap::new();
-        for (step, shift) in self.moves_at(places, extent) {
-            for part in step.instances.iter().filter(|id| places.contains_key(id)) {
-                *shifts.entry(*part).or_insert_with(Vector3::zeros) += shift;
+        for moved in self.moves_at(places, extent, middles) {
+            for (part, shift) in moved.parts(places) {
+                *shifts.entry(part).or_insert_with(Vector3::zeros) += shift;
             }
         }
         shifts.retain(|_, shift| *shift != Vector3::zeros());
@@ -258,13 +338,11 @@ impl Explosion {
     }
 
     /// The way each part of `places` that moves takes to where `extent` shows it.
-    pub(crate) fn trails(&self, places: &Places, extent: Extent) -> Trails {
+    pub(crate) fn trails(&self, places: &Places, extent: Extent, middles: Middles<'_>) -> Trails {
         let mut trails = Trails::new();
-        for (step, shift) in self.moves_at(places, extent) {
-            for part in step.instances.iter().filter(|id| places.contains_key(id)) {
-                let trail = trails
-                    .entry(*part)
-                    .or_insert_with(|| vec![Vector3::zeros()]);
+        for moved in self.moves_at(places, extent, middles) {
+            for (part, shift) in moved.parts(places) {
+                let trail = trails.entry(part).or_insert_with(|| vec![Vector3::zeros()]);
                 let Some(end) = trail.last().map(|end| end + shift) else {
                     continue;
                 };
