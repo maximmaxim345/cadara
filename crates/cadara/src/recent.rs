@@ -96,6 +96,7 @@ impl App {
                         },
                     ),
                     location: format!("in {}", project_name(path)),
+                    key: None,
                     highlighted: false,
                     on_press: Some(Message::Home(data.map_or_else(
                         || HomeMessage::OpenDocument(path.clone(), *document),

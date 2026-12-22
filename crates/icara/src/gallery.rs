@@ -182,6 +182,8 @@ struct Tile<'t, Message> {
     armed: bool,
     pressed: bool,
     on_press: Option<Message>,
+    /// The key that runs the tile.
+    key: Option<&'static str>,
     /// Stands for a variant of the tool, not the tool itself.
     variant: bool,
 }
@@ -195,6 +197,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
             armed: tool.active,
             pressed: tool.pressed,
             on_press: tool.on_press.clone(),
+            key: tool.key,
             variant: false,
         }];
     }
@@ -213,6 +216,7 @@ fn tiles_of<Message: Clone>(tool: &Tool<Message>) -> Vec<Tile<'_, Message>> {
                 } else {
                     variant.on_press.clone()
                 },
+                key: tool.key.filter(|_| checked),
                 variant: true,
             }
         })
@@ -228,6 +232,8 @@ pub struct FoundTool<Message> {
     pub group: String,
     /// Why the tool can't run, `None` while it can.
     pub reason: Option<String>,
+    /// The key that runs the tool, `None` while it can't run.
+    pub key: Option<&'static str>,
     /// Disabled when `None`.
     pub on_press: Option<Message>,
 }
@@ -257,6 +263,7 @@ pub fn find_tools<Message: Clone>(
                     label: shown.label.to_owned(),
                     group: group.caption.clone(),
                     reason: tool.tip.clone().filter(|_| shown.on_press.is_none()),
+                    key: shown.key.filter(|_| shown.on_press.is_some()),
                     on_press: shown.on_press,
                 });
                 let entries = tool.search_entries.iter().map(move |entry| FoundTool {
@@ -264,6 +271,7 @@ pub fn find_tools<Message: Clone>(
                     label: entry.label.clone(),
                     group: group.caption.clone(),
                     reason: reason(),
+                    key: None,
                     on_press: tool.on_press.as_ref().and_then(|_| entry.on_press.clone()),
                 });
                 tiles

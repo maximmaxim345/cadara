@@ -281,8 +281,9 @@ text (`_` types a space), in the gallery's field while the gallery is open, `msg
 `msg toolsearch:close` closes it. `key Space` (or `key s`), letters, `key ArrowDown`,
 `key Enter` and `key Escape` drive it like a keyboard. `dump` logs its
 text (`debug dump tool search: "fil"`, followed by `in the gallery` when it is the gallery's field) and each row, `>` before the
-highlighted one and `greyed:` with the reason of a tool that can't run
-(`debug dump tool search row: > Fillet greyed: Make a body first`).
+highlighted one, `greyed:` with the reason of a tool that can't run
+(`debug dump tool search row: > Fillet greyed: Make a body first`) and
+`key:` with the key of one that can (`Extrude key: E`).
 `msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at
 the bottom left takes `uitouch` taps and swipes like any widget.

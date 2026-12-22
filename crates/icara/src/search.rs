@@ -164,6 +164,8 @@ pub struct SearchResult<'a, Message> {
     pub kept: bool,
     /// Where the result lives, like `Personal / Engine / Parts`.
     pub location: String,
+    /// The key that does the same, shown at the right edge.
+    pub key: Option<&'static str>,
     pub highlighted: bool,
     /// Greys the result when `None`.
     pub on_press: Option<Message>,
@@ -219,8 +221,14 @@ pub fn results_list<'a, Message: Clone + 'a>(
                         .align_y(iced::Alignment::Center),
                     text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
                 ]
-                .spacing(1),
+                .spacing(1)
+                .width(Length::Fill),
             ]
+            .push(
+                result
+                    .key
+                    .map(|key| text(key).size(TEXT_SMALL).color(DISABLED_INK)),
+            )
             .spacing(10)
             .align_y(iced::Alignment::Center);
             list = list.push(

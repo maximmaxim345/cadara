@@ -260,6 +260,7 @@ impl App {
                             },
                             name: hit.name,
                             location: hit.location,
+                            key: None,
                             highlighted,
                             on_press: Some(Message::Home(HomeMessage::Search(
                                 SearchMessage::Open(Box::new(hit.open)),

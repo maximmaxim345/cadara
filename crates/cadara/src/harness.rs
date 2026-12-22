@@ -1870,6 +1870,16 @@ impl ShellHarness {
             .collect()
     }
 
+    /// The tools the tool search lists for `text`, each with the key it shows.
+    #[must_use]
+    pub fn found_tool_keys(&self, text: &str) -> Vec<(String, Option<&'static str>)> {
+        self.app
+            .found_tools(text)
+            .into_iter()
+            .map(|tool| (tool.label, tool.key))
+            .collect()
+    }
+
     /// Saves as the browser does when the page hides.
     pub fn page_hidden(&mut self) {
         self.app.save_now();
