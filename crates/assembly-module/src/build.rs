@@ -334,6 +334,7 @@ impl BuildState {
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
                 shown: false,
+                copy: None,
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
         }

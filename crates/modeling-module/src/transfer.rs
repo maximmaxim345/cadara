@@ -8,7 +8,7 @@
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
 use crate::number::Number;
-use crate::occurrence::Occurrence;
+use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -59,6 +59,7 @@ impl Writer {
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
+                copy: occurrence.copy,
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -223,6 +224,7 @@ impl Reader {
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
+                    copy: placed.copy,
                 })
             })
             .collect::<Option<_>>()?;
@@ -332,6 +334,7 @@ struct PlacedSource {
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,
+    copy: Option<CopyOf>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

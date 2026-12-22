@@ -63,6 +63,7 @@ fn a_source_placed_twice_reads_back_as_one_model() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        copy: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],
@@ -97,6 +98,7 @@ fn what_a_viewer_derived_reads_back_with_each_model_of_a_message() {
         placement: Isometry3::translation(x, 0.0, 0.0),
         grounded: false,
         shown: true,
+        copy: None,
     };
     let assembly = Arc::new(BuiltModel {
         occurrences: vec![place(0.0), place(10.0)],
