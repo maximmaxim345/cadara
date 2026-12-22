@@ -154,3 +154,30 @@ fn a_shape_never_meshed_is_not_triangulated_even_when_its_faces_are_slivers() {
     let sliver = coil_turn().faces().nth(2).unwrap();
     assert!(!Shape::from_face(&sliver).triangulated(0.01));
 }
+
+/// A cylinder of `radius` with a fillet of a tenth of it around its top.
+fn rounded(radius: f64) -> Shape {
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let cylinder = Shape::cylinder(&axis, radius, radius).unwrap();
+    let mut fillet = cylinder.fillet().unwrap();
+    let top = cylinder
+        .edges()
+        .find(|edge| !edge.is_line() && edge.endpoints().is_some_and(|(p, _)| p.point().z() > 0.0))
+        .unwrap();
+    fillet.add(radius / 10.0, &top).unwrap();
+    fillet.build().unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_exact_box_ignores_the_triangles_a_shape_holds() {
+    wasm_libc::init();
+    let shape = rounded(1000.0);
+    let before = shape.exact_box().unwrap();
+    let measured = shape.bounding_box().unwrap();
+    shape.triangulate(1.0).unwrap();
+    assert_eq!(shape.exact_box().unwrap(), before);
+    let corners = |(min, max): ([f64; 3], [f64; 3])| min.into_iter().chain(max);
+    for (exact, whole) in corners(before).zip(corners(measured)) {
+        assert!((exact - whole).abs() < 1e-6, "{exact} vs {whole}");
+    }
+}

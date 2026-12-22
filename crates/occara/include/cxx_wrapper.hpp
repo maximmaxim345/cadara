@@ -551,6 +551,10 @@ inline bool Shape_enclosing_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.enclosing_box(out.data());
 }
 
+inline bool Shape_exact_box(const Shape& s, rust::Slice<double> out) {
+    return out.size() == 6 && s.exact_box(out.data());
+}
+
 inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
     return out.size() == 7 && s.distance(other, out.data());
 }

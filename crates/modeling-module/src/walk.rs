@@ -499,6 +499,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            bounds: crate::built_model::Bounds::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,

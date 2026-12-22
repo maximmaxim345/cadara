@@ -393,6 +393,15 @@ impl Shape {
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 
+    /// The smallest box around the shape, which unlike [`Self::bounding_box`] no triangulation the
+    /// shape holds shifts. It can take a tenth of a second on many curved faces.
+    #[must_use]
+    pub fn exact_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Shape_exact_box(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
     /// A box around the shape like [`Self::bounding_box`], looser but much cheaper on curved faces.
     #[must_use]
     pub fn enclosing_box(&self) -> Option<([f64; 3], [f64; 3])> {

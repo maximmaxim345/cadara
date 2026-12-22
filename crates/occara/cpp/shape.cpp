@@ -700,6 +700,42 @@ bool Shape::enclosing_box(double *out) const {
   return true;
 }
 
+bool Shape::exact_box(double *out) const {
+  Bnd_Box box;
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    box.Add(BRep_Tool::Pnt(TopoDS::Vertex(it.Current())));
+  }
+  const auto widen = [&box](const TopoDS_Shape &part) {
+    // The exact box is costly on curved faces, so one whose loose box adds nothing is skipped.
+    Bnd_Box loose;
+    BRepBndLib::Add(part, loose, false);
+    if (loose.IsVoid()) {
+      return;
+    }
+    if (!box.IsVoid()) {
+      double b[6], l[6];
+      box.Get(b[0], b[1], b[2], b[3], b[4], b[5]);
+      loose.Get(l[0], l[1], l[2], l[3], l[4], l[5]);
+      if (l[0] >= b[0] && l[1] >= b[1] && l[2] >= b[2] && l[3] <= b[3] && l[4] <= b[4] &&
+          l[5] <= b[5]) {
+        return;
+      }
+    }
+    BRepBndLib::AddOptimal(part, box, false, false);
+  };
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
+  for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
 bool Shape::distance(const Shape &other, double *out) const {
   BRepExtrema_DistShapeShape extrema(shape, other.shape);
   if (!extrema.IsDone() || extrema.NbSolution() < 1) {

@@ -600,6 +600,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_enclosing_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_exact_box(shape: &Shape, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_solids(shape: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
         fn Shape_children(shape: &Shape) -> UniquePtr<ShapeList>;

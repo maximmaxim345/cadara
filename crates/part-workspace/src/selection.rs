@@ -2929,7 +2929,7 @@ impl PartWorkspace {
                 let bounds = bodies
                     .iter()
                     .filter_map(|id| built.bodies.iter().find(|b| b.id == *id))
-                    .filter_map(|b| b.shape.bounding_box())
+                    .filter_map(|b| b.shape.exact_box())
                     .reduce(|(a_min, a_max), (b_min, b_max)| {
                         (
                             std::array::from_fn(|i| a_min[i].min(b_min[i])),
@@ -2958,7 +2958,7 @@ impl PartWorkspace {
                 let built = Self::model_in_view(cx);
                 let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
                 if let (Some(body), Some(feature)) =
-                    (body.bounding_box(), built.steps_bounds(source_steps))
+                    (body.exact_box(), built.steps_bounds(source_steps))
                 {
                     let normal = source_steps
                         .first()

@@ -143,6 +143,7 @@ struct Shape {
   double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
+  bool exact_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
