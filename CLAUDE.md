@@ -147,7 +147,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
-- **`project-info`**: What a project says about itself (its description), one data of its own module that belongs to no document
+- **`project-info`**: What a project says about itself (its description and tags), one data of its own module that belongs to no document
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling

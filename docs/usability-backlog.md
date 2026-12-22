@@ -11,9 +11,7 @@ the fitting priority.
   title-bar region with an in-app window close. Requires an undecorated
   window plus drag/resize handling; the strip currently sits flush below
   native decorations.
-- [ ] **Project tags and collection members** (`collection.png`,
-  `project.png` side panels): tags are a field of the project's
-  `ProjectInfo`, members need accounts.
+- [ ] **Collection members** (`collection.png` side panel): need accounts.
 
 ## Low: polish
 

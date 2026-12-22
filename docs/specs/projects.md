@@ -56,10 +56,12 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
   description (2 lines, ellipsis, no line without one), how many documents
-  it holds, `in <Collection>` bottom right. The card
+  it holds, its tags bottom left (three, then how many more, such as `+2`, those
+  the page is filtered by first),
+  `in <Collection>` bottom right. The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
-  and thumbnail on the way back home, a description written there its text. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  and thumbnail on the way back home, a description or tag written there its text. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Remove from recents`, `Delete`. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
@@ -141,9 +143,12 @@ Layout as `collection.png`: left column of panels, right content area.
   `✎ Edit description` ("Descriptions" below). `Collection Members` is
   hidden for local collections in phase 1 (no accounts yet), not shown
   greyed.
-- Left `Filter` panel: tag pills of all tags used in this collection. Click
-  toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
-  AND. Hidden when no project has tags.
+- Left `Filter` panel, "Filter projects by tags": tag pills of all tags used
+  in this collection, sorted by name. Click toggles a tag filter (active
+  pill uses `ACTIVE_FILL`). Multiple tags are AND, and also with the text of
+  `Filter projects`. Esc and leaving the page clear them, and a pressed tag
+  goes with the last project that has it, so nothing is filtered by a tag
+  the panel does not show. Hidden when no project has tags.
 - Right: `Personal · 2 Projects` serif heading (a click on the name renames
   the collection, a right-click or long press on it or on its breadcrumb
   segment opens its menu, as on its card), `Filter projects` field right
@@ -272,6 +277,35 @@ is for, written on its page and shown on its card.
 - A project that can't be opened has no description to show or edit.
 - Members wait for accounts.
 
+## Tags
+
+A project has tags, words it is found by across collections, such as
+`3D printing`. Collections have none.
+
+- The `Project` panel shows all of them under the description, each with a
+  cross that takes it off, and below them `+ Add tag`. It opens a field.
+  Enter adds the tag and leaves the field open for the next one, Enter or a
+  press outside while it is empty closes it, and so does Esc, dropping what
+  is typed. After a touch `Cancel` stands beside "Enter adds the tag." in
+  place of Esc. A press outside adds what is typed on its release, so a
+  press on the cross of a tag takes off that tag. Closing the window,
+  Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
+  description. After a page that hid, the tag is added and the field is
+  open and empty for the next one.
+- A comma separates several tags typed or pasted at once. A `#` before a
+  tag is dropped, and control characters and runs of spaces become one
+  space.
+- Case makes no other tag: a tag the project has already is not added again,
+  and one another project has is spelled like there, so a filter lists it
+  once.
+- Tags show sorted by name, not in the order they were added.
+- Like the description they belong to the project and go along with every
+  copy and export, a removed one as part of the history. Adding and removing
+  is undone with Ctrl/Cmd+Z on the project page. While a tag is being typed,
+  Undo leaves the project alone.
+- Left out: tags suggested while typing, renaming a tag in every project at
+  once, tags on collections and documents, colors.
+
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
@@ -288,9 +322,8 @@ Two search surfaces, as the mockups draw both:
 
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
-  Tags are not built yet.
 - Header `Search`: finds projects, folders and documents across everything,
-  scoped. A project is found by its description too, listed after those
+  scoped. A project is found by its description and tags too, listed after those
   found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections. On Home there is no chip.
@@ -354,7 +387,8 @@ NEW:
 - `thumbnail`: image widget with placeholder cube and fixed aspect ratio.
 - `document_tab`: close button, middle-click, drag reorder, min and max width,
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
-- `tag_pill`: toggleable pill for tag filters (not built yet).
+- `tag_pill`: toggleable pill for tag filters. `removable_tag` is one with a
+  cross, `tag_labels` the small ones of a card and `tag_row` wraps them.
 - `empty_state`: centered message over a row of pill actions.
 - `paragraph_field`: a field of several lines for one paragraph, Enter
   submits.
@@ -371,8 +405,7 @@ folder, delete with confirm, header search with scope chip, real multi-tab
 documents with close, reorder, overflow shrink, unified `New document`, Parts
 panel link badges.
 
-Phase 2: drag to move in the explorer, tags and tag filter (not built yet),
-descriptions, `Move to collection`, reopen closed tab, overflow menu,
+Phase 2: drag to move in the explorer, tags and tag filter, descriptions, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, trash

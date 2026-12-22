@@ -57,7 +57,7 @@ the browser.
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
-| `project-info` | What a project says about itself, its description: one data of a module of its own that belongs to no document |
+| `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
@@ -547,9 +547,10 @@ and `apply(&mut self, args)`, documented as deterministic and infallible.
 Two modules are of documents: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
 and `AssemblyModule` (`crates/assembly-module/src/lib.rs`). A third,
 `ProjectInfoModule` (`crates/project-info/src/lib.rs`), holds the project's
-description in one project wide data without a document, at the id
+description and tags in one project wide data without a document, at the id
 `fixed::fixed_id` derives for `project info`, read with `project_info::info`
-and written with `project_info::set_description`. The first write creates the
+and written with `project_info::set_description`, `add_tags` and
+`remove_tag`. The first write creates the
 data with `EnsureData` in an entry of its own, so two windows that each write
 first fill the same data and Undo never takes the other's text along
 (`docs/specs/saved-format.md` section 15).

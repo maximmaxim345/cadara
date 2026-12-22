@@ -704,6 +704,9 @@ name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, of a collection being renamed or of
 a description), `msg editdescription` (starts writing the description of the
 shown project or collection, then `msg draft:<text>` and `msg submitdraft`),
+`msg newtag` (opens the field that adds tags to the shown project, also
+filled with `msg draft:<text>` and `msg submitdraft`), `msg removetag:<tag>`,
+`msg tagfilter:<tag>` (presses a tag of the Filter panel of a collection),
 `msg pagefilter:<text>` (the filter field of the shown page), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
