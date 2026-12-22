@@ -54,6 +54,11 @@ fn constraints_are_judged_as_solving_with_them_added_does() {
                 remaining.take(std::slice::from_ref(&constraint));
                 sys = next;
                 taken += 1;
+                let anew = sys.remaining();
+                for p in &points {
+                    let ((x, y), (u, v)) = (remaining.point(*p), anew.point(*p));
+                    assert!((x - u).abs() < 1e-9 && (y - v).abs() < 1e-9);
+                }
             } else {
                 refused += 1;
             }

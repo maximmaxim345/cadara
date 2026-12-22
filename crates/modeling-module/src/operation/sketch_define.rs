@@ -236,7 +236,7 @@ impl Definer {
         }
     }
 
-    fn done(&self) -> bool {
+    const fn done(&self) -> bool {
         self.remaining.directions() == 0
     }
 
