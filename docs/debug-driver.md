@@ -561,7 +561,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern`, `move` and `deleteface`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -593,6 +593,8 @@ such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
+`msg connected` presses the Connected faces checkbox of the Delete face dialog,
+whose Faces `msg field:faces` picks.
 `msg dtype:<offset|angle|midway>` sets the Datum type (and picks into its
 first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
 Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a

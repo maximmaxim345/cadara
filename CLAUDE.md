@@ -383,6 +383,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
+- `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions

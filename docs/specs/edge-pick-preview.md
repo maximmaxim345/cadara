@@ -93,7 +93,7 @@ stored as before, as references to the body before the step.
 
 ## Left out
 
-- Shell's faces, Hole's centers, Move's body, Combine's Target and Tools,
+- Shell's and Delete face's faces, Hole's centers, Move's body, Combine's Target and Tools,
   Datum, Image, the End face of an extrude and an axis pick still turn the
   preview off while they pick.
   Their picks would land on faces the preview moved or removed, which needs
