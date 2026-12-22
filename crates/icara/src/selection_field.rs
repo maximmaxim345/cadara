@@ -97,6 +97,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             |s| text(s).size(TEXT_BODY).color(INK),
         );
         let mut chip = row![button(summary)
+            .name(label.clone())
             .style(ghost_button_style)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_BODY) + 2.0),
@@ -108,8 +109,9 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         if let Some(on_clear) = on_clear.filter(|_| picked) {
             chip = chip.push(
                 button(crate::icon(crate::Icon::Close, 12.0, INK))
+                    .name(format!("Clear {label}"))
                     .style(ghost_button_style)
-                    .padding([0, 4])
+                    .padding(4)
                     .on_press(on_clear),
             );
         }
