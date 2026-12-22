@@ -378,6 +378,7 @@ fn changes_to_reproduce_every_changed_field() {
                 points: None,
                 references: Vec::new(),
                 drill: None,
+                ..Hole::default()
             }),
         ),
         (

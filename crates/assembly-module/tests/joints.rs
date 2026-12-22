@@ -1056,6 +1056,7 @@ fn a_cylinder_end_whose_rim_is_cut_away_names_the_joint() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         })
     });
     let joint = Uuid::from_u128(JOINT);
