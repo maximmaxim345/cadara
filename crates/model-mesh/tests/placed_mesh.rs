@@ -2,7 +2,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, Instanc
 use assembly_module::build::{SourceError, Sources};
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
-use model_mesh::rich_mesh::{mesh_with, rich_mesh, RichMesh};
+use model_mesh::rich_mesh::{body_count, mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -268,6 +268,95 @@ fn placed_meshes_match_meshing_the_placed_shapes() {
     assert_eq!(placed.pieces.len(), 3);
     assert!(!placed.faces.is_empty());
     assert_same(&placed, &meshed);
+}
+
+/// Gearbox places two plates, a post and a hidden third plate, and the outer assembly places it
+/// twice around a plate.
+fn nested(hidden: u128) -> Arc<BuiltModel> {
+    let mut sources = sources();
+    let gearbox = data_id();
+    sources.0.push((gearbox, assembly(&sources, 0.0, hidden)));
+    let mut outer = Assembly::default();
+    for (id, source, translation, rotation_deg) in [
+        (11, gearbox, [100.0, 0.0, 0.0], [0.0, 0.0, 90.0]),
+        (12, sources.0[0].0, [0.0; 3], [0.0; 3]),
+        (13, gearbox, [-100.0, 0.0, 0.0], [0.0; 3]),
+    ] {
+        outer.apply(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(id),
+            source,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: 1,
+            placement: Placement {
+                translation,
+                rotation_deg,
+            },
+            grounded: id == 11,
+            expressions: Default::default(),
+            overrides: Default::default(),
+        }));
+    }
+    Arc::clone(&outer.build(None, &sources).model)
+}
+
+#[test]
+fn a_nested_assembly_numbers_its_bodies_part_by_part_hidden_ones_included() {
+    for hidden in 1..=4 {
+        let built = nested(hidden);
+        let leaves = built.leaves();
+        assert_eq!(leaves.len(), 9);
+        assert_eq!(body_count(&built), 9, "each part has one body");
+        let mesh = rich_mesh(&built);
+        for (number, leaf) in (0..).zip(&leaves) {
+            let drawn: Vec<glam::Vec3> = mesh
+                .mesh
+                .vertices
+                .iter()
+                .zip(&mesh.bodies)
+                .filter(|(_, body)| **body == number)
+                .map(|(vertex, _)| *vertex)
+                .collect();
+            assert_eq!(
+                drawn.is_empty(),
+                !leaf.shown,
+                "part {number}, {hidden} hidden"
+            );
+            let (min, max) = leaf.occurrence().source.shape.bounding_box().unwrap();
+            let own = drawn.iter().map(|vertex| {
+                leaf.placement
+                    .inverse_transform_point(&nalgebra::Point3::from(vertex.as_dvec3().to_array()))
+            });
+            for point in own {
+                assert!(
+                    (0..3).all(|i| (min[i] - 1e-3..=max[i] + 1e-3).contains(&point[i])),
+                    "part {number} draws {point} of another"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_of_a_nested_assembly_has_the_path_of_the_instances_placing_it() {
+    let built = nested(HIDDEN);
+    let ids = |path: &[u128]| {
+        path.iter()
+            .map(|id| Uuid::from_u128(*id))
+            .collect::<Vec<_>>()
+    };
+    let paths: Vec<_> = built
+        .leaves()
+        .iter()
+        .map(|leaf| (leaf.ids(), leaf.shown))
+        .collect();
+    let inside = |outer| (1..=4).map(move |inner| (vec![outer, inner], inner != HIDDEN));
+    let expected: Vec<_> = inside(11)
+        .chain([(vec![12], true)])
+        .chain(inside(13))
+        .map(|(path, shown)| (ids(&path), shown))
+        .collect();
+    assert_eq!(paths, expected);
 }
 
 #[test]

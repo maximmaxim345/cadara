@@ -166,6 +166,40 @@ fn an_assembly_placed_in_another_keeps_the_materials_of_its_parts() {
     );
 }
 
+/// A cut puts both pieces of the oldest body first, while the new piece is the newest body.
+#[test]
+fn a_part_whose_solids_are_not_in_the_order_of_its_bodies_keeps_its_materials_at_every_depth() {
+    let mut f = Fixture::new();
+    let part = colored(&mut f);
+    f.slot(part, [0.2, 0.6], 9);
+    let numbers = built(&f, part).solid_bodies();
+    assert!(
+        !numbers.is_sorted(),
+        "the test needs a part in another order: {numbers:?}"
+    );
+    // Both pieces of the red cube stay red, the second starts at 0.6.
+    let split = |at: i32| {
+        let mut bodies = cubes(at);
+        bodies.insert(1, (at + 1, Some("Red".into())));
+        bodies
+    };
+    let inner = f.assembly();
+    f.place(inner, 1, part, 0.0);
+    f.place(inner, 2, part, 20.0);
+    let middle = f.assembly();
+    f.place(middle, 1, inner, 0.0);
+    f.place(middle, 2, part, 40.0);
+    let outer = f.assembly();
+    f.place(outer, 1, middle, 100.0);
+    f.place(outer, 2, inner, 200.0);
+    assert_eq!(drawn(&f, part), split(0));
+    assert_eq!(drawn(&f, inner), [split(0), split(20)].concat());
+    assert_eq!(
+        drawn(&f, outer),
+        [split(100), split(120), split(140), split(200), split(220)].concat()
+    );
+}
+
 #[test]
 fn one_body_of_a_part_shows_its_own_material() {
     let mut f = Fixture::new();

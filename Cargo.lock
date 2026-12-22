@@ -2318,7 +2318,6 @@ version = "0.1.0"
 dependencies = [
  "modeling-module",
  "module",
- "occara",
  "project",
  "serde",
  "serde_json",

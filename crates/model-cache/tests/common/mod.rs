@@ -102,8 +102,24 @@ impl Fixture {
 
     /// Adds a unit cube with its corner at (`x0`, 0, 0) as steps `step` and `step + 1`.
     pub fn cube(&mut self, data: DataId, x0: f64, step: u128) {
+        self.block(data, [x0, x0 + 1.0], [0.0, 1.0], ExtrudeMode::Add, step);
+    }
+
+    /// Cuts a slot from `x0` to `x1` along Y through the unit cubes as steps `step` and `step + 1`.
+    pub fn slot(&mut self, data: DataId, [x0, x1]: [f64; 2], step: u128) {
+        self.block(data, [x0, x1], [-1.0, 2.0], ExtrudeMode::Subtract, step);
+    }
+
+    fn block(
+        &mut self,
+        data: DataId,
+        [x0, x1]: [f64; 2],
+        [y0, y1]: [f64; 2],
+        mode: ExtrudeMode,
+        step: u128,
+    ) {
         let ids = step * 100;
-        let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         let sketch = Sketch {
             plane: SketchPlane::World(Plane::XY),
             points: (0..4)
@@ -137,7 +153,7 @@ impl Fixture {
             ModelingOperation::Extrude(Extrude {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
-                picked_mode: Some(ExtrudeMode::Add),
+                picked_mode: Some(mode),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
