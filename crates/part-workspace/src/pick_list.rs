@@ -121,6 +121,9 @@ impl PartWorkspace {
                 |body| Self::part_title(cx, &PartId::Body(body)),
             ),
             PickCandidate::Region(sketch, _) => of("Region", *sketch),
+            PickCandidate::Curve(step, curve) if step == curve => {
+                name(*step).unwrap_or_else(|| "3D path".into())
+            }
             PickCandidate::Curve(sketch, entity) => {
                 let kind = steps
                     .iter()

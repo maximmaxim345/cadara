@@ -26,6 +26,7 @@ mod numbers;
 mod parameters;
 mod params;
 mod parts_panel;
+mod path_dialog;
 mod pattern_boxes;
 mod pick_list;
 mod reference_images;
@@ -173,6 +174,8 @@ pub struct PartWorkspace {
     number_edit: Option<crate::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
     number_target: Option<crate::numbers::Number>,
+    /// The point of the open 3D path dialog whose numbers show, `None` for the last one.
+    path_point: Option<Uuid>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
@@ -265,6 +268,7 @@ impl PartWorkspace {
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,
+            path_point: None,
             timeline_hovered: false,
             hovered_row: None,
             hovered_part: None,

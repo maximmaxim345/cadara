@@ -142,6 +142,7 @@ impl PartWorkspace {
         self.numbers_edited = false;
         self.dialog = StepDialog::default();
         self.number_target = None;
+        self.path_point = None;
         self.number_edit = None;
         self.focused_number = None;
         self.rename_draft = name;
@@ -252,6 +253,10 @@ impl PartWorkspace {
                     sweep.profile_sketch = *sketch_id;
                 }
                 sweep.regions = RegionSelection::Regions(vec![]);
+                // A part without a sketch has no regions to sweep.
+                if last_sketch.is_none() {
+                    sweep.round = Some(Self::new_round_profile(cx));
+                }
             }
             ModelingOperation::Fillet(fillet) => {
                 fillet.radius = cx

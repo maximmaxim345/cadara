@@ -817,6 +817,69 @@ impl WorkspaceHarness {
         read.0
     }
 
+    /// The text of every text field that shows whole, not scrolled out of its list, cut or
+    /// covered by another one.
+    pub fn ui_shown_field_texts(&mut self) -> Vec<String> {
+        use iced::advanced::widget::operation::{Operation, Scrollable, TextInput};
+        /// The part of the window that shows, and how far the lists around are scrolled.
+        struct Read {
+            shown: iced::Rectangle,
+            scrolled: iced::Vector,
+            inside: Option<(iced::Rectangle, iced::Vector)>,
+            fields: Vec<(iced::Rectangle, bool, String)>,
+        }
+        impl Operation for Read {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                let around = (self.shown, self.scrolled);
+                if let Some(inside) = self.inside.take() {
+                    (self.shown, self.scrolled) = inside;
+                }
+                operate(self);
+                (self.shown, self.scrolled) = around;
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn Scrollable,
+            ) {
+                let shown = self.shown.intersection(&(bounds - self.scrolled));
+                self.inside = Some((shown.unwrap_or_default(), self.scrolled + translation));
+            }
+
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                state: &mut dyn TextInput,
+            ) {
+                let bounds = bounds - self.scrolled;
+                let whole = bounds.is_within(&self.shown);
+                self.fields.push((bounds, whole, state.text().to_owned()));
+            }
+        }
+        let mut read = Read {
+            shown: iced::Rectangle::with_size(WINDOW),
+            scrolled: iced::Vector::ZERO,
+            inside: None,
+            fields: Vec::new(),
+        };
+        self.operate(&mut read);
+        let fields = read.fields;
+        (fields.iter().enumerate())
+            .filter(|(i, (bounds, whole, _))| {
+                let covers = |(j, (other, shows, _)): (usize, &(iced::Rectangle, bool, _))| {
+                    j != *i && *shows && other.intersects(bounds)
+                };
+                *whole && !fields.iter().enumerate().any(covers)
+            })
+            .map(|(_, (.., text))| text.clone())
+            .collect()
+    }
+
     fn find_fields(&mut self, id: Option<iced::widget::Id>) -> Vec<iced::Rectangle> {
         struct Find {
             id: Option<iced::widget::Id>,

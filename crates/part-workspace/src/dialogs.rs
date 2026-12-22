@@ -229,7 +229,7 @@ impl PartWorkspace {
             {
                 lines.push(icara::StatusLine::error(format!(
                     "{}: {hint}",
-                    number.label()
+                    Self::number_name(&step.operation, *number)
                 )));
             }
         }
@@ -378,11 +378,14 @@ impl PartWorkspace {
         };
         let mut panel = column![].spacing(3);
         match &step.operation {
-            ModelingOperation::Sketch(_) | ModelingOperation::Path(_) => {}
+            ModelingOperation::Sketch(_) => {}
             ModelingOperation::Coil(coil) => {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
+            ModelingOperation::Path(path) => {
+                panel = panel.push(self.path_fields(cx, &step.operation, path));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -1014,7 +1017,7 @@ impl PartWorkspace {
     }
 
     /// The field of one number of the drafted operation.
-    fn step_number_field<'a>(
+    pub(crate) fn step_number_field<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
