@@ -721,6 +721,11 @@ fn translate_constraint(
                 sys.constrain(Constraint::Parallel { a, b });
             }
         }
+        SketchConstraint::Collinear { a, b } => {
+            if let (Some(a), Some(b)) = (line(a), line(b)) {
+                sys.constrain(Constraint::Collinear { a, b });
+            }
+        }
         SketchConstraint::Perpendicular { a, b } => {
             if let (Some(a), Some(b)) = (line(a), line(b)) {
                 sys.constrain(Constraint::Perpendicular { a, b });

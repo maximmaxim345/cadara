@@ -631,3 +631,26 @@ fn fix_refuses_the_origin_the_axes_and_projected_geometry() {
         );
     }
 }
+
+#[test]
+fn collinear_takes_two_lines_or_a_line_and_an_axis() {
+    let sketch = sketch();
+    let kind = ConstraintKind::Collinear;
+    let (SketchPick::Entity(a), SketchPick::Entity(b)) = (LINE_A, LINE_B) else {
+        panic!("two lines");
+    };
+    let axis = SketchPick::Entity(Y_AXIS);
+    assert_eq!(evaluate(kind, &sketch, &[LINE_A]), Fit::Prefix);
+    assert_eq!(
+        evaluate(kind, &sketch, &[LINE_A, LINE_B]),
+        Fit::Complete(vec![SketchConstraint::Collinear { a, b }])
+    );
+    assert_eq!(
+        evaluate(kind, &sketch, &[axis, LINE_B]),
+        Fit::Complete(vec![SketchConstraint::Collinear { a: Y_AXIS, b }])
+    );
+    assert!(matches!(
+        evaluate(kind, &sketch, &[LINE_A, FREE_1]),
+        Fit::Invalid(_)
+    ));
+}

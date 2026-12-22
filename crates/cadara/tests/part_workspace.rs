@@ -7,7 +7,9 @@ use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, SketchPlane,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
@@ -1528,4 +1530,111 @@ fn deleting_the_selected_glyph_of_a_fix_takes_one_undo_to_bring_back() {
 
     part.msg("undo");
     assert_eq!(drafted(&part), before);
+}
+
+/// Two lines drawn 5 degrees off level, the second starting at `second`, both selected.
+fn two_lines_selected(second: (f64, f64)) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    for (x, y) in [(-40.0, 5.0), second] {
+        part.msg("tool:line");
+        part.click_sketch(x, y);
+        part.click_sketch(x + 20.0, y + 1.75);
+        part.msg("done");
+    }
+    for (x, y) in [(-40.0, 5.0), second] {
+        part.click_sketch(x + 10.0, y + 0.875);
+    }
+    part
+}
+
+#[test]
+fn the_suggestion_bar_offers_collinear_first_for_lines_in_line() {
+    let mut part = two_lines_selected((10.0, 9.0));
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Collinear\", \"Equal\", \"Parallel\""),
+        "{bar}"
+    );
+    part.msg("suggest:1");
+    assert!(drafted(&part)
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::Collinear { .. })));
+}
+
+#[test]
+fn the_suggestion_bar_offers_no_collinear_for_lines_side_by_side() {
+    let part = two_lines_selected((-38.0, -10.0));
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Parallel\", \"Equal\", \"Perpendicular\""),
+        "{bar}"
+    );
+}
+
+/// Draws a rectangle per pair of corners, then selects the lines at `picks`.
+fn rectangle_sides_selected(
+    corners: &[[(f64, f64); 2]],
+    picks: [(f64, f64); 2],
+) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    for corners in corners {
+        part.msg("tool:rect");
+        for (x, y) in corners {
+            part.click_sketch(*x, *y);
+        }
+        part.msg("done");
+    }
+    for (x, y) in picks {
+        part.click_sketch(x, y);
+    }
+    part
+}
+
+#[test]
+fn two_level_sides_in_line_keep_delete_within_three_suggestions() {
+    let part = rectangle_sides_selected(
+        &[[(-40.0, -10.0), (-20.0, 5.0)], [(5.0, -12.0), (30.0, 3.0)]],
+        [(-30.0, 5.0), (17.0, 3.0)],
+    );
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Collinear\", \"Equal\", \"Delete\""),
+        "{bar}"
+    );
+}
+
+#[test]
+fn opposite_sides_of_a_low_rectangle_get_no_collinear() {
+    let part =
+        rectangle_sides_selected(&[[(-20.0, -4.0), (20.0, 4.0)]], [(-5.0, 4.0), (5.0, -4.0)]);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(!bar.contains("Collinear"), "{bar}");
+}
+
+#[test]
+fn collinear_that_would_collapse_the_line_between_is_not_suggested() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.frame_sketch(Point2D::new(0.0, 0.0), 8.0);
+    part.msg("tool:line");
+    for (x, y) in [(-45.0, 7.0), (-15.0, 7.0), (-15.0, 12.0), (25.0, 12.0)] {
+        part.click_sketch(x, y);
+    }
+    part.msg("done");
+    part.click_sketch(-15.0, 9.5);
+    part.msg("constraint:vertical");
+    for (x, y) in [(-35.0, 7.0), (10.0, 12.0)] {
+        part.click_sketch(x, y);
+    }
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains("[\"Equal\", \"Construction\", \"Delete\""),
+        "{bar}"
+    );
 }

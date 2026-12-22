@@ -4659,6 +4659,191 @@
                 },
                 "part_number": null,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "1e9f6eb1-ff3e-d5fd-7546-d06067e67716",
+                "name": "4ebb2097db17c4fe6f7a19c37e5536123cc085130aba560669f1ace34eafd796",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "766185b2-a8e9-281c-b847-daec28697d4c",
+                        "9521e0c0-3ca3-7cb6-815e-63bd540dd7cf"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "aeaba6a3-47c2-7115-b844-4e219e9d10b7",
+                        {
+                          "Collinear": {
+                            "a": "fabe9ef9-1b11-4f18-d4f3-77cf539bab86",
+                            "b": "aa7035ca-2404-bd51-6ac0-ae3ba61fc06b"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "d5628810-a4f8-852b-3e05-0bdc16f75ee1"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "78eeb4fd-2869-dfa0-488a-14a63b84e41f",
+                        {
+                          "across": 6.5,
+                          "along": 3.25
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "9d2ff838-f3eb-0c54-0dfe-850387dd4f4c"
+                    ],
+                    "entities": [
+                      [
+                        "2bd2ac5f-4af7-e3ba-91b2-9c50f017a2fd",
+                        {
+                          "Line": {
+                            "end": "1ada96c3-de38-af5a-992f-6c56534c4884",
+                            "start": "38833c67-cf7a-4ddd-ebb6-f59b4bc06e06"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "3ceeeec5-3227-49aa-a8d5-955883d62db9",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "91bef502-d7f9-5285-6ac4-9e074492a160",
+                              "sharp": "285b1470-406f-34bd-26ca-0d2f969d6594",
+                              "sides": [
+                                {
+                                  "curve": "27a6a4b4-b6e5-ba5f-56cf-f156dc7b06eb",
+                                  "end": "41848377-9df9-e5f9-981b-c421a0e04872",
+                                  "was": "68acff32-5b93-2a26-b4f5-5c7c354e45f2"
+                                },
+                                {
+                                  "curve": "7ee56aa6-7a79-d462-5f53-e24a6ce07f4a",
+                                  "end": "59c4630e-532b-8eb2-107d-0b499ee6352f",
+                                  "was": "164f0517-95a7-2d34-af98-418f6a3dae6e"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "4cc3f4c2-93cc-a6d2-11d3-f3c7e726cb1f",
+                        {
+                          "kind": {
+                            "Offset": {
+                              "distance": 2.5,
+                              "right": []
+                            }
+                          },
+                          "sources": [
+                            "dd0ea94e-3aab-a149-49b9-d0f87089844b"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Face": {
+                        "frame_hint": {
+                          "oriented": true,
+                          "origin_hint": [
+                            9.0,
+                            6.0,
+                            7.0
+                          ],
+                          "x_hint": [
+                            8.25,
+                            4.75,
+                            2.0
+                          ]
+                        },
+                        "reference": {
+                          "adjacency": [
+                            {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "3e7e64ce-85be-88c6-0521-370faea10457",
+                              "tag": {
+                                "HoleWall": {
+                                  "center": 3,
+                                  "section": 3
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              6.75,
+                              4.5,
+                              1.75
+                            ],
+                            "geometry": {
+                              "Cylinder": {
+                                "axis": [
+                                  7.25,
+                                  1.25,
+                                  1.0
+                                ],
+                                "radius": 8.75
+                              }
+                            },
+                            "size": 6.0
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "f6421b08-4826-1d53-1c18-711e59c965a9",
+                            "tag": {
+                              "Imported": {
+                                "body": 3,
+                                "index": 2
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 2
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "points": [
+                      [
+                        "452cf064-49f3-9804-a9c7-24a572eefe34",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 8.5,
+                            "y": 1.75
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": [
+                      [
+                        "7d30629d-a28b-9359-5343-83e3ad3f723f",
+                        {
+                          "center": "30281e54-0dc8-631b-8620-ed827192551d",
+                          "fit": "Inscribed",
+                          "sides": 3
+                        }
+                      ]
+                    ]
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
               }
             ],
             "units": {

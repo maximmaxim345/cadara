@@ -549,6 +549,11 @@ pub enum SketchConstraint {
         a: [Uuid; 2],
         b: [Uuid; 2],
     },
+    /// Two lines on one endless line.
+    Collinear {
+        a: Uuid,
+        b: Uuid,
+    },
     /// A point or curve held where it lies: a line's ends, a circle's center and radius, an arc's center and ends.
     Fix {
         geometry: Uuid,
@@ -675,6 +680,11 @@ impl Hash for SketchConstraint {
             Self::Fix { geometry } => {
                 20u8.hash(state);
                 geometry.hash(state);
+            }
+            Self::Collinear { a, b } => {
+                21u8.hash(state);
+                a.hash(state);
+                b.hash(state);
             }
         }
     }
@@ -1069,6 +1079,7 @@ impl Sketch {
         let found = self.constraints.iter().find(|(_, e)| match (e, candidate) {
             (C::Coincident { a, b }, C::Coincident { a: a2, b: b2 })
             | (C::Parallel { a, b }, C::Parallel { a: a2, b: b2 })
+            | (C::Collinear { a, b }, C::Collinear { a: a2, b: b2 })
             | (C::Perpendicular { a, b }, C::Perpendicular { a: a2, b: b2 })
             | (C::Angle { a, b, .. }, C::Angle { a: a2, b: b2, .. })
             | (C::EqualLength { a, b }, C::EqualLength { a: a2, b: b2 })
@@ -1396,6 +1407,7 @@ impl SketchConstraint {
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Parallel { a, b }
+            | Self::Collinear { a, b }
             | Self::Perpendicular { a, b }
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b }
@@ -1424,6 +1436,7 @@ impl SketchConstraint {
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Parallel { a, b }
+            | Self::Collinear { a, b }
             | Self::Perpendicular { a, b }
             | Self::Angle { a, b, .. }
             | Self::EqualLength { a, b }

@@ -125,6 +125,7 @@ pub const fn glyph_icon(constraint: &SketchConstraint, automatic: bool) -> Optio
         C::Horizontal { .. } | C::HorizontalPoints { .. } => constraint_icon(K::Horizontal),
         C::Vertical { .. } | C::VerticalPoints { .. } => constraint_icon(K::Vertical),
         C::Parallel { .. } => constraint_icon(K::Parallel),
+        C::Collinear { .. } => constraint_icon(K::Collinear),
         C::Perpendicular { .. } => constraint_icon(K::Perpendicular),
         C::EqualLength { .. } | C::EqualRadius { .. } | C::EqualDistance { .. } => {
             constraint_icon(K::Equal)
