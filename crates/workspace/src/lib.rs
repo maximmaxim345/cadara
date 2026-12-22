@@ -13,11 +13,13 @@
 
 mod context;
 mod embedding;
+mod facts;
 mod layout;
 mod panels;
 
 pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHORT};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
+pub use facts::Facts;
 pub use layout::{Column, DialogPlace, Layout};
 pub use panels::{Dialog, History, Panels, Suggestion, SuggestionBar};
 
@@ -61,6 +63,10 @@ pub trait Workspace {
     ) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>)
         -> iced::Subscription<Self::Message>;
+    /// What the shell's lessons ask about the data, read only while one shows.
+    fn facts(&self, _cx: &ViewContext<'_, Self::Shared>) -> Facts {
+        Facts::default()
+    }
     /// Undo or redo of the open draft, else of the data's history through
     /// [`Context::step_history`], naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;

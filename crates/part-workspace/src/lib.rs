@@ -17,6 +17,7 @@ mod draft;
 mod draw_size;
 mod draw_tools;
 mod export;
+mod facts;
 mod glyphs;
 mod history;
 mod in_place;
@@ -165,6 +166,8 @@ pub struct PartWorkspace {
     /// How the shown document and selection fit each tool, see `tool_fit`.
     tool_fits: std::cell::RefCell<crate::tool_fit::FitCache>,
     suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
+    /// The closed shapes of each sketch as a lesson last counted them.
+    lesson_shapes: std::cell::RefCell<Vec<(Uuid, crate::facts::Shapes)>>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
@@ -261,6 +264,7 @@ impl PartWorkspace {
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
+            lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,

@@ -405,6 +405,7 @@ trait Dispatch {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage>;
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn facts(&self, show: Show<'_>) -> workspace::Facts;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
@@ -477,6 +478,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
         Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        Workspace::facts(self, &show.context())
     }
 
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
@@ -716,6 +721,12 @@ impl WorkspaceState {
 
     pub fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
         self.workspace.subscription(show)
+    }
+
+    /// What the shell's lessons ask about the data.
+    #[must_use]
+    pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        self.workspace.facts(show)
     }
 
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
