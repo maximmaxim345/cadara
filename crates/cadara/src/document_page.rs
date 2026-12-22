@@ -548,8 +548,13 @@ impl App {
         };
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             let button = |glyph, enabled: bool, message| {
+                let ink = if enabled {
+                    icara::theme::INK
+                } else {
+                    icara::theme::DISABLED_INK
+                };
                 shield(icara::floating_button(
-                    icara::icon(glyph, 20.0, icara::theme::INK),
+                    icara::icon(glyph, 20.0, ink),
                     false,
                     enabled.then_some(message),
                 ))
