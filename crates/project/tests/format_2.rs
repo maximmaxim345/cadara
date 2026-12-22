@@ -164,7 +164,7 @@ fn a_version_1_file_with_an_empty_log_opens_and_records_its_root_first() {
     assert!(loaded.log().is_empty());
     assert!(loaded.load_reports().is_empty());
     assert_eq!(loaded.uuid(), project.uuid());
-    let session = loaded.start_session();
+    let session = loaded.start_session().unwrap();
     let start = &loaded.log()[0];
     assert_eq!(start.key().session, session);
     assert_eq!(start.seen(), Some([].as_slice()));
@@ -342,7 +342,7 @@ fn fork(project: &mut Project, branch: BranchId, name: &str) {
 
 /// Writes `payload` in the session of the open branch after everything `project` holds.
 fn write(project: &mut Project, scope: Option<DataId>, payload: LogPayload) {
-    let session = project.start_session();
+    let session = project.start_session().unwrap();
     let seen = project.heads();
     let entry = serde_json::json!({
         "lamport": seen.last().unwrap().lamport + 1,
