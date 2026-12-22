@@ -758,7 +758,10 @@ limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
 `tests/joint_tool.rs`. `src/tool/pattern.rs` holds the same for a pattern
-beside its caller's `PatternDialog` (`tests/pattern_tool.rs`).
+beside its caller's `PatternDialog` (`tests/pattern_tool.rs`), and
+`src/tool/copies.rs` the edits leaving copies out, taking them out as
+instances under their own ids and breaking a pattern up
+(`tests/copies.rs`).
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two

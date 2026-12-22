@@ -908,8 +908,27 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
 - The eye of the pattern hides or shows all copies, the one of a copy that
   copy alone. Hidden copies are kept per user like hidden parts, and stay
   hidden when the count changes and in a reopened tab.
-- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies` and
-  `Delete`, the menu of a copy's row `Hide`, `Edit pattern` and `Open`.
+- The menu of the pattern's row has `Rename`, `Edit`, `Hide copies`,
+  `Break up` and `Delete`, the menu of a copy's row `Hide`, `Leave out`,
+  `Take out of pattern`, `Edit pattern` and `Open`.
+- `Leave out`, in the menu, among the copy's tiles, with Delete on selected
+  copies or by a click on a copy while the dialog is open and no field
+  picks, in a new pattern too, leaves its place empty. With several copied parts everything at
+  that place goes. The other copies keep their numbers and ids. The dialog
+  says "2 left out" with `Restore`, which fills these places again.
+- `Take out of pattern` makes the copy, and what the pattern copies with
+  it, parts of their own where they lie. They keep their ids, so a hidden
+  one stays hidden, and take the next free number, or the copy's name when
+  the copied part was named. A joint between two parts copied together comes
+  along, and a part from `Holes` gets its own joint to its hole. A part no
+  joint holds to the parts there were is free, and a notice says so. The
+  place stays left out of the pattern, also when the part moves or goes.
+  While the part is there, the dialog says "Leg #3 was taken out and keeps
+  its place.", also after a change of `Type`, and only deleting the part
+  frees that place.
+- `Break up` does the same for all copies and removes the pattern. A
+  pattern copying it goes on with the parts.
+- Each of these is one undo step.
 - Deleting the last part a pattern copies deletes the pattern, after a
   question naming it with its number of copies. One Undo brings both back.
   Deleting one of several copied parts keeps the pattern with the rest.

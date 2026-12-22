@@ -931,7 +931,10 @@ one like a press on its row, `msg patternopen:<n>` clicks its arrow,
 `msg delpattern:<n>` deletes it, `msg patternmenu:<n>` and
 `msg patternrename:<n>` open its menu or rename it. Copies count from 0 over
 all patterns, as `dump` lists them: `msg copy:<n>` selects one,
-`msg copyhide:<n>` clicks its eye and `msg copymenu:<n>` opens its menu.
+`msg copyhide:<n>` clicks its eye, `msg copyout:<n>` leaves it out, `msg
+copytake:<n>` takes it out as a part of its own and `msg copymenu:<n>` opens
+its menu. `msg patternbreak:<n>` breaks a pattern up, and `msg
+restoreplaces` clicks `Restore` in the dialog.
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
