@@ -41,9 +41,33 @@ picking on the original edges.
   second Esc closes the unchanged dialog, as the Esc ladder does for every
   picking field. Today one Esc closes it, since the field is idle.
 
+## Several radii in one Fillet
+
+A Fillet opens with one radius and shows no sets. `Add another radius` under
+its Radius adds a second set, like the edge sets of Fusion's Fillet.
+
+- Every set has a heading ("Set 1", "Set 2"), its Edges, its Radius and
+  `Remove`. A new set starts at the radius of the last one and picks right
+  away. It scrolls into view, and a bottom sheet goes back to its short
+  height so the part shows.
+- While a set has no edges, Accept is greyed ("Pick the edges of set 2, or
+  remove the set."), and so is `Add another radius`. `Remove` on set 1 turns
+  set 2 into set 1 with its radius as typed. One set left shows no sets.
+  Adding or removing a set is one undo step.
+- One set picks at a time. Clicking or tabbing into the Radius of a set
+  picks into its Edges, and the view shows the knob of that set alone.
+- An edge has one radius. A pick moves it out of the set that held it, with
+  the tangent edges that round along with it, and a second click drops it.
+- Corners where sets meet blend into each other, since all sets build in
+  one go.
+- Each Radius takes parameters and expressions. The Parameters panel and
+  errors call them "Set 2 radius".
+- Chamfer has one distance, so its button is greyed while a Fillet has sets.
+
 ## What is stored
 
-Nothing new. The draft's `preview` flag (session data, also kept in
+A Fillet's further sets are in `Fillet::more_sets`, each with an id, a radius
+and edges (`saved-format.md` section 11). The preview stores nothing new. The draft's `preview` flag (session data, also kept in
 `draft.recovery`) now stays on while the Edges field picks. The edges are
 stored as before, as references to the body before the step.
 

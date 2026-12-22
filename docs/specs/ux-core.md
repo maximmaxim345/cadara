@@ -705,7 +705,9 @@ A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
 (`Panels::dialog`): floating on Wide and Medium, else a bottom sheet in
 portrait and a side sheet on the left in landscape, with the floating
-buttons and the suggestion bar on its edge.
+buttons and the suggestion bar on its edge. A floating dialog taller than the
+window scrolls its inputs between its title and its status block and
+footer, which stay.
 
 Navigation follows two patterns. Wide and Medium keep the tab strip and
 the header. Compact and Phone have no tab strip and float the document

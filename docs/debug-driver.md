@@ -213,8 +213,9 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
 of a Revolve, Pattern, Coil or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
-rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
-`tools`.
+rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
+`tools` and `set<n>` (the Edges of the n-th set of a Fillet with several
+radii, counted from 1).
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
@@ -649,6 +650,11 @@ While a sketch is open `dump` logs the text of its dialog's Offset field
 (`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
+`msg addradius` presses `Add another radius` in the Fillet dialog and `msg
+removeradius:<n>` the `Remove` of its n-th set. With several sets their radii
+are labelled `Set 1 radius`, `Set 2 radius` and so on (`msg
+value:set_2_radius=5`), and `dump` lists the Edges of the further sets as
+`Set2`, `Set3` among the fields.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
 name or the armed tool's, the line under it, the tiles in order and the
