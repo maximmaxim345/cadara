@@ -164,6 +164,7 @@ impl PartWorkspace {
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
+            Self::grow_to_body(&cx.read(), None, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
         let plane_left = matches!(operation, ModelingOperation::Datum(_))

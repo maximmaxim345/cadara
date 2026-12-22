@@ -20,6 +20,7 @@ use modeling_module::operation::{
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
+    rib::RibSide,
     sketch::{Sketch, SketchChange, SketchPlane},
     sweep::{SweepGuide, SweepOrientation},
     ModelingOperation,
@@ -158,6 +159,9 @@ pub enum DraftMessage {
     /// The coil's Size by, keeping the coil as it is.
     SetCoilSize(CoilSizeKind),
     SetCoilSection(CoilSection),
+    /// Grows the rib to the other side of its curve.
+    FlipRib,
+    SetRibSide(RibSide),
 }
 
 impl PartWorkspace {
@@ -342,6 +346,16 @@ impl PartWorkspace {
                     if let Some(guide) = &mut s.guide {
                         guide.scale = *scale;
                     }
+                }
+            }),
+            DraftMessage::FlipRib => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Rib(r) = op {
+                    r.flipped = !r.flipped;
+                }
+            }),
+            DraftMessage::SetRibSide(side) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Rib(r) = op {
+                    r.side = *side;
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
@@ -568,6 +582,10 @@ impl PartWorkspace {
             StepKind::Combine => (
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
+            ),
+            StepKind::Rib => (
+                ModelingOperation::Rib(modeling_module::operation::rib::Rib::default()),
+                "Rib",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,

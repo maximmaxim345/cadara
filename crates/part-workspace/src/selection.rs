@@ -14,7 +14,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
-    sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
+    sketch::{Plane, PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
 };
@@ -62,6 +62,8 @@ pub enum PickField {
     Target,
     /// The bodies a Combine merges into its target.
     Tools,
+    /// The open curve of a Rib.
+    Curve,
 }
 
 impl PickField {
@@ -81,7 +83,7 @@ impl PickField {
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
-            Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
+            Self::Path | Self::GuideRail | Self::Centerline | Self::Curve => PickMode::Curves,
             Self::Centers => PickMode::Points,
         }
     }
@@ -91,7 +93,7 @@ impl PickField {
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
+            MoveError, PatternError, ProfileError, ProfileFeature, RibError, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -153,6 +155,21 @@ impl PickField {
                 missing: ProfileError::MissingCenterline,
                 ..
             } => Self::Centerline,
+            WalkError::Profile(ProfileError::MissingRibCurve)
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingRibCurve,
+                ..
+            }
+            | WalkError::Rib(
+                RibError::Gap
+                | RibError::Closed
+                | RibError::MeetsItself
+                | RibError::EndMeetsCurve
+                | RibError::EndsCross
+                | RibError::EndPastBody
+                | RibError::Open
+                | RibError::InsideBody,
+            ) => Self::Curve,
             WalkError::Profile(
                 ProfileError::MissingPathSketch
                 | ProfileError::MissingPath
@@ -221,7 +238,12 @@ impl PickField {
     pub const fn picks_model(self) -> bool {
         !matches!(
             self,
-            Self::Profiles | Self::Path | Self::GuideRail | Self::Sections | Self::Centerline
+            Self::Profiles
+                | Self::Path
+                | Self::GuideRail
+                | Self::Sections
+                | Self::Centerline
+                | Self::Curve
         )
     }
 
@@ -289,6 +311,7 @@ impl PickField {
             Self::MoveBody => "Body",
             Self::Target => "Target",
             Self::Tools => "Tools",
+            Self::Curve => "Curve",
         }
     }
 
@@ -305,7 +328,7 @@ impl PickField {
             Self::Plane | Self::SecondPlane => PLANE_PLACEHOLDER,
             Self::Features => "Pick faces of features",
             Self::Bodies | Self::Tools => "Pick faces or body rows",
-            Self::Path | Self::GuideRail => "Pick a sketch curve",
+            Self::Path | Self::GuideRail | Self::Curve => "Pick a sketch curve",
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges => "Pick edges",
@@ -360,6 +383,7 @@ impl PickField {
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
+            Self::Curve => "Pick a sketch curve for the rib.",
         }
     }
 
@@ -379,6 +403,7 @@ impl PickField {
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
+            ModelingOperation::Rib(_) => Some(Self::Curve),
             _ => None,
         }
     }
@@ -430,6 +455,7 @@ impl PickField {
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
+            ModelingOperation::Rib(_) => vec![Self::Curve],
             _ => vec![],
         }
     }
@@ -521,6 +547,9 @@ impl PickField {
                 c.target.as_ref().map(|_| "1 body".into())
             }
             (Self::Tools, ModelingOperation::Combine(c)) => count(c.tools.len(), "body", "bodies"),
+            (Self::Curve, ModelingOperation::Rib(r)) => {
+                count(r.curve.curves.len(), "curve", "curves")
+            }
             _ => None,
         }
     }
@@ -607,6 +636,7 @@ impl PickField {
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::Target, ModelingOperation::Combine(c)) => c.target = None,
             (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
+            (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
@@ -733,6 +763,9 @@ impl PickField {
             }
             (Self::Centerline, ModelingOperation::Loft(l)) => {
                 state.view.picked_curves = chain_picks(&l.centerline);
+            }
+            (Self::Curve, ModelingOperation::Rib(r)) => {
+                state.view.picked_curves = chain_picks(&r.curve);
             }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 state.view.picked_regions = l
@@ -966,17 +999,24 @@ impl PickField {
                         .then_some(CoilProfile { sketch_id, regions });
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
-                read_chain((&mut s.path_sketch, &mut s.path), s.chain, state, steps);
+                let path = (&mut s.path_sketch, &mut s.path);
+                read_chain(path, tangent(s.chain), state, steps);
             }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
                 if let Some(guide) = &mut s.guide {
                     let rail = (&mut guide.rail.sketch, &mut guide.rail.curves);
-                    read_chain(rail, s.chain, state, steps);
+                    read_chain(rail, tangent(s.chain), state, steps);
                 }
             }
             (Self::Centerline, ModelingOperation::Loft(l)) => read_chain(
                 (&mut l.centerline.sketch, &mut l.centerline.curves),
-                true,
+                tangent(true),
+                state,
+                steps,
+            ),
+            (Self::Curve, ModelingOperation::Rib(r)) => read_chain(
+                (&mut r.curve.sketch, &mut r.curve.curves),
+                Some(Sketch::drawn_chain),
                 state,
                 steps,
             ),
@@ -1856,11 +1896,19 @@ fn seed_regions(
     seeded
 }
 
-/// A picked curve takes its tangent chain into the field, unpicking a curve of the chain drops it.
+/// The curves a picked curve takes with it in a walked sketch, given the stored one.
+type Chaining = fn(&Sketch, &Sketch, Uuid) -> Vec<Uuid>;
+
+/// Tangent chains with `chain` selection, single curves without.
+fn tangent(chain: bool) -> Option<Chaining> {
+    chain.then_some(|walked, _, entity| walked.tangent_chain(entity))
+}
+
+/// A picked curve takes its `chain` into the field, unpicking a curve of the chain drops it.
 /// Without chain selection the picked curves of the newest pick's sketch fill the field.
 fn read_chain(
     (chain_sketch, curves): (&mut Uuid, &mut Vec<Uuid>),
-    chain: bool,
+    chain: Option<Chaining>,
     state: &mut ModelingViewportState,
     steps: &[Step],
 ) {
@@ -1872,7 +1920,7 @@ fn read_chain(
         .rev()
         .find(|c| !held.contains(c))
         .copied();
-    if !chain {
+    let Some(chain) = chain else {
         if let Some((sketch, _)) = newest {
             *chain_sketch = sketch;
         }
@@ -1883,7 +1931,10 @@ fn read_chain(
             .filter(|(sketch, _)| sketch == chain_sketch)
             .map(|(_, entity)| *entity)
             .collect();
-    } else if let Some((sketch, entity)) = newest {
+        state.view.picked_curves = curves.iter().map(|e| (*chain_sketch, *e)).collect();
+        return;
+    };
+    if let Some((sketch, entity)) = newest {
         let walked = state
             .tools
             .walked_sketches
@@ -1891,9 +1942,10 @@ fn read_chain(
             .find(|(id, _, _)| *id == sketch)
             .map(|(_, _, walked)| walked);
         *chain_sketch = sketch;
-        *curves = walked
-            .or_else(|| sketch_of(steps, sketch))
-            .map_or_else(|| vec![entity], |s| s.tangent_chain(entity));
+        *curves = sketch_of(steps, sketch).map_or_else(
+            || vec![entity],
+            |stored| chain(walked.unwrap_or(stored), stored, entity),
+        );
     } else if held.iter().any(|c| !state.view.picked_curves.contains(c)) {
         curves.clear();
     }
@@ -2872,6 +2924,7 @@ impl PartWorkspace {
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
+        Self::grow_to_body(&cx.read(), Some(&draft.item.operation), &mut operation);
         self.edit_draft(cx, |op| *op = operation);
         if first_pick {
             self.load_numbers();
@@ -2898,6 +2951,11 @@ impl PartWorkspace {
                     .and_then(|axis| Self::round_diameter(cx, &axis.reference))
                 {
                     coil.wrap(diameter);
+                }
+            }
+            ModelingOperation::Rib(rib) => {
+                if let Some(chain) = Self::model_in_view(cx).open_chain(&rib.curve) {
+                    rib.thickness = modeling_module::tool::sizes::round_nice(chain.length() / 10.0);
                 }
             }
             ModelingOperation::Extrude(e) => {
@@ -2975,6 +3033,23 @@ impl PartWorkspace {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Grows a rib that took another curve than `before` held to the side the body lies nearer on.
+    pub(crate) fn grow_to_body(
+        cx: &ViewCx<'_>,
+        before: Option<&ModelingOperation>,
+        operation: &mut ModelingOperation,
+    ) {
+        let ModelingOperation::Rib(rib) = operation else {
+            return;
+        };
+        if matches!(before, Some(ModelingOperation::Rib(b)) if b.curve == rib.curve) {
+            return;
+        }
+        if let Some(right) = Self::model_in_view(cx).rib_grows_right(&rib.curve) {
+            rib.flipped = right;
         }
     }
 

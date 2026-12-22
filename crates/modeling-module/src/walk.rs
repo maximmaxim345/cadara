@@ -39,6 +39,7 @@ mod preview;
 mod reference_image;
 mod references;
 mod revolve;
+mod rib;
 mod shell;
 mod sketch;
 mod sweep;
@@ -899,6 +900,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Rib(r) => self.apply_rib(step.id, r),
         }
         if let Some(name) = step
             .operation

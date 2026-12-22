@@ -87,6 +87,50 @@
                   "step": "c2953e1d-1a38-bba7-055d-42cd3f76c310"
                 },
                 "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
+              ],
+              [
+                {
+                  "index": 1,
+                  "seed": {
+                    "kind": "Edge",
+                    "parents": [
+                      {
+                        "kind": "Vertex",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "ad10975a-c270-762e-cf91-f2d35fa8dd42",
+                            "tag": {
+                              "ExtrudeCap": {
+                                "region": {
+                                  "boundary": [],
+                                  "ordinal": 3,
+                                  "sketch": "579d10e9-25aa-c3a6-9c02-be7fba67bfa1"
+                                },
+                                "side": "End"
+                              }
+                            }
+                          }
+                        ],
+                        "step": "386b7b27-6821-e617-45bf-ad9a927cc01b",
+                        "tag": {
+                          "RibFlank": {
+                            "side": "End"
+                          }
+                        }
+                      }
+                    ],
+                    "step": "97f20998-fa4f-f7c4-fe95-d98094e8192b",
+                    "tag": {
+                      "RibEnd": {
+                        "side": "Start"
+                      }
+                    }
+                  },
+                  "step": "1432d2a1-48e8-6d28-226c-4dc4d223f7f2"
+                },
+                "4499bfee5d0422b5334ed69dab58a721e52678981e26e46ad48354b74346dff3"
               ]
             ],
             "parameters": [
@@ -4477,6 +4521,46 @@
                         "height": 2.0
                       }
                     }
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "61125d7e-6e3d-3180-fdd9-9ca2ec5b2be3",
+                "name": "eac43d036d7b4b2db113d2ee8bcee766726943c6825517d99a55bcc03b9d1d34",
+                "operation": {
+                  "Rib": {
+                    "curve": {
+                      "curves": [
+                        "4c1fcfa0-d3e4-8b34-b06f-f679e4430f22"
+                      ],
+                      "sketch": "717747da-0ee0-66d9-a4ab-02746e973054"
+                    },
+                    "flipped": true,
+                    "side": "Both",
+                    "thickness": 5.75
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "7004d9fe-e5cc-9c67-0c76-82140192fc9f",
+                "name": "87d5a14a4b99062f84d6efc1fab473fccc9508deca1aaaa030a81e9b90e5f1c3",
+                "operation": {
+                  "Rib": {
+                    "curve": {
+                      "curves": [
+                        "6169baf7-e6da-9ef8-07da-f07fc7e595c5"
+                      ],
+                      "sketch": "f45dad3c-2917-f3c5-f9e4-09cdf0058d62"
+                    },
+                    "flipped": false,
+                    "side": "Other",
+                    "thickness": 6.25
                   }
                 },
                 "part_number": null,

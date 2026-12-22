@@ -56,6 +56,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
+        StepKind::Rib => "Rib takes a sketch curve",
     }
 }
 
@@ -188,7 +189,9 @@ impl PartWorkspace {
                 Some("Make two bodies first")
             }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
-            StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
+            StepKind::Revolve | StepKind::Sweep | StepKind::Loft | StepKind::Rib
+                if !has_sketch() =>
+            {
                 Some("Draw a sketch first")
             }
             StepKind::Fillet
@@ -197,6 +200,7 @@ impl PartWorkspace {
             | StepKind::Hole
             | StepKind::Pattern
             | StepKind::Move
+            | StepKind::Rib
                 if !has_solid() =>
             {
                 Some("Make a body first")

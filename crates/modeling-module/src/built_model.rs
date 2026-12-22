@@ -1,15 +1,19 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sweep::CurveChain;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
-use occara::shape::Shape;
+use occara::geom::Point;
+use occara::shape::{Edge, Shape, Vertex};
+use sketch_solver::math;
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -322,6 +326,56 @@ impl BuiltModel {
                 (lo.min(along), hi.max(along))
             });
         (high > low).then_some(high - low)
+    }
+
+    /// The curves of `chain` as they were built, `None` when they form no open chain.
+    #[must_use]
+    pub fn open_chain(&self, chain: &CurveChain) -> Option<OpenChain> {
+        let (_, sketch) = self.sketches.iter().find(|(id, _)| *id == chain.sketch)?;
+        OpenChain::of(sketch, &chain.curves).ok()
+    }
+
+    /// Whether a rib from `chain` finds the model nearer to its right than to its left, looking from
+    /// the middle of the chain and then from its quarters, `None` when it lies on neither side.
+    #[must_use]
+    pub fn rib_grows_right(&self, chain: &CurveChain) -> Option<bool> {
+        let open = self.open_chain(chain)?;
+        let (_, frame) = self
+            .sketch_frames
+            .iter()
+            .find(|(id, _)| *id == chain.sketch)?;
+        let (min, max) = self.shape.enclosing_box()?;
+        let size = (Point3::from(max) - Point3::from(min)).norm();
+        let center = nalgebra::center(&Point3::from(min), &Point3::from(max));
+        [0.5, 0.25, 0.75].into_iter().find_map(|share| {
+            let (at, (dx, dy)) = open.at(share);
+            let world = |p: &Point| Point3::new(p.x(), p.y(), p.z());
+            let from = world(&frame.lift(at));
+            let reach = size + (from - center).norm();
+            // How far the model lies along (x, y) in the plane, past any of it the chain itself lies in.
+            let distance = |x: f64, y: f64| {
+                let to = Point2D::new(math::mul_add(x, reach, at.x), math::mul_add(y, reach, at.y));
+                let ray = Edge::line(&frame.lift(at), &frame.lift(to)).ok()?;
+                let met = Shape::from_edge(&ray)
+                    .intersect_op(&self.shape)
+                    .shape()
+                    .ok()?;
+                met.edges()
+                    .filter_map(|edge| edge.endpoints())
+                    .map(|(a, b)| {
+                        let off = |v: &Vertex| (world(&v.point()) - from).norm();
+                        off(&a).min(off(&b))
+                    })
+                    .filter(|off| *off > 1e-6)
+                    .min_by(f64::total_cmp)
+            };
+            match (distance(-dy, dx), distance(dy, -dx)) {
+                (None, None) => None,
+                (left, right) => {
+                    Some(right.unwrap_or(f64::INFINITY) < left.unwrap_or(f64::INFINITY))
+                }
+            }
+        })
     }
 
     /// References to the named faces of the body `id`.

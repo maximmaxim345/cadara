@@ -225,6 +225,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Selected sketch curves seed the Curve field of Rib with the chain of the
+  last one (`rib.md`).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields

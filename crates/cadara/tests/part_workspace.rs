@@ -1475,3 +1475,221 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         "the reopened sketch replays the stored solve"
     );
 }
+
+/// An L bracket 30 mm high about the XY plane with arms 10 mm thick and 80 mm long.
+fn l_bracket(part: &mut WorkspaceHarness) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    for (x, y) in [
+        (0.0, 0.0),
+        (80.0, 0.0),
+        (80.0, 10.0),
+        (10.0, 10.0),
+        (10.0, 80.0),
+        (0.0, 80.0),
+        (0.0, 0.0),
+    ] {
+        part.click_sketch(x, y);
+    }
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:30");
+    part.msg("extent:symmetric");
+    part.msg("accept");
+}
+
+/// The bracket and a sketch on the XY plane with a line across the bracket's corner and one joined
+/// to it, seen from the top.
+fn line_across_a_bracket(part: &mut WorkspaceHarness) {
+    l_bracket(part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(15.0, 50.0);
+    part.click_sketch(35.0, 35.0);
+    part.click_sketch(50.0, 15.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point of the first line across the bracket.
+const ON_THE_RIB_LINE: [f64; 3] = [25.0, 42.5, 0.0];
+
+fn rib(operation: &ModelingOperation) -> &modeling_module::operation::rib::Rib {
+    match operation {
+        ModelingOperation::Rib(rib) => rib,
+        other => panic!("expected a rib, got {other:?}"),
+    }
+}
+
+/// The volume of the part as the log holds it.
+fn built_volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.persistent.build().shape.volume()
+}
+
+#[test]
+fn rib_from_a_selected_line_takes_the_lines_joined_to_it() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 2);
+}
+
+/// Rib opened on the bracket, whose sketch projects its edges at these points and draws one line
+/// from the far end of its inner wall to the far end of its inner floor, seen from the top.
+fn line_beside_projected_edges(edges: &[[f64; 3]]) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    l_bracket(&mut part);
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:project");
+    for edge in edges {
+        part.click_world(*edge);
+    }
+    part.msg("escape");
+    part.msg("tool:line");
+    part.click_sketch(10.0, 80.0);
+    part.click_sketch(80.0, 10.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let ModelingOperation::Sketch(sketch) = &data.persistent.steps()[2].operation else {
+        panic!("the third step is the sketch");
+    };
+    let projected = sketch.entities.iter().filter(|(_, e)| {
+        matches!(e, SketchEntity::Projected { reference } if reference.name.kind == SubshapeKind::Edge)
+    });
+    assert_eq!(projected.count(), edges.len());
+    part.msg("add:rib");
+    part
+}
+
+/// Points beside the inner edges of the bracket's wall and of its floor, off the cut through the body.
+const INNER_EDGES: [[f64; 3]; 2] = [[10.3, 40.0, 0.0], [40.0, 10.3, 0.0]];
+
+#[test]
+fn a_rib_from_a_drawn_line_leaves_projected_edges_out() {
+    for edges in [&INNER_EDGES[..], &INNER_EDGES[..1], &INNER_EDGES[1..]] {
+        let mut part = line_beside_projected_edges(edges);
+        part.click_world([45.0, 45.0, 0.0]);
+        let drafted = drafted_operation(&part);
+        assert_eq!(rib(&drafted).curve.curves.len(), 1, "{edges:?}");
+        assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_projected_edge_clicked_for_a_rib_is_taken_alone() {
+    let mut part = line_beside_projected_edges(&INNER_EDGES);
+    part.click_world(INNER_EDGES[0]);
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 1);
+}
+
+#[test]
+fn a_line_clicked_in_the_rib_dialog_sizes_the_thickness_to_the_curve() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.click_world(ON_THE_RIB_LINE);
+    let drafted = drafted_operation(&part);
+    // A tenth of the 50 mm the two lines run.
+    assert_eq!(
+        (rib(&drafted).curve.curves.len(), rib(&drafted).thickness),
+        (2, 5.0)
+    );
+}
+
+#[test]
+fn a_typed_rib_thickness_stays_when_the_curve_is_picked() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.msg("value:7");
+    part.click_world(ON_THE_RIB_LINE);
+    assert_eq!(rib(&drafted_operation(&part)).thickness, 7.0);
+}
+
+#[test]
+fn an_accepted_rib_fills_the_corner_of_the_bracket_without_a_flip() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    let before = built_volume(&part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("value:4");
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    // The lines run on to (10, 53.75) and (53.75, 10), which with (35, 35) and the
+    // corner (10, 10) bound two triangles of 43.75 x 25 mm, 4 mm thick.
+    let added = built_volume(&part) - before;
+    let expected = 4.0 * 43.75 * 25.0;
+    assert!((added - expected).abs() < 1e-3, "{added} != {expected}");
+}
+
+#[test]
+fn flip_in_the_rib_dialog_grows_it_away_from_the_bracket_and_names_flip() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("flip");
+    let lines = step_lines(&part, "draft", "error");
+    assert!(
+        lines.iter().any(|line| line.contains("Press Flip")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn clicking_a_picked_line_again_clears_the_rib_curve() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.msg("add:rib");
+    part.click_world(ON_THE_RIB_LINE);
+    part.click_world(ON_THE_RIB_LINE);
+    assert!(rib(&drafted_operation(&part)).curve.curves.is_empty());
+}
+
+#[test]
+fn a_cleared_curve_of_an_edited_rib_can_be_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    line_across_a_bracket(&mut part);
+    part.click_world(ON_THE_RIB_LINE);
+    part.msg("add:rib");
+    part.msg("accept");
+    part.msg("edit:3");
+    part.msg("clear:curve");
+    assert!(rib(&drafted_operation(&part)).curve.curves.is_empty());
+    part.click_world(ON_THE_RIB_LINE);
+    assert_eq!(rib(&drafted_operation(&part)).curve.curves.len(), 2);
+}
+
+#[test]
+fn rib_is_greyed_until_there_is_a_sketch_and_a_body() {
+    let mut part = WorkspaceHarness::part();
+    let fit = |part: &WorkspaceHarness| dump_line(part, "debug dump tools:");
+    let empty = fit(&part);
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    let sketched = fit(&part);
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    let built = fit(&part);
+    let rib = |line: &str| {
+        let at = line.find("Rib").expect("the tools list Rib");
+        line[at..].chars().take(60).collect::<String>()
+    };
+    assert!(rib(&empty).contains("Draw a sketch first"), "{empty}");
+    assert!(rib(&sketched).contains("Make a body first"), "{sketched}");
+    assert!(!rib(&built).contains("Invalid"), "{built}");
+}

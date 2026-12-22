@@ -213,8 +213,8 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
 of a Revolve, Pattern, Coil or Angle datum), `centers`, `references`, `plane` (the Plane field of a Datum,
 Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
-rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
-`tools`.
+rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
+`tools` and `curve` (a rib's Curve).
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
@@ -561,7 +561,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -589,6 +589,8 @@ Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 its Profiles (`msg field:profiles`, regions picked by clicks). Its numbers type by label,
 such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg emode:<add|subtract|newbody>` sets its Operation.
+`msg ribside:<both|one|other>` sets the Rib's Side, `msg flip` presses its
+Flip and `msg value:thickness=<mm>` types its Thickness.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

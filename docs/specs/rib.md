@@ -98,7 +98,9 @@ and drag handles (`ux-core.md` section 2.4), the step dialogs
 ## What is stored
 
 A new step kind, so nothing saved before changes (`saved-format.md`
-section 11): projects saved before it load and build as they did.
+section 11): projects saved before it load and build as they did. It
+raises the modeling module's version (`saved-format.md` section 2), so an
+older build refuses a project saved since.
 
 ```rust
 ModelingOperation::Rib(Rib)        // appended after Coil
