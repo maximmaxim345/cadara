@@ -137,7 +137,7 @@ Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
 - A free part shows the manipulator of the Move draft, at the same place, the middle of the part's box. Its rings and typed Rotate values turn the part about that point, also in the Move and Insert drafts. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
 - Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
-- A part placed by one joint shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
+- A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
 - `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
@@ -345,8 +345,9 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Revolute | turns about the joint axis |
 | Slider | slides along the joint axis |
 | Cylindrical | turns about and slides along the joint axis |
+| Rigid on a part of a row above, also through other Rigid joints | as that part, so a handle opens its door |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
-| Grounded, Rigid on a grounded group, in a loop | nothing, the drag pans |
+| Grounded, Rigid on a grounded part, in a group with a loop | nothing, the drag pans |
 
 A joint's motion wins over the group: a Revolute part in a loose group
 turns, the group's other parts drag the group.
@@ -355,13 +356,15 @@ turns, the group's other parts drag the group.
   on its circle about the axis, its line along the axis, its cylinder, or
   the view plane through it. When the grabbed point sits on the axis, the
   cursor's angle about the axis on screen turns it.
-- Chains: only the joint that placed the dragged part changes. Parts
-  jointed onto it follow, the joints between it and ground stay. A part
-  is draggable along its joint when exactly one joint placed it
-  (`joint_moves` names it) and that joint leaves motion, whatever joints
-  place other parts on it. A part placed by two joints or in a group with
-  a loop doesn't move. Dragging a chain through several joints at once is after
-  0.1.
+- Chains: parts fixed to each other by Rigid joints drag as one, and only
+  the joint next to them on the way to ground (in a group with no
+  grounded part, to its root) changes. Parts jointed onto them follow,
+  the joints between that joint and ground stay. In a group without a loop
+  the order the joints were made in and which part was Snap 1 make no
+  difference (`joint_moves` names the part each joint moves). A group with
+  a loop doesn't move, unless the joint closing it joins parts that the
+  Rigid joints before it fix to each other or both to ground. Dragging a
+  chain through several joints at once is after 0.1.
 - A free part or group moves its root instance's placement
   (`EditInstance { SetPlacement }`), translation only. A jointed part
   changes its joint's stored Angle and Offset (`Joint::dragged`, `SetAngle`
@@ -587,7 +590,7 @@ Starting:
   model` after Edit. `Animate joint` plays that joint, `Animate model` plays
   every joint that can move at once (Fusion's Animate Model).
 - A joint can play when a drag can move along it: it is Revolute, Slider
-  or Cylindrical and it is the one joint placing its part, outside a loop
+  or Cylindrical and nothing else holds the part it moves
   (`BuiltAssembly::freedom` of the part it moves names it). Otherwise the
   entry is greyed with the reason: "Rigid joints don't move", "Both parts
   are grounded" or "Held by other joints". A joint whose limits leave it no

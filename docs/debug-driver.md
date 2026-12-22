@@ -921,7 +921,8 @@ A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same
 way: the manipulator of a free part opens its Move draft, the turn arc,
-knob and arrow of a part placed by one joint set its Angle or Offset.
+knob and arrow of a part that moves by a joint, or is fixed by Rigid
+joints to one that does, set that joint's Angle or Offset.
 
 `msg animate:<n>` plays the n-th joint through its motion (its row menu's
 `Animate joint`), `msg animatemodel` every joint that can move, `msg
