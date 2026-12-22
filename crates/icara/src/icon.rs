@@ -81,6 +81,8 @@ pub enum Icon {
     Section,
     Measure,
     Interference,
+    /// A sheet with four flanges laid flat, its bends dashed.
+    FlatPattern,
     /// A house, for returning to the home view.
     Home,
     /// Four corner brackets, for framing the view.
@@ -202,6 +204,7 @@ impl Icon {
             Self::Section => outlines::SECTION,
             Self::Measure => outlines::MEASURE,
             Self::Interference => outlines::INTERFERENCE,
+            Self::FlatPattern => outlines::FLAT_PATTERN,
             Self::Home => outlines::HOME,
             Self::Fit => outlines::FIT,
             Self::LookAt => outlines::LOOK_AT,

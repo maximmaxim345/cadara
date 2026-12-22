@@ -146,7 +146,7 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
 
 /// A captioned control row of a dialog.
 pub fn caption<'a, Message: 'a>(
-    label: &'a str,
+    label: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![text(label).size(crate::theme::TEXT_SMALL), content.into()]
