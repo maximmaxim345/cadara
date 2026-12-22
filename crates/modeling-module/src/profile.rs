@@ -6,10 +6,13 @@
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::{CopyPick, PatternKind};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
+use region_walls::RegionWalls;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
+
+mod region_walls;
 
 /// Positions closer than this are the same profile vertex.
 const POINT_TOLERANCE: f64 = 1e-7;
@@ -1057,30 +1060,26 @@ impl Profile {
         if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
             return vec![exact];
         }
-        let walls: Vec<Vec<CurveFragmentKey>> = if r.must_keep_half {
-            self.standing_walls(&r.boundary).into_values().collect()
-        } else {
-            r.boundary.iter().map(|k| vec![*k]).collect()
-        };
+        if r.must_keep_half {
+            let same = |reg: &&ProfileRegion| self.same_outline(&r.key, &reg.key);
+            return RegionWalls::new(self, &r.boundary)
+                .picked(r.probe)
+                .map(|side| side.regions)
+                .or_else(|| Some(vec![self.regions.iter().find(same)?]))
+                .unwrap_or_default();
+        }
         let kept = |reg: &ProfileRegion| {
-            let bounds = |k| reg.key.boundary.contains(k);
-            walls.iter().filter(|wall| wall.iter().any(bounds)).count()
+            let bounds = |k: &&CurveFragmentKey| reg.key.boundary.contains(k);
+            r.boundary.iter().filter(bounds).count()
         };
-        let keeps_half = |reg: &ProfileRegion| 2 * kept(reg) >= walls.len();
+        let keeps_half = |reg: &ProfileRegion| 2 * kept(reg) >= r.boundary.len();
         // A probe moved out of its region by changed geometry lands where few of the stored walls are.
         let start = match self.region_containing(r.probe) {
             Some(region) if keeps_half(region) => Some(region),
             probed => {
                 let most = self.regions.iter().rev().max_by_key(|reg| kept(reg));
                 most.filter(|reg| kept(reg) > 0 && keeps_half(reg))
-                    .or_else(|| {
-                        if r.must_keep_half {
-                            let same = |reg: &&ProfileRegion| self.same_outline(&r.key, &reg.key);
-                            self.regions.iter().find(same)
-                        } else {
-                            probed
-                        }
-                    })
+                    .or(probed)
             }
         };
         let Some(start) = start else {
@@ -1113,6 +1112,27 @@ impl Profile {
         } else {
             vec![start]
         }
+    }
+
+    fn pieces(&self, entity: Uuid) -> impl Iterator<Item = &CurveFragment> {
+        self.fragments
+            .iter()
+            .filter(move |f| f.key.entity == entity)
+    }
+
+    /// Whether a region with the stored `boundary` held the whole circle `entity`.
+    fn held_whole_circle(&self, boundary: &[CurveFragmentKey], entity: Uuid) -> bool {
+        // A key names the smallest curve cutting where it starts, so starts cut only by curves above every other wall show the region held the whole circle.
+        self.pieces(entity).any(|f| f.of_circle)
+            && boundary
+                .iter()
+                .filter(|s| s.entity == entity)
+                .all(|s| match s.start {
+                    FragmentStart::Own => true,
+                    FragmentStart::Cut { by, .. } => {
+                        boundary.iter().all(|w| w.entity == entity || w.entity < by)
+                    }
+                })
     }
 
     /// The current regions `r` picks in `sketch`, the ones a step building it uses. `None` when the pick is lost, none for a copy that a pattern it follows no longer makes.
@@ -1219,22 +1239,9 @@ impl Profile {
                 .filter(|f| now.boundary.contains(&f.key))
         };
         stored.boundary.iter().all(|k| {
-            let pieces = || self.fragments.iter().filter(|f| f.key.entity == k.entity);
-            // A key names the smallest curve cutting where it starts, so starts cut only by curves above every other wall show the region held the whole circle.
-            let whole = pieces().any(|f| f.of_circle)
-                && stored
-                    .boundary
-                    .iter()
-                    .filter(|s| s.entity == k.entity)
-                    .all(|s| match s.start {
-                        FragmentStart::Own => true,
-                        FragmentStart::Cut { by, .. } => stored
-                            .boundary
-                            .iter()
-                            .all(|w| w.entity == k.entity || w.entity < by),
-                    });
             outline().any(|f| self.stands_for(f, k))
-                || whole && pieces().all(|f| now.boundary.contains(&f.key))
+                || self.held_whole_circle(&stored.boundary, k.entity)
+                    && self.pieces(k.entity).all(|f| now.boundary.contains(&f.key))
         }) && outline().all(|f| stored.boundary.iter().any(|s| f.runs_along(s.entity)))
     }
 

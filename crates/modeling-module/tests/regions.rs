@@ -458,6 +458,190 @@ fn a_picked_inner_rectangle_stays_the_block_when_a_line_crosses_it() {
     }
 }
 
+const CROSS: [((f64, f64), (f64, f64)); 2] = [((5.0, 3.0), (5.0, 7.0)), ((3.0, 5.0), (7.0, 5.0))];
+
+/// The inner rectangle of `inner_block` without the outer one, picked.
+fn lone_block() -> PersistentData {
+    model_with_selected_region(
+        rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0)),
+        Point2D::new(4.5, 4.0),
+    )
+}
+
+#[test]
+fn a_picked_rectangle_cut_in_four_keeps_all_pieces() {
+    let past_the_corners = [((5.0, 2.0), (5.0, 8.0)), ((2.0, 5.0), (8.0, 5.0))];
+    for lines in [CROSS, past_the_corners] {
+        let mut lone = lone_block();
+        let mut framed = inner_block();
+        for (id, (from, to)) in [500, 510].into_iter().zip(lines) {
+            draw_line(&mut lone, id, from, to);
+            draw_line(&mut framed, id, from, to);
+        }
+        let on_main = saved_before(&lone).build();
+        assert!(on_main.errors.is_empty() && found_again(&on_main));
+        assert_eq!(names(&lone.build()), names(&on_main));
+        for pd in [lone, framed] {
+            let built = pd.build();
+            assert!(built.errors.is_empty(), "{:?}", built.errors);
+            assert!(found_again(&built), "{:?}", built.warnings);
+            let volume = built.shape.volume();
+            assert!((volume - 16.0 * DEPTH).abs() < 1e-6, "{volume}");
+        }
+    }
+}
+
+/// `lone_block` picked with `count` lines ending on its walls from outside, which are deleted, and then cut in four.
+fn cut_in_four_after_losing_starts(count: usize) -> BuiltModel {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 101, (3.0, 3.0), (7.0, 7.0));
+    let touching = [
+        ((4.0, 3.0), (4.0, 1.0)),
+        ((7.0, 4.0), (9.0, 4.0)),
+        ((6.0, 7.0), (6.0, 9.0)),
+        ((3.0, 6.0), (1.0, 6.0)),
+        ((6.0, 3.0), (6.0, 1.0)),
+    ];
+    let ids: Vec<u128> = (0..count as u128).map(|i| 600 + 10 * i).collect();
+    for (id, (from, to)) in ids.iter().zip(touching) {
+        push_line(&mut sketch, *id, from, to);
+    }
+    let mut pd = model_with_selected_region(sketch, Point2D::new(4.5, 4.0));
+    for id in ids {
+        edit_sketch(
+            &mut pd,
+            SketchChange::DeleteEntity {
+                id: Uuid::from_u128(id + 2),
+            },
+        );
+    }
+    for (id, (from, to)) in [500, 510].into_iter().zip(CROSS) {
+        draw_line(&mut pd, id, from, to);
+    }
+    pd.build()
+}
+
+#[test]
+fn pieces_keeping_less_than_half_together_are_lost() {
+    let half = cut_in_four_after_losing_starts(4);
+    assert!(half.errors.is_empty(), "{:?}", half.errors);
+    assert!((half.shape.volume() - 16.0 * DEPTH).abs() < 1e-6);
+    let less = cut_in_four_after_losing_starts(5);
+    assert!(lost(&less), "{:?}", less.errors);
+}
+
+#[test]
+fn a_picked_rectangle_moved_away_and_cut_in_four_is_found_where_it_went() {
+    let mut pd = inner_block();
+    // Both lines cut the frame in four too, around all four walls of the rectangle.
+    draw_line(&mut pd, 500, (7.5, -1.0), (7.5, 11.0));
+    draw_line(&mut pd, 510, (-1.0, 7.5), (11.0, 7.5));
+    for corner in 0..4u128 {
+        let (x, y) = [(6.0, 6.0), (9.0, 6.0), (9.0, 9.0), (6.0, 9.0)][corner as usize];
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(101 + corner),
+                pos: Point2D::new(x, y),
+            },
+        );
+    }
+    let saved = saved_before(&pd).build();
+    assert!(saved.shape.volume() > 9.0 * DEPTH + 1.0);
+    let built = pd.build();
+    assert!(found_again(&built), "{:?}", built.errors);
+    assert!((built.shape.volume() - 9.0 * DEPTH).abs() < 1e-6);
+}
+
+#[test]
+fn a_picked_circle_or_washer_cut_across_keeps_both_halves() {
+    let mut washer = lone_circle();
+    washer.entities.push((
+        Uuid::from_u128(12),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(1),
+            radius: 0.5,
+        },
+    ));
+    let whole = std::f64::consts::PI * DEPTH;
+    let mut on_a_plate = lone_circle();
+    let plate = rect_sketch(SketchPlane::World(Plane::XY), 101, (-2.0, -2.0), (2.0, 2.0));
+    on_a_plate.points.extend(plate.points);
+    on_a_plate.entities.extend(plate.entities);
+    for (sketch, volume) in [
+        (lone_circle(), whole),
+        (washer, 0.75 * whole),
+        (on_a_plate, whole),
+    ] {
+        for y in [0.1, -0.7] {
+            let mut pd = model_with_selected_region(sketch.clone(), Point2D::new(0.6, 0.5));
+            draw_line(&mut pd, 500, (-3.0, y), (3.0, y));
+            for pd in [saved_before(&pd), pd] {
+                let built = pd.build();
+                assert!(built.errors.is_empty(), "{:?}", built.errors);
+                assert!(found_again(&built), "{:?}", built.warnings);
+                let found = built.shape.volume();
+                assert!((found - volume).abs() < 1e-6, "{found} vs {volume}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drawn_circle_an_edge_beside_it_cuts_is_kept_until_it_is_deleted() {
+    // Picked in the sketch as drawn, before the edges projected into it cut the circle.
+    let mut pd = model_with_selected_region(lone_circle(), Point2D::new(0.5, 0.5));
+    let corners = [(-3.0, 0.1), (3.0, 0.1), (3.0, 4.0), (-3.0, 4.0)];
+    for i in 0..4 {
+        let (from, to) = (corners[i], corners[(i + 1) % 4]);
+        draw_line(&mut pd, 500 + 10 * i as u128, from, to);
+    }
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - std::f64::consts::PI * DEPTH).abs() < 1e-6);
+    edit_sketch(
+        &mut pd,
+        SketchChange::DeleteEntity {
+            id: Uuid::from_u128(11),
+        },
+    );
+    let saved = saved_before(&pd).build();
+    assert!((saved.shape.volume() - 6.0 * 3.9 * DEPTH).abs() < 1e-6);
+    let built = pd.build();
+    assert!(lost(&built), "{:?}", built.warnings);
+    assert_eq!(built.shape.solids().len(), 0);
+}
+
+#[test]
+fn a_circle_cut_across_that_left_the_picked_point_is_found_where_it_went() {
+    let mut sketch = rect_sketch(SketchPlane::World(Plane::XY), 101, (-2.0, -2.0), (2.0, 2.0));
+    sketch.points.push((Uuid::from_u128(1), pt(-0.5, -0.5)));
+    sketch.entities.push((
+        Uuid::from_u128(11),
+        SketchEntity::Circle {
+            center: Uuid::from_u128(1),
+            radius: 1.0,
+        },
+    ));
+    // Once over the plate's edge, once all on the plate, which a line through the circle cuts in two.
+    for to in [(-2.0, -1.8), (-0.9, -0.9)] {
+        let mut pd = model_with_selected_region(sketch.clone(), Point2D::new(0.3, 0.0));
+        draw_line(&mut pd, 500, (-3.0, -0.9), (3.0, -0.9));
+        edit_sketch(
+            &mut pd,
+            SketchChange::MovePoint {
+                id: Uuid::from_u128(1),
+                pos: Point2D::new(to.0, to.1),
+            },
+        );
+        let saved = saved_before(&pd).build();
+        assert!(saved.errors.is_empty() && found_again(&saved));
+        let built = pd.build();
+        assert!(found_again(&built), "{to:?}: {:?}", built.errors);
+        let found = built.shape.volume();
+        assert!((found - PI * DEPTH).abs() < 1e-6, "{to:?}: {found}");
+    }
+}
+
 #[test]
 fn a_line_touching_a_picked_region_keeps_it_without_a_warning() {
     let lens = 2.0f64.mul_add(0.3f64.acos(), -(0.3 * (4.0f64 - 0.36).sqrt()));

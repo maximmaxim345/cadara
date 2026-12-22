@@ -503,11 +503,11 @@ promise covers more than the bytes:
   project.
 - Region picks: a pick saved without `RegionRef::must_keep_half` takes the
   region at its stored point when no region keeps half of its boundary, and
-  warns. A new pick sets the flag and is lost then, failing its step with
-  Pick again (`naming.md` section 12). The flag belongs to the pick, not the
-  step: editing a step or adding a pick to it leaves the picks it holds as
-  they were saved, picking a region again sets it. A build from before the
-  flag refuses the file (modeling version 3).
+  warns. A new pick sets the flag and is found by the sides of its walls or
+  lost, failing its step with Pick again (`naming.md` section 12). The flag
+  belongs to the pick, not the step: editing a step or adding a pick to it
+  leaves the picks it holds as they were saved, picking a region again sets it.
+  A build from before the flag refuses the file (modeling version 3).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,

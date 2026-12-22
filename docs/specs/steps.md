@@ -114,13 +114,18 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   drawn on a projected edge), or bounded by every piece of
   a circle it held whole (a touching line deleted, a chord drawn inside a
   hole), builds without the warning (`docs/specs/naming.md` section 12).
-- A picked region of which no region keeps at least half of the outline is
-  lost and fails its step with Pick again, as when the corner under a circle
-  got a smaller radius and now cuts the circle. The lost pick stays counted
-  in the field, also when the sketch changes under the open dialog, until a
-  region picked anew takes its place, one for each lost pick. A pick saved
-  before this rule builds the region at its point with the warning, until it
-  is picked again. Editing its step or adding a pick to it keeps it as it is.
+- A picked region is found again while at least half of its outline is still in
+  the sketch around it, also where it was moved to, with a corner rounded or a
+  part trimmed off, and with all pieces that new curves cut it into, such as a
+  rectangle cut in four or a circle cut in two. It then builds with the
+  warning, without what lies around it. Otherwise it is lost and fails its step
+  with Pick again, as when two circles no longer overlap where their overlap
+  was picked, or when what is left fits the region around it as well. The lost
+  pick stays counted in the field, also when the sketch changes under the open
+  dialog, until a region picked anew takes its place, one for each lost pick. A
+  pick saved before this rule builds the region at its point with the warning,
+  until it is picked again. Editing its step or adding a pick to it keeps it as
+  it is.
 - The sketch dialog folds its lost projections into one error whose Delete
   removes them and their constraints as one draft step, and those of a
   suppressed step into one line naming it, without Delete.

@@ -340,17 +340,34 @@ touch the circle or a chord is drawn inside a hole. Where a curve with a lower
 id named a piece, it still warns. Looks right on
 that warning stores the regions it covers now beside the
 reference (`RegionRef::accepted`, empty in older saves), which ends the
-warning until they change and renames nothing. When no region keeps
-half of the stored fragments, the pick is lost: the step fails with "A picked
-region is no longer in its sketch. Pick the regions again." instead of taking
-the region its probe happens to lie in. The count is of stored walls that have a
-fragment standing for them. Stored pieces along lines lying on each other are
-one wall there, since rounding decides how often such lines cut each other. A
-fragment stands for a wall as in the
-stored outline above, by another curve lying on it or crossing where it
-starts, and one region with the stored outline is found without the half.
+warning until they change and renames nothing.
+
+That start is the rule for picks saved before `RegionRef::must_keep_half`. A
+new pick is found by the sides of its walls (`profile/region_walls.rs`). A side
+is the regions joined across curves that did not bound the pick, never across
+one that did, nor two regions sharing a piece of one, since those lie on its two
+sides. Joining must not put more new curves around them, which would mean the
+search left the pick through a gap in its walls, as past the arc of a fillet.
+When a stored wall bounds none of them any more, only regions with a stored
+piece join. The side keeping the most walls is the pick, and it has to keep at
+least half. Both sides of a wall keep it, so between equals it is the side with
+the fewest new curves around it when that holds the picked point or all walls
+still stand, or else the only one that stored curves enclose completely. A
+moved pick is so found where it went. Without such a side the pick is lost: the
+step fails with "A picked region is no longer in its sketch. Pick the regions
+again." instead of taking the region its probe happens to lie in. The count is
+of stored walls that have a fragment standing for them. Stored pieces along
+lines lying on each other are one wall there, since rounding decides how often
+such lines cut each other. A fragment stands for a wall as in the stored outline
+above, by another curve lying on it or crossing where it starts, and one region
+with the stored outline is found without the half. A circle the pick held whole
+counts once the regions hold all of its pieces.
 Fragments of pattern copies count like others, so a plate around a pattern of
 six slots loses its pick when the count drops to two.
+The stored pick does not say on which side of a wall it lay. So a washer
+standing alone whose rim is deleted builds its hole, with the warning, and one
+whose rim is drawn again is lost, since the ring and the hole keep the same
+wall.
 A pick saved before `RegionRef::must_keep_half` counts its fragments by their
 exact keys and still takes the region at its probe, so the step builds wrong
 but warns. The dialog seeds each stored reference as the

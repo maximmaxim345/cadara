@@ -8,7 +8,8 @@
 //! circle by 10. With `r` = 4 the circle crosses the floor's edges, and the
 //! point stored in the pick lies outside it, in the rest of the floor.
 //! `built-on-main.json` records what main built then, like `baselines.rs`.
-//! A pick made from now on fails with Pick again there instead.
+//! A pick made from now on finds the circle where it went, and fails with Pick
+//! again when its region is gone.
 #![cfg(debug_driver)]
 
 mod common;
@@ -102,8 +103,8 @@ fn a_pick_saved_before_builds_what_main_built() {
 const FLOOR: f64 = 2.0 * (6000.0 - 2.0 * (16.0 - 4.0 * std::f64::consts::PI));
 /// Inside the circle picked in the saved project.
 const PICKED: [f64; 3] = [43.5, -20.5, 2.0];
-/// Inside a second circle on the center of the other rounded corner.
-const OTHER: [f64; 3] = [-43.5, 20.5, 2.0];
+/// Inside both circles `draw_overlap` adds.
+const OVERLAP: [f64; 3] = [-39.15, 19.15, 2.0];
 
 fn saved() -> WorkspaceHarness {
     let mut part = open(&fixture("project.json"));
@@ -112,18 +113,28 @@ fn saved() -> WorkspaceHarness {
     part
 }
 
-/// The saved project with a second circle on the other rounded corner, picked beside the saved one.
-fn with_an_added_pick() -> WorkspaceHarness {
-    let mut part = saved();
+/// Draws a circle on the center of the other rounded corner and a fixed one over it, which it leaves with `r` = 4.
+fn draw_overlap(part: &mut WorkspaceHarness) {
     part.msg("select:3");
-    part.msg("tool:circle");
-    part.click_sketch(-42.0, 22.0);
-    part.click_sketch(-47.0, 22.0);
+    for (center, rim) in [
+        ((-42.0, 22.0), (-47.0, 22.0)),
+        ((-37.0, 17.0), (-33.0, 17.0)),
+    ] {
+        part.msg("tool:circle");
+        part.click_sketch(center.0, center.1);
+        part.click_sketch(rim.0, rim.1);
+    }
     part.msg("finish");
     part.msg("view:top");
     part.msg("fit");
+}
+
+/// The saved project with the overlap of two circles picked beside the saved pick.
+fn with_an_added_pick() -> WorkspaceHarness {
+    let mut part = saved();
+    draw_overlap(&mut part);
     part.msg("select:4");
-    part.click_world(OTHER);
+    part.click_world(OVERLAP);
     part.msg("accept");
     assert_eq!(flags(&part), [false, true]);
     let built = build(&part);
@@ -131,12 +142,13 @@ fn with_an_added_pick() -> WorkspaceHarness {
     part
 }
 
-/// The saved project with its circle picked again.
-fn picked_anew() -> WorkspaceHarness {
+/// The saved project with only a new pick at `at`.
+fn picked_anew(at: [f64; 3]) -> WorkspaceHarness {
     let mut part = saved();
+    draw_overlap(&mut part);
     part.msg("select:4");
     part.msg("clear:profiles");
-    part.click_world(PICKED);
+    part.click_world(at);
     part.msg("accept");
     assert_eq!(flags(&part), [true]);
     assert!(build(&part).errors.is_empty());
@@ -174,8 +186,18 @@ fn assert_volume(built: &BuiltModel, expected: f64) {
 }
 
 #[test]
-fn a_new_pick_no_region_keeps_half_of_is_lost_until_the_parameter_goes_back() {
-    let mut part = picked_anew();
+fn a_new_pick_of_a_circle_moved_over_the_edge_raises_the_circle_and_not_the_floor() {
+    let mut part = picked_anew(PICKED);
+    set_radius(&mut part, 4);
+    let built = build(&part);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+    assert_volume(&built, 250.0f64.mul_add(std::f64::consts::PI, FLOOR));
+}
+
+#[test]
+fn a_new_pick_whose_region_is_gone_is_lost_until_the_parameter_goes_back() {
+    let mut part = picked_anew(OVERLAP);
     let before = build(&part).shape.volume();
     set_radius(&mut part, 4);
     let built = build(&part);
@@ -189,11 +211,11 @@ fn a_new_pick_no_region_keeps_half_of_is_lost_until_the_parameter_goes_back() {
 
 #[test]
 fn one_click_after_pick_again_replaces_the_lost_pick() {
-    let mut part = picked_anew();
+    let mut part = picked_anew(OVERLAP);
     set_radius(&mut part, 4);
     part.msg("select:4");
     // The circle moved with the corner's center.
-    part.click_world([45.0, -25.0, 2.0]);
+    part.click_world([-45.0, 25.0, 2.0]);
     part.msg("accept");
     let built = build(&part);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -245,7 +267,7 @@ fn a_pick_lost_while_its_dialog_is_open_stays_in_the_step() {
 
 #[test]
 fn a_new_pick_is_still_lost_after_saving_and_opening() {
-    let mut part = picked_anew();
+    let mut part = picked_anew(OVERLAP);
     set_radius(&mut part, 4);
     let dir = std::env::temp_dir().join(format!("cadara-region-pick-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -266,17 +288,16 @@ fn unpicking_a_region_leaves_the_lost_one_in_the_step() {
     part.click_sketch(0.0, 10.0);
     part.click_sketch(6.0, 10.0);
     part.msg("finish");
-    part.msg("view:top");
-    part.msg("fit");
+    draw_overlap(&mut part);
     part.msg("select:4");
     part.msg("clear:profiles");
-    for at in [[-20.0, -10.0, 2.0], PICKED, [1.0, 11.0, 2.0]] {
+    for at in [[-20.0, -10.0, 2.0], OVERLAP, [1.0, 11.0, 2.0]] {
         part.click_world(at);
     }
     part.msg("accept");
     assert_eq!(flags(&part), [true; 3]);
     part.msg("select:4");
-    // The rest of the floor is found again under another key, the circle on the corner is lost.
+    // The rest of the floor is found again under another key, the overlap is lost.
     set_radius(&mut part, 4);
     part.click_world([1.0, 11.0, 2.0]);
     part.msg("accept");

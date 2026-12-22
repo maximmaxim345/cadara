@@ -183,13 +183,15 @@ fn a_region_drawn_over_lines_builds_alike_without_a_warning_under_every_rounding
 fn a_region_picked_under_one_rounding_and_cut_in_two_under_another_never_changes_in_silence() {
     let cut = |sketch: &mut Sketch| line(sketch, 900, (-1.0, 5.0), (90.0, 5.0));
     for_every_rounding(cut, |region, built, volume, case| {
-        // Of the five pieces a pick has where rounding cut a wall, no half may keep three.
-        if !region.must_keep_half || region.boundary.len() == 4 {
-            assert_eq!(built.errors, [], "{case}");
-        }
-        let whole = (built.shape.volume() - volume).abs() < 1e-6;
-        let said = built.errors.len() + built.warnings.len() > 0;
-        assert!(whole || said, "{case}: {}", built.shape.volume());
+        assert_eq!(built.errors, [], "{case}");
+        let found = built.shape.volume();
+        // A saved pick may still build the floor around the rib.
+        assert!(
+            !region.must_keep_half || found < volume + 1e-6,
+            "{case}: {found}"
+        );
+        let whole = (found - volume).abs() < 1e-6;
+        assert!(whole || built.warnings.len() == 1, "{case}: {found}");
     });
 }
 
