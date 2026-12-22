@@ -531,6 +531,7 @@ fn a_hidden_instance_stays_hidden_and_out_of_the_export_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(2);
     shell.workspace_msg("parthide:1");
+    shell.settle_view();
     assert_eq!(exported(&mut shell), Some(2), "Plate and Bushing");
     shell.msg("history");
     assert!(!has(&shell.dump(), "hidden={}"), "{:?}", shell.dump());
@@ -554,6 +555,7 @@ fn a_hidden_part_and_step_stay_hidden_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(0);
     add_datum(&mut shell);
+    shell.settle_view();
     shell.workspace_msg("eye:2");
     shell.workspace_msg("parthide:0");
     let hidden = |shell: &ShellHarness| {
