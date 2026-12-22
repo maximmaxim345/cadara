@@ -162,7 +162,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 
 ## Plane fields
 
-- The Plane fields of Datum (First and Second plane for a Midway one),
+- The Plane fields of Datum (First and Second plane for a Midway one and
+  an axis of 2 planes),
   Mirror and Image pick like the sketch plane picker: the origin planes
   show and sit as XY, XZ and YZ buttons under the field (the Sketch dialog
   has none, its origin planes pick in the view), datum planes and flat
@@ -182,27 +183,37 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   A datum selected in the view seeds these fields too (Datum planes
   above).
   While a plane picks, a click on a Datum row picks that datum
-  (`PartWorkspace::picks_plane_row`).
+  (`PartWorkspace::picks_datum_row`).
 
 ## Axis fields
 
 - The Axis field of Revolve, Pattern (Direction for a linear one) and an
-  Angle Datum, and the Line of an Edge + point one, takes a sketch line (construction lines too), a straight or
+  Angle Datum, and the Line, First line and Second line of the other ones,
+  takes a sketch line (construction lines too), a straight or
   circular edge, a face (a flat face's normal through its center, a
-  cylinder's or cone's axis), a datum plane's normal or an origin axis,
-  which show in the view while it picks and sit as X, Y and Z buttons
-  under it.
+  cylinder's or cone's axis), a datum axis, a datum plane's normal or an
+  origin axis, which show in the view while it picks and sit as X, Y and Z
+  buttons under it.
+- A datum axis picks within the same distance of the cursor as an origin
+  axis and wins over one at the same place. While an Axis field picks, a
+  click on the Design tree row of a datum axis picks it, on that of a datum
+  plane its normal, shown or hidden.
+- A selected Design tree row of a datum axis fills the Axis field of a tool
+  opened with it. For Datum that is one with a Line or Axis field, so of
+  the methods the tool search opens.
 - The axis under the cursor names itself, one pick fills the field and
   ends picking, and Flip runs the axis the other way until another axis is
-  picked.
-- While the dialog is open its axis draws as a dashed line with an arrow
-  where it points.
+  picked. A Datum keeps the way its line ran for the next one instead
+  (`steps.md`, Datum planes, axes and points).
+- While the dialog is open its axis, the axis a Datum makes or both lines of
+  a datum point draw as a dashed line with an arrow where it points.
 
 ## Point fields
 
 - The Points and Point fields of a Datum (`PickMode::ExactPoints`) take
-  corners of the part, points of its shown sketches and the centers of
-  round edges and sketch circles.
+  corners of the part, points of its shown sketches, shown datum points
+  and the centers of round edges and sketch circles. A click on the Design
+  tree row of a datum point picks it too, shown or hidden.
 - While one picks, the points of the face under the cursor show as rings,
   the one a click takes fills and names itself ("Corner of Extrude 1",
   "Circle center of Hole 1", "Point of Sketch 1"), and the points the open
@@ -210,7 +221,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The nearest point within the zone of a sketch point pick wins, a sketch
   point over a corner at the same place. Away from every point a click on
   a round edge takes its center, so a hole needs no aim at empty space.
-  Points the model hides never pick.
+  Points the model or a section hides never pick, and a corner covers a
+  datum point exactly behind it.
 - A click on nothing picks nothing and drops nothing.
 - A selected round edge or sketch circle stands for its center when the
   tool opens.
@@ -245,8 +257,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   press elsewhere or Esc ends it).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
-- Datum picks its Type from the selection before filling its fields
-  (`steps.md`, Datum planes), and Coil turns its Section to Sketch when
+- Datum picks its Method from the selection before filling its fields
+  (`steps.md`, Datum planes, axes and points), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).
 - Extrude turns to To face when one datum is selected with sketch
   regions or flat faces, the datum ending it (Datum planes above).

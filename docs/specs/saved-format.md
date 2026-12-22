@@ -104,6 +104,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 3, the modeling module only: Datum planes through three points,
     through a line and a point and along a cylinder. Version 2 args and
     drafts read unchanged.
+  - 4, the modeling module only: datum axes and points and the axis and
+    point fields holding them. Version 3 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -545,8 +547,9 @@ message:
   (`settled-angle`), sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
-  after the plate under them grew (`datum-planes`) and four assemblies whose
-  joints close a loop, two that have to be solved (`four-bar`,
+  after the plate under them grew (`datum-planes`), datum axes and points
+  that a pattern and a datum plane pick (`datum-axes`) and four assemblies
+  whose joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), all in
   `tests/data/baselines/`, read
