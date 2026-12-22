@@ -163,6 +163,7 @@ greyed with no tooltip needed:
 1. `Edit` (Enter)
 2. `Rename` (F2)
 3. `Show` / `Hide` (only for eye rows) (H)
+   On a sketch's row `Export DXF…` follows (`export.md`), greyed while suppressed
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
 5. separator

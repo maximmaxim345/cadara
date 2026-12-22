@@ -1,14 +1,15 @@
 # Export
 
-Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ from the
+Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ, and a flat
+face or a sketch as DXF, from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
 export in `attachments-and-step-import.md`.
 
 ## The dialog and its notices
 
-- The web exports STEP, STL, 3MF and OBJ like the desktop, and the dialog
-  opens on STEP.
+- The web exports STEP, STL, 3MF, OBJ and DXF like the desktop, and the
+  dialog opens on STEP.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer, and
@@ -19,7 +20,8 @@ export in `attachments-and-step-import.md`.
   the header or floating on Phone, and of the keys only theirs act on the
   document, so Enter or H never edits or hides the selection behind it.
   The dialog follows the model: a part an Undo removes leaves its list, and
-  an Undo that leaves no body to export, shown or hidden, closes it.
+  an Undo that leaves no body to export, shown or hidden, closes it, unless
+  it was opened with a sketch to write as DXF.
 - Closing the system's file or folder picker without a choice leaves the
   dialog open with every choice as it was. So does an export that made no
   file: the line above the footer says why in red ("Export failed. Writing
@@ -138,6 +140,110 @@ On the web:
   and "Part 2" as one object "Part". So `_` takes the place of a space, and
   of `#` and `\`, which mean something else in the format ("Bolt #4" becomes
   "Bolt__4"). A second object of one name is numbered ("Lid", "Lid_2").
+
+## DXF
+
+A DXF file holds flat outlines at full size, for a laser cutter, a router or
+another CAD tool. CADara writes these files and does not read them.
+
+What it writes is what was selected before the dialog opened:
+
+- One flat face, or one sketch by its row in the Design tree or by its
+  regions, curves or points in the view. In an Assembly one flat face of a
+  placed part.
+- With DXF chosen the dialog lists no parts and has no `Save as` and no
+  Refinement. It shows the face with its size and holes ("120 x 80 mm, 4
+  holes") or the sketch with its name and size, then its notes, and says
+  "Writes Plate.dxf in millimeters at full size."
+- Without a face or sketch the format can still be chosen. Export is greyed
+  and the line above it says what to do: "Select a flat face or a sketch,
+  then open Export again." A curved face and a selection of several say so
+  in the same place. In an Assembly it says "Click a part, then a flat face
+  of it, and open Export again.", since the first click selects the part.
+- `Export DXF` in the suggestion bar of a flat face or a sketch
+  (`ux-core.md` section 3.2) and `Export DXF…` in the menu of a sketch's row
+  open the dialog on it.
+- A Part without a body can export a selected sketch: the dialog then opens
+  on DXF, and the other formats say "Make a body first to export it as STL."
+- Picks of an open step or of Measure count as no selection.
+- While the model builds, as after an Undo, Export is greyed and the line
+  above it says "The model is still building." It shows the newest outline
+  once the build lands and never writes an older one.
+- A suppressed sketch says "This sketch is suppressed. Unsuppress it to
+  export it."
+- The file is named after the document, after the part when the document has
+  several, after the instance in an Assembly, and after the document and the
+  sketch for a sketch ("Lamp Sketch 1.dxf").
+
+What the file holds:
+
+- Lines, circles and arcs as such, one after another around each closed
+  outline. Any other curve, like an ellipse or a spline, becomes short lines
+  at most 0.01 mm off, and a note counts them ("1 curve is written as short
+  lines, at most 0.01 mm off."). There is no choice for it.
+- DXF R2000, the oldest version that says its unit, which is always
+  millimeters.
+- A face as seen from outside the part, with up where the part has it. The
+  file's origin is the part's, moved straight onto the face, so an edit
+  elsewhere in the part doesn't move the outline. A face of a placed part is
+  written as its own part has it, however the Assembly turns it, so both
+  files are the same.
+- A sketch in its own coordinates, without construction geometry. A curve
+  drawn twice is written once. Two lines that lie on each other only in part
+  are both written, so a machine runs along that stretch twice.
+- Open curves of a sketch are written too, with a warning ("1 line or outline
+  is open. It is cut as drawn.").
+- Projected model edges of a sketch are written like drawn curves, since they
+  bound its regions. A note counts them ("2 projected edges are in the
+  file."), as a click on a model edge projects it (`sketch.md` section 7).
+
+A face is read as one side of a sheet. Flat faces at the same height that share
+an edge with it belong to that side too, as in many STEP files. The flat faces
+behind it say what goes through (`crates/model-io/src/flat.rs`):
+
+| On the face | In the file | Note |
+|---|---|---|
+| Its outline | Layer `CUT` | |
+| A hole through to the other side | Layer `CUT` | |
+| A countersink, counterbore or chamfer on either side of a hole or on both | Layer `CUT`, its narrowest size | "1 hole is wider in places. The file has the narrowest size." |
+| A pocket or blind hole | Layer `POCKET`, every hole in its floor on `CUT` | "1 pocket is on the layer POCKET." |
+| An island in a pocket, as high as the face | Layer `POCKET` | |
+| A step, a blind hole or a lower island in a pocket | Nothing | "1 pocket has more than one depth. The file has only the rim." |
+| A pocket or blind hole of the other side, also a recess around a hole that is not round, like a nut trap | Nothing | "1 pocket on the other side left out." |
+| A chamfered or rounded rim, also on both sides | The largest outline of the sheet | "The part is larger below this face. The file has its full outline." |
+| A boss or rib on it | Nothing | "1 raised part on the face left out." |
+| A hole through a boss and the sheet | Nothing | Warning: "1 hole through a raised part left out." |
+| Another hole through the part that the face doesn't show, as beyond a groove | Nothing | Warning: "1 hole through the part is not in the file. Check the part before cutting." |
+| A window with a flat bar in it | Layer `POCKET`, the gaps beside a bar flush with the other side on `CUT` | Warning when the bar lies between the two sides: "1 hole is not clear all the way. Check it before cutting." |
+| A hole with a round bar, a key or other material in it | Layer `CUT` | The same warning |
+| A step, channel, boss or flange of the other side | Nothing | "The other side is not flat. What is on it is left out." |
+| A slanted hole | Its shape on this face | Warning: "1 hole does not go straight through. The file has the shape on this face." |
+| Places the kernel can't look through | As above | Warning: "Some places of the part could not be checked. Check every hole before cutting." |
+| Part beside the face, as past a bend | The face alone | Warning: "The part goes on past this face. Only the face is in the file." |
+| Holes with no flat side behind, as in a wedge | Layer `CUT` | Warning: "No flat side lies behind this face. Check that every hole goes through." |
+
+- A flat step in a hole is a counterbore when its edges are circles around one
+  center, with any number of steps. Any other flat step is the floor of a
+  pocket.
+- A hole ends at the nearest flat face behind that looks the other way, unless
+  that is a counterbore of the other side, which it is followed through.
+- A hole is followed along its own walls only, not into a bore that meets it
+  from the side, like that of a set screw. Where such a bore is wider than the
+  hole and an opening would come out twice, only the narrowest is written, with
+  the warning that it is not clear all the way.
+- The back of the sheet is the flat face met first behind most of the face. So
+  in a box, a lid or a channel the wall is the sheet, and a hole into the hollow
+  goes through. A plate with a slot from its side stays as thick as it is, and a
+  hole that ends in the slot stays on `CUT` with the warning that it is not
+  clear all the way, as a laser would cut on through the rest of the plate.
+- At the end the file is compared with the part. It is looked through from the
+  face to the other side just inside and outside the outline and just inside
+  every opening, at up to 128 places along each, on every edge of the part and
+  at a grid of 24 by 24 points over the whole face. The warnings about
+  material in a hole and beside the outline come from this, and so does the
+  note about the other side. The export stays possible. Something small that no
+  such point meets is not found. A small chamfer around the other side and a
+  drilled pocket beyond a groove that splits the face are not said.
 
 ## Assemblies
 

@@ -979,7 +979,7 @@ like Fusion's Point.
 - A lone point is stored like every sketch point (`Sketch::points`), so
   the saved project, the recovery file of an open sketch and the `.cadara`
   export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
-  bodies, never sketch points.
+  bodies, and DXF the curves of a sketch, never its points.
 - Loft to a point is not part of the Point tool yet.
 
 Debug driver: `msg tool:point` arms Point.

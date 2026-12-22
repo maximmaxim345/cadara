@@ -534,15 +534,15 @@ constraints) have their own checks.
 | Nothing, empty part | Sketch (opens the plane picker) |
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
-| One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
+| One flat face | Extrude, Sketch on face, Shell with this face open, Measure, Export DXF |
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
 | A circular edge | Fillet, Chamfer, Circular pattern around its axis, Hole at its center, Measure |
 | Several edges | Fillet, Chamfer |
 | A body (Parts row) | Move, Pattern, Hide |
-| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch |
-| Sketch curves or points (outside sketch mode) | Hole, Edit sketch (when all are in one sketch) |
+| Sketch regions (outside sketch mode) | Extrude, Revolve (when the sketch has a line), Edit sketch and Export DXF (when all are in one sketch) |
+| Sketch curves or points (outside sketch mode) | Hole, Edit sketch and Export DXF (when all are in one sketch) |
 | A Datum row | Sketch on it, then as a step row |
 | A step row | Edit, Hide or Show (rows with an eye, greyed while suppressed), Suppress or Unsuppress, Roll back to here (Roll to end on the row rolled back to, greyed on the last row at the end), Delete, then for a step with an error its repair (`Pick again` for the named input) |
 | Sketch mode, nothing selected | Finish and extrude (a closed profile no step uses, regions shown), Finish |
@@ -697,8 +697,8 @@ What changes per class:
 
 Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
-While the document has nothing to export (no body, no placed part or none
-with a body) Export is greyed with what to do as its tip. Hidden parts
+While the document has nothing to export (no body and no selected sketch, no
+placed part or none with a body) Export is greyed with what to do as its tip. Hidden parts
 count, since its dialog lists them (`export.md`).
 
 A window moving between Wide or Medium and Compact or Phone shows the
