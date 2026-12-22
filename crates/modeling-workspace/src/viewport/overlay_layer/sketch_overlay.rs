@@ -477,7 +477,7 @@ pub fn dimension_lines(
             });
             let at = placed
                 .at
-                .map(|at| value_floor::shown_at(&placed.ruler, at, pill, &room, view));
+                .map(|at| value_floor::shown_at(&placed.ruler, at, (pill, 0.0), &room, view));
             let stroke = if state.tools.show_free {
                 Stroke::Faded
             } else if sketch.is_driven(placed.id) {
@@ -521,7 +521,7 @@ pub fn dimension_lines(
         let placed = field(None).map_or(placed, |field| {
             let offset = ruler::OFFSET_PX * f64::from(world_per_px);
             let at = placed.unwrap_or_else(|| ruler.layout(None, offset).1);
-            let shown = value_floor::shown_at(&ruler, at, field, &room, view);
+            let shown = value_floor::shown_at(&ruler, at, (field, 0.0), &room, view);
             (shown != at).then_some(shown).or(placed)
         });
         out.push((ruler, placed, stroke));

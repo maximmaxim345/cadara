@@ -4,7 +4,7 @@
 use modeling_module::operation::sketch::{Plane, Point2D, ResolvedFrame, SketchConstraint};
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::ruler::{Measure, Ruler};
-use modeling_workspace::viewport::value_floor::{centered, shown_at, top_above, ValueRoom};
+use modeling_workspace::viewport::value_floor::{centered, shown_at, top_above, Stack, ValueRoom};
 
 const BOUNDS: iced::Rectangle = iced::Rectangle {
     x: 100.0,
@@ -13,7 +13,7 @@ const BOUNDS: iced::Rectangle = iced::Rectangle {
     height: 390.0,
 };
 
-/// A bar over the bottom 40 % of the view, as on a landscape phone.
+/// A header 60 px high and a bar over the bottom 40 % of the view, as on a landscape phone.
 const ROOM: ValueRoom = ValueRoom {
     bar: Some(iced::Rectangle {
         x: 100.0,
@@ -21,6 +21,7 @@ const ROOM: ValueRoom = ValueRoom {
         width: 844.0,
         height: 156.0,
     }),
+    ceiling: 110.0,
 };
 
 const HEIGHT: f32 = 44.0;
@@ -40,9 +41,9 @@ fn ruler(measure: Measure) -> Ruler {
     }
 }
 
-/// Where the value of a `measure` placed `down` pixels below the middle of the view shows: its
-/// spot and the window point there.
-fn shown(measure: Measure, down: f64) -> (Point2D, Point2D, iced::Point) {
+/// Where the value of a `measure` placed `down` pixels below the middle of the view shows, with
+/// `stacked` pixels of values on top of it: its spot and the window point there.
+fn shown(measure: Measure, down: f64, stacked: f32) -> (Point2D, Point2D, iced::Point) {
     let (camera, frame) = top_view();
     let world_per_px = f64::from(camera.world_per_pixel(BOUNDS.height));
     let placed = Point2D::new(0.0, -down * world_per_px);
@@ -50,7 +51,7 @@ fn shown(measure: Measure, down: f64) -> (Point2D, Point2D, iced::Point) {
     let at = shown_at(
         &ruler(measure),
         placed,
-        pill,
+        (pill, stacked),
         &ROOM,
         (&camera, &frame, BOUNDS),
     );
@@ -98,7 +99,7 @@ fn a_pill_beside_the_bar_stays() {
 
 #[test]
 fn the_lines_of_a_value_under_the_bar_run_to_where_it_shows() {
-    let (_, _, at) = shown(Measure::Length, 150.0);
+    let (_, _, at) = shown(Measure::Length, 150.0, 0.0);
 
     assert!((at.y - (284.0 - HEIGHT / 2.0)).abs() < 0.01, "{at:?}");
     assert!((at.x - BOUNDS.center_x()).abs() < 0.01, "{at:?}");
@@ -106,14 +107,50 @@ fn the_lines_of_a_value_under_the_bar_run_to_where_it_shows() {
 
 #[test]
 fn the_lines_of_a_value_clear_of_the_bar_run_to_its_spot() {
-    let (placed, at, _) = shown(Measure::Length, 5.0);
+    let (placed, at, _) = shown(Measure::Length, 5.0, 0.0);
 
     assert_eq!(at, placed);
 }
 
 #[test]
 fn an_angle_under_the_bar_keeps_the_spot_that_sizes_its_arc() {
-    let (placed, at, _) = shown(Measure::Angle, 150.0);
+    let (placed, at, _) = shown(Measure::Angle, 150.0, 0.0);
 
     assert_eq!(at, placed);
+}
+
+#[test]
+fn a_value_carrying_another_leaves_room_for_it_below_the_header() {
+    let (_, _, at) = shown(Measure::Diameter, -130.0, 46.0);
+
+    assert!(
+        (at.y - HEIGHT / 2.0 - 46.0 - ROOM.ceiling).abs() < 0.01,
+        "{at:?}"
+    );
+}
+
+#[test]
+fn values_without_room_for_a_stack_go_side_by_side_onto_the_bar() {
+    let low = ValueRoom {
+        ceiling: 200.0,
+        ..ROOM
+    };
+    let on_bar = Stack {
+        top: 284.0 - HEIGHT,
+        fits: false,
+    };
+    let pill = iced::Rectangle::new(
+        iced::Point::new(500.0, 320.0),
+        iced::Size::new(60.0, HEIGHT),
+    );
+
+    let placed = low.stack(pill, 46.0);
+
+    assert_eq!(placed, on_bar);
+    let again = iced::Rectangle {
+        y: placed.top,
+        ..pill
+    };
+    assert_eq!(low.stack(again, 46.0), on_bar, "it stays when placed again");
+    assert!(ROOM.stack(pill, 46.0).fits);
 }

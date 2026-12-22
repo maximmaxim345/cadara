@@ -408,6 +408,8 @@ pub struct Inbox {
     /// The suggestion bar while it shows over the sketch, in fractions of the view's size, which
     /// lifts the values that would lie under it on top of it.
     pub value_floor: Option<iced::Rectangle>,
+    /// How far down the header covers the sketch, in fractions of the view's height.
+    pub value_ceiling: f32,
     /// Height of the application's floating header, 0 until it is measured.
     pub header_height: f32,
     /// Height of the application's left column below the header, 0 until it is measured.

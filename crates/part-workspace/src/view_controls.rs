@@ -140,11 +140,13 @@ impl PartWorkspace {
                 Some(dialog_height),
             )
         });
+        let ceiling = workspace_kit::view_frame::header_cover(cx.viewport, &layout, dialog_height);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.panel_covers = covers;
                 s.inbox.value_floor = floor;
+                s.inbox.value_ceiling = ceiling;
             });
     }
 

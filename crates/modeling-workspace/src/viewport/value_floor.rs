@@ -11,14 +11,28 @@ use super::ruler::{Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
 use super::state::ModelingViewportState;
 
+/// Pixels between values stacked on each other.
+pub const STACK_GAP_PX: f32 = 2.0;
+
 /// The view a sketch shows in: its camera, the sketch's frame and the view's bounds.
 pub type View<'a> = (&'a Camera, &'a ResolvedFrame, Rectangle);
 
-/// What values keep clear of, in window pixels.
+/// What values keep clear of at the top and bottom of the view, in window pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ValueRoom {
     /// The suggestion bar while it shows.
     pub bar: Option<Rectangle>,
+    /// The lower edge of the header.
+    pub ceiling: f32,
+}
+
+/// Where a value with others on top of it goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stack {
+    /// The top of the value, the lowest of the stack.
+    pub top: f32,
+    /// Whether the others have room on top of it. Without it they go beside it.
+    pub fits: bool,
 }
 
 impl ValueRoom {
@@ -32,16 +46,38 @@ impl ValueRoom {
                 width: bar.width * bounds.width,
                 height: bar.height * bounds.height,
             }),
+            ceiling: state.inbox.value_ceiling.mul_add(bounds.height, bounds.y),
         }
     }
 
-    /// The top of a value in the box `pill`, on top of the suggestion bar where it would reach
-    /// under it.
+    /// Where a value in the box `pill` goes, on top of the suggestion bar where it would reach
+    /// under it. With `stacked` pixels of other values on top of it, the whole stack stays
+    /// below the header where the room down to the bar allows.
     #[must_use]
-    pub fn top(&self, pill: Rectangle) -> f32 {
-        self.bar.map_or(pill.y, |bar| {
-            top_above(pill.position(), pill.width, pill.height, bar)
-        })
+    pub fn stack(&self, pill: Rectangle, stacked: f32) -> Stack {
+        let on_bar = |y: f32| {
+            self.bar.map_or(y, |bar| {
+                top_above(iced::Point::new(pill.x, y), pill.width, pill.height, bar)
+            })
+        };
+        let lifted = on_bar(pill.y);
+        if stacked <= 0.0 {
+            return Stack {
+                top: lifted,
+                fits: true,
+            };
+        }
+        let below_header = lifted.max(self.ceiling + stacked);
+        let top = on_bar(below_header);
+        // Less than half a pixel is rounding of a value placed here before.
+        if below_header - top < 0.5 {
+            Stack { top, fits: true }
+        } else {
+            Stack {
+                top: lifted.max(self.ceiling.min(top)),
+                fits: false,
+            }
+        }
     }
 }
 
@@ -74,14 +110,15 @@ pub fn centered(width: f64, height: f64) -> Rectangle {
     }
 }
 
-/// Where the value of `ruler` placed at `at` shows, in the box `pill` around that spot.
+/// Where the value of `ruler` placed at `at` shows, in the box `pill` around that spot with
+/// `stacked` pixels of other values on top of it.
 ///
 /// An angle keeps its spot: that only gives its arc's radius, and the value sits on the arc.
 #[must_use]
 pub fn shown_at(
     ruler: &Ruler,
     at: Point2D,
-    pill: Rectangle,
+    (pill, stacked): (Rectangle, f32),
     room: &ValueRoom,
     (camera, frame, bounds): View<'_>,
 ) -> Point2D {
@@ -93,7 +130,7 @@ pub fn shown_at(
         return at;
     };
     let placed = pill + iced::Vector::new(center.x, center.y);
-    let top = room.top(placed);
+    let top = room.stack(placed, stacked).top;
     if (top - placed.y).abs() < f32::EPSILON {
         return at;
     }
@@ -102,7 +139,7 @@ pub fn shown_at(
 }
 
 /// Where the values of the live `sizes` that have a ruler show, clear of the `covered` boxes
-/// where a spot allows.
+/// where a spot allows. While a finger draws, those without one stack on top of them.
 #[must_use]
 pub fn live_spots(
     sizes: &[LiveSize],
@@ -114,6 +151,12 @@ pub fn live_spots(
     let rulers: Vec<&Ruler> = sizes.iter().filter_map(|s| s.ruler.as_ref()).collect();
     let pill_height = dimension_layout::pill_height_px(state.inbox.touch_density);
     let pill = centered(dimension_layout::DEFAULT_PILL_PX, pill_height);
+    #[allow(clippy::cast_precision_loss, reason = "a shape has at most two sizes")]
+    let stacked = if state.tools.touch_lift.is_some() {
+        (sizes.len() - rulers.len()) as f32 * (pill.height + STACK_GAP_PX)
+    } else {
+        0.0
+    };
     let room = ValueRoom::of(state, bounds);
     let spots = dimension_layout::ruler_spots(
         &rulers,
@@ -125,6 +168,6 @@ pub fn live_spots(
     rulers
         .into_iter()
         .zip(spots)
-        .map(|(ruler, at)| shown_at(ruler, at, pill, &room, view))
+        .map(|(ruler, at)| shown_at(ruler, at, (pill, stacked), &room, view))
         .collect()
 }
