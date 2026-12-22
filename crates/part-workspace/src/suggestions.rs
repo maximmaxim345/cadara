@@ -440,6 +440,14 @@ impl PartWorkspace {
             (n, 0) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
                 Some(Candidate::Tool(
+                    StepKind::OffsetFace,
+                    if n == 1 {
+                        "Offset face"
+                    } else {
+                        "Offset faces"
+                    },
+                )),
+                Some(Candidate::Tool(
                     StepKind::DeleteFace,
                     if n == 1 {
                         "Delete face"

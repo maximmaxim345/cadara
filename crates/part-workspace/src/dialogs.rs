@@ -336,6 +336,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
+            modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -458,7 +459,7 @@ impl PartWorkspace {
                     panel = panel.push(self.number_fields(cx, &numbered));
                 }
             }
-            ModelingOperation::Shell(_) => {
+            ModelingOperation::Shell(_) | ModelingOperation::OffsetFace(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
@@ -1071,6 +1072,7 @@ impl PartWorkspace {
                 Some(PickField::Profiles)
             }
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),

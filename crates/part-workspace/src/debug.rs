@@ -837,6 +837,7 @@ impl PartWorkspace {
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
                 "deleteface" => StepKind::DeleteFace,
+                "offsetface" => StepKind::OffsetFace,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {

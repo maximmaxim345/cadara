@@ -29,6 +29,7 @@ mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
+mod offset_face;
 mod overlaps;
 pub use drill::edge_line;
 mod import;
@@ -901,6 +902,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
+            ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
         }
         if let Some(name) = step
             .operation

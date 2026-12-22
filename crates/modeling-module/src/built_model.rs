@@ -9,7 +9,7 @@ use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
-use occara::shape::Shape;
+use occara::shape::{Face, Shape};
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -353,6 +353,17 @@ impl BuiltModel {
     /// empty when the model does not hold it.
     #[must_use]
     pub fn connected_faces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        self.faces_with(face, crate::connected_faces::connected_faces)
+    }
+
+    /// `face` with the faces it runs smoothly into, and those they run into, empty when the model
+    /// does not hold it.
+    #[must_use]
+    pub fn smooth_faces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        self.faces_with(face, crate::connected_faces::smooth_faces)
+    }
+
+    fn faces_with(&self, face: &TopoRef, find: fn(&Shape, &Face) -> Vec<Face>) -> Vec<TopoRef> {
         let picked = self.names.resolve_all(face);
         let Some(face) = picked.first().and_then(|s| s.as_face()) else {
             return Vec::new();
@@ -367,7 +378,7 @@ impl BuiltModel {
             return Vec::new();
         };
         let around = self.names.neighbors(&self.shape);
-        crate::connected_faces::connected_faces(&solid, &face)
+        find(&solid, &face)
             .iter()
             .filter_map(|f| around.reference(&Shape::from_face(f)))
             .collect()

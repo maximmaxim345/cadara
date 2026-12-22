@@ -132,7 +132,7 @@ impl WalkState<'_> {
         (!tools.is_empty()).then_some((target, tools))
     }
 
-    fn warn(&mut self, step: Uuid, message: &str) {
+    pub(super) fn warn(&mut self, step: Uuid, message: &str) {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),

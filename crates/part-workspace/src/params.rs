@@ -580,6 +580,12 @@ impl PartWorkspace {
                 ),
                 "Delete face",
             ),
+            StepKind::OffsetFace => (
+                ModelingOperation::OffsetFace(
+                    modeling_module::operation::offset_face::OffsetFace::default(),
+                ),
+                "Offset face",
+            ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })

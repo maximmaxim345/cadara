@@ -13,7 +13,7 @@ fn coordinates(point: &Point) -> [f64; 3] {
 }
 
 /// The point of `face` nearest `point`.
-fn nearest_on(face: &Face, point: [f64; 3]) -> Option<[f64; 3]> {
+pub(super) fn nearest_on(face: &Face, point: [f64; 3]) -> Option<[f64; 3]> {
     let vertex = Vertex::from_point(&Point::new(point[0], point[1], point[2]));
     Some(
         Shape::from_face(face)

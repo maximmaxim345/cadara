@@ -57,6 +57,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
         StepKind::DeleteFace => "Delete face takes faces",
+        StepKind::OffsetFace => "Offset face takes faces",
     }
 }
 
@@ -199,6 +200,7 @@ impl PartWorkspace {
             | StepKind::Pattern
             | StepKind::Move
             | StepKind::DeleteFace
+            | StepKind::OffsetFace
                 if !has_solid() =>
             {
                 Some("Make a body first")
