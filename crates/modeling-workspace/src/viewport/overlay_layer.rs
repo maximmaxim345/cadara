@@ -35,6 +35,7 @@ mod reference_images;
 mod sketch_buffers;
 mod sketch_overlay;
 mod snap_markers;
+mod soft_shapes;
 mod stroke_font;
 mod strokes;
 mod value_handle_mesh;
@@ -63,18 +64,21 @@ use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
-/// Vertex of the handles and the view cube.
+/// Vertex of the handles and the view cube. `edges` holds the distances to up to four edges of
+/// its shape, which fade over a pixel: two facing ones, then two more.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct ColorVertex {
     pos: glam::Vec3,
     color: [f32; 4],
+    edges: [f32; 4],
 }
 
 impl ColorVertex {
-    const ATTRIBS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![
+    const ATTRIBS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
         0 => Float32x3,
         1 => Float32x4,
+        2 => Float32x4,
     ];
 
     const fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -102,10 +106,8 @@ pub(super) struct OverlayLayer {
     hidden_line_pipeline: wgpu::RenderPipeline,
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
-    /// Colored geometry drawn over everything, the placement manipulator.
+    /// Colored geometry drawn over everything, the handles and the view cube.
     on_top_pipeline: wgpu::RenderPipeline,
-    /// The view cube, depth-tested against itself in its own pass.
-    view_cube_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     /// The camera with the section planes, for what draws on the model.
     sectioned_camera_bind_group: wgpu::BindGroup,
@@ -254,14 +256,13 @@ impl OverlayLayer {
             &color_bind_group_layout,
         );
 
-        let color_pipeline = |depth_compare, depth_write, vertices, entries| {
+        let color_pipeline = |depth_compare, vertices, entries| {
             create_color_pipeline(
                 device,
                 &shader,
                 &pipeline_layout,
                 format,
                 depth_compare,
-                depth_write,
                 vertices,
                 entries,
             )
@@ -270,19 +271,11 @@ impl OverlayLayer {
         // cover it instead of fighting it.
         let grid_pipeline = color_pipeline(
             wgpu::CompareFunction::Less,
-            false,
             GridLine::LAYOUT,
             ["vs_grid", "fs_grid"],
         );
         let on_top_pipeline = color_pipeline(
             wgpu::CompareFunction::Always,
-            false,
-            ColorVertex::desc(),
-            ["vs_color", "fs_color"],
-        );
-        let view_cube_pipeline = color_pipeline(
-            wgpu::CompareFunction::LessEqual,
-            true,
             ColorVertex::desc(),
             ["vs_color", "fs_color"],
         );
@@ -310,7 +303,6 @@ impl OverlayLayer {
             hidden_line_pipeline,
             grid_pipeline,
             on_top_pipeline,
-            view_cube_pipeline,
             camera_bind_group,
             sectioned_camera_bind_group,
             camera,
@@ -439,9 +431,8 @@ impl OverlayLayer {
             height: rect.height * scale_factor,
         };
         let cube = view_cube_triangles(
-            cube_camera.front(),
-            cube_camera.right(),
-            cube_camera.up(),
+            &cube_camera,
+            cube_camera.world_per_pixel_at(glam::Vec3::ZERO, rect.height),
             content.state.view.view_cube_hover,
         );
         self.view_cube = color_buffer(device, &cube, "view cube");

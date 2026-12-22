@@ -606,6 +606,10 @@ One `tool_fits` answer drives four things, so they never disagree:
   passes to the view. Clicking a face (or `msg view:` with a face) ends
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
+- The cube, its labels and its axes have smooth edges at every scale
+  factor, like the grid and axis lines, the outlines of planes and previews
+  and the handles in the view. Straight ones that run along the pixels, as
+  in the straight views, are sharp.
 - One small button under it (`View ▾`, a toolbar group of one) opens a
   menu:
   - Home view

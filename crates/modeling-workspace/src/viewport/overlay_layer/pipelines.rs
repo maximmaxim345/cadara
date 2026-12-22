@@ -179,15 +179,14 @@ pub(super) fn create_ghost_pipeline(
     })
 }
 
-/// Alpha-blended pipeline drawing with the color its vertices bring.
-#[allow(clippy::too_many_arguments)]
+/// Alpha-blended pipeline drawing with the color its vertices bring, depth-tested by
+/// `depth_compare`.
 pub(super) fn create_color_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     depth_compare: wgpu::CompareFunction,
-    depth_write_enabled: bool,
     vertices: wgpu::VertexBufferLayout<'_>,
     [vertex_entry, fragment_entry]: [&str; 2],
 ) -> wgpu::RenderPipeline {
@@ -213,7 +212,7 @@ pub(super) fn create_color_pipeline(
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled,
+            depth_write_enabled: false,
             depth_compare,
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),

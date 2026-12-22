@@ -1057,9 +1057,12 @@ nodes (`sketch_overlay.rs`) and reference images.
   `Highlights::of` decides which faces and edges light up.
   The overlays have one sample per pixel and fade their own edges, since
   multisampling them would need the surface's depth multisampled too:
-  strokes (`strokes.rs`, `stroke.wgsl`) and lines one physical pixel wide
-  such as the grid (`line_corner` and `line_coverage` in `overlay.wgsl`).
-  The view cube draws last, in a pass of its own. `shader.wgsl` holds what
+  strokes (`strokes.rs`, `stroke.wgsl`), lines one physical pixel wide such
+  as the grid (`line_corner` and `line_coverage` in `overlay.wgsl`), and the
+  handles and the view cube, whose shapes (`SoftShapes`, `soft_shapes.rs`)
+  carry the distances to their edges. A new overlay with hard edges uses one
+  of the three. The view cube draws last, sorted from back to front and
+  without depth. `shader.wgsl` holds what
   both stages' shaders share. The rasterizer does not read
   `Scene::materials` yet and draws every body in its blue gray (plan step 40). Meshes come from `occara::Shape::mesh_mapped_with_normals` at a
   fixed deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`), made by

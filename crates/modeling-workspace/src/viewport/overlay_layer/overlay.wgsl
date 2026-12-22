@@ -185,11 +185,14 @@ fn fs_ghost_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
 struct ColorVertex {
     @location(0) pos: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) edges: vec4<f32>,
 }
 
 struct ColorOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) color: vec4<f32>,
+    // Distances to the edges of the shape, positive inside. x and y face each other, z and w too.
+    @location(1) edges: vec4<f32>,
 }
 
 @vertex
@@ -197,12 +200,39 @@ fn vs_color(vertex: ColorVertex) -> ColorOutput {
     var out: ColorOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
     out.color = vertex.color;
+    out.edges = vertex.edges;
     return out;
 }
 
+// Slope up to which the edges of a rectangle turn sharp, all of the way where they run along the
+// pixels.
+const SHARP_SLOPE: f32 = 0.01;
+// Length in widths from which a sharp bar is as wide wherever it lies between the pixels.
+const LONG_BAR: f32 = 10.0;
+
+// The share of the pixel the shape covers.
 @fragment
 fn fs_color(in: ColorOutput) -> @location(0) vec4<f32> {
-    return in.color;
+    let dx = dpdx(in.edges);
+    let dy = dpdy(in.edges);
+    var distance = in.edges / max(sqrt(dx * dx + dy * dy), vec4<f32>(1e-6));
+    let steep = max(abs(dx), abs(dy));
+    // Only the four edges of a rectangle all have a distance that changes.
+    if all(steep > vec4<f32>(1e-6)) {
+        let soft = clamp(min(abs(dx), abs(dy)) / (steep * SHARP_SLOPE), vec4<f32>(0.01),
+            vec4<f32>(1.0));
+        // A pixel whose center lies on an edge belongs to the shape right of it or below it.
+        distance += 0.01 * sign(dx + dy);
+        let width = distance.z + distance.w;
+        if distance.x + distance.y > LONG_BAR * width {
+            let whole = ceil(width - 0.05) - floor(distance.z) - 0.5;
+            distance.w = mix(whole, distance.w, soft.w);
+        }
+        distance /= soft;
+    }
+    let inside = clamp(distance + 0.5, vec4<f32>(0.0), vec4<f32>(1.0));
+    let covered = max(inside.xz + inside.yw - 1.0, vec2<f32>(0.0));
+    return vec4<f32>(in.color.rgb, in.color.a * covered.x * covered.y);
 }
 
 struct GridLine {
