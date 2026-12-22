@@ -1,5 +1,5 @@
 //! The values and overrides a part edited in place shows (`docs/specs/edit-in-place.md`
-//! sections 3 and 5).
+//! sections 3 and 5), and the notes of the Parts rows.
 //!
 //! The project in `tests/data/edit-in-place-values` was built with the debug driver by
 //! `tests/data/edit-in-place-values/build.txt`. The Part `Untitled 1` is a block of 20 x 10 mm
@@ -355,4 +355,34 @@ fn undoing_the_deletion_of_an_inline_part_brings_back_its_placements_joint_and_d
         has(&shell, "debug dump numbers: Depth=\"7\""),
         "the draft comes back"
     );
+}
+
+/// Where the pointer rests on the Parts row of the `n`-th placement, which is free.
+fn row(shell: &ShellHarness, n: usize) -> iced::Point {
+    let free = shell.text_bounds("free").expect("Leg 2 is free");
+    let below = f32::from(u16::try_from(n - LEG_2).expect("a small index")) * 32.0;
+    iced::Point::new(free.x - 60.0, free.center_y() + below)
+}
+
+#[test]
+fn a_parts_row_shows_its_cut_note_and_its_error_in_one_tip() {
+    let _serial = serial();
+    let shell = assembly();
+    let whole = shell.tips_at(row(&shell, LEG_2));
+    let failed = shell.tips_at(row(&shell, LEG_3));
+    assert_eq!(whole.len(), 1, "the whole note of Leg 2: {whole:?}");
+    assert_eq!(failed.len(), 1, "the note and the error: {failed:?}");
+    assert!(failed[0].height > whole[0].height + 10.0, "{failed:?}");
+}
+
+#[test]
+fn a_parts_note_is_cut_between_its_values() {
+    let _serial = serial();
+    let mut shell = assembly();
+    shell.workspace_msg("partrename:1");
+    shell.workspace_msg("renametext:Leg");
+    shell.workspace_msg("renamecommit");
+    shell.settle();
+    let cut = "from Untitled 1, \u{2026}";
+    assert!(shell.shows_text(cut), "{:?}", shell.texts());
 }

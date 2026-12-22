@@ -78,6 +78,7 @@ pub fn tree_row<'a, Message>(
         state: RowState::Normal,
         error: false,
         warning: false,
+        tip: None,
         selected: false,
         on_press: None,
         on_double_click: None,
@@ -88,6 +89,7 @@ pub fn tree_row<'a, Message>(
 fn row_content<'a, Message: Clone + 'a>(
     glyph: RowIcon,
     name: NameCell<'a, Message>,
+    tipped: bool,
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     badge: Option<Element<'a, Message>>,
@@ -145,17 +147,19 @@ fn row_content<'a, Message: Clone + 'a>(
                     }
                 })
             };
-            let cell = row![
-                inked(&label, TEXT_ROW, ink),
-                inked(&note, TEXT_SMALL, DISABLED_INK),
-            ]
-            .spacing(NOTE_GAP)
-            .align_y(iced::Alignment::Center);
-            let width = crate::text_width(&label, TEXT_ROW)
-                + NOTE_GAP
-                + crate::text_width(&note, TEXT_SMALL);
-            if width > room.width {
-                crate::tooltip(cell, format!("{label} {note}"))
+            let note_room = room.width - crate::text_width(&label, TEXT_ROW) - NOTE_GAP;
+            let shown = cut_note(&note, note_room);
+            let cut = shown != note || note_room < 0.0;
+            let shown: Element<'_, Message> = if crate::text_width(&shown, TEXT_SMALL) > note_room {
+                inked(&shown, TEXT_SMALL, DISABLED_INK).into()
+            } else {
+                text(shown).size(TEXT_SMALL).color(DISABLED_INK).into()
+            };
+            let cell = row![inked(&label, TEXT_ROW, ink), shown]
+                .spacing(NOTE_GAP)
+                .align_y(iced::Alignment::Center);
+            if cut && !tipped {
+                crate::tooltip(cell, format!("{label} {note}").trim_end().to_owned())
             } else {
                 cell.into()
             }
@@ -179,6 +183,24 @@ fn row_content<'a, Message: Clone + 'a>(
             ..iced::Padding::ZERO
         })
         .into()
+}
+
+/// `note` where it fits `room`, else its first parts between commas that do with an ellipsis for
+/// the rest, so no value is cut. A first part that doesn't fit is left to be cut by its letters.
+fn cut_note(note: &str, room: f32) -> String {
+    let fits = |note: &str| crate::text_width(note, TEXT_SMALL) <= room;
+    if fits(note) {
+        return note.to_owned();
+    }
+    let ends: Vec<usize> = note.match_indices(", ").map(|(at, _)| at).collect();
+    ends.iter()
+        .rev()
+        .map(|at| format!("{}, \u{2026}", &note[..*at]))
+        .find(|start| fits(start))
+        .unwrap_or_else(|| {
+            let first = |at: &usize| format!("{}\u{2026}", &note[..*at]);
+            ends.first().map_or_else(|| note.to_owned(), first)
+        })
 }
 
 /// The icon of a row.
@@ -214,6 +236,7 @@ pub struct TreeRow<'a, Message> {
     state: RowState,
     error: bool,
     warning: bool,
+    tip: Option<String>,
     selected: bool,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
@@ -245,6 +268,14 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub const fn warning(mut self, warning: bool) -> Self {
         self.warning = warning;
+        self
+    }
+
+    /// Shows `tip` below the row while the pointer rests on it, after the whole name and note of a
+    /// noted row.
+    #[must_use]
+    pub fn tip(mut self, tip: impl Into<Option<String>>) -> Self {
+        self.tip = tip.into();
         self
     }
 
@@ -539,10 +570,15 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
 
 impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
     fn from(row: TreeRow<'a, Message>) -> Self {
-        Self::new(Row {
+        let tip = match (&row.name, row.tip) {
+            (NameCell::Noted(label, note), Some(tip)) => Some(format!("{label} {note}\n{tip}")),
+            (_, tip) => tip,
+        };
+        let element = Self::new(Row {
             content: row_content(
                 row.glyph,
                 row.name,
+                tip.is_some(),
                 row.trailing,
                 row.state,
                 if row.error {
@@ -555,6 +591,10 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             on_press: row.on_press,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
-        })
+        });
+        match tip {
+            Some(tip) => crate::tooltip(element, tip),
+            None => element,
+        }
     }
 }
