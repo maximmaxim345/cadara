@@ -5,7 +5,7 @@
 use crate::branch::BranchId;
 use crate::graph::Index;
 use crate::history::LogKey;
-use crate::module_data::{ModuleId, ModuleRegistry};
+use crate::module_data::ModuleRegistry;
 use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::replay::Upto;
 use crate::user::{SessionId, UserId};
@@ -75,14 +75,14 @@ pub struct Rules<'a> {
     /// The starts of each session by clock, each with its user and branch. The lowest declares.
     starts: HashMap<SessionId, BTreeMap<u64, (UserId, BranchId)>>,
     merges_into: HashMap<BranchId, BTreeSet<LogKey>>,
-    wide_modules: HashSet<ModuleId>,
+    reg: &'a ModuleRegistry,
     /// The root of fixed ids the log records.
     pub root: Option<uuid::Uuid>,
     memo: RefCell<Memo>,
 }
 
 impl<'a> Rules<'a> {
-    pub fn new(log: &'a [LogEntry], reg: &ModuleRegistry) -> Self {
+    pub fn new(log: &'a [LogEntry], reg: &'a ModuleRegistry) -> Self {
         let mut starts: HashMap<SessionId, BTreeMap<u64, (UserId, BranchId)>> = HashMap::new();
         let mut merges_into: HashMap<BranchId, BTreeSet<LogKey>> = HashMap::new();
         for entry in log {
@@ -103,12 +103,7 @@ impl<'a> Rules<'a> {
             index: Index::new(log),
             starts,
             merges_into,
-            wide_modules: reg
-                .0
-                .iter()
-                .filter(|(_, entry)| entry.hooks.project_wide)
-                .map(|(id, _)| *id)
-                .collect(),
+            reg,
             root: crate::graph::recorded_root(log),
             memo: RefCell::default(),
         }
@@ -308,17 +303,7 @@ impl<'a> Rules<'a> {
         let mut out = HashSet::new();
         for key in &history.keys {
             if let LogPayload::Changes(changes) = &self.entry(key).payload {
-                for change in changes {
-                    match change {
-                        Change::CreateData { id, module, .. }
-                        | Change::EnsureData { id, module, .. }
-                            if self.wide_modules.contains(module) =>
-                        {
-                            out.insert(*id);
-                        }
-                        _ => {}
-                    }
-                }
+                out.extend(wide_created(changes, self.reg));
             }
         }
         out
@@ -348,6 +333,20 @@ impl<'a> Rules<'a> {
         }
         out
     }
+}
+
+/// The project wide data `changes` create.
+pub fn wide_created<'a>(
+    changes: &'a [Change],
+    reg: &'a ModuleRegistry,
+) -> impl Iterator<Item = DataId> + 'a {
+    let wide = |module| reg.0.get(module).is_some_and(|m| m.hooks.project_wide);
+    changes.iter().filter_map(move |change| match change {
+        Change::CreateData { id, module, .. } | Change::EnsureData { id, module, .. } => {
+            wide(module).then_some(*id)
+        }
+        _ => None,
+    })
 }
 
 /// The data a change writes to, for telling project wide data apart.

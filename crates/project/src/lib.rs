@@ -469,6 +469,8 @@ pub struct Project {
     replay: std::sync::Mutex<Option<replay::Replay>>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
+    /// Views that went over the whole log.
+    whole_replays: std::sync::atomic::AtomicUsize,
 }
 
 /// The walk of a session through the entries it has in the log.
@@ -551,6 +553,7 @@ impl Default for Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -607,8 +610,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
-    /// when they can't change what it replayed. Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
+    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
+    /// Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -626,6 +630,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take()
+                .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
         };
@@ -634,19 +639,18 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take(branch, self.user, reg);
-        let replay = match cached {
-            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
-                replay.extend(&self.log, reg, self.user, &mut line)?;
-                replay
-            }
-            _ => {
-                let upto = if latest {
-                    replay::Upto::Tip
-                } else {
-                    replay::Upto::Clock(as_of)
-                };
-                replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
-            }
+        let replay = if let Some(mut replay) = cached {
+            replay.extend(&self.log, reg, self.user, &mut line)?;
+            replay
+        } else {
+            self.whole_replays
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let upto = if latest {
+                replay::Upto::Tip
+            } else {
+                replay::Upto::Clock(as_of)
+            };
+            replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
         };
         self.snapshots
             .lock()
@@ -666,6 +670,13 @@ impl Project {
         self.finish_view(reg, parts, self.user)
     }
 
+    /// How many views of this project went over its whole log, for tests of what does not.
+    #[doc(hidden)]
+    pub fn whole_replays(&self) -> usize {
+        self.whole_replays
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
     /// `docs/specs/history-semantics.md`. A history a review showed or an import, pin or copy
     /// took gives the same view on every peer that holds it.
@@ -679,7 +690,7 @@ impl Project {
         heads: &[LogKey],
         viewer: UserId,
     ) -> Result<ProjectView, ProjectViewError> {
-        let rules = rules::Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
         self.finish_view(reg, state.into_view(reg), viewer)
@@ -785,6 +796,7 @@ impl Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 

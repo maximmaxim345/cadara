@@ -57,9 +57,9 @@ impl<'de> serde::Deserialize<'de> for LogKey {
 ///
 /// A history is built whole and does not grow with the log. Its cost is one replay of the
 /// log per branch that applies the changes of documents and data and only the transactions
-/// of modules with references, plus a full such replay at each merge and at each Undo or Redo
-/// of a merge, of a change of documents or data, or of any transaction of a module with
-/// references (every Assembly edit, whether or not it changed a reference).
+/// of modules with references, plus a full such replay at each merge, at each Undo or Redo of a
+/// merge, and at each one by a session of another branch that reaches a change of documents or
+/// data or a transaction of a module with references (every Assembly edit).
 #[derive(Debug, Clone)]
 pub struct History {
     entries: Vec<EntryDescription>,
@@ -196,12 +196,23 @@ impl LightReplay {
         Ok(Self(replay, line))
     }
 
-    fn continues(&self, prefix: &[LogEntry], branch: BranchId, light: &ModuleRegistry) -> bool {
-        self.0.continues(prefix, branch, light)
+    /// Whether [`LightReplay::extend`] can replay the entry `prefix` holds past this replay.
+    /// `passes` says that it is an Undo or a Redo that changes nothing this replay applies.
+    fn follow(
+        &mut self,
+        prefix: &[LogEntry],
+        branch: BranchId,
+        light: &ModuleRegistry,
+        passes: bool,
+    ) -> bool {
+        if !passes {
+            return self.0.follow(prefix, branch, light);
+        }
+        self.0.pass(prefix);
+        true
     }
 
-    /// Replays the entries `prefix` holds past this replay, also an Undo or a Redo that
-    /// [`LightReplay::continues`] refuses but that changes nothing this replay applies.
+    /// Replays the entry `prefix` holds past this replay, which [`LightReplay::follow`] took.
     fn extend(
         &mut self,
         prefix: &[LogEntry],
@@ -231,6 +242,17 @@ impl Project {
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
     pub fn history(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, true)
+    }
+
+    /// [`Project::history`] replaying the whole log up to each position, for tests of the one
+    /// that goes on from the position before.
+    #[doc(hidden)]
+    pub fn history_by_whole_replays(&self, reg: &ModuleRegistry) -> Result<History, HistoryError> {
+        self.history_from(reg, false)
+    }
+
+    fn history_from(&self, reg: &ModuleRegistry, go_on: bool) -> Result<History, HistoryError> {
         let mut log: Vec<LogEntry> = self.log.clone();
         log.sort_by_key(|entry| (entry.lamport, entry.session));
         let sessions: HashMap<SessionId, (UserId, BranchId)> = log
@@ -251,6 +273,7 @@ impl Project {
             &reached,
             self.user,
             branches.chain([self.branch]),
+            go_on,
         )?;
         let empty = Arc::new(Shape::default());
         let mut entries: Vec<EntryDescription> = Vec::with_capacity(log.len());
@@ -396,6 +419,7 @@ fn branch_shapes(
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branches: impl Iterator<Item = BranchId>,
+    go_on: bool,
 ) -> Result<HashMap<BranchId, Vec<Arc<Shape>>>, ProjectViewError> {
     let fns = reg.reference_fns();
     let mut light = reg.clone();
@@ -408,14 +432,15 @@ fn branch_shapes(
     let mut out = HashMap::new();
     for branch in branches {
         if let std::collections::hash_map::Entry::Vacant(vacant) = out.entry(branch) {
-            vacant.insert(shapes(log, &light, &fns, reached, viewer, branch)?);
+            vacant.insert(shapes(log, &light, &fns, reached, viewer, branch, go_on)?);
         }
     }
     Ok(out)
 }
 
 /// The shape after each position of `log`, sorted, replayed for `viewer` on `branch` through
-/// `light`, the registry applying only the transactions of modules with references.
+/// `light`, the registry applying only the transactions of modules with references. Each position
+/// goes on from the replay before when it can and `go_on` allows it.
 fn shapes(
     log: &[LogEntry],
     light: &ModuleRegistry,
@@ -423,6 +448,7 @@ fn shapes(
     reached: &HashMap<usize, usize>,
     viewer: UserId,
     branch: BranchId,
+    go_on: bool,
 ) -> Result<Vec<Arc<Shape>>, ProjectViewError> {
     let mut shapes = Vec::with_capacity(log.len());
     let mut replay: Option<LightReplay> = None;
@@ -430,15 +456,20 @@ fn shapes(
     for position in 0..log.len() {
         let prefix = &log[..=position];
         let entry = &log[position];
-        let steps_light = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo)
+        let steps = matches!(entry.payload, LogPayload::Undo | LogPayload::Redo);
+        let steps_light = steps
             && reached.get(&position).is_none_or(|&target| {
                 matches!(log[target].payload, LogPayload::Changes(_))
                     && !reshapes(&log[target], fns)
             });
+        let followed = go_on
+            && replay
+                .as_mut()
+                .is_some_and(|replay| replay.follow(prefix, branch, light, steps_light));
         match replay.as_mut() {
-            Some(replay) if steps_light || replay.continues(prefix, branch, light) => {
+            Some(replay) if followed => {
                 replay.extend(prefix, light, viewer)?;
-                if reshapes(entry, fns) {
+                if steps && !steps_light || reshapes(entry, fns) {
                     shape = Arc::new(replay.shape(fns));
                 }
             }
