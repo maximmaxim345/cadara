@@ -117,20 +117,27 @@ fn creating_data_at_a_fixed_id_keeps_its_contents_and_refuses_another_kind() {
             purpose: "material library".into(),
         }],
     );
-    b.change(
-        Some(&lib),
-        vec![Op::EnsureData {
+    sync_all(&mut [&mut a, &mut b, &mut c]);
+    // The stored form ties a purpose to its module and kind of owner, so a faulty writer's
+    // `EnsureData` of another kind is refused on receipt (`saved-format.md` section 14.11).
+    let other = Entry {
+        key: Key::new(b.clock(), "B"),
+        scope: Some(lib.clone()),
+        seen: Some(b.heads()),
+        payload: Payload::Changes(vec![Op::EnsureData {
             id: lib.clone(),
             module: "modeling".into(),
             owner: Some(PART.into()),
             purpose: "material library".into(),
-        }],
-    );
-    sync_all(&mut [&mut a, &mut b, &mut c]);
+        }]),
+    };
+    for p in [&mut a, &mut c] {
+        assert_eq!(p.receive(std::slice::from_ref(&other)).refused, 1);
+    }
     let state = c.state(MAIN);
     assert_eq!(state.number(&lib, "Steel.density"), Some(7850));
     assert_eq!(state.data[&lib].module, "materials");
-    assert_eq!(state.reports.len(), 1, "{:?}", state.reports);
+    assert!(state.reports.is_empty(), "{:?}", state.reports);
     assert_converged(&[&a, &b, &c]);
 }
 
@@ -652,4 +659,42 @@ fn a_log_holding_two_roots_derives_from_the_lowest_in_every_order() {
         assert_eq!(p.root(), "P", "{}", p.name);
         assert_eq!(p.library(), a.library());
     }
+}
+
+/// A start at a lower key recording another root, which the whole log then derives from, does
+/// not make a branch list entry refused in one order of arrival and taken in the other: its
+/// fixed id is judged under the root of its own history, as the copy's render setup is derived.
+/// Both orders accept the same entries and end with the same views.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_second_root_arriving_first_refuses_nothing_the_other_order_takes() {
+    let mut a = Peer::new("A");
+    a.create_part(PART, E1);
+    a.save_view(PART, "front", Value::Num(1));
+    a.fork(DETAIL);
+    a.duplicate(PART, COPY, "/Copy");
+    let other = Entry {
+        key: Key::new(0, "0Z"),
+        scope: None,
+        seen: Some(Vec::new()),
+        payload: Payload::NewSession {
+            user: "Z".into(),
+            branch: MAIN.into(),
+            root: Some("Q".into()),
+        },
+    };
+    let mut first = Peer::in_project("D", "P");
+    assert_eq!(first.receive(std::slice::from_ref(&other)).refused, 0);
+    assert_eq!(first.receive(&a.entries()).refused, 0);
+    let mut last = Peer::in_project("E", "P");
+    assert_eq!(last.receive(&a.entries()).refused, 0);
+    assert_eq!(last.receive(std::slice::from_ref(&other)).refused, 0);
+    let (list, setup) = (a.branch_list(), a.render_setup(COPY));
+    for p in [&first, &last] {
+        assert!(p.refused().is_empty(), "{}: {:?}", p.name, p.refused());
+        let state = p.state(DETAIL);
+        assert_eq!(state.data[&list].fields.len(), 1, "{}", p.name);
+        assert_eq!(render_setups(&state, COPY), vec![&setup], "{}", p.name);
+        assert_eq!(state.number(&setup, "front"), Some(1), "{}", p.name);
+    }
+    assert_converged(&[&first, &last]);
 }

@@ -150,6 +150,7 @@ fn read_all(p: &Peer) {
 #[wasm_bindgen_test(unsupported = test)]
 fn hostile_entries_never_panic_and_end_the_same_in_every_order() {
     for seed in 0..60 {
+        crate::prototype::mirror::reset();
         let mut rng = Rng::new(seed);
         let (mut a, mut b, mut c) = three_peers();
         a.fork("detail");

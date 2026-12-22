@@ -551,6 +551,7 @@ fn count(log: &Log, counts: &mut Counts) {
 
 fn run(seed: u64, counts: &mut Counts, between: &mut Option<Checks>) {
     let _report = SeedReport(seed);
+    crate::prototype::mirror::reset();
     let mut rng = Rng::new(seed);
     let start = rng.below(10);
     let mut peers = if start < 4 {
@@ -814,6 +815,7 @@ fn random_histories_converge_in_every_delivery_order() {
 /// and loses nothing once the rest arrives.
 #[wasm_bindgen_test(unsupported = test)]
 fn every_action_between_packets_converges_and_loses_nothing() {
+    crate::prototype::mirror::check_every(16);
     run_seeds(60, true);
 }
 
