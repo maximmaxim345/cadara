@@ -1,6 +1,6 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
-use model_io::mesh_export::{Refinement, Triangles};
+use model_io::mesh_export::{Object, Refinement, Triangles};
 use occara::step::{Content, Location, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -213,17 +213,19 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
             .parts()
             .into_iter()
             .map(|(location, name, shape, _)| {
-                Ok((
-                    name.to_owned(),
-                    Triangles::of(shape, choices.refinement)?.placed(&location),
-                ))
+                Ok(Object {
+                    name: name.to_owned(),
+                    base: None,
+                    triangles: Triangles::of(shape, choices.refinement)?.placed(&location),
+                })
             })
             .collect::<Result<Vec<_>, ExportError>>()
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => {
-            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+            let triangles: Vec<_> = meshes()?.into_iter().map(|o| o.triangles).collect();
+            model_io::mesh_export::stl(&triangles)
         }
         Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
     })

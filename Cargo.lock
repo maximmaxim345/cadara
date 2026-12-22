@@ -2474,6 +2474,7 @@ dependencies = [
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
+ "zip",
 ]
 
 [[package]]
