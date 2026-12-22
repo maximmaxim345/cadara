@@ -4,15 +4,43 @@ use occara::{
     geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{SameDomainUnion, Shape, ShapeOperation},
+    step::{read_tree, ReadWatch, StepReadError, StepTree},
 };
 
 fn assert_send<T: Send>() {}
+
+fn assert_send_sync<T: Send + Sync>() {}
 
 #[test]
 fn shape_history_types_are_send() {
     assert_send::<ShapeOperation>();
     assert_send::<SameDomainUnion>();
     assert_send::<PipeShell>();
+}
+
+#[test]
+fn a_read_is_watched_and_stopped_from_other_threads() {
+    assert_send_sync::<ReadWatch>();
+    assert_send_sync::<StepTree>();
+    let watch = Arc::new(ReadWatch::new());
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let watch = Arc::clone(&watch);
+            thread::spawn(move || {
+                watch.stop();
+                watch.percent()
+            })
+        })
+        .collect();
+    let bytes = include_bytes!("data/bracket.step");
+    let _ = read_tree(bytes, &watch);
+    for thread in threads {
+        assert!(thread.join().unwrap() <= 100);
+    }
+    assert_eq!(
+        read_tree(bytes, &watch).unwrap_err(),
+        StepReadError::Stopped
+    );
 }
 
 #[test]
