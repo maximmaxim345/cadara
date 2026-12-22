@@ -773,8 +773,9 @@ instance's overrides.
 
 ## 12. Patterns of placed parts
 
-A pattern copies placed parts in a line or around an axis: one leg becomes
-six, one bracket a row of brackets.
+A pattern copies placed parts in a line, around an axis or into the holes
+of a part: one bracket becomes a row of brackets, one leg six, one bolt a
+bolt in every hole.
 
 - `Pattern` in the Assemble group, among the tiles of a selected part or
   selected parts and in the command search opens it, greyed until a part is
@@ -799,7 +800,7 @@ The dialog:
 
 ```
 ┌ Pattern 1 ─────────────────────────┐
-│ Type    [ Linear | Circular ]      │
+│ Type    [ Linear |Circular| Holes ]│
 │ Parts   [ Leg                    x]│
 │ Axis    [ Table top, edge        x]│
 │ Origin axis  [ X ][ Y ][ Z ] [Flip]│
@@ -838,6 +839,64 @@ The dialog:
 - On a phone the sheet ends at `Count`, the rest is behind `All inputs`.
 - Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
   Insert and Joint. One pattern is one undo step.
+
+`Holes` fills the holes like the one a copied part is joined in:
+
+```
+┌ Pattern 1 ─────────────────────────┐
+│ Type    [ Linear | Circular |Holes]│
+│ Parts   [ Bolt                   x]│
+│ Joint   [ Rigid 1, on Plate ]      │
+│ 8 holes, 7 copies                  │
+│              [ Cancel ] [ Accept ] │
+└────────────────────────────────────┘
+```
+
+- The holes are those the same step made: the copies of a hole in a
+  Pattern step, the centers of one Hole step, the circles one Extrude cuts
+  from a sketch. In an imported part, whose steps are unknown, they are
+  the holes of its body. They have the size of the joined hole, run the
+  same way and open on the same side. Holes of another step stay empty,
+  also of the same size. A rounded corner of a pocket is no hole.
+- A hole through several walls, as through both flanges of a bracket,
+  counts once and gets one copy, in the wall where the copied part sits in
+  its own hole.
+- Each copy sits in its hole as the copied part sits in its own, with the
+  offset, turn and flip of its joint, and at the same height in a hole with
+  a chamfer or fillet of its own. More holes in the part bring more copies,
+  and a hole that goes takes its copy along.
+- A copy belongs to its hole: by the sketch point the hole is drilled at,
+  the circle it is cut from or its place in a Pattern step. So deleting one
+  sketch point, or clicking it off and on again in the Hole dialog, leaves
+  what is left out, hidden or joined in the other holes. Moving the joint
+  within its hole, as from the top of a counterbore to its shoulder, does
+  too. The holes of a body extruded from a drilled face go by the same
+  points. Centers without a sketch point and imported holes count by their
+  order.
+- `Joint` lists the joints holding a copied part in a hole, one button
+  each, the first with free holes chosen. There are no numbers, the part
+  decides how many.
+- A new pattern leaves out a hole another placement of the same part is
+  joined in or a copy of one lies in already, and the line says so
+  ("8 holes, 6 copies, 1 filled already"). So does the hole of a copied
+  part joined into another of the holes, as with two bolts of a plate
+  selected together: that part stays there and does not go along.
+- More holes than a pattern holds copies for are not offered to be filled.
+  The dialog says "There are 600 holes like this one. Filling them takes
+  599 copies, and a pattern holds at most 500."
+- Without such a joint the dialog says "Join Bolt to one of the holes
+  first." with a `Joint` button, which closes it and opens a joint of the
+  part. A lone hole says "No other hole like this one. Use Circular.",
+  also for holes around a pipe, which point different ways.
+- `Pattern` opens on `Holes` when a joint holds a selected part in a hole
+  with free ones like it, else on `Linear`.
+- Accepting a new joint that puts a part in such a hole selects the part,
+  and its third tile reads `Fill 7 holes`. One click makes the pattern
+  without a dialog, as one undo step.
+- Moving the joint to another of the holes fills the one it left. Once
+  the joint is deleted, on no hole or failed, the pattern places no copies
+  and says why. A part with one hole left keeps its pattern without
+  copies.
 
 In the Parts panel a pattern has a row below the first part it copies,
 "Pattern 1" with "6 x Leg", closed after Accept. Its arrow opens the rows

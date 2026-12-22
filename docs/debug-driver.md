@@ -917,8 +917,11 @@ row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
 
-`msg pattern` opens the Pattern dialog on the selected parts, `msg
-ptype:<linear|circular>` sets its type, `msg paxis:<x|y|z>` an origin axis,
+`msg fillholes` puts copies of the selected part into the free holes like
+the one it is joined in, as its tile does. `msg pattern` opens the Pattern
+dialog on the selected parts, `msg ptype:<linear|circular|holes>` sets its
+type, `msg pjoint:<n>` presses the n-th joint of its Joint list, `msg pjoin`
+its `Joint` button, `msg paxis:<x|y|z>` an origin axis,
 `msg pfield:<parts|axis>` and `msg pclear:<parts|axis>` pick into or empty a
 field, `msg value:count=<n>`, `value:spacing=<mm>` and `value:angle=<deg>`
 type the numbers, and `msg flip` toggles Flip. Patterns count from 0 in the
@@ -959,7 +962,8 @@ error, warning and the note of its row (`debug dump pattern:`), each copy with i
 (`debug dump copy:`), the open draft and pick fields, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
-accept: blocked=...`, as for a step).
+accept: blocked=...`, as for a step), and the name and tiles of the
+suggestion bar while it shows (`debug dump suggestions:`).
 It also logs each inline part with its data id and how many instances place
 it.
 

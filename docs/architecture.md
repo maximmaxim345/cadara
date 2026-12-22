@@ -771,7 +771,13 @@ list order from where the copied parts lie. A copy is an occurrence no
 instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
-`BuiltAssembly::copies` lists it with its pattern. The joints never see
+`BuiltAssembly::copies` lists it with its pattern. A pattern filling holes
+asks `like_holes` (`crates/modeling-module/src/holes.rs`) which walls of the
+part share the step, size and side of the one its joint's snap lies in, by
+their names without the index telling siblings apart, and names each copy
+by its wall and the sketch point it is drilled at. The search runs once per
+model, in the assembly build when a joint sits on something round, and is
+kept in `BuiltModel::holes`, which a web worker sends along. The joints never see
 copies. `src/freedom.rs`
 says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
