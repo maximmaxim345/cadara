@@ -136,15 +136,11 @@ pub fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
     out
 }
 
-fn entry_modules(entry: &LogEntry) -> impl Iterator<Item = ModuleId> + '_ {
+/// The modules replaying and saving `entry` needs registered.
+pub fn entry_modules(entry: &LogEntry) -> impl Iterator<Item = ModuleId> + '_ {
     let changes = match &entry.payload {
         LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes.as_slice(),
         _ => &[],
     };
-    changes.iter().filter_map(|change| match change {
-        Change::CreateData { module, .. } => Some(*module),
-        Change::Transaction { args, .. } => Some(args.module),
-        Change::UserTransaction { args, .. } => Some(args.module),
-        _ => None,
-    })
+    changes.iter().filter_map(Change::module)
 }

@@ -171,9 +171,11 @@
 
 mod attachment;
 mod branch;
+mod branches;
 mod checkpoint;
 mod data;
 mod document;
+pub mod fixed;
 mod folder;
 pub mod format;
 mod history;
@@ -204,11 +206,16 @@ use std::sync::Arc;
 // Public reexports
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use branch::BranchId;
+pub use branches::{
+    BranchLine, BranchList, BranchListArgs, BranchesModule, NoBranchState, OpenBranch,
+    OpenBranchArgs,
+};
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
 pub use data::DataView;
 pub use data::MoveDataError;
 pub use data::PlannedData;
+pub use data::FORKS_SCOPE;
 pub use document::DocumentId;
 pub use document::DocumentView;
 pub use document::Path;
@@ -355,6 +362,11 @@ impl ChangeBuilder {
             Arc::new(Attachment::new(bytes)),
         ));
         id
+    }
+
+    /// Records `change` as it is, for changes no typed method writes.
+    pub fn push(&mut self, change: Change) {
+        self.changes.push(PendingChange::Change(change));
     }
 
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
@@ -880,12 +892,10 @@ impl Project {
         // Verify all module references first.
         for change in &cb.changes {
             let module = match change {
-                PendingChange::Change(Change::CreateData { module, .. }) => Some(*module),
-                PendingChange::Change(Change::Transaction { args, .. }) => Some(args.module),
-                PendingChange::Change(Change::UserTransaction { args, .. }) => Some(args.module),
+                PendingChange::Change(change) => change.module(),
                 PendingChange::SessionTransaction { args, .. } => Some(args.module),
                 PendingChange::SharedTransaction { args, .. } => Some(args.module),
-                PendingChange::Change(_) | PendingChange::AddAttachment(..) => None,
+                PendingChange::AddAttachment(..) => None,
             };
             if let Some(module) = module {
                 if !reg.0.contains_key(&module) {
@@ -1060,7 +1070,15 @@ impl Project {
     /// rule for what becomes visible from `into` after this merge.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let session = self.ensure_session();
-        let entry = self.new_entry(session, None, LogPayload::MergeBranch { from, into });
+        let entry = self.new_entry(
+            session,
+            None,
+            LogPayload::MergeBranch {
+                from,
+                into,
+                taken: None,
+            },
+        );
         self.log.push(entry);
     }
 
@@ -1075,6 +1093,8 @@ impl Project {
             LogPayload::NewSession {
                 user: self.user,
                 branch: self.branch,
+                root: None,
+                name: None,
             },
         );
         self.log.push(entry);
@@ -1095,6 +1115,7 @@ impl Project {
             session,
             wall_clock: now_wall_clock(),
             scope,
+            seen: None,
             payload,
         }
     }

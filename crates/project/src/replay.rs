@@ -126,7 +126,7 @@ impl Replay {
 
         // First pass: register sessions so apply_change can resolve UserTransaction.
         for entry in &ordered {
-            if let LogPayload::NewSession { user, branch: b } = entry.payload {
+            if let LogPayload::NewSession { user, branch: b, .. } = entry.payload {
                 sessions.insert(entry.session, user);
                 session_branch.insert(entry.session, b);
             }
@@ -257,7 +257,7 @@ impl Replay {
             self.last = Some(key);
             self.seen.insert(entry.session);
             match &entry.payload {
-                LogPayload::NewSession { user, branch } => {
+                LogPayload::NewSession { user, branch, .. } => {
                     self.sessions.insert(entry.session, *user);
                     self.session_branch.insert(entry.session, *branch);
                 }
@@ -396,6 +396,8 @@ fn apply_change(
             }
         }
         Change::AddAttachment(_) => {}
+        // Nothing writes these yet.
+        Change::EnsureData { .. } | Change::Resolve { .. } | Change::DuplicateDocument { .. } => {}
         Change::MoveData { id, new_owner } => {
             if !data.contains_key(id) {
                 return Ok(());

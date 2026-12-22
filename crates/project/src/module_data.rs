@@ -32,6 +32,18 @@ impl ModuleId {
     pub fn from_module<M: Module>() -> Self {
         Self(M::uuid())
     }
+
+    /// The module with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    /// The id of the module.
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl fmt::Display for ModuleId {
@@ -425,6 +437,7 @@ pub struct ModuleRegistryEntry {
     pub(crate) migrate_args: MigrateFn,
     pub(crate) migrate_user_args: MigrateFn,
     pub(crate) migrate_draft: MigrateFn,
+    pub(crate) migrate_target: MigrateFn,
     pub(crate) deserialize_data: ErasedDeserializeFn<Box<dyn DataTrait>>,
     pub(crate) deserialize_transaction_args: ErasedDeserializeFn<Box<dyn DataTransactionArgsTrait>>,
     pub(crate) deserialize_user_transaction_args:
@@ -492,9 +505,18 @@ pub type MigrateFn = fn(u32, &mut serde_json::Value);
 
 /// A registry containing all supported modules necessary for working with a [`crate::Project`].
 ///
-/// By default, the [`ModuleRegistry`] is empty. You must first register [`Module`]s with [`ModuleRegistry::register`].
-#[derive(Clone, Debug, Default)]
+/// A new [`ModuleRegistry`] holds only the [`crate::BranchesModule`]. Register the other
+/// [`Module`]s with [`ModuleRegistry::register`].
+#[derive(Clone, Debug)]
 pub struct ModuleRegistry(pub(crate) HashMap<ModuleId, ModuleRegistryEntry>);
+
+impl Default for ModuleRegistry {
+    fn default() -> Self {
+        let mut reg = Self(HashMap::new());
+        reg.register::<crate::BranchesModule>();
+        reg
+    }
+}
 
 /// Version of each module a saved body uses.
 pub type ModuleVersions = BTreeMap<ModuleId, u32>;
@@ -596,6 +618,7 @@ impl ModuleRegistry {
                 migrate_args: M::migrate_args,
                 migrate_user_args: M::migrate_user_args,
                 migrate_draft: M::migrate_draft,
+                migrate_target: M::migrate_target,
                 deserialize_data: |d| Ok(Box::new(erased_serde::deserialize::<Data<M>>(d)?)),
                 deserialize_transaction_args: |d| {
                     Ok(Box::new(

@@ -1,5 +1,4 @@
 use crate::module_data::ModuleId;
-use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::user::SessionId;
 use crate::{ModuleRegistry, Project, ProjectSource};
 use std::collections::HashSet;
@@ -29,8 +28,9 @@ impl Project {
 
         // Validate that the registry knows every module referenced in the
         // remote log.
-        for entry in &other.log {
-            check_entry_modules(entry, reg)?;
+        let mut modules = other.log.iter().flat_map(crate::saved::entry_modules);
+        if let Some(unknown) = modules.find(|module| !reg.0.contains_key(module)) {
+            return Err(MergeError::UnknownModule(unknown));
         }
 
         // Dedup by (lamport, session): the same op from both replicas is
@@ -56,24 +56,4 @@ impl Project {
         self.reset_session();
         Ok(())
     }
-}
-
-fn check_entry_modules(entry: &LogEntry, reg: &ModuleRegistry) -> Result<(), MergeError> {
-    if let LogPayload::Changes(changes) | LogPayload::UserState(changes) = &entry.payload {
-        for c in changes {
-            match c {
-                Change::CreateData { module, .. } if !reg.0.contains_key(module) => {
-                    return Err(MergeError::UnknownModule(*module));
-                }
-                Change::Transaction { args, .. } if !reg.0.contains_key(&args.module) => {
-                    return Err(MergeError::UnknownModule(args.module));
-                }
-                Change::UserTransaction { args, .. } if !reg.0.contains_key(&args.module) => {
-                    return Err(MergeError::UnknownModule(args.module));
-                }
-                _ => {}
-            }
-        }
-    }
-    Ok(())
 }

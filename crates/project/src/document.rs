@@ -24,6 +24,12 @@ impl DocumentId {
     pub const fn uuid(self) -> Uuid {
         self.0
     }
+
+    /// The document with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
 }
 
 impl fmt::Display for DocumentId {

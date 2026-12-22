@@ -7,6 +7,7 @@
 use crate::attachment::{Attachment, AttachmentId};
 use crate::branch::BranchId;
 use crate::checkpoint::CheckpointId;
+use crate::history::LogKey;
 use crate::module_data::{
     ErasedDataTransactionArgs, ErasedSessionDataTransactionArgs, ErasedSharedDataTransactionArgs,
     ErasedUserDataTransactionArgs, ModuleId,
@@ -29,7 +30,59 @@ pub struct LogEntry {
     /// Data whose undo history holds this entry, `None` for the project's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) scope: Option<DataId>,
+    /// The heads of its writer's history and the previous entry of its session, in key order.
+    /// `None` for an entry of format version 1, which names no history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) seen: Option<Vec<LogKey>>,
     pub(crate) payload: LogPayload,
+}
+
+impl LogEntry {
+    /// An entry as another writer made it.
+    #[must_use]
+    pub const fn new(
+        key: LogKey,
+        wall_clock: u64,
+        scope: Option<DataId>,
+        seen: Option<Vec<LogKey>>,
+        payload: LogPayload,
+    ) -> Self {
+        Self {
+            lamport: key.lamport,
+            session: key.session,
+            wall_clock,
+            scope,
+            seen,
+            payload,
+        }
+    }
+
+    /// The key that orders this entry in the log.
+    #[must_use]
+    pub const fn key(&self) -> LogKey {
+        LogKey {
+            lamport: self.lamport,
+            session: self.session,
+        }
+    }
+
+    /// The history its writer had, `None` for an entry of format version 1.
+    #[must_use]
+    pub fn seen(&self) -> Option<&[LogKey]> {
+        self.seen.as_deref()
+    }
+
+    /// What it carries.
+    #[must_use]
+    pub const fn payload(&self) -> &LogPayload {
+        &self.payload
+    }
+
+    /// The data whose undo history holds it, `None` for the project's own.
+    #[must_use]
+    pub const fn scope(&self) -> Option<DataId> {
+        self.scope
+    }
 }
 
 /// What a [`LogEntry`] carries.
@@ -46,7 +99,16 @@ pub enum LogPayload {
     Redo,
     /// Declare a new session belonging to `user` on `branch`. Must appear in
     /// the log before any other entry referring to its `SessionId`.
-    NewSession { user: UserId, branch: BranchId },
+    NewSession {
+        user: UserId,
+        branch: BranchId,
+        /// The root of fixed ids, recorded when the writer's history held none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        root: Option<uuid::Uuid>,
+        /// The writer's display name when the session started.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     /// Named position in the log. Display/audit only.
     // Future: rich metadata (title, description, author note) could live in a
     // dedicated `CheckpointModule` whose persistent data is a
@@ -54,8 +116,18 @@ pub enum LogPayload {
     // pattern. The id stays opaque; modules attach the rest.
     Checkpoint(CheckpointId),
     /// Declare a one-shot snapshot import of `from` into `into`. Undoable.
-    MergeBranch { from: BranchId, into: BranchId },
+    MergeBranch {
+        from: BranchId,
+        into: BranchId,
+        /// The heads of the source history the review showed. `None` for a merge of format
+        /// version 1, which takes the source below its clock.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        taken: Option<Vec<LogKey>>,
+    },
 }
+
+/// The kind of review item every choice of this version settles.
+pub const FIELD: &str = "field";
 
 /// One change to the persistent state of a [`Project`](crate::Project).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -102,9 +174,118 @@ pub enum Change {
     },
     /// Records that the project holds this attachment. Replay ignores it.
     AddAttachment(AttachmentId),
+    /// Creates data with an id fixed by its purpose and owner, keeping it when it exists.
+    EnsureData {
+        id: DataId,
+        module: ModuleId,
+        owner: Option<DocumentId>,
+        purpose: String,
+    },
+    /// A choice settling a review item, which applies `args` to `id`.
+    Resolve {
+        /// The kind of item, `field` for every choice this version writes.
+        kind: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<DataId>,
+        /// The field, as the module's field hook names it.
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        target: Option<serde_json::Value>,
+        /// The competing writes the item held.
+        settles: Vec<LogKey>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        args: Option<ErasedDataTransactionArgs>,
+    },
+    /// A copy of the document `source` as `branch` showed it at the history `taken`.
+    DuplicateDocument {
+        source: DocumentId,
+        branch: BranchId,
+        taken: Vec<LogKey>,
+        document: DocumentId,
+        path: Path,
+        /// The id of the copy of every data with a random id the source holds, in its order.
+        data: Vec<(DataId, DataId)>,
+    },
+}
+
+/// Reads a field the file holds, so a JSON `null` stays a value and only a missing field is `None`.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 impl Change {
+    /// The module replaying and saving this change needs registered.
+    #[must_use]
+    pub const fn module(&self) -> Option<ModuleId> {
+        match self {
+            Self::CreateData { module, .. } | Self::EnsureData { module, .. } => Some(*module),
+            Self::Transaction { args, .. }
+            | Self::Resolve {
+                args: Some(args), ..
+            } => Some(args.module),
+            Self::UserTransaction { args, .. } => Some(args.module),
+            Self::Resolve { args: None, .. }
+            | Self::CreateDocument { .. }
+            | Self::DeleteDocument(_)
+            | Self::RenameDocument { .. }
+            | Self::MoveDocument { .. }
+            | Self::MoveFolder { .. }
+            | Self::CreateFolder(_)
+            | Self::DeleteFolder(_)
+            | Self::DeleteData(_)
+            | Self::MoveData { .. }
+            | Self::AddAttachment(_)
+            | Self::DuplicateDocument { .. } => None,
+        }
+    }
+
+    /// A transaction of module `M` on the persistent data `id`.
+    #[must_use]
+    pub fn new_transaction<M: Module>(
+        id: DataId,
+        args: <M::PersistentData as DataSection>::Args,
+    ) -> Self {
+        Self::Transaction {
+            id,
+            args: crate::module_data::DataTransactionArgs::<M>(args).into(),
+        }
+    }
+
+    /// A transaction of module `M` on the user data `id`.
+    #[must_use]
+    pub fn new_user_transaction<M: Module>(
+        id: DataId,
+        args: <M::PersistentUserData as DataSection>::Args,
+    ) -> Self {
+        Self::UserTransaction {
+            id,
+            args: crate::module_data::UserDataTransactionArgs::<M>(args).into(),
+        }
+    }
+
+    /// A choice settling the competing writes `settles` of `target` of the data `id`, which
+    /// applies `args` of module `M`.
+    #[must_use]
+    pub fn new_choice<M: Module>(
+        id: DataId,
+        target: serde_json::Value,
+        settles: Vec<LogKey>,
+        args: <M::PersistentData as DataSection>::Args,
+    ) -> Self {
+        Self::Resolve {
+            kind: FIELD.to_string(),
+            id: Some(id),
+            target: Some(target),
+            settles,
+            args: Some(crate::module_data::DataTransactionArgs::<M>(args).into()),
+        }
+    }
+
     /// The data and arguments of a transaction on the persistent data of module `M`.
     #[must_use]
     pub fn transaction<M: Module>(
