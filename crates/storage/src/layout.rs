@@ -43,6 +43,12 @@ pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
 }
 
+/// Notes of the steps each running window builds.
+#[must_use]
+pub fn building_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("building")
+}
+
 /// Store of the attachments of every project in the root, named by the hash of their bytes.
 #[must_use]
 pub fn attachments_dir(root: &Path) -> PathBuf {
