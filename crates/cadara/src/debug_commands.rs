@@ -165,7 +165,7 @@ impl App {
             });
         }
         if workspace_kit::analysis::measure_computing() {
-            running.push("a measured body".into());
+            running.push("a measurement".into());
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
