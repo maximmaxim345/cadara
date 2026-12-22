@@ -28,6 +28,7 @@ mod rendering;
 pub use overlay_layer::AXIS_COLORS;
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
+mod round_edges;
 pub mod ruler;
 pub mod scene_nodes;
 pub mod section;

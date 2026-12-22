@@ -1,11 +1,14 @@
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName};
 use uuid::Uuid;
 
 use super::shared::Shared;
 use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
-    picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
+    picking::{
+        edge_beside, face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit,
+    },
+    round_edges,
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
@@ -41,7 +44,6 @@ pub(super) fn model_hit(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<ModelHit> {
-    use modeling_module::topo::name::SubshapeKind;
     let camera = &state.view.camera;
     let clip = state.clip(mesh);
     let topo = || {
@@ -111,12 +113,22 @@ pub(super) fn model_hit(
                 return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
             }
             let ray = screen_ray(camera, position, bounds);
-            let hit = face_hit(mesh, &ray, clip).filter(|h| h.planar)?;
-            let at = ray.origin + ray.dir * hit.t;
-            Some(ModelHit::Point(PointPick::Face {
-                at: [f64::from(at.x), f64::from(at.y), f64::from(at.z)],
-                face: Box::new(selected_pick(hit)),
-            }))
+            let under = face_hit(mesh, &ray, clip);
+            let radius = state.edge_pick_radius();
+            // A curved face takes no hole, so an edge beside it keeps its whole zone.
+            let flat = under.as_ref().filter(|hit| hit.planar);
+            edge_beside(mesh, camera, position, bounds, clip, radius, flat)
+                .and_then(|edge| round_edges::center_of(mesh, edge, flat, radius))
+                .or_else(|| {
+                    let hit = under.filter(|h| h.planar)?;
+                    let at = ray.origin + ray.dir * hit.t;
+                    Some(PointPick::Face {
+                        at: at.as_dvec3().to_array(),
+                        face: Box::new(selected_pick(hit)),
+                        round: None,
+                    })
+                })
+                .map(ModelHit::Point)
         }
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
@@ -468,7 +480,6 @@ fn snap_of(
     view: glam::Vec3,
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
-    use modeling_module::topo::name::SubshapeKind;
     let curved_end = |snap: &SnapPick| {
         matches!(snap.point.kind, SnapKind::EdgeEnd(_))
             && mesh.edges.iter().any(|e| {
@@ -675,9 +686,10 @@ pub(super) fn model_hover(
             state.view.hovered_region = Some((sketch, region.boundary));
         }
         Some(ModelHit::Curve(sketch, entity)) => state.view.hovered_curve = Some((sketch, entity)),
-        Some(ModelHit::Point(PointPick::Face { face, .. })) => {
-            state.view.hovered_piece = Some((face.name.clone(), face.fingerprint));
-            state.view.hovered = Some(face.name);
+        Some(ModelHit::Point(PointPick::Face { face, round, .. })) => {
+            let lit = round.unwrap_or(face);
+            state.view.hovered_piece = Some((lit.name.clone(), lit.fingerprint));
+            state.view.hovered = Some(lit.name);
         }
         Some(ModelHit::Snap(snap, face)) => {
             state.view.hovered_snap_pick = Some((*snap).clone());
@@ -884,8 +896,11 @@ fn apply_model_hit(
             let (camera, cursor) = (&state.view.camera, state.view.cursor_position);
             let same = |p: &PointPick| match (p, &point) {
                 (PointPick::Sketch { point: a, .. }, PointPick::Sketch { point: b, .. }) => a == b,
-                (PointPick::Face { at, .. }, PointPick::Face { .. }) => {
-                    near_cursor(camera, bounds, cursor, *at)
+                (PointPick::Face { at, round: a, .. }, PointPick::Face { round: b, .. }) => {
+                    let name = |edge: &Option<Box<SelectedPick>>| {
+                        edge.as_ref().map(|edge| edge.name.clone())
+                    };
+                    name(a) == name(b) && near_cursor(camera, bounds, cursor, *at)
                 }
                 _ => false,
             };

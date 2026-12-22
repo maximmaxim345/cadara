@@ -120,6 +120,23 @@ pub fn pick_within(
     clip: Clip,
     radius: f32,
 ) -> Option<PickHit> {
+    let face = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    edge_beside(mesh, camera, cursor, bounds, clip, radius, face.as_ref())
+        .map(|edge| edge.hit)
+        .or(face)
+}
+
+/// The nearest visible edge within `radius` logical pixels, `None` in the middle half of a
+/// narrow `face` under the cursor.
+pub(super) fn edge_beside(
+    mesh: &RichMesh,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    clip: Clip,
+    radius: f32,
+    face: Option<&PickHit>,
+) -> Option<NearEdge> {
     let probe = Probe::new(
         mesh,
         camera,
@@ -128,11 +145,8 @@ pub fn pick_within(
         clip,
         radius / STRIP_EDGE_SHARE,
     );
-    let face_hit = face_hit(mesh, &probe.ray, clip);
     let near = near_edges_of(&probe.with_reach(radius), radius);
-    let width = face_hit
-        .as_ref()
-        .and_then(|face| strip_width(&probe, face, &near, radius));
+    let width = face.and_then(|face| strip_width(&probe, face, &near, radius));
     // The edge wins whenever it is itself visible: no face may lie strictly
     // in front of the edge's own hit point. Comparing against the face hit
     // under the cursor instead would let an adjacent face steal the pick
@@ -140,12 +154,10 @@ pub fn pick_within(
     near.into_iter()
         .next()
         .filter(|edge| width.is_none_or(|width| edge.distance <= width * STRIP_EDGE_SHARE))
-        .map(|edge| edge.hit)
-        .or(face_hit)
 }
 
 /// Share of a narrow face's screen width next to each of its edges where the edge wins.
-const STRIP_EDGE_SHARE: f32 = 0.25;
+pub(super) const STRIP_EDGE_SHARE: f32 = 0.25;
 
 /// Screen width of the face under the cursor, when under four pick radii: from
 /// its own edge nearest the cursor to the nearer of its own edges on the other
