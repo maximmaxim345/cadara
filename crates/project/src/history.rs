@@ -336,6 +336,16 @@ impl History {
         }
     }
 
+    /// Whether a document held `data` right after the entry at `position`, on the branch the
+    /// project is on.
+    #[must_use]
+    pub fn holds(&self, position: usize, data: DataId) -> bool {
+        self.shapes
+            .get(&self.branch)
+            .and_then(|shapes| shapes.get(position))
+            .is_some_and(|shape| shape.owner(data).is_some())
+    }
+
     /// The position of the entry with `key`.
     #[must_use]
     pub fn position_of(&self, key: LogKey) -> Option<usize> {
