@@ -54,6 +54,8 @@ struct App {
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
+    /// The user this install writes every project as.
+    user: workspace_kit::ui::install_user::CurrentUser,
     /// What the tabs of each kind share, by the kind's module.
     shared: std::collections::HashMap<project::ModuleId, Box<dyn std::any::Any>>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the workspaces.
@@ -98,6 +100,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
+    /// Whether closing kept the window open because of a failed save, so closing again closes.
+    close_refused: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -266,6 +270,7 @@ impl App {
             project_view,
             model_cache,
             reg,
+            user: workspace_kit::ui::install_user::CurrentUser::default(),
             shared: workspaces::kinds().shared(&library_state, &preview_guards),
             preview_guards,
             menu_submenu: None,
@@ -287,6 +292,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            close_refused: false,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
@@ -302,6 +308,7 @@ impl App {
         if let Some(reset) = state_reset {
             app.report_file_error(reset.to_string());
         }
+        app.poll_user();
         app.rescan();
         if let Some(path) = example {
             if app.ensure_open(&path) {
