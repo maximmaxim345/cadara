@@ -297,9 +297,10 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - occara is incomplete - add functionality incrementally as needed
 - Every bridge function that can throw is declared `Result` in `ffi.rs`, and
   `include/cxx_wrapper.hpp` turns any C++ exception into an error naming its
-  type, on native and wasm. OCCT's Release build drops its `Raise_if` checks
-  (range, null, not done), and the bridge is compiled with the same
-  `No_Exception`, so guard in the wrapper what only those would catch
+  type, on native and wasm. `opencascade-sys` keeps OCCT's own `Raise_if`
+  checks (range, type, not done), so those throw too, and neither the kernel
+  nor the bridge may be compiled with `No_Exception`. OCCT rarely checks for
+  a null shape or handle, so guard those in the wrapper
 - See `crates/occara/src/make_bottle.rs` for complete usage example
 
 ### Module Development
