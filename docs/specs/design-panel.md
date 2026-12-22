@@ -299,8 +299,9 @@ Rules:
   Design. Renaming a part is undoable.
 - A part keeps its name and its eye when its body gets another id, the way
   a Move finds the body it picked: a copy made by a body Pattern keeps them
-  when a step on its source moves above the Pattern. Export names the part
-  the same way.
+  when a step on its source moves above the Pattern, and a part keeps them
+  when a line of its profile is drawn again (`naming.md` section 15).
+  Export names the part the same way.
 - Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
