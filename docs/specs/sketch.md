@@ -176,6 +176,9 @@ In sketch mode the header replaces the Document and Create groups with:
     (the solver's null space at the solved sketch, and one more solve that
     tells real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
+- Add missing dimensions: an under defined sketch offers to add what it
+  still lacks, as a button under the `Show what is still free` checkbox and
+  as a tile in the suggestion bar while nothing is selected (section 11).
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
@@ -983,6 +986,81 @@ like Fusion's Point.
 - Loft to a point is not part of the Point tool yet.
 
 Debug driver: `msg tool:point` arms Point.
+
+## 11. Add missing dimensions
+
+An under defined sketch can still move, and Show free (section 2) shows
+where. `Add missing dimensions` adds the constraints and dimensions it still
+lacks in one go, with the sizes it has now, so nothing moves and the sketch
+reads `Fully defined`. SolidWorks calls this Fully Define Sketch.
+
+Where it is:
+- A button in the sketch dialog under the `Show what is still free`
+  checkbox, on Phone in the popover of the dialog's chip like the checkbox.
+- A tile in the suggestion bar while nothing is selected, the last one, and
+  the first one after `Done` while the free geometry shows.
+- It has no toolbar button and no key. Its tip reads "Adds the constraints
+  and dimensions the sketch still lacks, with the sizes it has now. Nothing
+  moves."
+- The button is greyed while the sketch is empty, fully defined or over
+  defined, and the tile leaves the bar.
+
+First, the dimensions in parentheses that measure what is missing start to
+drive with what they measure, except those an expression sets and those that
+read 0. Then it adds, in this order, each only when it takes freedom away
+from what is there and was added before it, so nothing repeats or conflicts:
+1. Constraints the drawing already meets exactly: Coincident for points on
+   the same place (Concentric for two centers), Horizontal and Vertical,
+   Tangent between curves that share an end or a circle that touches a line
+   or circle, Parallel and Perpendicular of slanted lines, points on the
+   origin's axes, then Equal for lines and for circles and arcs of the same
+   size.
+2. Sizes: the diameter of each circle, the radius of each arc, the length of
+   each line, then the angle between slanted lines that share an end.
+3. Positions, as horizontal and vertical distances. The first point of each
+   shape (curves that hang together) is placed from the origin: the point
+   nearest to it, or the center of a polygon. The other points of that shape
+   are placed from its nearest point that no longer moves. A point level
+   with, or straight above or below, the point it would be measured from
+   gets Horizontal or Vertical with it in place of a distance of 0. So does
+   the first point of a shape that lines up with one of another shape.
+
+A line that is almost horizontal is not made horizontal: it keeps its slant
+and gets a dimension. The values are what the sketch measures, never
+rounded: a line of 23.4817 mm gets 23.4817, which its value shows with two
+decimals like every dimension. A click on a value changes it, as always, and
+leaving it as it was keeps every decimal.
+
+What gets nothing: copies of patterns, mirrors and offsets, the turned
+corners of a polygon and projected edges, since they follow something else.
+Their sources, the polygon's circle, its center and one of its corners do. A
+fillet or chamfer keeps its own dimensions, and the lengths of its two sides
+run to the corner point it keeps.
+
+All of it is one undo step. The added constraints are user constraints,
+which a drag never breaks, and the automatic ones there before stay
+automatic. The values are placed like every new dimension (section 4) and
+can be dragged.
+
+A notice says what happened:
+- "Added 4 constraints and 7 dimensions. Nothing moved."
+- "Nothing is missing, the sketch is fully defined."
+- "Some constraints repeat each other. Remove one first: Vertical 2,
+  Distance 20 mm", their glyphs and values flashing in `DANGER` like after
+  a refused constraint (rule 16). It adds nothing then, since the finished
+  sketch would read `Over defined`. A sketch that does not solve reads the
+  same in its status block already.
+- "Added 4 constraints and 7 dimensions. 2 directions can still move. Add
+  those dimensions by hand." when some freedom can't be taken safely.
+- "The missing dimensions would move the sketch, so none were added. Add
+  them by hand." when even dimensions alone don't solve where it lies.
+
+It adds everything right on the click, like any other sketch edit, so
+nothing shows while it works. A sketch of 200 curves takes a fraction of a
+second, one of 1000 as well unless its slanted lines form one long chain,
+which takes a few seconds.
+
+Debug driver: `msg definerest` presses the button.
 
 ## icara mapping
 
