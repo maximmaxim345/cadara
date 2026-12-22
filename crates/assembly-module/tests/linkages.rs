@@ -6,8 +6,10 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::session::{AssemblySession, DraftItem};
 use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::transfer::{Reader, Writer};
@@ -668,4 +670,80 @@ fn a_loose_four_bar_moves_its_bars_about_the_part_it_hangs_on() {
     assert_built(&moved);
     assert_eq!(center(&moved, GROUND), center(&built, GROUND));
     assert!(apart(center(&moved, COUPLER), center(&built, COUPLER)) > 1.0);
+}
+
+/// Copies `part` as `kind` says.
+fn copied(f: &mut Fixture, part: u128, kind: InstancePatternKind) {
+    let pattern = InstancePattern {
+        id: id(970),
+        name: "Pattern 1".into(),
+        parts: vec![id(part)],
+        kind,
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    };
+    (f.assembly).apply(AssemblyTransaction::AddPattern(pattern));
+}
+
+#[test]
+fn a_copy_of_a_bar_pulls_the_whole_four_bar_with_it() {
+    let mut f = closed_four_bar();
+    let half_turn = InstancePatternKind::Circular {
+        axis: PatternAxis::world(WorldAxis::Z),
+        count: 2,
+        angle_deg: 360.0,
+    };
+    copied(&mut f, COUPLER, half_turn);
+    let start = f.build();
+    assert_built(&start);
+    let copy = start.copies[0].id;
+    assert_eq!(start.freedom(copy), linkage(COUPLER_JOINT));
+
+    let (part, to_part) = start.pulled(copy);
+    assert_eq!(part, id(COUPLER));
+    let grab = centers(&start)[&copy];
+    let on_part: [f64; 3] = (to_part * Point3::from(grab)).into();
+    assert!(apart(on_part, center(&start, COUPLER)) < 1e-9);
+    let mut drag = LinkageDrag::new(&start, part, on_part).unwrap();
+    // The hand turns the copy's hinge 20 degrees about where it lies, the world's Z.
+    let (sin, cos) = 20f64.to_radians().sin_cos();
+    let around_hinge = |[x, y, _]: [f64; 3]| {
+        let [x, y] = [x + 0.5, y + 0.5];
+        [x * cos - y * sin - 0.5, x * sin + y * cos - 0.5]
+    };
+    let hand = around_hinge(grab);
+    let eye = to_part * Point3::new(hand[0], hand[1], 300.0);
+    let down = to_part * nalgebra::Vector3::new(0.0, 0.0, -1.0);
+    drag.pull(eye.into(), down.into());
+
+    let (_, built) = f.shown(&drag);
+    assert_closed_at(&built, 80.0);
+    let [x, y, _] = centers(&built)[&copy];
+    assert!((x - hand[0]).hypot(y - hand[1]) < 1e-6);
+}
+
+#[test]
+fn a_loop_held_by_a_copy_of_its_own_bar_does_not_drag() {
+    let mut f = Fixture::new(&[
+        (GROUND, 0.0, true),
+        (CRANK, 5.0, false),
+        (FLAG, 10.0, false),
+    ]);
+    let hinge = JointKind::Revolute;
+    f.join(CRANK_JOINT, hinge, [CRANK, GROUND], [0.0, 0.0], 0.0);
+    f.join(FLAG_JOINT, hinge, [FLAG, CRANK], [0.0, 0.0], 0.0);
+    let row = InstancePatternKind::Linear {
+        direction: PatternAxis::world(WorldAxis::X),
+        count: 2,
+        spacing: 30.0,
+    };
+    copied(&mut f, CRANK, row);
+    let copy = f.build().copies[0].id;
+    // The copy turns with the crank and would take the closing joint off the flag.
+    f.join(CLOSING, hinge, [FLAG, copy.as_u128()], [-30.0, 0.0], 0.0);
+    let built = f.build();
+    assert_built(&built);
+    assert_eq!(built.freedom(id(CRANK)), Freedom::Held);
+    assert_eq!(built.freedom(id(FLAG)), Freedom::Held);
+    assert_eq!(built.freedom(copy), Freedom::Held);
 }

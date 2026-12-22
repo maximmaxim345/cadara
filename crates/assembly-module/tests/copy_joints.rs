@@ -524,7 +524,11 @@ fn a_bracket_on_a_bolt_and_its_copy_leaves_the_lid_its_hinge() {
             "{freedom:?}"
         );
     }
-    assert_eq!(built.freedom(copy(1)), Freedom::Held);
+    assert_eq!(
+        built.freedom(copy(1)),
+        built.freedom(LEG),
+        "dragged like the bolt"
+    );
 
     let (assembly, sources) = bracket_on_two_bolts(Some(LID), false);
     let built = assembly.build(None, &sources);
@@ -582,6 +586,75 @@ fn a_loop_over_a_copy_between_two_free_parts_holds_both() {
     }
     // Both joints turn about the same axis.
     assert_eq!(built.freedom(KNOB), Freedom::Linkage { joint: on_cap });
+}
+
+/// A copy of a copy that goes with the lid moves with it too, though the bolt they copy stands still.
+#[test]
+fn a_loop_over_a_copy_of_a_moving_copy_holds_still() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let parts = [
+        (1, -4.0, true),
+        (2, 0.0, false),
+        (3, 9.0, false),
+        (4, 0.0, true),
+    ];
+    for on in [LID, BASE] {
+        let mut assembly = assembly_of(cube, &parts);
+        let [hinge, on_lid] = [32, 31].map(Uuid::from_u128);
+        assembly.apply(origins(hinge, JointKind::Revolute, LID, BASE));
+        assembly.apply(origins(on_lid, JointKind::Revolute, BRACKET, LID));
+        let row = along(edge_of(on), ROW, LEG, 2, 2.0);
+        assembly.apply(AssemblyTransaction::AddPattern(row));
+        let world = PatternAxis::world(WorldAxis::X);
+        assembly.apply(AssemblyTransaction::AddPattern(along(
+            world, CAPS, ROW, 2, 2.0,
+        )));
+        let second = copy_id(CAPS, &CopyKey::Index(1), copy(1));
+        assembly.apply(origins(ON_COPY, JointKind::Revolute, BRACKET, second));
+        let built = assembly.build(None, &sources);
+        assert_eq!(built.joint_errors, []);
+        assert_at(&built, second, [0.0; 3]);
+        let expected = if on == LID {
+            Freedom::Held
+        } else {
+            Freedom::Linkage { joint: hinge }
+        };
+        assert_eq!(built.freedom(LID), expected);
+    }
+}
+
+/// The cap hangs on a copy of the leg, which turns with it, and holds the axis of a second pattern.
+#[test]
+fn a_part_on_a_moving_copy_carries_the_axis_it_holds() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let parts = [(1, 0.0, false), (2, 9.0, false), (4, 0.0, true)];
+    let mut assembly = assembly_of(cube, &parts);
+    let hinge = Uuid::from_u128(32);
+    assembly.apply(origins(hinge, JointKind::Revolute, LEG, BASE));
+    let row = along(PatternAxis::world(WorldAxis::X), ROW, LEG, 2, 5.0);
+    assembly.apply(AssemblyTransaction::AddPattern(row));
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(1)));
+    let caps = along(edge_of(CAP), CAPS, ROW, 2, 3.0);
+    assembly.apply(AssemblyTransaction::AddPattern(caps));
+    let before = assembly.build(None, &sources);
+    assert_eq!(before.joint_errors, []);
+
+    let of = |from| copy_id(CAPS, &CopyKey::Index(1), from);
+    assert_eq!(before.freedom(of(LEG)), Freedom::Held);
+    assert_eq!(before.freedom(of(copy(1))), before.freedom(copy(1)));
+    assert_eq!(before.pulled(of(copy(1))), before.pulled(copy(1)));
+
+    assembly.apply(AssemblyTransaction::EditJoint {
+        id: hinge,
+        change: JointChange::SetAngle(90.0),
+    });
+    let after = assembly.build(None, &sources);
+    let gap = place(&before, of(copy(1))) - place(&before, copy(1));
+    let turned = place(&after, of(copy(1))) - place(&after, copy(1));
+    assert!((gap.norm() - 3.0).abs() < 1e-6, "{gap}");
+    assert!((turned.norm() - 3.0).abs() < 1e-6 && turned.dot(&gap).abs() < 1e-6);
 }
 
 #[test]

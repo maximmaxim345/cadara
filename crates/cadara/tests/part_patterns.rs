@@ -994,6 +994,33 @@ fn a_parameter_typed_into_a_box_keeps_the_box_until_it_is_done() {
     assert_eq!(dumped(&harness, "copy").len(), 3);
 }
 
+#[test]
+fn pulling_a_copy_of_a_free_leg_moves_all_legs_apart() {
+    let mut harness = six_legs();
+    harness.msg("ground:0");
+    harness.msg("fit");
+    let leg_x = |harness: &WorkspaceHarness| {
+        let placed = assembly(harness).instances()[0].placement;
+        placed.translation[0]
+    };
+    let start = leg_x(&harness);
+    // The copy across the origin follows the hand, so the first leg goes the other way.
+    let (from, to) = (
+        harness.on_screen([-50.0, 0.0, 5.0]),
+        harness.on_screen([-70.0, 0.0, 5.0]),
+    );
+    harness.move_to(from);
+    harness.press();
+    for step in 1..=10_u8 {
+        harness.move_to(from + (to - from) * (f32::from(step) / 10.0));
+    }
+    harness.release();
+    let moved = leg_x(&harness) - start;
+    assert!((moved - 20.0).abs() < 0.5, "{moved}");
+    harness.msg("undo");
+    assert!((leg_x(&harness) - start).abs() < 1e-9);
+}
+
 /// Applies `edits` to the saved assembly `data` without building it.
 fn edit_saved(folder: &std::path::Path, data: DataId, edits: Vec<AssemblyTransaction>) {
     let path = storage::layout::log_path(folder);

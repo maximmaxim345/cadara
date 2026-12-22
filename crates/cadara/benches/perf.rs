@@ -14,6 +14,7 @@
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
 use assembly_module::AssemblyModule;
 use iced::widget::shader::Program;
@@ -120,6 +121,10 @@ fn main() {
     }
     if wanted(&filter, "assembly twenty parts") {
         assembly_drags(&mut table, "assembly twenty parts", &twenty_parts());
+    }
+    if wanted(&filter, "assembly hundred copies") {
+        let copies = hundred_copies();
+        assembly_drags(&mut table, "assembly hundred copies", &copies);
     }
     for file in &files {
         let path = PathBuf::from(file);
@@ -1392,6 +1397,39 @@ fn twenty_parts() -> Loaded {
     project.apply_changes(cb, &reg).expect("the plates apply");
     let view = Arc::new(project.create_view(&reg).expect("the plates replay"));
     with_assembly(Loaded { project, view }, "twenty-parts", &parts, 90.0)
+}
+
+/// Three plates jointed like [`twenty_instances`], and a hundred copies of the turning one.
+fn hundred_copies() -> Loaded {
+    let plates = twenty_parts();
+    let part = first_part(&plates.view).expect("the project holds plates");
+    let loaded = with_assembly(plates, "hundred-copies", &[part; 3], 90.0);
+    let data = assembly_of(&loaded.view).expect("the project holds an assembly");
+    let reg = modules::registry();
+    let Loaded { mut project, view } = loaded;
+    let mut cb = ChangeBuilder::from(view.as_ref());
+    view.open_data_by_id::<AssemblyModule>(data)
+        .expect("an assembly")
+        .apply_persistent(
+            AssemblyTransaction::AddPattern(InstancePattern {
+                id: Uuid::from_u128(201),
+                name: "Pattern 1".into(),
+                parts: vec![Uuid::from_u128(2)],
+                kind: InstancePatternKind::Circular {
+                    axis: PatternAxis::world(WorldAxis::Z),
+                    count: 101,
+                    angle_deg: 360.0,
+                },
+                skipped: Vec::new(),
+                expressions: Default::default(),
+            }),
+            &mut cb,
+        );
+    project
+        .apply_changes(cb, &reg)
+        .expect("the pattern applies");
+    let view = Arc::new(project.create_view(&reg).expect("the pattern replays"));
+    Loaded { project, view }
 }
 
 /// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
