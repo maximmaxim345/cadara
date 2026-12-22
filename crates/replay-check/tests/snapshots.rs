@@ -141,6 +141,7 @@ macro_rules! baselines {
 
 baselines! {
     coil: "coil",
+    datum_axes: "datum-axes",
     datum_planes: "datum-planes",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
