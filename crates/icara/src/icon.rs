@@ -61,6 +61,8 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A bracket seen from the side, a wall across its corner.
+    Rib,
     Hole,
     Pattern,
     Mirror,
@@ -185,6 +187,7 @@ impl Icon {
             Self::Shell => outlines::SHELL,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::Rib => outlines::RIB,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
