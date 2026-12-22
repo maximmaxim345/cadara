@@ -1750,6 +1750,54 @@ impl ShellHarness {
         texts.0
     }
 
+    /// Every icon the window draws with its color, bottom layer first.
+    #[must_use]
+    pub fn icons(&self) -> Vec<(icara::Icon, iced::Color)> {
+        struct Icons(Vec<(icara::Icon, iced::Color)>);
+        impl iced::advanced::widget::Operation for Icons {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn custom(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn std::any::Any,
+            ) {
+                self.0
+                    .extend(state.downcast_ref::<(icara::Icon, iced::Color)>());
+            }
+        }
+        let away = iced::mouse::Cursor::Unavailable;
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        // Buttons take up whether they are enabled with a redraw.
+        let redraw = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+        let _ = ui.update(
+            &[iced::Event::Window(redraw)],
+            away,
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut Vec::new(),
+        );
+        let style = iced::advanced::renderer::Style {
+            text_color: icara::theme::INK,
+        };
+        ui.draw(&mut renderer, &icara::theme::theme(), &style, away);
+        let mut icons = Icons(Vec::new());
+        ui.operate(&renderer, &mut icons);
+        icons.0
+    }
+
     /// Runs `message` and the messages its task sends without waiting.
     fn run(&mut self, message: crate::Message) {
         let task = self.app.update(message);
