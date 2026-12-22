@@ -11,6 +11,8 @@ pub enum LayerColor {
     /// Black on white, white on black.
     Plain,
     Blue,
+    Green,
+    Red,
 }
 
 impl LayerColor {
@@ -19,6 +21,8 @@ impl LayerColor {
         match self {
             Self::Plain => 7,
             Self::Blue => 5,
+            Self::Green => 3,
+            Self::Red => 1,
         }
     }
 }

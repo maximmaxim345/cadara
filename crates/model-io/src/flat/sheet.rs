@@ -15,29 +15,57 @@ use modeling_module::snap::FaceNormal;
 use nalgebra::Point3;
 use occara::geom::Point;
 use occara::shape::{Edge, Face, Shape};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// How far two outlines may lie apart and still count as one, above what sampling both adds up to.
-const SAME: f64 = 0.02;
+pub(super) const SAME: f64 = 0.02;
 
 /// Least cosine between the normals of two faces that count as parallel, 0.026 degrees apart. With
 /// more, a sliver beside a face gets the outline of that face.
 const SAME_NORMAL: f64 = 1.0 - 1e-7;
 
+/// How exact the faces of a solid are.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Exact {
+    /// The angle in radians below which two faces count as parallel, `None` for [`SAME_NORMAL`].
+    /// With one, parallel faces that meet in an edge are one side, whatever their depths.
+    pub(super) angle: Option<f64>,
+    /// How far depths may differ and still count as one.
+    pub(super) depth: f64,
+}
+
+impl Exact {
+    /// What the export of one flat face takes.
+    pub(super) const FACE: Self = Self {
+        angle: None,
+        depth: LEVEL,
+    };
+
+    fn parallel(&self, cosine: f64) -> bool {
+        cosine.abs() >= self.angle.map_or(SAME_NORMAL, f64::cos)
+    }
+
+    /// How much the depth may differ along something of this `size`.
+    fn over(&self, size: f64) -> f64 {
+        self.angle
+            .map_or(self.depth, |angle| size.mul_add(angle, self.depth))
+    }
+}
+
 /// A closed outline of a face with the edges it is made of.
 #[derive(Clone)]
-struct Ring {
-    path: Path2,
+pub(super) struct Ring {
+    pub(super) path: Path2,
     /// [`Shape::identity_hash`] of its edges.
-    edges: Vec<u64>,
-    points: Vec<[f64; 2]>,
-    bounds: [[f64; 2]; 2],
+    pub(super) edges: Vec<u64>,
+    pub(super) points: Vec<[f64; 2]>,
+    pub(super) bounds: [[f64; 2]; 2],
 }
 
 impl Ring {
-    fn new(path: Path2, edges: Vec<u64>) -> Self {
+    pub(super) fn new(path: Path2, edges: Vec<u64>) -> Self {
         // Lines too have points between their ends, as another outline may leave them there.
         let pieces = u16::try_from(512 / path.curves.len().max(1)).map_or(8, |n| n.clamp(2, 8));
         let points: Vec<[f64; 2]> = (path.curves.iter())
@@ -56,7 +84,7 @@ impl Ring {
         }
     }
 
-    fn area(&self) -> f64 {
+    pub(super) fn area(&self) -> f64 {
         self.path.area().abs()
     }
 
@@ -68,12 +96,12 @@ impl Ring {
         }
     }
 
-    fn sides(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
+    pub(super) fn sides(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
         let after = self.points.iter().skip(1).chain(self.points.first());
         self.points.iter().copied().zip(after.copied())
     }
 
-    fn holds(&self, p: [f64; 2]) -> bool {
+    pub(super) fn holds(&self, p: [f64; 2]) -> bool {
         self.sides().fold(false, |inside, (a, b)| {
             let crosses = (a[1] > p[1]) != (b[1] > p[1])
                 && p[0] < (b[0] - a[0]).mul_add((p[1] - a[1]) / (b[1] - a[1]), a[0]);
@@ -81,11 +109,11 @@ impl Ring {
         })
     }
 
-    fn touches(&self, p: [f64; 2]) -> bool {
+    pub(super) fn touches(&self, p: [f64; 2]) -> bool {
         self.sides().any(|(a, b)| to_segment(p, a, b) < SAME)
     }
 
-    fn against(&self, other: &Self) -> Lies {
+    pub(super) fn against(&self, other: &Self) -> Lies {
         let apart_on = |axis: usize| {
             self.bounds[0][axis] > other.bounds[1][axis]
                 || other.bounds[0][axis] > self.bounds[1][axis]
@@ -142,7 +170,7 @@ impl Ring {
     }
 
     /// A point well inside.
-    fn middle(&self) -> [f64; 2] {
+    pub(super) fn middle(&self) -> [f64; 2] {
         let [low, high] = self.bounds;
         // An uneven share of the height, which no corner is likely to lie at.
         let y = (high[1] - low[1]).mul_add(0.4871, low[1]);
@@ -163,7 +191,7 @@ impl Ring {
 
 /// How one outline lies against another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lies {
+pub(super) enum Lies {
     Beside,
     Alike,
     Inside,
@@ -216,6 +244,7 @@ type Mark = ([f64; 2], f64);
 /// The solid of the exported face, read for what lies behind the face.
 pub(super) struct Sheet<'a> {
     frame: &'a ResolvedFrame,
+    exact: Exact,
     /// The exported face first.
     sides: Vec<Side>,
     walls: Vec<Wall>,
@@ -228,6 +257,8 @@ pub(super) struct Sheet<'a> {
     marks_at: HashMap<u64, Vec<Mark>>,
     /// Whether the kernel failed to look through the part somewhere.
     unchecked: Cell<bool>,
+    /// [`Self::back_plane`] once [`Self::blocked`] needed it.
+    back: OnceCell<Option<f64>>,
 }
 
 /// What hangs together over edges.
@@ -250,34 +281,40 @@ struct Hole {
 }
 
 /// An opening to cut.
-struct Cut {
-    ring: Ring,
+pub(super) struct Cut {
+    pub(super) ring: Ring,
     /// How deep its own walls go, `None` for a slanted one.
-    end: Option<f64>,
+    pub(super) end: Option<f64>,
 }
 
 /// An opening with material behind it.
-struct Pocket {
-    ring: Ring,
+pub(super) struct Pocket {
+    pub(super) ring: Ring,
     /// How deep its walls and floors go.
-    bottom: f64,
+    pub(super) bottom: f64,
 }
 
 /// What the file holds beside the outline and how many openings each note counts.
 #[derive(Default)]
-struct Openings {
-    cut: Vec<Cut>,
-    pockets: Vec<Pocket>,
+pub(super) struct Openings {
+    pub(super) cut: Vec<Cut>,
+    pub(super) pockets: Vec<Pocket>,
     /// What stands in the pockets as high as the face.
     islands: Vec<Ring>,
-    slanted: usize,
+    blocked: usize,
+    pub(super) slanted: usize,
     stepped: usize,
-    others: usize,
+    pub(super) others: usize,
     missing: usize,
-    narrowed: usize,
-    raised_holes: usize,
+    pub(super) narrowed: usize,
+    pub(super) raised: usize,
+    pub(super) raised_holes: usize,
     /// Flat faces the holes pass on their way, as in a counterbore or a groove.
     passed: HashSet<usize>,
+    /// Those with nothing flat behind them.
+    unknown: usize,
+    /// Whether the kernel failed to look through the part somewhere.
+    unchecked: bool,
 }
 
 impl Openings {
@@ -314,25 +351,97 @@ impl Openings {
         });
         doubled + before - self.pockets.len()
     }
+
+    fn add(&mut self, other: Self) {
+        self.cut.extend(other.cut);
+        self.pockets.extend(other.pockets);
+        self.islands.extend(other.islands);
+        self.passed.extend(other.passed);
+        self.blocked += other.blocked;
+        self.slanted += other.slanted;
+        self.stepped += other.stepped;
+        self.others += other.others;
+        self.missing += other.missing;
+        self.narrowed += other.narrowed;
+        self.raised += other.raised;
+        self.raised_holes += other.raised_holes;
+        self.unknown += other.unknown;
+        self.unchecked |= other.unchecked;
+    }
+
+    /// How many openings the notes count, one for each note on it.
+    pub(super) fn noted(&self) -> usize {
+        let counts = [
+            self.blocked,
+            self.slanted,
+            self.stepped,
+            self.others,
+            self.missing,
+            self.narrowed,
+            self.raised,
+            self.raised_holes,
+            self.unknown,
+        ];
+        self.pockets.len() + counts.iter().sum::<usize>()
+    }
+
+    /// The file of them within `outline`, with a note on each kind there is any of after `notes`.
+    pub(super) fn into_flat(self, outline: Path2, mut notes: Vec<FlatNote>) -> Flat {
+        if self.unknown > 0 {
+            notes.push(FlatNote::UnknownDepth);
+        }
+        if self.unchecked {
+            notes.push(FlatNote::Unchecked);
+        }
+        let counted = [
+            (self.blocked, FlatNote::Blocked as fn(usize) -> FlatNote),
+            (self.slanted, FlatNote::Slanted),
+            (self.missing, FlatNote::Missing),
+            (self.raised_holes, FlatNote::RaisedHoles),
+            (self.raised, FlatNote::Raised),
+            (self.pockets.len(), FlatNote::Pockets),
+            (self.stepped, FlatNote::Stepped),
+            (self.others, FlatNote::OtherPockets),
+            (self.narrowed, FlatNote::Narrowed),
+        ];
+        notes.extend(
+            counted
+                .into_iter()
+                .filter(|(count, _)| *count > 0)
+                .map(|(count, note)| note(count)),
+        );
+        let paths = |rings: Vec<Ring>| rings.into_iter().map(|ring| ring.path);
+        let pockets = self.pockets.into_iter().map(|pocket| pocket.ring.path);
+        let cut = self.cut.into_iter().map(|cut| cut.ring.path);
+        Flat {
+            cut: std::iter::once(outline).chain(cut).collect(),
+            pockets: pockets.chain(paths(self.islands)).collect(),
+            notes,
+        }
+    }
 }
 
 impl<'a> Sheet<'a> {
+    /// Reads what lies behind the `faces` of one side, which hang together.
     pub(super) fn read(
         solid: &Shape,
-        face: &Face,
+        faces: &[Face],
         frame: &'a ResolvedFrame,
+        exact: Exact,
     ) -> Result<Self, FlatError> {
-        let own = Shape::from_face(face);
-        let mut flat = vec![(Kind::Face, 0.0, face.clone())];
+        let own: Vec<Shape> = faces.iter().map(Shape::from_face).collect();
+        let faces = faces.iter().cloned();
+        let mut flat: Vec<_> = faces.map(|face| (Kind::Face, 0.0, face)).collect();
         let mut walls = Vec::new();
-        for other in solid.faces().filter(|f| !Shape::from_face(f).is_same(&own)) {
-            match level(&other, frame) {
+        let is_own = |face: &Face| own.iter().any(|own| Shape::from_face(face).is_same(own));
+        for other in solid.faces().filter(|face| !is_own(face)) {
+            match level(&other, frame, exact) {
                 Some((kind, depth)) => flat.push((kind, depth, other)),
                 None => walls.push(other),
             }
         }
         let mut sides = Vec::new();
-        for (kind, depth, faces) in joined(&flat) {
+        for (kind, depth, faces) in joined(&flat, exact) {
             match rings(&faces, frame) {
                 Ok(rings) => sides.push(Side { kind, depth, rings }),
                 Err(error) if kind == Kind::Face => return Err(error),
@@ -342,12 +451,14 @@ impl<'a> Sheet<'a> {
         let mut sheet = Self {
             sides,
             frame,
+            exact,
             walls: Vec::new(),
             slants: Vec::new(),
             rings_at: HashMap::new(),
             walls_at: HashMap::new(),
             marks_at: HashMap::new(),
             unchecked: Cell::new(false),
+            back: OnceCell::new(),
         };
         for face in walls {
             let edges: Vec<(u64, Edge)> = face
@@ -432,43 +543,65 @@ impl<'a> Sheet<'a> {
             notes.push(FlatNote::GoesOn);
         }
         let unknown = self.of_kind(Kind::Back).next().is_none() && !found.cut.is_empty();
-        if unknown {
-            notes.push(FlatNote::UnknownDepth);
-        }
-        if self.unchecked.get() {
-            notes.push(FlatNote::Unchecked);
-        }
-        let counted = [
-            (
-                differs.blocked + doubled,
-                FlatNote::Blocked as fn(usize) -> FlatNote,
-            ),
-            (found.slanted, FlatNote::Slanted),
-            (found.missing, FlatNote::Missing),
-            (found.raised_holes, FlatNote::RaisedHoles),
-            (raised.len(), FlatNote::Raised),
-            (found.pockets.len(), FlatNote::Pockets),
-            (found.stepped, FlatNote::Stepped),
-            (found.others, FlatNote::OtherPockets),
-            (found.narrowed, FlatNote::Narrowed),
-        ];
-        notes.extend(
-            counted
-                .into_iter()
-                .filter(|(count, _)| *count > 0)
-                .map(|(count, note)| note(count)),
-        );
+        found.unknown = usize::from(unknown);
+        found.blocked = differs.blocked + doubled;
+        found.raised = raised.len();
+        found.unchecked = self.unchecked.get();
+        let mut flat = found.into_flat(outline.path, notes);
         if differs.back && !unknown {
-            notes.push(FlatNote::OtherSideNotFlat);
+            flat.notes.push(FlatNote::OtherSideNotFlat);
         }
-        let paths = |rings: Vec<Ring>| rings.into_iter().map(|ring| ring.path);
-        let cut = found.cut.into_iter().map(|cut| cut.ring.path);
-        let pockets = found.pockets.into_iter().map(|pocket| pocket.ring.path);
-        Ok(Flat {
-            cut: std::iter::once(outline.path).chain(cut).collect(),
-            pockets: pockets.chain(paths(found.islands)).collect(),
-            notes,
-        })
+        Ok(flat)
+    }
+
+    /// Adds the opening of the face that `edge` bounds to `found`, as [`Self::flat`] does.
+    /// `false` when the face has none there.
+    #[must_use]
+    pub(super) fn opening_at(&self, edge: u64, found: &mut Openings) -> bool {
+        let bounded = self.rings_at.get(&edge).into_iter().flatten();
+        let mut openings: Vec<At> = bounded
+            .copied()
+            .filter(|at| at.0 == 0 && at.1 > 0)
+            .collect();
+        if openings.is_empty() {
+            return false;
+        }
+        let mut used = HashSet::new();
+        let mut own = Openings::default();
+        let unknown = self.of_kind(Kind::Back).next().is_none();
+        while let Some(at) = openings.pop() {
+            if self.is_raised(self.ring(at)) {
+                own.raised += 1;
+            } else {
+                own.unknown += usize::from(unknown);
+                openings.extend(self.opening(at, &mut own, &mut used));
+            }
+        }
+        own.blocked = own.once() + self.blocked(&own);
+        own.unchecked = self.unchecked.get();
+        found.add(own);
+        true
+    }
+
+    /// The outline to cut for each opening that comes out on the other side, `None` for one that
+    /// isn't clear all the way, and whether it is wider elsewhere. They are those of the flat face
+    /// that lies as high as the first one and has `edge` in its outline.
+    pub(super) fn holes(&self, edge: u64) -> Vec<Option<(Ring, bool)>> {
+        let sides = self.rings_at.get(&edge).into_iter().flatten();
+        let sides = sides.filter(|at| at.1 == 0);
+        let level = |side: &usize| matches!(self.sides[*side].kind, Kind::Face | Kind::Level);
+        let openings = (sides.map(|at| at.0).filter(level))
+            .flat_map(|side| self.openings(side))
+            .filter(|at| !self.is_raised(self.ring(*at)));
+        let hole = |at| {
+            let mut found = Openings::default();
+            let islands = self.opening(at, &mut found, &mut HashSet::new());
+            let clear =
+                islands.is_empty() && self.blocked(&found) == 0 && found.noted() == found.narrowed;
+            let cut = found.cut.pop()?;
+            Some((clear && found.cut.is_empty()).then_some((cut.ring, found.narrowed > 0)))
+        };
+        openings.filter_map(hole).collect()
     }
 
     fn of_kind(&self, kind: Kind) -> impl Iterator<Item = (usize, &Side)> {
@@ -883,7 +1016,9 @@ impl<'a> Sheet<'a> {
                     continue;
                 };
                 let marks = &self.marks_at[hash];
-                if !(marks.iter()).all(|(_, depth)| (depth - at).abs() < LEVEL) {
+                let size = box_of(marks.iter().map(|(p, _)| *p)).map_or(0.0, |[a, b]| apart(a, b));
+                let off = self.exact.over(size);
+                if !(marks.iter()).all(|(_, depth)| (depth - at).abs() < off) {
                     continue;
                 }
                 if let Some(curve) = edge_curve(edge, self.frame) {
@@ -892,8 +1027,10 @@ impl<'a> Sheet<'a> {
             }
         }
         level.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ends = |(_, (curve, _)): &(f64, (Curve2, u64))| [curve.start(), curve.end()];
+        let size = box_of(level.iter().flat_map(ends)).map_or(0.0, |[a, b]| apart(a, b));
         level
-            .chunk_by(|a, b| b.0 - a.0 < LEVEL)
+            .chunk_by(|a, b| b.0 - a.0 < self.exact.over(size))
             .flat_map(|level| {
                 let curves = level.iter().map(|(_, curve)| curve.clone()).collect();
                 chained(curves, JOIN)
@@ -952,15 +1089,18 @@ fn flattened(frame: &ResolvedFrame, p: &Point) -> [f64; 2] {
 }
 
 /// Which side of the sheet the planar `face` is and how deep it lies, `None` for a wall.
-fn level(face: &Face, frame: &ResolvedFrame) -> Option<(Kind, f64)> {
+fn level(face: &Face, frame: &ResolvedFrame, exact: Exact) -> Option<(Kind, f64)> {
     let facing = FaceNormal::Outward.of(face)?.dot(&frame.normal);
-    if facing.abs() < SAME_NORMAL {
+    if !exact.parallel(facing) {
         return None;
     }
-    let depth = depth(frame, &face.surface().as_plane()?.location());
+    let plane = face.surface().as_plane()?.location();
+    // The origin of a plane may lie far away from the face.
+    let on = exact.angle.and_then(|_| face.centroid());
+    let depth = depth(frame, &on.unwrap_or(plane));
     let kind = if facing < 0.0 {
-        (depth > LEVEL).then_some(Kind::Back)?
-    } else if depth.abs() <= LEVEL {
+        (depth > exact.depth).then_some(Kind::Back)?
+    } else if depth.abs() <= exact.depth {
         Kind::Level
     } else {
         (depth > 0.0).then_some(Kind::Ledge)?
@@ -969,7 +1109,7 @@ fn level(face: &Face, frame: &ResolvedFrame) -> Option<(Kind, f64)> {
 }
 
 /// `faces` with the ones of one plane that share an edge taken together, the first one first.
-fn joined(faces: &[(Kind, f64, Face)]) -> Vec<(Kind, f64, Vec<Face>)> {
+fn joined(faces: &[(Kind, f64, Face)], exact: Exact) -> Vec<(Kind, f64, Vec<Face>)> {
     let mut at_edge: HashMap<u64, Vec<usize>> = HashMap::new();
     let edges: Vec<Vec<u64>> = (faces.iter().enumerate())
         .map(|(at, (.., face))| {
@@ -985,7 +1125,8 @@ fn joined(faces: &[(Kind, f64, Face)]) -> Vec<(Kind, f64, Vec<Face>)> {
         .collect();
     let one_plane = |a: usize, b: usize| {
         let back = |at: usize| faces[at].0 == Kind::Back;
-        back(a) == back(b) && (faces[a].1 - faces[b].1).abs() <= LEVEL
+        let near = || exact.angle.is_some() || (faces[a].1 - faces[b].1).abs() <= exact.depth;
+        back(a) == back(b) && near()
     };
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
@@ -1052,7 +1193,7 @@ fn rings(faces: &[Face], frame: &ResolvedFrame) -> Result<Vec<Ring>, FlatError> 
 }
 
 /// A circle for a `path` of arcs that make up one.
-fn one_circle(path: Path2) -> Path2 {
+pub(super) fn one_circle(path: Path2) -> Path2 {
     let Some(&Curve2::Arc {
         center,
         radius,
@@ -1089,7 +1230,7 @@ fn one_circle(path: Path2) -> Path2 {
 
 /// `edge` in `frame`, running the way it is oriented. Taken out of its face that is the way the
 /// boundary of the face does.
-fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
+pub(super) fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
     let flat = |p: [f64; 3]| {
         let p = frame.project(Point3::from(p));
         [p.x, p.y]
@@ -1127,7 +1268,7 @@ fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
 }
 
 /// The curve `sample` gives any number of points of, as lines from `start` to `end`.
-fn sampled(
+pub(super) fn sampled(
     sample: impl Fn(usize) -> Option<Vec<[f64; 2]>>,
     start: [f64; 2],
     end: [f64; 2],
@@ -1173,7 +1314,7 @@ fn between([a, b]: [[f64; 2]; 2], along: f64) -> [f64; 2] {
     [0, 1].map(|axis| (b[axis] - a[axis]).mul_add(along, a[axis]))
 }
 
-fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+pub(super) fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     // How far `r` lies off the line through `p` and `q`. On it the sign would be chance.
     let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
         let along = [q[0] - p[0], q[1] - p[1]];
