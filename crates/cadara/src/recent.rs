@@ -15,7 +15,8 @@ impl App {
             icara::Icon::Recent,
             self.home.recent_open,
             Some(Message::Home(HomeMessage::ToggleRecent)),
-        );
+        )
+        .name("Recent documents");
         if self.home.recent_open {
             button.into()
         } else {
@@ -105,13 +106,16 @@ impl App {
             })
             .take(workspace_kit::ui::library::RECENT_DOCUMENTS)
             .collect();
-        let dropdown = iced::widget::container(icara::shield(
-            iced::widget::container(icara::results_dropdown(
-                vec![("Recent documents", results)],
-                "Documents you open show up here",
-            ))
-            .width(WIDTH),
+        let list = iced::widget::container(icara::results_dropdown(
+            vec![("Recent documents", results)],
+            "Documents you open show up here",
         ))
+        .width(WIDTH);
+        let dropdown = iced::widget::container(icara::shield(icara::focus::dropdown(
+            list,
+            1,
+            Message::Home(HomeMessage::ToggleRecent),
+        )))
         .width(iced::Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .padding(iced::Padding {

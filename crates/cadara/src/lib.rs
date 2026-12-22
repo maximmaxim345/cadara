@@ -427,9 +427,16 @@ impl App {
             Message::Key(key, modifiers) => return self.key(&key, modifiers),
             Message::Escape => return self.escape_key(),
             Message::StepRing(direction) => {
-                return icara::focus::step(direction, None, false).discard();
+                self.leave_search();
+                // The fields of the Projects page are stops themselves, except a name being typed.
+                let leave =
+                    self.active_tab == home::ActiveTab::Projects && self.home.draft.is_none();
+                return icara::focus::step(direction, None, leave).discard();
             }
-            Message::JumpRing(direction) => return icara::focus::jump(direction).discard(),
+            Message::JumpRing(direction) => {
+                self.leave_search();
+                return icara::focus::jump(direction).discard();
+            }
             Message::OpenMenu(target, position) => {
                 if let Some(tab) = self.tab_mut() {
                     tab.menu = Some((target, position));

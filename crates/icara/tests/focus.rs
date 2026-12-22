@@ -1076,9 +1076,11 @@ fn a_list_in_a_dialog_is_one_stop() {
     let mut page = Page::new(|| {
         let row = |name: &str| {
             let icon = icara::RowIcon::Icon(icara::Icon::Part);
-            Element::from(icara::tree_row(icon, name.to_owned()).on_press("select"))
+            let row = icara::tree_row(icon, name.to_owned()).trailing(pill("Eye"));
+            Element::from(row.on_press("select"))
         };
-        dialog(column![pill("Stop"), row("One"), row("Two"), pill("Close")])
+        let list = column![row("One"), text("Heading"), row("Two")].spacing(4);
+        dialog(column![pill("Stop"), list, pill("Close")])
     });
     let mut names = Vec::new();
     for _ in 0..3 {

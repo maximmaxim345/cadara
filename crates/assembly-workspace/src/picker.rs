@@ -372,9 +372,16 @@ impl AssemblyWorkspace {
                 on_press: toggle.clone(),
                 // A double click also sends two presses, so a third toggle nets one.
                 on_double_click: toggle.clone(),
-                on_right_press: toggle,
+                on_right_press: toggle.clone(),
                 on_tap: None,
                 on_long_press: None,
+                keys: Some(icara::RowKeys {
+                    name: folder.get_name().into_owned(),
+                    select: None,
+                    open: toggle,
+                    on_menu: None,
+                    leaves_keys: false,
+                }),
             }));
             if expanded {
                 Self::picker_children(cx, picker, &FolderPath::Path(folder), depth + 1, rows);
@@ -412,6 +419,7 @@ impl AssemblyWorkspace {
         } else {
             icara::theme::INK
         };
+        let label = name.clone();
         let name = iced::widget::container(icara::ellipsized(
             name,
             icara::theme::TEXT_ROW,
@@ -440,6 +448,13 @@ impl AssemblyWorkspace {
             on_right_press: Message::Picker(PickerMessage::Select(data)),
             on_tap: None,
             on_long_press: None,
+            keys: Some(icara::RowKeys {
+                name: label,
+                select: Some(Message::Picker(PickerMessage::Select(data))),
+                open: Message::Picker(PickerMessage::Insert(data)),
+                on_menu: None,
+                leaves_keys: false,
+            }),
         });
         match blocked {
             Some(reason) => icara::tooltip(row, reason),

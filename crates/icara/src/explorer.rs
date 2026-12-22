@@ -6,6 +6,7 @@ use crate::theme::{
     ACTIVE_FILL, DANGER, DISABLED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM,
     TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
+use iced::keyboard::{key::Named, Key};
 use iced::widget::{column, container, image, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
 
@@ -65,12 +66,13 @@ fn chevron<'a, Message: Clone + 'a>(expanded: bool, on_toggle: Message) -> Eleme
     } else {
         Icon::ChevronRight
     };
-    button(container(icon(glyph, 14.0, INK)).center(Length::Fill))
-        .style(|_theme, _status| button::Style::default())
-        .padding(0)
-        .width(CHEVRON_WIDTH)
-        .on_press(on_toggle)
-        .into()
+    crate::focus::unreachable(
+        button(container(icon(glyph, 14.0, INK)).center(Length::Fill))
+            .style(|_theme, _status| button::Style::default())
+            .padding(0)
+            .width(CHEVRON_WIDTH)
+            .on_press(on_toggle),
+    )
 }
 
 /// Side of a [`file_row`] a dragged item would land on, marked by a thin line indented to the tree depth it lands at.
@@ -102,6 +104,21 @@ pub struct FileRow<'a, Message> {
     pub on_tap: Option<Message>,
     /// Sent on a finger long press in place of `on_right_press`.
     pub on_long_press: Option<Message>,
+    /// What the keyboard does with the row, which it doesn't reach without.
+    pub keys: Option<RowKeys<'a, Message>>,
+}
+
+/// What the keyboard's ring does with a [`file_row`], beside Right and Left on its chevron.
+pub struct RowKeys<'a, Message> {
+    pub name: String,
+    /// Sent when the row gets the ring.
+    pub select: Option<Message>,
+    /// Sent on Enter.
+    pub open: Message,
+    /// Opens the row's menu at a place in the window.
+    pub on_menu: Option<Box<dyn Fn(iced::Point) -> Message + 'a>>,
+    /// F2, Delete and Backspace go to the page, which acts on the row `select` selected.
+    pub leaves_keys: bool,
 }
 
 /// An explorer tree row with a hairline below, 36 px for folders and 44 px for documents.
@@ -122,7 +139,20 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
         on_right_press,
         on_tap,
         on_long_press,
+        keys,
     } = row_data;
+    let toggle = match &lead {
+        RowLead::Document(_) => None,
+        RowLead::Folder {
+            expanded,
+            on_toggle,
+        }
+        | RowLead::Expandable {
+            expanded,
+            on_toggle,
+            ..
+        } => Some((*expanded, on_toggle.clone())),
+    };
     let (lead, height): (Element<'_, Message>, f32) = match lead {
         RowLead::Folder {
             expanded,
@@ -201,12 +231,30 @@ pub fn file_row<'a, Message: Clone + 'a>(row_data: FileRow<'a, Message>) -> Elem
     if let Some(landing) = landing {
         layers = layers.push(landing_line(landing));
     }
-    crate::tap_area(layers)
+    let area = crate::tap_area(layers)
         .on_press(on_press)
         .on_double_click(on_double_click)
         .on_right_press(on_right_press)
         .on_tap_maybe(on_tap)
-        .on_long_press_maybe(on_long_press)
+        .on_long_press_maybe(on_long_press);
+    let Some(keys) = keys else {
+        return area.into();
+    };
+    crate::focus::stop(area, keys.name, crate::focus::Role::Row)
+        .active(selected)
+        .on_press_maybe(Some(move || keys.open.clone()))
+        .on_ring_maybe(keys.select.map(|select| move || select.clone()))
+        .on_menu_maybe(keys.on_menu)
+        .leaves_keys(keys.leaves_keys)
+        .on_key(move |key| {
+            let (expanded, on_toggle) = toggle.as_ref()?;
+            let turns = match key {
+                Key::Named(Named::ArrowRight) => !expanded,
+                Key::Named(Named::ArrowLeft) => *expanded,
+                _ => false,
+            };
+            turns.then(|| on_toggle.clone())
+        })
         .into()
 }
 

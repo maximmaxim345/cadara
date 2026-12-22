@@ -56,6 +56,8 @@ struct FoundStop {
     role: Role,
     active: bool,
     enabled: bool,
+    /// In an [`unreachable`](super::unreachable) part, like the chevron in the row of a folder.
+    hidden: bool,
     focus: Focus,
     bounds: Rectangle,
     /// The scrollables around it, the outermost first.
@@ -98,7 +100,7 @@ impl Walk {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         let mut before: Option<usize> = None;
         for (index, stop) in self.stops.iter().enumerate() {
-            if stop.area != Some(area) {
+            if stop.area != Some(area) || stop.hidden {
                 continue;
             }
             let joins = before.is_some_and(|before| self.stops[before].joins(stop));
@@ -736,7 +738,8 @@ impl FoundStop {
         self.enabled && (self.role == Role::Text || !self.name.is_empty())
     }
 
-    /// `next` is another choice of the same row or the next row of the same list.
+    /// `next` is another choice of the same row or the next row of the same list, which may have a
+    /// gap or a heading in it.
     fn joins(&self, next: &Self) -> bool {
         let (from, to) = (self.bounds, next.bounds);
         self.role == next.role
@@ -745,10 +748,7 @@ impl FoundStop {
                     (from.y - to.y).abs() < TOUCHING
                         && (from.x + from.width - to.x).abs() <= TOUCHING
                 }
-                Role::Row => {
-                    (from.x - to.x).abs() < TOUCHING
-                        && (from.y + from.height - to.y).abs() <= TOUCHING
-                }
+                Role::Row => (from.x - to.x).abs() < TOUCHING,
                 _ => false,
             }
     }
@@ -793,6 +793,7 @@ impl<T> Operation<T> for Walk {
                 role: Role::Text,
                 active: false,
                 enabled: self.unreachable == 0,
+                hidden: self.unreachable > 0,
                 focus: Focus::Nothing,
                 bounds,
                 scrolls: self.open_scrolls.clone(),
@@ -853,6 +854,7 @@ impl<T> Operation<T> for Walk {
                 role: mark.role,
                 active: mark.active,
                 enabled: mark.enabled && self.unreachable == 0,
+                hidden: self.unreachable > 0,
                 focus: if mark.ring {
                     Focus::Ring
                 } else {

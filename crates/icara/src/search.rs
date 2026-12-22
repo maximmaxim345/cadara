@@ -9,21 +9,24 @@ use crate::theme::{
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Shadow};
 
-/// Clickable path segments after a `root` crumb, the last one is plain text.
+/// Clickable path segments after a `root` crumb the keyboard knows by its name, the last one is
+/// plain text.
 /// The segment `menu` counts after the root sends its message on a right press.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
-    root: (Element<'a, Message>, Message),
+    root: (&'a str, Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
     mut menu: Option<(usize, Message)>,
 ) -> Element<'a, Message> {
     let count = segments.len() + 1;
-    let labels = std::iter::once(root).chain(
-        segments
-            .into_iter()
-            .map(|(label, message)| (text(label).size(TEXT_GLYPH).color(INK).into(), message)),
-    );
+    let (name, root, open) = root;
+    let labels = std::iter::once((name.to_owned(), root, open)).chain(segments.into_iter().map(
+        |(label, message)| {
+            let shown = text(label.clone()).size(TEXT_GLYPH).color(INK).into();
+            (label, shown, message)
+        },
+    ));
     let mut crumbs = row![].spacing(10).align_y(iced::Alignment::Center);
-    for (index, (label, message)) in labels.enumerate() {
+    for (index, (name, label, message)) in labels.enumerate() {
         if index > 0 {
             crumbs = crumbs.push(text("/").size(18).color(INK));
         }
@@ -33,6 +36,7 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
             button(label)
                 .style(ghost_button_style)
                 .padding([2, 4])
+                .name(name)
                 .on_press(message)
                 .into()
         };
@@ -120,6 +124,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             .spacing(8)
             .align_y(iced::Alignment::Center);
         if let Some((label, on_remove)) = field.scope {
+            let name = label.clone();
             content = content.push(
                 button(
                     row![text(label).size(TEXT_SMALL), icon(Icon::Close, 12.0, INK)]
@@ -137,6 +142,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                     snap: false,
                 })
                 .padding([2, 8])
+                .name(name)
                 .on_press(on_remove),
             );
         }
@@ -204,6 +210,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
         }));
         for result in results {
             let highlighted = result.highlighted;
+            let name = result.name.clone();
             let ink = if result.on_press.is_some() {
                 INK
             } else {
@@ -234,6 +241,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
                     })
                     .padding([4, 8])
                     .width(Length::Fill)
+                    .name(name)
                     .on_press_maybe(result.on_press),
             );
         }
