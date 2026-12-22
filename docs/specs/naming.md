@@ -368,11 +368,11 @@ six slots or with eight notches in its edge keeps its pick when their count
 drops. The curves left must enclose the regions at the probe alone, so a pad
 around a hole, whose outer square was such a copy, is lost and does not become
 the plate. A deleted curve or pattern still counts against the pick.
-The stored pick does not say on which side of a wall it lay. So a washer
-standing alone whose rim is deleted builds its hole, with the warning, and one
-whose rim is drawn again is lost, since the ring and the hole keep the same
-wall. `tests/data/region_edits.txt` of `modeling-module` lists what ordinary
-edits do to new and saved picks.
+The stored pick does not say on which side of a wall it lay. So a washer whose
+rim is deleted can build its hole, with the warning: standing alone, or on a
+plate once a line crosses it. One whose rim is drawn again is lost, since the
+ring and the hole keep the same wall. `tests/data/region_edits.txt` of
+`modeling-module` lists what ordinary edits do to new and saved picks.
 A pick saved before `RegionRef::must_keep_half` counts its fragments by their
 exact keys and still takes the region at its probe, so the step builds wrong
 but warns. The dialog seeds each stored reference as the
