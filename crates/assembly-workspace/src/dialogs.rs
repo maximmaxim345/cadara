@@ -423,7 +423,29 @@ impl AssemblyWorkspace {
                 }
             }
         }
+        let held = self.held_numbers(&cx.read());
         self.edit_draft(cx, Some(batch), edits);
+        let still = self.held_numbers(&cx.read());
+        // Turning a part about its middle moves its position, whose typed text a blur would type again.
+        self.numbers
+            .retain(|n, _| *n == number || !held.contains(n) || still.contains(n));
+    }
+
+    /// The numbers whose typed text the draft holds.
+    fn held_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
+        let Some(item) = Self::draft(cx).map(|d| &d.draft.item) else {
+            return Vec::new();
+        };
+        let parameters = Self::assembly(cx).parameters();
+        self.numbers
+            .iter()
+            .filter(|(number, text)| {
+                value(item, **number, text, parameters).is_ok_and(|typed| {
+                    holds(item, **number, typed, typed_expression(text).as_ref())
+                })
+            })
+            .map(|(number, _)| *number)
+            .collect()
     }
 
     /// Notes typing into `number`, keeping the text of what the draft holds when typing into it starts.
