@@ -317,6 +317,7 @@ baselines! {
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",

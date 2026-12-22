@@ -406,6 +406,11 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn an_assembly_with_exploded_views_builds_as_recorded() {
+    check("exploded-views");
+}
+
+#[test]
 fn a_part_and_an_assembly_with_named_views_build_as_recorded() {
     check("named-views");
 }
