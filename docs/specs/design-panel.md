@@ -136,13 +136,22 @@ No outline, no rounded box, no pill around rows.
 ## Interaction rules
 
 Mouse:
-- Click row: select it (replaces the selection). Ctrl/Cmd+click toggles it in a
-  multi-selection, Shift+click selects a contiguous range. Click empty panel
-  space: clear the step selection.
+- Click row: select it (replaces the selection). Ctrl/Cmd+click adds the row
+  to the selection or takes it out, Shift+click selects every row from the
+  last one clicked to this one, across the rollback marker too. Click empty
+  panel space: clear the step selection.
+- Selecting rows releases what is picked in the view, as a pick in the view
+  ends the row selection. While Measure is open its picks stay.
+- With several rows selected Suppress, Show, Hide and Delete act on all of
+  them. What takes one step (Edit, Rename, Roll back to here, the plane or
+  feature a new tool starts from, the actions of the suggestion bar) needs
+  exactly one row selected. The suggestion bar then reads "3 steps
+  selected" and offers nothing. A drag moves the row under the pointer alone,
+  whatever is selected. The view highlights what every selected step made.
 - Double-click row: edit the step (opens its draft dialog, rolls back to it). A
   sketch opens in sketch mode. Double-click a rolled-back row edits it too.
-- Right-click row: select it (if not already in the selection) and open the
-  context menu.
+- Right-click row: select it alone (if not already in the selection) and open
+  the context menu.
 - Press on a row and move more than 4 px vertically: start a reorder drag (see
   below). Less than 4 px is a click.
 - Press on the grip `⠿` or the arrow and drag: move the cursor. It snaps to the
@@ -158,6 +167,18 @@ Mouse:
   highlight only draws: it builds and meshes nothing and leaves the ray
   traced picture as it is.
 
+Touch:
+- A tap selects the row alone. `Select more` in the row menu (a long press)
+  makes each following tap add a row or take it out.
+- While that is on, the head of the Design panel reads "3 selected" in place
+  of its title, with `Actions`, which opens the menu of the selection, and
+  `Done`, which ends it and keeps the rows selected. A long press on a row
+  opens the same menu, adding the row first when it is not selected.
+- Choosing an action in that menu ends it too. A tap outside the panel or
+  Esc ends it and clears the selection, and so does opening a dialog. A
+  press anywhere inside the panel keeps it on, and so does a scroll, a pinch
+  or a long press outside it.
+
 Context menu (NEW `context_menu`), items in this order, disabled items shown
 greyed with no tooltip needed:
 1. `Edit` (Enter)
@@ -165,14 +186,20 @@ greyed with no tooltip needed:
 3. `Show` / `Hide` (only for eye rows) (H)
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
-5. separator
-6. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
-7. `Delete` (Delete / Backspace)
+5. `Select more` (only at touch density, and not while it is on)
+6. separator
+7. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
+8. `Delete` (Delete / Backspace)
+
+With several rows selected the menu shows items 3, 5, 7 and 8. It reads
+`Hide` while one of the steps with an eye shows, and `Suppress` while one
+is not suppressed, so mixed ones end alike.
 
 Keyboard (only while the Design panel has focus, which a click in it gives,
 and never while a text field is focused):
-- Up / Down: move selection. Enter: edit. F2: rename. Delete: delete. Esc:
-  clear selection. H: toggle visibility.
+- Up / Down: move selection. Shift+Up / Shift+Down: grow or shrink it.
+  Enter: edit. F2: rename. Delete: delete. Esc: clear selection. H: toggle
+  visibility.
 - Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z keep their global meaning.
 
 Inline rename:
@@ -198,7 +225,12 @@ Delete:
   Sketch 1? Extrude 1 and Fillet 2 use it and will show errors." with
   `Cancel` and `Delete`. Independent steps delete without a prompt (undo is
   the safety net). One undo entry for the whole deletion, multi-selection
-  included.
+  included. Several steps ask once, and only when a step outside the
+  selection depends on one of them: "Delete 3 steps? Extrude 4 uses them
+  and will show errors."
+- A step that acts on the body without naming it (a Subtract, a Hole, a
+  Shell, a Fillet of the whole body) depends on the deletion when every step
+  before it that makes a body goes or depends on it.
 
 Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
@@ -213,7 +245,8 @@ Suppress takes a step out of the model without deleting it (Fusion and
 Onshape convention).
 
 - The row menu offers `Suppress`, and `Unsuppress` on a suppressed step
-  (`StepMessage::Suppress`). It acts on the selected row.
+  (`StepMessage::Suppress`). It acts on the selected rows, several of them
+  in one undo step.
 - Suppression is part of the design: a flag on the step
   (`Step::suppressed`, `ModelingTransaction::Suppress`) in the document's
   `PersistentData`, saved with the project, one undo step per toggle
@@ -277,8 +310,8 @@ Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
 - Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint, its edges keep their line). Ctrl/Cmd+click and
-  Shift+click as in Design. Esc, a click on empty space in the view or a
+  it get the selection tint, its edges keep their line). One row at a time,
+  Ctrl/Cmd and Shift change nothing. Esc, a click on empty space in the view or a
   click on a face or edge there ends the selection, the face or edge taking
   its place. A click with Shift or Ctrl/Cmd held adds the face or edge to
   the selected part. A part matches by its body, so of two bodies whose
@@ -386,7 +419,7 @@ Phase 1 (smallest version that feels right):
 - Parts panel with disjoint-solid parts, eyes, rename. Name tracking may be
   positional in phase 1 if per-body identity is not ready (see decision 3).
 
-Phase 2: drag to reorder with dependency check, multi-select operations,
+Phase 2: drag to reorder with dependency check,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
@@ -430,6 +463,9 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 11. `msg suppress:1` with Sketch 1 and Extrude 1: the Extrude row draws grey
     and struck through, the body and its Parts row disappear and Sketch 1
     shows. `msg undo` brings the body back.
+12. `msg row:0` and `msg rowsto:2` of three steps: three rows draw selected
+    and `dump` lists them. `msg delete` deletes them without a question,
+    one `msg undo` brings all three back.
 
 ## Decisions
 
