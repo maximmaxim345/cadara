@@ -375,6 +375,7 @@ impl ModelCache {
             resolved.insert(landed.key, value);
         }
         crate::drop_oldest(&mut entries);
+        crate::drop_older_meshes(&entries, self.older_bytes);
         drop(entries);
         if resolved.contains_key(&requested) {
             Ok(())
@@ -420,6 +421,21 @@ impl Replica {
             },
             report: None,
         }
+    }
+
+    /// Keeps at most `bytes` of the meshes of older models placing others.
+    #[must_use]
+    pub fn keeping(mut self, bytes: usize) -> Self {
+        self.cache = self.cache.keeping(bytes);
+        self
+    }
+
+    /// About how many bytes the meshes of older models placing others take.
+    #[must_use]
+    pub fn older_meshes(&self) -> usize {
+        crate::older_placing(&self.cache.lock())
+            .map(|(_, model)| model.derived.size())
+            .sum()
     }
 
     /// Lets `report` hear the step each walk starts, and `None` once it ended.
@@ -488,6 +504,8 @@ impl Replica {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
+                // An older build found again let go of its mesh.
+                model_mesh::rich_mesh::mesh_with(shown.model());
                 Ok(kind.write(&shown, writer))
             }
             Err(error) => Err(error),

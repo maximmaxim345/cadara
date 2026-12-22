@@ -1,6 +1,7 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use assembly_module::AssemblyModule;
 use model_cache::{Halt, ModelCache, PartStep, Remote, Replica, Soon, WalkedStep};
+use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
@@ -231,6 +232,92 @@ fn an_assembly_a_replica_built_holds_until_its_part_changes() {
     f.cube(part, 3.0, 3);
     let _ = cache.shown_ready(&f.view(), assembly).unwrap();
     assert!(cache.building(assembly));
+}
+
+/// A page keeping at most `bytes` of older meshes, whose builds all run in the replica.
+fn page(bytes: usize) -> (Arc<Wire>, Arc<ModelCache>) {
+    let wire = Arc::new(Wire {
+        first_away: true,
+        ..Wire::default()
+    });
+    let cache = ModelCache::remote(modules::kinds(), wire.clone()).keeping(bytes);
+    (wire, Arc::new(cache))
+}
+
+/// The model of `data` on `view` once `replica` built it for the page.
+fn landed(
+    f: &Fixture,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+    replica: &mut Replica,
+    (wire, cache): &(Arc<Wire>, Arc<ModelCache>),
+) -> Arc<BuiltModel> {
+    let _ = cache.shown_ready(view, data).unwrap();
+    serve(f, wire, replica, cache);
+    Arc::clone(cache.shown_ready(view, data).unwrap().model())
+}
+
+#[test]
+fn an_older_assembly_keeps_its_sent_mesh_up_to_a_size_and_is_sent_with_one_again() {
+    let sent = |model: &BuiltModel| model.derived.bytes().map(|bytes| bytes.len());
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    let undone = Arc::new((*f.view()).clone());
+    f.place(assembly, 2, part, 5.0);
+    let edited = f.view();
+
+    for (bytes, kept) in [(0, false), (1 << 20, true)] {
+        let first = page(bytes);
+        let mut replica = Replica::new(modules::kinds()).keeping(bytes);
+        let one = landed(&f, &undone, assembly, &mut replica, &first);
+        let size = sent(&one).unwrap();
+        let two = landed(&f, &edited, assembly, &mut replica, &first);
+        assert_eq!(sent(&one), kept.then_some(size));
+        assert_eq!(replica.older_meshes() > 0, kept);
+        assert!(sent(&two).unwrap() > size);
+
+        let back = landed(&f, &undone, assembly, &mut replica, &first);
+        assert!(Arc::ptr_eq(&back, &one));
+        let again = landed(&f, &undone, assembly, &mut replica, &page(bytes));
+        assert!(sent(&again).unwrap().abs_diff(size) < 100);
+    }
+}
+
+#[test]
+fn an_older_assembly_whose_sent_mesh_is_gone_draws_as_it_was_sent() {
+    let mut f = Fixture::new();
+    let (part, inner) = (f.part(0.0).1, f.part(4.0).1);
+    let nested = f.assembly();
+    f.place(nested, 1, inner, 2.0);
+    f.place(nested, 2, part, 7.0);
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    f.place(assembly, 2, part, 20.0);
+    f.place(assembly, 3, nested, 40.0);
+    let before = f.view();
+    f.place(assembly, 4, part, 60.0);
+
+    let page = page(0);
+    let mut replica = Replica::new(modules::kinds()).keeping(0);
+    let model = landed(&f, &before, assembly, &mut replica, &page);
+    let mesh = || MeshCache::default().mesh(&SharedModel(Arc::clone(&model), true));
+    let sent = mesh();
+    assert!(sent.pieces.iter().all(|piece| piece.mesh.is_none()));
+    let _ = landed(&f, &f.view(), assembly, &mut replica, &page);
+    assert!(model.derived.is_empty());
+    let placed = mesh();
+
+    assert_eq!(placed.pieces.len(), 3);
+    assert!(placed.pieces.iter().all(|piece| piece.mesh.is_some()));
+    assert_eq!(placed.mesh.vertices, sent.mesh.vertices);
+    assert_eq!(placed.mesh.indices, sent.mesh.indices);
+    assert_eq!(placed.normals, sent.normals);
+    assert_eq!(placed.bodies, sent.bodies);
+    assert_eq!(placed.faces, sent.faces);
+    assert_eq!(placed.edges, sent.edges);
+    assert_eq!(placed.unnamed_edges, sent.unnamed_edges);
 }
 
 #[test]
