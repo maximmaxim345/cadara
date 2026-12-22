@@ -2798,6 +2798,45 @@ fn a_face_behind_an_origin_plane_takes_the_plane_pick() {
 }
 
 #[test]
+fn a_curved_face_picks_beside_the_planes_only_where_the_field_takes_it() {
+    use modeling_workspace::viewport::plane_pick::plane_at;
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+    let mesh = rich_mesh(&cylinder());
+    let camera = Camera {
+        yaw: 0.0,
+        pitch: 0.0,
+        aspect: 1.0,
+        ..Camera::default()
+    };
+    let camera = Camera {
+        pos: Vec3::new(0.0, 0.0, 0.5) - camera.front() * 5.0,
+        ..camera
+    };
+    let picked = |pick_mode| {
+        let state = ModelingViewportState {
+            view: modeling_workspace::viewport::state::ViewState {
+                camera: camera.clone(),
+                ..Default::default()
+            }
+            .into(),
+            inbox: modeling_workspace::viewport::state::Inbox {
+                pick_mode,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        plane_at(&state, &mesh, iced::Point::new(400.0, 400.0), test_bounds())
+    };
+    assert_eq!(picked(PickMode::Plane), None);
+    let wall = picked(PickMode::PlanesOrFaces);
+    assert!(
+        matches!(&wall, Some(PlaneCandidate::Face(face)) if !face.planar),
+        "{wall:?}"
+    );
+}
+
+#[test]
 fn a_datum_behind_an_origin_plane_takes_the_plane_pick() {
     use modeling_module::operation::datum::DatumPlane;
     use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};

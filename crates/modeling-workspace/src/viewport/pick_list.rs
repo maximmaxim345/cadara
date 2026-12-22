@@ -78,6 +78,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::Curves
                 | PickMode::Profiles
                 | PickMode::Plane
+                | PickMode::PlanesOrFaces
                 | PickMode::Measure
         )
 }
@@ -172,8 +173,8 @@ pub fn candidates(
             .map(PickCandidate::Pick)
             .into_iter()
             .collect(),
-        PickMode::Plane => face
-            .filter(|f| f.planar)
+        PickMode::Plane | PickMode::PlanesOrFaces => face
+            .filter(|f| mode.takes_face(f.planar))
             .map(|face| PickCandidate::Plane(PlaneCandidate::Face(Box::new(selected_pick(face)))))
             .into_iter()
             .collect(),
@@ -206,7 +207,7 @@ pub fn candidates(
                 .map(|id| PickCandidate::Plane(PlaneCandidate::Datum(id))),
         );
     }
-    if mode == PickMode::Plane {
+    if mode.offers_planes() {
         let mut planes: Vec<(f32, PlaneCandidate)> = plane_quads(state, mesh)
             .into_iter()
             .filter_map(|(candidate, q)| {

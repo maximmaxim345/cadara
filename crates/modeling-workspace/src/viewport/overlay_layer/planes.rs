@@ -65,7 +65,7 @@ impl PlanePickBuffers {
                 ..Self::default()
             };
         }
-        if state.inbox.pick_mode != PickMode::Plane {
+        if !state.inbox.pick_mode.offers_planes() {
             return Self::default();
         }
         let hovered = |c: &PlaneCandidate| state.view.plane_hover.as_ref() == Some(c);

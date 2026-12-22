@@ -55,7 +55,11 @@ pub(super) fn model_hit(
         )
     };
     let hit = match state.inbox.pick_mode {
-        PickMode::Off | PickMode::Plane | PickMode::Axis | PickMode::Calibrate => None,
+        PickMode::Off
+        | PickMode::Plane
+        | PickMode::PlanesOrFaces
+        | PickMode::Axis
+        | PickMode::Calibrate => None,
         // Only edges compete, a face stands for its edges where no edge is near.
         PickMode::Edges => near_edges(
             mesh,

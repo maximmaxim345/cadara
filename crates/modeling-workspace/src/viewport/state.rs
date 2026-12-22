@@ -1261,6 +1261,8 @@ pub enum PickMode {
     Points,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
+    /// Like [`Self::Plane`], with curved faces too.
+    PlanesOrFaces,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
     /// Snap points of faces and edges, on own parts and instances.
@@ -1269,6 +1271,19 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
+}
+
+impl PickMode {
+    /// Whether the origin planes show and pick, beside datum planes and faces.
+    #[must_use]
+    pub const fn offers_planes(self) -> bool {
+        matches!(self, Self::Plane | Self::PlanesOrFaces)
+    }
+
+    /// Whether a face picks beside the planes.
+    pub(super) const fn takes_face(self, planar: bool) -> bool {
+        planar || matches!(self, Self::PlanesOrFaces)
+    }
 }
 
 /// A face or edge picked for its snap point.

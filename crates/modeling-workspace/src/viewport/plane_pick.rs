@@ -88,11 +88,12 @@ pub fn plane_quads(
         .collect()
 }
 
-/// The planar face, datum or origin plane under the cursor.
+/// The planar face, datum or origin plane under the cursor, or any face where the pick mode takes
+/// curved ones.
 ///
 /// Faces and datums compete by depth, an origin plane competes by depth with a
 /// datum parallel to it and gives way to one crossing it, and a curved face in
-/// front gives `None`.
+/// front gives `None` where only flat ones pick.
 #[must_use]
 pub fn plane_at(
     state: &ModelingViewportState,
@@ -117,15 +118,17 @@ pub fn plane_at(
     };
     let datum = nearest(false);
     match face_hit(mesh, &ray, state.clip(mesh)) {
-        Some(face) if datum.is_none_or(|(t, ..)| face.t <= *t) => face.planar.then(|| {
-            PlaneCandidate::Face(Box::new(SelectedPick {
-                name: face.name,
-                kind: face.kind,
-                fingerprint: face.fingerprint,
-                planar: true,
-                adjacency: face.adjacency,
-            }))
-        }),
+        Some(face) if datum.is_none_or(|(t, ..)| face.t <= *t) => {
+            state.inbox.pick_mode.takes_face(face.planar).then(|| {
+                PlaneCandidate::Face(Box::new(SelectedPick {
+                    name: face.name,
+                    kind: face.kind,
+                    fingerprint: face.fingerprint,
+                    planar: face.planar,
+                    adjacency: face.adjacency,
+                }))
+            })
+        }
         Some(_) => datum.map(|(_, candidate, _)| candidate.clone()),
         None => {
             let origin = hits
