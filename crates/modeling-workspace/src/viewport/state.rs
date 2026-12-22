@@ -215,6 +215,8 @@ pub struct ViewState {
     pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
+    /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
+    pub before_draft: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -501,28 +503,36 @@ impl ModelingViewportState {
     /// Whether `pick` stands for the subshape `name` and `fingerprint`
     /// describe: of the subshapes sharing its name, the one nearest its
     /// fingerprint. A name stored before twins had names of their own stands
-    /// for the nearest of them, and a name numbered by rounding noise for the
-    /// one subshape numbered alike that matches its fingerprint.
+    /// for the nearest of them, a name numbered by rounding noise for the
+    /// one subshape numbered alike that matches its fingerprint, and a name
+    /// that went to another piece of a cut subshape for the piece picked.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
         let same = pick.name == *name;
         if same && pick.fingerprint == *fingerprint {
             return true;
         }
+        let edges_of = self.view.before_draft.as_ref();
+        let model = edges_of
+            .filter(|_| name.kind == SubshapeKind::Edge)
+            .or(self.view.model.as_ref());
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) = self
-                .view
-                .model
-                .as_ref()
-                .and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
+            if let Some(found) =
+                model.and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
             {
                 return found.fingerprint == *fingerprint;
+            }
+        }
+        if name.alike_but_pieces(&pick.name) {
+            let beside = model.and_then(|m| m.0.names.found_beside_name(&pick.reference()));
+            if let Some(found) = beside {
+                return NameRegistry::fingerprint(found) == *fingerprint;
             }
         }
         if !same && !name.untwins_to(&pick.name) {
             return false;
         }
-        let Some(model) = &self.view.model else {
+        let Some(model) = model else {
             return same;
         };
         let names = &model.0.names;

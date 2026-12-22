@@ -374,6 +374,10 @@ pub fn run(
         state.outbox.sketch_conflicts = conflicts.to_vec();
     }
     apply_session_transitions(&mut state, session, mesh, &model.0);
+    let before = before_draft.as_ref().and_then(|mesh| mesh.model.as_ref());
+    if state.view.before_draft.as_ref() != before {
+        state.view.before_draft = before.cloned();
+    }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         mesh.errors.iter().any(|e| {
             session
