@@ -71,12 +71,19 @@ fn a_build_left_running_shows_the_last_model_until_it_lands() {
     let part = f.part(0.0).1;
     let (queue, cache) = queued();
     let first = cache.shown_ready(&f.view(), part).unwrap();
+    let landed = |view: &_| cache.shown_built(view, part, None);
+    assert!(Arc::ptr_eq(
+        landed(&f.view()).unwrap().model(),
+        first.model()
+    ));
     f.cube(part, 3.0, 3);
     let view = f.view();
     let stand_in = cache.shown_ready(&view, part).unwrap();
     assert!(Arc::ptr_eq(first.model(), stand_in.model()));
+    assert!(landed(&view).is_none(), "the last model is no newer one");
     assert!(cache.building(part));
     queue.run();
+    assert_eq!(landed(&view).unwrap().model().bodies.len(), 2);
     assert_eq!(queue.landed.load(Ordering::SeqCst), 1);
     assert!(!cache.building(part));
     assert_eq!(

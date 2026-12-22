@@ -164,6 +164,20 @@ impl ModelCache {
         self.ready_shown(view, data, None).map(|(found, _)| found)
     }
 
+    /// Like [`Self::shown_ready`], with the overrides of the instance at `placed` for a part
+    /// edited in place, but `None` while the model on `view` is not built: none stands in.
+    #[must_use]
+    pub fn shown_built(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Shown> {
+        let build = placed.and_then(|placed| crate::placed_build(view, data, placed, false));
+        let (shown, reads) = self.ready_shown(view, data, build)?;
+        reads.is_some().then_some(shown)
+    }
+
     /// Like [`Self::built`], but while the build runs in the background, the
     /// entry built last for `data`. Only the first build of `data` blocks.
     #[must_use]
