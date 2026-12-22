@@ -1470,6 +1470,15 @@ impl Edge {
             Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
         ))
     }
+
+    /// Start and end the way this edge is oriented, `None` when it has no vertex at an end. An
+    /// edge out of [`Face::edges`] runs as [`Face::edge_ends`] says, without searching the face.
+    #[must_use]
+    pub fn ends(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Edge_ends(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
 }
 
 impl Clone for Edge {

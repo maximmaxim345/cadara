@@ -667,6 +667,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]
         fn Edge_last_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;

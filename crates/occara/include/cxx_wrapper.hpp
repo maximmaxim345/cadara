@@ -987,6 +987,10 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
     return e.sample(out.data(), out.size() / 3);
 }
 
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    return out.size() == 6 && e.ends(out.data());
+}
+
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
 }
