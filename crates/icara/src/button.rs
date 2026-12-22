@@ -1,6 +1,7 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
 use crate::density;
+use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
     armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
@@ -75,7 +76,7 @@ pub fn pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    button(touch_wide(text(label).size(TEXT_BODY), 10.0))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
@@ -166,7 +167,7 @@ pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    button(touch_wide(text(label).size(TEXT_BODY), 6.0))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
@@ -183,7 +184,7 @@ pub fn menu_button<'a, Message: Clone + 'a>(
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
-    button(content)
+    button(touch_wide(content, 6.0))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
@@ -202,7 +203,7 @@ pub fn icon_pill_button<'a, Message: Clone + 'a>(
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([
             density::padding(4.0, ICON_PILL_GLYPH),
-            (ICON_PILL_WIDTH - ICON_PILL_GLYPH) / 2.0,
+            density::padding((ICON_PILL_WIDTH - ICON_PILL_GLYPH) / 2.0, ICON_PILL_GLYPH),
         ])
         .on_press_maybe(on_press)
 }
@@ -214,7 +215,7 @@ pub fn icon_button<'a, Message: Clone + 'a>(
 ) -> Button<'a, Message> {
     button(inline_icon(glyph, 18.0))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([density::padding(2.0, 18.0), 6.0])
+        .padding([density::padding(2.0, 18.0), density::padding(6.0, 18.0)])
         .on_press_maybe(on_press)
 }
 
@@ -411,7 +412,7 @@ pub fn colored_segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY).color(color))
+    button(touch_wide(text(label).size(TEXT_BODY).color(color), 10.0))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
@@ -423,7 +424,7 @@ pub fn segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    button(touch_wide(text(label).size(TEXT_BODY), 10.0))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)

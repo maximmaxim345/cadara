@@ -71,8 +71,23 @@ pub fn tab<'a, Message: Clone + 'a>(
     seated(crate::hit_area(button), active)
 }
 
-/// Narrowest a [`document_tab`] shrinks to before the strip scrolls.
-pub const TAB_MIN_WIDTH: f32 = 120.0;
+/// Narrowest a [`document_tab`] shrinks to without touch density.
+const MIN_WIDTH: f32 = 120.0;
+/// Width of the close button of a [`document_tab`] without touch density.
+const CLOSE_WIDTH: f32 = 24.0;
+
+/// How much wider the close button of a [`document_tab`] is under touch density.
+fn close_growth() -> f32 {
+    crate::density::width(CLOSE_WIDTH) - CLOSE_WIDTH
+}
+
+/// Narrowest a [`document_tab`] shrinks to before the strip scrolls, with room for the wider
+/// close button under touch density.
+#[must_use]
+pub fn min_width() -> f32 {
+    MIN_WIDTH + close_growth()
+}
+
 /// Widest a [`document_tab`] grows to.
 pub const TAB_MAX_WIDTH: f32 = 240.0;
 
@@ -195,24 +210,37 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             clippy::cast_sign_loss,
             reason = "tab widths are small positive pixel counts"
         )]
-        let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
+        let max_chars = ((width - 70.0 - close_growth()) / 7.5).max(4.0) as usize;
         let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
             .style(|theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then_some(Background::Color(ACTIVE_FILL)),
                 ..ghost_button_style(theme, status)
             })
-            .padding([1, 5])
+            // The tab is too low for a taller button, so the button fills its height.
+            .padding([
+                if crate::density::touch() {
+                    (TAB_HEIGHT - 14.0) / 2.0
+                } else {
+                    1.0
+                },
+                crate::density::padding((CLOSE_WIDTH - 14.0) / 2.0, 14.0),
+            ])
             .on_press(on_close.clone());
         let content = iced::widget::row![]
             .push(lead)
             .push(kept.then(|| crate::icon(crate::Icon::Draft, 14.0, INK)))
+            // The label takes what the others leave, so it never squeezes the close button.
             .push(
-                text(ellipsize_middle(&label, max_chars))
-                    .size(TEXT_ROW)
-                    .color(INK),
+                container(
+                    text(ellipsize_middle(&label, max_chars))
+                        .size(TEXT_ROW)
+                        .color(INK)
+                        .wrapping(text::Wrapping::None),
+                )
+                .width(iced::Length::Fill)
+                .clip(true),
             )
-            .push(iced::widget::space().width(iced::Length::Fill))
             .push(close)
             .spacing(6)
             .align_y(iced::Alignment::Center);

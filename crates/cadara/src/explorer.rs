@@ -736,13 +736,14 @@ impl App {
             }
             (None, _) => {
                 let menu = MenuTarget::Project(path.to_path_buf());
-                icara::tap_area(icara::display_heading(name))
-                    .on_click(Message::Home(HomeMessage::StartRenameProject(
-                        path.to_path_buf(),
-                    )))
-                    .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-                    .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
-                    .into()
+                icara::touch_target(
+                    icara::tap_area(icara::display_heading(name))
+                        .on_click(Message::Home(HomeMessage::StartRenameProject(
+                            path.to_path_buf(),
+                        )))
+                        .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+                        .on_long_press(Message::Home(HomeMessage::LongPress(menu))),
+                )
             }
         }
     }

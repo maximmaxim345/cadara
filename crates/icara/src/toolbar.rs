@@ -289,7 +289,7 @@ impl<Message: Clone> ToolGroup<Message> {
                     container(inline_icon(Icon::ChevronDown, 10.0)).center_y(iced::Length::Fill),
                 )
                 .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-                .padding([3, 1])
+                .padding([3.0, crate::density::padding(1.0, 10.0)])
                 .height(iced::Length::Fill)
                 .on_press(on_open(index, Point::ORIGIN));
                 mark(crate::hit_area(

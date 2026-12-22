@@ -654,7 +654,8 @@ impl PartWorkspace {
                         extent("All", ExtentKind::ThroughAll),
                         extent("To face", ExtentKind::UpToFace),
                         extent("To next", ExtentKind::UpToNext),
-                    ],
+                    ]
+                    .wrap(),
                 ));
                 if current == Some(ExtentKind::UpToFace) {
                     // A short sheet ends at the End face field as at the Depth row it replaces.

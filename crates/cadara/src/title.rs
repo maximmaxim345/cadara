@@ -311,7 +311,12 @@ fn title_box<'a>(
     lead: Option<iced::Element<'a, Message>>,
     back: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    let padding = if lead.is_some() { [4, 8] } else { [8, 12] };
+    let title = icara::density::line(icara::theme::TEXT_TITLE);
+    let padding = if lead.is_some() {
+        [icara::density::padding(4.0, title), 8.0]
+    } else {
+        [icara::density::padding(8.0, title), 12.0]
+    };
     let body = move |hovered: bool| {
         let name =
             iced::widget::column![iced::widget::text(label.clone()).size(icara::theme::TEXT_TITLE)]

@@ -745,7 +745,10 @@ impl PartWorkspace {
         }
         let field_width = self.dimension_edit.as_ref().map(|edit| {
             let buttons = u8::from(icara::density::touch()) + u8::from(edit.existing.is_some());
-            f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH)
+            f32::from(buttons).mul_add(
+                icara::density::width(icara::ICON_PILL_WIDTH) + FIELD_SPACING,
+                FIELD_WIDTH,
+            )
         });
         let (content, at, offset): (iced::Element<'_, Message>, _, _) = if let Some(edit) =
             &self.dimension_edit

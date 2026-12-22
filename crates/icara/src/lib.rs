@@ -82,7 +82,7 @@ pub use floating::{
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};
 pub use held_height::held_height_top;
-pub use hit_area::hit_area;
+pub use hit_area::{hit_area, touch_target};
 pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
 pub use keep_focus::keep_focus;

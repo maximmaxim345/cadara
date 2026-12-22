@@ -9,9 +9,38 @@ use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 /// Wraps `content` so under touch density a press within a [`TOUCH_TARGET`]
 /// square around it hits it, while it keeps its size and drawing.
 pub fn hit_area<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    laid_out(content, Size::ZERO)
+}
+
+/// Wraps `content` so under touch density it takes at least a [`TOUCH_TARGET`] square of the
+/// layout, drawn as it is in the middle, and a press anywhere in the square hits it.
+///
+/// For a small control right beside others, whose reaches would overlap under [`hit_area`].
+pub fn touch_target<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    laid_out(content, Size::new(TOUCH_TARGET, TOUCH_TARGET))
+}
+
+/// The content of a button padded by `padding` on each side, wide enough under touch density for
+/// the button to be [`TOUCH_TARGET`] wide.
+pub(crate) fn touch_wide<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: f32,
+) -> Element<'a, Message> {
+    laid_out(
+        content,
+        Size::new(2.0f32.mul_add(-padding, TOUCH_TARGET), 0.0),
+    )
+}
+
+fn laid_out<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    min: Size,
+) -> Element<'a, Message> {
     let content = content.into();
     if crate::density::touch() {
-        Element::new(HitArea { content })
+        Element::new(HitArea { content, min })
     } else {
         content
     }
@@ -19,19 +48,26 @@ pub fn hit_area<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> El
 
 struct HitArea<'a, Message> {
     content: Element<'a, Message>,
+    /// The least the layout gives the content, which sits in the middle of it.
+    min: Size,
 }
 
-/// The cursor the content sees: a cursor in the reach of `bounds` but outside them moves onto
-/// their nearest point, by the returned shift.
-fn reach(cursor: mouse::Cursor, bounds: Rectangle) -> (mouse::Cursor, Vector) {
+fn content_of(layout: Layout<'_>) -> Layout<'_> {
+    layout
+        .children()
+        .next()
+        .expect("a hit area lays out its content as its one child")
+}
+
+/// The cursor the content sees: a cursor in the reach of the hit area at `layout` but outside its
+/// content moves onto the content's nearest point, by the returned shift.
+fn reach(cursor: mouse::Cursor, layout: Layout<'_>) -> (mouse::Cursor, Vector) {
     let Some(at) = cursor.position() else {
         return (cursor, Vector::ZERO);
     };
     let grow = |side: f32| ((TOUCH_TARGET - side) / 2.0).max(0.0);
-    let reach = bounds.expand(iced::Padding::from([
-        grow(bounds.height),
-        grow(bounds.width),
-    ]));
+    let (outer, bounds) = (layout.bounds(), content_of(layout).bounds());
+    let reach = outer.expand(iced::Padding::from([grow(outer.height), grow(outer.width)]));
     let squeezed = bounds.width < 1.0 || bounds.height < 1.0;
     if squeezed || bounds.contains(at) || !reach.contains(at) {
         return (cursor, Vector::ZERO);
@@ -98,7 +134,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+        let content = self.content.as_widget_mut().layout(tree, renderer, limits);
+        let size = content.size();
+        let outer = size.max(self.min);
+        let at = Point::new(
+            (outer.width - size.width) / 2.0,
+            (outer.height - size.height) / 2.0,
+        );
+        layout::Node::with_children(outer, vec![content.move_to(at)])
     }
 
     fn draw(
@@ -111,10 +154,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let (cursor, _) = reach(cursor, layout.bounds());
-        self.content
-            .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        let (cursor, _) = reach(cursor, layout);
+        self.content.as_widget().draw(
+            tree,
+            renderer,
+            theme,
+            style,
+            content_of(layout),
+            cursor,
+            viewport,
+        );
     }
 
     fn operate(
@@ -126,7 +175,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
     ) {
         self.content
             .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+            .operate(tree, content_of(layout), renderer, operation);
     }
 
     fn update(
@@ -144,11 +193,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         let (cursor, shift) = if shell.is_event_captured() {
             (cursor, Vector::ZERO)
         } else {
-            reach(cursor, layout.bounds())
+            reach(cursor, layout)
         };
         let event = shifted(event, shift);
         self.content.as_widget_mut().update(
-            tree, &event, layout, cursor, renderer, clipboard, shell, viewport,
+            tree,
+            &event,
+            content_of(layout),
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
         );
     }
 
@@ -160,10 +216,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        let (cursor, _) = reach(cursor, layout.bounds());
-        self.content
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+        let (cursor, _) = reach(cursor, layout);
+        self.content.as_widget().mouse_interaction(
+            tree,
+            content_of(layout),
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(
@@ -174,8 +234,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        self.content
-            .as_widget_mut()
-            .overlay(tree, layout, renderer, viewport, translation)
+        self.content.as_widget_mut().overlay(
+            tree,
+            content_of(layout),
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }

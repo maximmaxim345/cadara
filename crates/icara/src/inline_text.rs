@@ -30,7 +30,10 @@ pub fn inline_text_hint<'a, Message: Clone + 'a>(
         .on_input(on_input)
         .on_submit(on_submit)
         .size(TEXT_ROW)
-        .padding([2, 6])
+        .padding([
+            crate::density::padding(2.0, crate::density::line(TEXT_ROW)),
+            6.0,
+        ])
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
             style.background = Background::Color(PANEL);
