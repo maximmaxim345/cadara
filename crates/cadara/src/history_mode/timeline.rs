@@ -138,8 +138,10 @@ impl Scale {
 /// What the timeline sends.
 #[derive(Debug, Clone, Copy)]
 pub enum Event {
-    /// A press or drag selects the mark of this index, the one nearest to the pointer.
-    Pick(usize),
+    /// A press or a drag is at the mark of this index, the one nearest to the pointer.
+    Drag(usize),
+    /// The press or drag ended.
+    Rest,
     /// Scrolling or zooming the line left it at this scale.
     Scaled(Scale),
 }
@@ -179,8 +181,8 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
         canvas::Action::publish((self.on)(event)).and_capture()
     }
 
-    fn pick(&self, scale: Scale, x: f32) -> canvas::Action<M> {
-        self.publish(Event::Pick(scale.nearest(x, self.line.dots.len())))
+    fn drag(&self, scale: Scale, x: f32) -> canvas::Action<M> {
+        self.publish(Event::Drag(scale.nearest(x, self.line.dots.len())))
     }
 
     fn scroll(&self, scale: Scale, by: f32) -> canvas::Action<M> {
@@ -215,7 +217,7 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
                 state.fingers.retain(|(finger, _)| finger != id);
                 state.fingers.push((*id, *position));
                 if state.fingers.len() == 1 {
-                    return Some(self.pick(scale, position.x - bounds.x));
+                    return Some(self.drag(scale, position.x - bounds.x));
                 }
                 Some(canvas::Action::capture())
             }
@@ -224,7 +226,7 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
                 let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
                 finger.1 = *position;
                 if state.fingers.len() == 1 {
-                    return Some(self.pick(scale, position.x - bounds.x));
+                    return Some(self.drag(scale, position.x - bounds.x));
                 }
                 let (mid_before, spread_before) = before?;
                 let (mid, spread) = midpoint_and_spread(&state.fingers)?;
@@ -237,7 +239,13 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
             touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
                 let before = state.fingers.len();
                 state.fingers.retain(|(finger, _)| finger != id);
-                (state.fingers.len() < before).then(canvas::Action::capture)
+                if state.fingers.len() == before {
+                    return None;
+                }
+                if state.fingers.is_empty() {
+                    return Some(self.publish(Event::Rest));
+                }
+                Some(canvas::Action::capture())
             }
         }
     }
@@ -270,17 +278,18 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let at = cursor.position_in(bounds)?;
                 state.pressed = true;
-                Some(self.pick(scale, at.x))
+                Some(self.drag(scale, at.x))
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.pressed {
                     let at = cursor.position_from(bounds.position())?;
-                    return Some(self.pick(scale, at.x));
+                    return Some(self.drag(scale, at.x));
                 }
                 cursor.is_over(bounds).then(canvas::Action::request_redraw)
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                std::mem::take(&mut state.pressed).then(|| canvas::Action::request_redraw())
+                std::mem::take(&mut state.pressed)
+                    .then(|| canvas::Action::publish((self.on)(Event::Rest)))
             }
             iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let at = cursor.position_in(bounds)?;

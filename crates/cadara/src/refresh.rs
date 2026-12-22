@@ -146,6 +146,7 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || self.passes_point()
             || storage::fs::store().busy()
             || self
                 .home
