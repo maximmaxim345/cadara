@@ -934,7 +934,10 @@ all patterns, as `dump` lists them: `msg copy:<n>` selects one,
 `msg copyhide:<n>` clicks its eye, `msg copyout:<n>` leaves it out, `msg
 copytake:<n>` takes it out as a part of its own and `msg copymenu:<n>` opens
 its menu. `msg patternbreak:<n>` breaks a pattern up, and `msg
-restoreplaces` clicks `Restore` in the dialog.
+restoreplaces` clicks `Restore` in the dialog. While the dialog shows
+handles, `dump` logs each as for a sketch pattern (`debug dump pattern
+handle:`), with whether it is hovered, dragged or typed into, and `msg
+patbox:<count|spacing|angle>` clicks its value box.
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.

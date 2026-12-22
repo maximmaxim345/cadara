@@ -857,6 +857,20 @@ The dialog:
   evenly, less puts the last one on its end.
 - `Count`, `Spacing` and `Angle` take expressions over the Assembly's
   parameters (`assembly-parameters.md`).
+- While no field picks, the view shows drag handles for the numbers: an
+  arrow on the first copy for `Spacing`, a knob on the last place of the
+  turn for `Angle`, and a knob half a step past the last copy for `Count`.
+  They start from the middle of the copied parts, or from their farthest
+  corner when the middle lies on the axis. They drag, snap and place their
+  value boxes as in a sketch pattern (`sketch-patterns.md` section 5), by
+  mouse and touch: the copies follow the hand, one drag is one undo step
+  inside the dialog, and Esc during it puts the number back without an undo
+  step. Nothing under a handle hovers. `Count` stays between 2 and the most
+  the pattern may make, where the places a copied pattern leaves out count
+  too.
+- A number typed as an expression has no handle, so a drag never replaces
+  it. Typed into the box of a handle, the box stays until Enter, Tab, Esc or
+  a press elsewhere. `Holes` has no numbers and no handles.
 - On a phone the sheet ends at `Count`, the rest is behind `All inputs`.
 - Accept, Cancel, Undo inside the dialog and Undo after Cancel work as in
   Insert and Joint. One pattern is one undo step.

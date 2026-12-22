@@ -1173,6 +1173,9 @@ state, and caches sit in `RefCell`s so drawing can fill them.
 **Assembly workspace** (`crates/assembly-workspace`). Insert, Move, Joint and Pattern
 (`patterns.rs`) drafts, the Parts,
 Joints and Parameters panels, the part drag (`drag.rs`) and joint handles.
+The open Pattern dialog hands the view where its copies go
+(`pattern_handles.rs`, `Inbox::part_pattern`), and the view makes the same
+handles from it as for a sketch pattern (`viewport/pattern_handles.rs`).
 Animate (`animation.rs`) subscribes to `iced::window::frames` while
 it plays and commits each frame's joint values as `SessionChange::Animate`,
 so the assembly rebuilds with the played joints in place of the stored ones
@@ -1859,7 +1862,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     state changes. Typing into a value box keeps where it started and puts
     it back on Esc in one way per kind of number, each tied to its draft's
     undo (`NumberEdit` in `part-workspace`'s `value_box.rs`, `PatternEdit`
-    in `sketch_patterns.rs`, `AssemblyWorkspace::offset_box`).
+    in `sketch_patterns.rs`, `AssemblyWorkspace::typed_box`).
 11. **The shell's structure.** (maintainer) Each kind registers once per
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
