@@ -13,7 +13,7 @@ build on attachments too.
 - Storage is a small file API (`storage::fs`): the file system natively, a
   `MemoryFs` mirrored record by record into `IndexedDB` in the browser.
   Thumbnails already live outside the project files, in
-  `<projects root>/.library/thumbnails/<document>.png`.
+  `<projects root>/.library/thumbnails/<project folder>/<data>.png`.
 - Export offers a copy of the `.cadara` file, Import copies a picked file
   into the projects root.
 - The walk reads other documents through `InsertSource`, implemented over a

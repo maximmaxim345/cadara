@@ -237,6 +237,8 @@ press outside while the name can't name it.
 - Documents with no geometry show an outline cube placeholder in
   `DISABLED_OUTLINE`. A document that fails to build shows its last good
   thumbnail.
+- Each project has its own, also next to a copy or an import of it. They move
+  along when the project is renamed or moved and go when it is deleted.
 
 ## Search
 

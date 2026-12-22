@@ -1532,8 +1532,12 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   edits, and a synthetic project of 250 KB whose every entry changes all
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
-  image handle per data whose thumbnail was loaded or rendered, kept for
-  the session, and the files under `.library/thumbnails`.
+  image handle per project folder and data whose thumbnail was loaded or
+  rendered, kept for the session, and the files under
+  `.library/thumbnails/<project folder>`. A copy of a project and an import
+  keep the ids of its data, so a cache shared by projects needs the folder in
+  its key. The files of older versions lie in `.library/thumbnails` itself,
+  shown until the project renders its own.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources
