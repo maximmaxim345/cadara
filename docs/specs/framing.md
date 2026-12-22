@@ -22,6 +22,8 @@ the saved view in `saved-format.md` section 6.
 - A bottom sheet counts the floating buttons on its edge as covered.
 - In History the timeline counts as covered in the suggestion bar's place,
   and opening, stepping and leaving History never frame (`history.md`).
+- The card of a guided lesson counts as covered with the view cube it
+  lies under, except in a sketch and on a phone (`lessons.md` section 4, `Layout::card`).
 
 ## A dialog opening
 

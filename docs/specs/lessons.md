@@ -1,0 +1,127 @@
+# Guided lessons
+
+Scope: the lesson that leads a new user through a first part: who is
+offered it, the card that shows its steps, when a step is done, and what
+is saved. One lesson exists, the key tag.
+
+Builds on: the gestures, the suggestion bar and the screen sizes
+(`ux-core.md`), sketching (`sketch.md`), framing (`framing.md`), document
+kinds and the workspace boundary (`document-kinds.md`) and the library
+state (`saved-format.md` section 9).
+
+## 1. A lesson is an ordinary part
+
+- A lesson runs in an ordinary document and shows as a card over it.
+  Nothing of it is in the project, its history, an export or a session.
+- The card looks at the part, not at the clicks. Any tool, any size and
+  any order that gives the result of a step ticks it.
+- The key tag is 60 x 30 x 4 mm with a 6 mm hole and two round corners.
+  Its text calls it about 5 minutes, which was computed, not measured.
+
+## 2. The offer
+
+- The first launch, the one that adds the example project, turns the offer
+  on. A projects folder from before the lessons never gets one.
+- An empty Part then shows a small card at the top right: "New here? Make
+  a key tag in about 5 minutes.", with `No thanks` and `Show me`. It shows
+  while the part has no step and no draft, not on an Assembly, not in
+  History and not while a part is edited in place.
+- It goes for good on `Show me`, on `No thanks`, and once this user
+  finished a sketch without it. A sketch in any project but the bundled
+  example counts, so nobody who already drew one is asked. In the example
+  only a sketch in a part the offer showed in counts, so looking at one of
+  its own sketches keeps the offer.
+- A session of the debug driver starts without the offer
+  (`msg lesson:offer` turns it on), so scripts and tests see no card they
+  did not ask for.
+
+## 3. The steps
+
+| Step | Done when | Also counts |
+|---|---|---|
+| Start a sketch | the part has a sketch, also the one being drawn | any plane, `Sketch` in the toolbar |
+| Draw the outline | a sketch has a closed shape | lines, a circle, a polygon |
+| Add a hole | a shape has an opening, or the solid has a hole | a Hole step, an Extrude that cuts |
+| Make it solid | the part has a solid | Revolve, Sweep, Loft, Coil |
+| Look around | the camera turned 20 degrees | the view cube |
+| Round two corners | the solid has a Fillet or Chamfer | a fillet in the sketch, once it is solid |
+| Change the width | the first solid's sketch got another longer side | a drag, a parameter |
+
+- Every step but `Look around` and `Change the width` asks the part as it
+  stands, so Undo opens it again. Those two stay done once reached, since
+  what shows them passes.
+- A step's dialog counts once it is accepted, a sketch while it is drawn.
+  A step that failed to build or is suppressed does not count.
+- A circle added to the sketch after its Extrude does not count as a hole:
+  the solid does not have it. The text then names the Hole tool.
+- The camera turning on its own when a sketch opens or closes is not
+  looking around. `Change the width` compares sizes once the sketch is
+  finished, with the size the solid was made at. Without a solid it forgets
+  that size, so making the solid again from another outline is no change.
+- The step on screen is the first open one after the last step the part
+  meets, so the card never sends anybody back in the middle. `Look
+  around` and `Change the width` are not passed over that way.
+- In History (`history.md`) no card shows and nothing is ticked. Back in
+  the present the lesson goes on where it was.
+- `Skip` goes on without the step. Steps left open come up once more after
+  the last one, with a line saying so, and a second `Skip` ends them.
+- At the end the card says what was learned and how to print the part, and
+  `Done` ends the lesson.
+
+## 4. The card
+
+- It is 260 px wide, at the right under the view cube and its `View`
+  button. It holds the lesson's name, a mark for each step, the step and
+  its text. `[Rect]` in a text draws as a small button and names a control
+  as the app labels it.
+- The text is for the pointer used last: clicks and keys, or taps.
+- Where the text would not fit, a line above it says what to do first:
+  open the sketch again, close the gap in the shape, leave the sketch, or
+  open the Design list while its panel is closed.
+- The text names the sketch and its longer side as the part has them now.
+  An outline drawn without typed sizes has no number to click, and the text
+  then says to drag a side.
+- While a dialog is open and in every sketch the card is short: the number
+  and title of the step and its text. It narrows beside a floating dialog.
+- On a phone it is one line at the left under the sketch's chip,
+  `2/7 Draw the outline`. A tap opens it, and a touch on the view or a tap
+  on its title folds it again. So does a sheet that opens, which leaves the
+  part no room beside the card.
+- It never covers a dialog, the suggestion bar, a sheet or the view cube.
+  Where little height is left its text scrolls. Menus, the drawer and the
+  tool gallery draw above it.
+- The card counts as covered for framing (`framing.md`), so a part is
+  framed beside it. In a sketch and on a phone it doesn't, so it never
+  moves the drawing.
+- It takes no keys: Enter and Esc keep their meaning.
+- Its cross hides it. The title menu then has `Show lesson`.
+
+## 5. What is saved
+
+- `lessons` in the library state (`.library/state.json`) holds the offer,
+  the lessons under way and the finished ones. No project changes and no
+  format version.
+- A lesson under way names its project, document and data, the steps that
+  stay done, the skipped ones, the size `Change the width` compares with,
+  and whether it is hidden. Everything else is read from the part, so
+  closing the tab, the app or the browser loses nothing.
+- Lessons and steps are saved by id. One this build does not know is kept
+  and not shown.
+- At most 10 lessons are under way, the oldest goes.
+- Renaming or moving the project takes its lessons along. Deleting the
+  document or the project ends them, and Undo of the delete does not bring
+  them back.
+- Two windows both show the card. Each change reads the file again and
+  replaces only what it changes.
+- In a folder that can't be written the lesson runs on, and what it saves
+  lasts until the app closes.
+
+## 6. Texts
+
+- The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
+  step, one for mouse and touchpad and, where it differs, one for touch.
+- `crates/cadara/tests/lessons.rs` plays the lesson with real clicks and
+  keys on a desktop and with taps on a phone. It uses every control the
+  texts name, also those for an outline without numbers, a solid without
+  its hole and a sketch already finished, so renaming or moving a tool the
+  lesson needs fails there.
