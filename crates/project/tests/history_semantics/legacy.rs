@@ -318,8 +318,9 @@ macro_rules! recorder {
                 uuid::Uuid::parse_str($uuid).expect("a module id")
             }
 
+            // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                1
+                2
             }
         }
     };
@@ -382,15 +383,19 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "door-on-two-hinges",
     "example-desk-lamp",
     "example",
+    "four-bar",
     "holes",
+    "joint-conflict",
     "pin-in-hole",
     "polygons",
     "settled-angle",
     "settled-sketch",
     "sketch-fillets",
     "sketch-offset",
+    "slider-crank",
     "sweep-chain",
     "tester-a",
     "tester-b-limits",
