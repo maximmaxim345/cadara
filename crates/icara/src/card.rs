@@ -8,7 +8,8 @@ use crate::theme::{
 use iced::widget::{column, container, row, text};
 use iced::{Background, Border, Element, Shadow};
 
-/// A clickable card with `aside` at its top right and `footer` at its bottom right.
+/// A clickable card with `aside` at its top right and `footer` at its bottom right, and no
+/// line for an empty `body`.
 ///
 /// A mouse opens it on press like a button, a finger on a tap, so a finger
 /// drag on it scrolls the page.
@@ -21,9 +22,11 @@ pub fn card<'a, Message: Clone + 'a>(
 ) -> TapArea<'a, Message> {
     let disabled = on_press.is_none();
     let ink = if disabled { DISABLED_INK } else { INK };
+    let body = body.into_fragment();
     let content = column![
         row![
-            column![title.into(), text(body).size(TEXT_BODY).color(ink),]
+            column![title.into()]
+                .push((!body.is_empty()).then(|| text(body).size(TEXT_BODY).color(ink)))
                 .spacing(6)
                 .width(iced::Length::Fill),
             aside.into(),
