@@ -8,9 +8,10 @@
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointKind, Limits};
 use crate::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -22,9 +23,72 @@ const SETTLED: f64 = 1e-7;
 /// Parts that move as one: those fixed to a grounded part as `None`, others named by the part that places them.
 type Body = Option<Uuid>;
 
-/// The parts of a built assembly merged into bodies, with the loops the joints between them close.
+/// Placed parts and the joints applied to them.
+#[derive(Clone, Copy)]
+pub(crate) struct Jointed<'a> {
+    pub occurrences: &'a [Occurrence],
+    pub applied: &'a [AppliedJoint],
+    /// See [`BuiltAssembly::joint_moves`].
+    pub moves: &'a [(Uuid, Option<Uuid>)],
+    /// See [`BuiltAssembly::joined`].
+    pub joined: &'a HashMap<Uuid, Uuid>,
+}
+
+impl<'a> Jointed<'a> {
+    pub fn occurrence(&self, instance: Uuid) -> Option<&'a Occurrence> {
+        self.occurrences.iter().find(|o| o.id == instance)
+    }
+
+    pub fn grounded(&self, instance: Uuid) -> bool {
+        self.occurrence(instance).is_some_and(|o| o.grounded)
+    }
+
+    /// Whether a part of `group` is grounded.
+    pub fn group_grounded(&self, group: Uuid) -> bool {
+        (self.occurrences.iter()).any(|o| o.grounded && self.group_of(o.id) == group)
+    }
+
+    /// The joints with the instance each places in the finished groups, which a later joint may
+    /// have hung on the other side of an earlier one.
+    pub fn hung(&self) -> Vec<(Uuid, Option<Uuid>)> {
+        let mut moves = self.moves.to_vec();
+        let mut held: BTreeSet<Uuid> = self
+            .occurrences
+            .iter()
+            .filter(|o| o.grounded || !self.joined.contains_key(&o.id))
+            .map(|o| o.id)
+            .collect();
+        let mut left: Vec<usize> = (0..moves.len()).filter(|i| moves[*i].1.is_some()).collect();
+        let mut before = usize::MAX;
+        while left.len() < before {
+            before = left.len();
+            left.retain(|index| {
+                let [first, second] = self.applied[*index].parts();
+                let hanging = match (held.contains(&first), held.contains(&second)) {
+                    (true, false) => second,
+                    (false, true) => first,
+                    _ => return true,
+                };
+                held.insert(hanging);
+                moves[*index].1 = Some(hanging);
+                false
+            });
+        }
+        moves
+    }
+
+    /// The part the group of `instance` hangs on, whose placement the others follow.
+    pub fn group_of(&self, mut instance: Uuid) -> Uuid {
+        while let Some(parent) = self.joined.get(&instance) {
+            instance = *parent;
+        }
+        instance
+    }
+}
+
+/// Jointed parts merged into bodies, with the loops the joints between them close.
 pub(crate) struct Bodies<'a> {
-    built: &'a BuiltAssembly,
+    parts: Jointed<'a>,
     poses: HashMap<Uuid, Isometry3<f64>>,
     /// Per part, the applied joint that places it.
     placed_by: HashMap<Uuid, usize>,
@@ -98,16 +162,16 @@ fn sides(joint: &AppliedJoint) -> [Isometry3<f64>; 2] {
 }
 
 impl<'a> Bodies<'a> {
-    pub fn of(built: &'a BuiltAssembly) -> Self {
-        let occurrences = &built.model.occurrences;
-        let placed_by = built
-            .joint_moves
+    pub fn of(parts: Jointed<'a>) -> Self {
+        let occurrences = parts.occurrences;
+        let placed_by = parts
+            .moves
             .iter()
             .enumerate()
             .filter_map(|(index, (_, moved))| Some(((*moved)?, index)))
             .collect();
         let mut bodies = Self {
-            built,
+            parts,
             poses: occurrences.iter().map(|o| (o.id, o.placement)).collect(),
             placed_by,
             merged: HashMap::new(),
@@ -119,8 +183,8 @@ impl<'a> Bodies<'a> {
         for occurrence in occurrences {
             bodies.merge(occurrence.id);
         }
-        for (index, joint) in built.applied.iter().enumerate() {
-            if built.joint_moves[index].1.is_none() {
+        for (index, joint) in parts.applied.iter().enumerate() {
+            if parts.moves[index].1.is_none() {
                 bodies.close(index, joint);
             }
         }
@@ -136,7 +200,7 @@ impl<'a> Bodies<'a> {
                 break *body;
             }
             chain.push(at);
-            match self.placed_by.get(&at).map(|i| &self.built.applied[*i]) {
+            match self.placed_by.get(&at).map(|i| &self.parts.applied[*i]) {
                 Some(joint) if joint.kind() == JointKind::Rigid => at = joint.other(at),
                 _ => break Some(at),
             }
@@ -158,10 +222,10 @@ impl<'a> Bodies<'a> {
 
     /// The body `joint` hangs the body it places on.
     fn parent(&self, joint: usize) -> Body {
-        let placed = self.built.joint_moves[joint]
+        let placed = self.parts.moves[joint]
             .1
             .expect("only joints that place a part hang it on another");
-        self.body(self.built.applied[joint].other(placed))
+        self.body(self.parts.applied[joint].other(placed))
     }
 
     /// The joints from `body` to its group's root, the nearest first.
@@ -252,7 +316,7 @@ impl<'a> Bodies<'a> {
         if let Some(of) = self.loops.iter().find(|l| l.places(own)) {
             return Some(of.clone());
         }
-        (!self.stands_as_stored(&self.built.applied[own])).then(|| Loop {
+        (!self.stands_as_stored(&self.parts.applied[own])).then(|| Loop {
             links: vec![own],
             closings: Vec::new(),
         })
@@ -260,11 +324,11 @@ impl<'a> Bodies<'a> {
 
     /// The joints of `group` but those of `of` that don't stand at their stored values.
     fn beside<'s>(&'s self, of: &'s Loop, group: Uuid) -> impl Iterator<Item = usize> + 's {
-        (0..self.built.applied.len()).filter(move |index| {
-            let joint = &self.built.applied[*index];
+        (0..self.parts.applied.len()).filter(move |index| {
+            let joint = &self.parts.applied[*index];
             !of.links.contains(index)
                 && !of.closings.contains(index)
-                && self.built.group_of(joint.parts()[0]) == group
+                && self.parts.group_of(joint.parts()[0]) == group
                 && !self.stands_as_stored(joint)
         })
     }
@@ -276,7 +340,7 @@ impl<'a> Bodies<'a> {
             closings: Vec::new(),
         };
         let all = self.beside(&of, group).all(|index| {
-            let joint = &self.built.applied[index];
+            let joint = &self.parts.applied[index];
             let at = self.value(joint);
             let kept = |limits: Limits, value: f64| (limits.clamp(value) - value).abs() < STORED;
             self.closes(index)
@@ -289,7 +353,7 @@ impl<'a> Bodies<'a> {
 
     /// Whether the applied joint `index` closes a loop, where its angle and offset place nothing.
     fn closes(&self, index: usize) -> bool {
-        self.built.joint_moves[index].1.is_none()
+        self.parts.moves[index].1.is_none()
     }
 
     /// The loops as a mechanism with where its joints stand, for a drag that pulls the body the
@@ -306,8 +370,8 @@ impl<'a> Bodies<'a> {
         };
         let mut links = Vec::new();
         for joint in &of.links {
-            let applied = &self.built.applied[*joint];
-            let placed = self.built.joint_moves[*joint]
+            let applied = &self.parts.applied[*joint];
+            let placed = self.parts.moves[*joint]
                 .1
                 .expect("the links of a loop are the joints that place a part");
             let [first, second] = applied.parts();
@@ -332,7 +396,7 @@ impl<'a> Bodies<'a> {
             .closings
             .iter()
             .map(|joint| {
-                let applied = &self.built.applied[*joint];
+                let applied = &self.parts.applied[*joint];
                 let parts = applied.parts();
                 let [before, after] = sides(applied);
                 Closing {
@@ -351,7 +415,7 @@ impl<'a> Bodies<'a> {
             .map(|(i, joint)| (On::Link(i), *joint))
             .chain((of.closings.iter().enumerate()).map(|(i, joint)| (On::Closing(i), *joint)));
         for (on, joint) in on {
-            let applied = &self.built.applied[joint];
+            let applied = &self.parts.applied[joint];
             let measured = self.measured(applied);
             for turns in [true, false] {
                 let free = if turns {
@@ -397,14 +461,14 @@ impl<'a> Bodies<'a> {
     /// 1 where they all meet in one point.
     fn size(&self, of: &Loop) -> f64 {
         let joints: Vec<usize> = if of.closings.is_empty() {
-            (0..self.built.applied.len()).collect()
+            (0..self.parts.applied.len()).collect()
         } else {
             of.links.iter().chain(&of.closings).copied().collect()
         };
         let at: Vec<Point3<f64>> = joints
             .into_iter()
             .map(|joint| {
-                let joint = &self.built.applied[joint];
+                let joint = &self.parts.applied[joint];
                 let [first, _] = joint.parts();
                 Point3::from(
                     (self.pose(first) * joint.constraint.frames[0])
@@ -577,7 +641,7 @@ impl LinkageDrag {
     /// A drag of `instance` by the point `grab` of the built assembly, `None` when no loop holds it.
     #[must_use]
     pub fn new(built: &BuiltAssembly, instance: Uuid, grab: [f64; 3]) -> Option<Self> {
-        let bodies = Bodies::of(built);
+        let bodies = Bodies::of(built.jointed());
         let own = bodies.placed_by(instance)?;
         let of = bodies.drag(own)?;
         let loops = bodies.mechanism(&of, own);
@@ -587,7 +651,7 @@ impl LinkageDrag {
         let point = mechanism.poses(&loops.values)[body].inverse() * grab;
         let axis = built.applied[own].axis;
         let off = axis.inverse() * grab;
-        let group = built.group_of(instance);
+        let group = built.jointed().group_of(instance);
         let grounded = built.grounded(group);
         let beside = bodies
             .beside(&of, group)
