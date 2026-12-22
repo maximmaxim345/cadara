@@ -2,6 +2,7 @@
 //! spot free of the other values and the sketch's curves.
 
 use super::camera::Camera;
+use super::layout_memo::Inputs;
 use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
@@ -583,17 +584,17 @@ pub fn shown(
     world_per_px: f64,
     covered: &[(Point2D, Point2D)],
 ) -> Vec<Placed> {
-    layout(
+    state.tools.layouts.layout(Inputs {
         sketch,
-        &state.tools.drag_preview,
-        &state.tools.drag_radii,
+        preview: &state.tools.drag_preview,
+        radii: &state.tools.drag_radii,
         world_per_px,
-        &state.inbox.dimension_widths,
-        pill_height_px(state.inbox.touch_density),
-        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
+        widths: &state.inbox.dimension_widths,
+        pill_height_px: pill_height_px(state.inbox.touch_density),
+        dragged: state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
-        &state.tools.dimension_spots,
-    )
+        spots: &state.tools.dimension_spots,
+    })
 }
 
 /// Where every dimension and offset distance of `sketch` shows its value, an offset by its pattern id.
