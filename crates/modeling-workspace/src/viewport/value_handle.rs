@@ -3,7 +3,7 @@
 //! and how dragging it changes the number.
 //!
 //! A selection handle drags the first number of a step the drag opens, a
-//! pattern handle a value of the open sketch pattern dialog.
+//! pattern handle a value of the open pattern dialog.
 
 use super::camera::Camera;
 use super::manipulator::{
@@ -91,7 +91,7 @@ pub enum HandleTarget {
     Selection(SelectionTool),
     /// The distance of the sketch offset its dialog edits.
     SketchOffset(Uuid),
-    /// A value of the open sketch pattern dialog.
+    /// A value of the open pattern dialog, of a sketch or of placed parts.
     Pattern(PatternValue),
 }
 
@@ -669,6 +669,8 @@ pub(super) fn grab_pattern_handle(
         cursor,
         touch,
     ));
+    // A finger grabs from farther away than it hovers.
+    state.clear_model_hover();
     state.view.press_position = None;
     state.view.dragging = false;
     true

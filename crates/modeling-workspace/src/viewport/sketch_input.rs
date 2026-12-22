@@ -55,7 +55,8 @@ pub(super) fn start_drag(
         && state.inbox.pick_mode != PickMode::Calibrate
         && (grab_manipulator(state, bounds, state.grab_px(touch))
             || grab_joint_handle(state, bounds, touch)
-            || grab_value_handle(state, bounds, state.grab_px(touch), touch))
+            || grab_value_handle(state, bounds, state.grab_px(touch), touch)
+            || grab_pattern_handle(state, bounds, state.grab_px(touch), touch))
     {
         return;
     }
@@ -285,12 +286,9 @@ pub(super) fn hover_at(
         };
     } else {
         model_hover(state, sketches, mesh, position, bounds);
-        if state.tools.joint_handle_hover.is_some() {
-            // A press here grabs the joint handle, so nothing under it hovers.
-            state.view.hovered = None;
-            state.view.hovered_piece = None;
-            state.view.hovered_region = None;
-            state.view.hovered_curve = None;
+        if state.tools.joint_handle_hover.is_some() || state.tools.pattern_handle_hover.is_some() {
+            // A press here grabs the handle, so nothing under it hovers.
+            state.clear_model_hover();
         }
     }
     state.view.cursor_position = position;

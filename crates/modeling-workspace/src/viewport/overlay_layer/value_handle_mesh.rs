@@ -29,7 +29,7 @@ pub(super) fn value_handle_triangles(
     handle_triangles(camera, bounds, state, &handle, value, highlighted)
 }
 
-/// Triangles of the open sketch pattern dialog's handles at the dialog's values, which a drag sets.
+/// Triangles of the open pattern dialog's handles at the dialog's values, which a drag sets.
 pub(super) fn pattern_handle_triangles(
     camera: &Camera,
     bounds: iced::Rectangle,
