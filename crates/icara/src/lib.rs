@@ -54,6 +54,7 @@ pub mod tap_area;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
+mod tip_overlay;
 pub mod toolbar;
 pub mod tooltip;
 pub mod touch_hover;
