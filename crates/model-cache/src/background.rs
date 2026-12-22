@@ -245,8 +245,10 @@ impl ModelCache {
     /// serves while `data` waits. A fresh build replaces each one that walked
     /// a step, leaving that step out for as long as its values stay the same,
     /// the others fail until their data changes. The build before a draft is
-    /// dropped instead, leaving out no step. A build on a thread keeps
-    /// running unseen until its kernel call returns.
+    /// dropped instead, leaving out no step, and one of a read only copy fails
+    /// without leaving out any, since looking at the copy must not change what
+    /// the project builds to. A build on a thread keeps running unseen until
+    /// its kernel call returns.
     pub fn stop(self: &Arc<Self>, data: DataId) {
         if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
             self.stop_remote(link, data);
@@ -273,9 +275,13 @@ impl ModelCache {
                 continue;
             }
             let (view, next) = run.into_views();
-            if let Some(step) = step {
+            let newest = next.as_ref().unwrap_or(&view);
+            if newest.is_read_only_copy() {
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, newest, key));
+            } else if let Some(step) = step {
                 self.halts().insert(step, Halt::Stopped);
-                self.request(&next.unwrap_or(view), key, Arc::clone(&background));
+                self.request(newest, key, Arc::clone(&background));
             } else {
                 self.failed()
                     .insert(key, Failed::on(&self.kinds, &view, key));
