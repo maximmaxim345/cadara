@@ -1248,9 +1248,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   paths inside it). `project_io.rs` polls autosave for every open project
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
   `.library/state.json`, read field by field with an unreadable file kept
-  (`open_state`).
+  (`open_state`). `ui/install_user.rs` keeps the one user of the install in
+  `.library/user.json`: `install_user` reads it or stores a new one, and
+  `CurrentUser` tries again until that worked and is set on every project
+  the shell opens (`write_as`), so its sessions record it and its views
+  show its user state. While the user is not stored, the projects hold user
+  state back from their logs (`Project::hold_user_state`, `private.rs` of
+  `project`) and only the views show it.
 - **Stores.** Every file of the projects root goes through one
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
+  write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
   reports refusals), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
@@ -1283,6 +1290,10 @@ through the parts (`overlay_layer/ghosts.rs`).
     it landed or failed, retries a failed write itself and reports the
     failure and the recovery through `poll_writes`. Nothing in the app
     awaits a write.
+  - `create_file` stores a file only while none is there, or one with the
+    bytes the caller names as unusable, which it keeps first. Of several
+    writers one stores and all get its bytes. A store whose writes land
+    later answers `None` until it knows, and the caller asks again.
   - `create_dir` fails with `AlreadyExists` when the path exists, which two
     instances on one root use as a claim.
   - `take_changed` and `take_blobs` report to the caller that wrote: per
@@ -1562,7 +1573,7 @@ bytes. Nothing in the code knows how much memory the device has.
 of every module, documents, folders, attachment ids) in `project.log`,
 attachments in `.library/attachments/`, open drafts in `draft.recovery`
 (outside the compatibility promise), per user app settings in
-`.library/state.json` (outside it too). Per user document state (camera,
+`.library/state.json` and the user id of the install in `.library/user.json` (outside it too). Per user document state (camera,
 sections, shown steps, hidden parts) is `PersistentUserData`
 (`crates/modeling-module/src/persistent_user_data.rs`,
 `crates/assembly-module/src/user_data.rs`), saved through

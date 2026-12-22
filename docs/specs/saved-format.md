@@ -1009,8 +1009,22 @@ later module version (step 26). The persistent data serializes as
 - Deleting the file makes a new user on the next start. The model is
   untouched, and the user state the old sessions saved (cameras, sections,
   shown and hidden steps and parts) stops showing, as it would for another
-  user. An unreadable file is kept as `user.unreadable.json` and replaced
-  the same way.
+  user. A file that holds no user, or the all-zero id of `local`, is kept
+  as `user.unreadable.json` and replaced the same way, and the app says so
+  and names the kept file.
+- A new user is stored only while no file is there, in one step against
+  other windows (in the browser one transaction), and every window then
+  writes as the user the file holds. So two windows that start at once on
+  a fresh install are one user.
+- Only a missing file makes a new user. A file that does not open (no
+  permission, a failing disk) stays as it is.
+- Until the user is read or stored, the app tries again like autosave and
+  shows a file error, once and never over another one. The model saves meanwhile, in sessions of a new
+  random user, never of `local`. User state (cameras, sections, shown and
+  hidden steps and parts) shows but is held back from the file, since the
+  next start would not know that user again. Once the user is stored, every
+  open project writes as it and the state held back is saved as its own.
+  User state still held back when the app closes is lost.
 - User state is resolved per viewer as `history-semantics.md` section 8
   says: every change written as `local` applied first, then the viewer's
   own, each in key order. So a user who upgrades keeps the cameras,
