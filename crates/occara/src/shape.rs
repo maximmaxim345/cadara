@@ -12,6 +12,7 @@
 
 use crate::error::logged;
 use crate::{ffi, geom, KernelError};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
 use std::{fs::File, path::Path, pin::Pin};
@@ -350,6 +351,70 @@ impl Shape {
     #[must_use]
     pub fn has_new_two_sided_face(&self, before: &Self, step: f64) -> bool {
         logged(ffi::Shape_has_new_two_sided_face(&self.0, &before.0, step)).unwrap_or(false)
+    }
+
+    /// Whether each of `faces` draws whole at `deflection`: its triangles neither leave part of it out
+    /// nor reach past it. A face large for its boundary is meshed coarsely first, as a fine mesh of it
+    /// can take seconds, and at `deflection` only when it fails that. Meshes copies, so the faces get
+    /// no triangulation.
+    #[must_use]
+    pub fn draw_whole(faces: &[Self], deflection: f64) -> Vec<bool> {
+        let sizes: Vec<FaceSize> = faces.iter().map(FaceSize::of).collect();
+        let mut whole = vec![false; faces.len()];
+        let mut groups: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        for (i, size) in sizes.iter().enumerate() {
+            groups
+                .entry(size.coarseness(deflection))
+                .or_default()
+                .push(i);
+        }
+        let mut finest = groups.remove(&0).unwrap_or_default();
+        for (coarseness, group) in groups {
+            let coarse = deflection * f64::from(1 << coarseness);
+            for (&i, meshed) in group.iter().zip(Self::meshed_areas(faces, &group, coarse)) {
+                whole[i] = meshed.is_some_and(|meshed| sizes[i].fits(meshed, deflection));
+            }
+            finest.extend(group.into_iter().filter(|&i| !whole[i]));
+        }
+        for (&i, meshed) in finest
+            .iter()
+            .zip(Self::meshed_areas(faces, &finest, deflection))
+        {
+            whole[i] = meshed.is_some_and(|meshed| sizes[i].fits(meshed, deflection));
+        }
+        whole
+    }
+
+    /// Whether [`Self::draw_whole`] finds every face of the shape whole.
+    #[must_use]
+    pub fn meshes_whole(&self, deflection: f64) -> bool {
+        let faces: Vec<Self> = self.faces().map(|face| Self::from_face(&face)).collect();
+        Self::draw_whole(&faces, deflection)
+            .into_iter()
+            .all(|whole| whole)
+    }
+
+    /// The summed area of the triangles of each face of `faces` in `group`, meshed at `deflection`, `None`
+    /// for one the kernel can't mesh.
+    fn meshed_areas(faces: &[Self], group: &[usize], deflection: f64) -> Vec<Option<f64>> {
+        if group.is_empty() {
+            return Vec::new();
+        }
+        let mut compound = Compound::builder();
+        for &i in group {
+            compound.add(&faces[i]);
+        }
+        let copy = compound.build().deep_copy().ok();
+        let Some(mesh) = copy.and_then(|copy| copy.mesh_mapped(deflection).ok()) else {
+            if group.len() == 1 {
+                return vec![None];
+            }
+            // One face the kernel fails on fails the whole group.
+            let alone = |i: &usize| Self::meshed_areas(faces, &[*i], deflection);
+            return group.iter().flat_map(alone).collect();
+        };
+        let spans = mesh.face_spans().into_iter();
+        spans.map(|span| Some(mesh.area(span))).collect()
     }
 
     /// Whether every shell of the shape is closed, without free edges, `false` when the kernel cannot tell.
@@ -828,6 +893,43 @@ pub struct FaceSpan {
     pub count: usize,
 }
 
+/// The size of a face, which [`Shape::draw_whole`] holds its mesh against.
+struct FaceSize {
+    area: Option<f64>,
+    boundary: f64,
+}
+
+impl FaceSize {
+    fn of(face: &Shape) -> Self {
+        Self {
+            area: face.area(),
+            boundary: face.edges().filter_map(|edge| edge.length()).sum(),
+        }
+    }
+
+    /// How often `finest` doubles to a deflection that takes the same small share of every face.
+    fn coarseness(&self, finest: f64) -> u32 {
+        // A coarser mesh misses broken faces that a fine one finds.
+        const SHARE: f64 = 0.02;
+        const MOST: u32 = 20;
+        let wanted = self.area.unwrap_or(0.0).abs() / self.boundary * SHARE;
+        (1..=MOST)
+            .take_while(|&doubled| wanted.is_finite() && finest * f64::from(1 << doubled) <= wanted)
+            .last()
+            .unwrap_or(0)
+    }
+
+    /// Whether triangles of the summed area `meshed` cover the face as those made at `deflection` should.
+    fn fits(&self, meshed: f64, deflection: f64) -> bool {
+        // How much of a curved face its flat triangles may leave out.
+        const SHARE: f64 = 0.1;
+        // The chords along the boundary lie up to the deflection beside it.
+        self.area.is_some_and(|area| {
+            (meshed - area).abs() <= area.abs().mul_add(SHARE, self.boundary * deflection)
+        })
+    }
+}
+
 impl MappedMesh {
     #[must_use]
     pub fn vertices(&self) -> &[[f64; 3]] {
@@ -855,6 +957,29 @@ impl MappedMesh {
             .zip(counts)
             .map(|(&start, &count)| FaceSpan { start, count })
             .collect()
+    }
+
+    /// The summed area of the triangles in `span`.
+    fn area(&self, span: FaceSpan) -> f64 {
+        let vertices = self.vertices();
+        let triangles = self.indices()[span.start..span.start + span.count]
+            .as_chunks::<3>()
+            .0;
+        triangles
+            .iter()
+            .map(|&[a, b, c]| {
+                let from_a = |i: usize| -> [f64; 3] {
+                    std::array::from_fn(|axis| vertices[i][axis] - vertices[a][axis])
+                };
+                let (u, v) = (from_a(b), from_a(c));
+                let cross = [
+                    u[1].mul_add(v[2], -(u[2] * v[1])),
+                    u[2].mul_add(v[0], -(u[0] * v[2])),
+                    u[0].mul_add(v[1], -(u[1] * v[0])),
+                ];
+                cross.iter().map(|x| x * x).sum::<f64>().sqrt() / 2.0
+            })
+            .sum()
     }
 
     /// Polylines in [`Shape::edges`] iterator order.
