@@ -88,6 +88,8 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     action: Option<(&'a str, Option<Message>, &'a str)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
+    let title = title.into_fragment();
+    let name = title.clone();
     let chevron = if collapsed {
         crate::Icon::ChevronDown
     } else {
@@ -106,7 +108,7 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
             button.into()
         }
     }))
-    .push(crate::button::icon_button(chevron, Some(on_toggle)))
+    .push(crate::button::icon_button(chevron, Some(on_toggle)).name(name))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
     if !collapsed {
@@ -125,6 +127,8 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
     count: usize,
     on_open: Message,
 ) -> container::Container<'a, Message> {
+    let title = title.into_fragment();
+    let name = title.clone();
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
@@ -135,7 +139,7 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
         })
         .size(crate::theme::TEXT_SMALL)
         .color(crate::theme::DIMMED_INK),
-        crate::button::icon_button(crate::Icon::ChevronDown, Some(on_open.clone())),
+        crate::button::icon_button(crate::Icon::ChevronDown, Some(on_open.clone())).name(name),
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);

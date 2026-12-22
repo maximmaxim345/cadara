@@ -3,7 +3,7 @@
 //! A control that can have the ring is a [`stop()`], which every named [`crate::Button`],
 //! check box and number field is. Stops are reached inside an [`area()`], like a dialog, and
 //! [`step`] walks the topmost one on screen in the order it draws them. A row of choices whose
-//! segments touch is one stop with arrow keys inside.
+//! segments touch is one stop with arrow keys inside, and so is a list of rows.
 //!
 //! Space presses the control with the ring. Enter does too, except in an [`accepting()`] dialog,
 //! where the page accepts the dialog with it.
@@ -50,6 +50,8 @@ pub enum Role {
     Check,
     /// Space opens it with its text selected, a digit replaces its text.
     Number,
+    /// One row of a list, which Enter opens, Space opens the menu of and the arrow keys pass.
+    Row,
     /// A text field without a ring, which Tab gives the caret.
     Text,
 }
@@ -60,6 +62,8 @@ pub enum Part {
     Toolbar,
     /// The document's title box.
     Title,
+    /// A panel under the title box, counted from the top.
+    Panel(usize),
     Suggestions,
     /// The buttons over the view and the notices.
     View,
@@ -92,13 +96,15 @@ pub enum Direction {
 }
 
 /// The control that has the ring.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub name: String,
     pub role: Role,
     pub area: Area,
     /// Enter accepts the dialog it is in, see [`accepting()`].
     pub enter_accepts: bool,
+    /// Where it lies in the window.
+    pub bounds: Rectangle,
     /// The key its area was marked with.
     pub(crate) key: u64,
 }

@@ -7,8 +7,10 @@ use crate::theme::{
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::Key;
 use iced::widget::{container, row, space, stack, text};
 use iced::{Background, Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
+use std::rc::Rc;
 
 /// Height of one list row.
 pub const ROW_HEIGHT: f32 = 32.0;
@@ -79,9 +81,13 @@ pub fn tree_row<'a, Message>(
         error: false,
         warning: false,
         selected: false,
+        picks: false,
+        leaves_keys: false,
+        control: None,
         on_press: None,
         on_double_click: None,
         on_right_press: None,
+        on_key: None,
     }
 }
 
@@ -170,7 +176,8 @@ fn row_content<'a, Message: Clone + 'a>(
         .height(crate::density::height(ROW_HEIGHT))
         .push(badge);
     if let Some(trailing) = trailing {
-        content = content.push(trailing);
+        // The menu of the row does what its trailing control does.
+        content = content.push(crate::focus::unreachable(trailing));
     }
     container(content.push(space().width(2)))
         .padding(iced::Padding {
@@ -205,8 +212,20 @@ impl<Message> From<String> for NameCell<'_, Message> {
     }
 }
 
-/// A row from [`tree_row`]. Without a handler it is inert and shows no
-/// hover fill.
+/// What a right press on a row sends for its place in the window.
+type OnRightPress<'a, Message> = Rc<dyn Fn(Point) -> Message + 'a>;
+
+/// What a row sends on a key of its own.
+type OnKey<'a, Message> = Box<dyn Fn(&Key) -> Option<Message> + 'a>;
+
+/// A row from [`tree_row`]. Without a handler it is inert and shows no hover fill.
+///
+/// The keyboard's ring selects the row it comes to, Enter does what a double click does, and
+/// Space opens the menu of a right press.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing about the row"
+)]
 pub struct TreeRow<'a, Message> {
     glyph: RowIcon,
     name: NameCell<'a, Message>,
@@ -215,9 +234,13 @@ pub struct TreeRow<'a, Message> {
     error: bool,
     warning: bool,
     selected: bool,
+    picks: bool,
+    leaves_keys: bool,
+    control: Option<String>,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
-    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_right_press: Option<OnRightPress<'a, Message>>,
+    on_key: Option<OnKey<'a, Message>>,
 }
 
 impl<'a, Message> TreeRow<'a, Message> {
@@ -269,7 +292,37 @@ impl<'a, Message> TreeRow<'a, Message> {
     /// Reports a right press with the cursor position in window coordinates.
     #[must_use]
     pub fn on_right_press(mut self, on_press: impl Fn(Point) -> Message + 'a) -> Self {
-        self.on_right_press = Some(Box::new(on_press));
+        self.on_right_press = Some(Rc::new(on_press));
+        self
+    }
+
+    /// Whether a press adds the row to what is picked, which the keyboard then does on Space and
+    /// Enter and not by moving the ring.
+    #[must_use]
+    pub const fn picks(mut self, picks: bool) -> Self {
+        self.picks = picks;
+        self
+    }
+
+    /// Leaves F2, H, Delete and Backspace to the page, for a row the page has selected when it gets
+    /// the ring.
+    #[must_use]
+    pub const fn leaves_keys(mut self) -> Self {
+        self.leaves_keys = true;
+        self
+    }
+
+    /// Names a row for the keyboard whose name is an [`NameCell::Editor`].
+    #[must_use]
+    pub fn control(mut self, name: impl Into<String>) -> Self {
+        self.control = Some(name.into());
+        self
+    }
+
+    /// Sends what `on_key` makes of a key pressed with the ring on the row, such as Delete.
+    #[must_use]
+    pub fn on_key(mut self, on_key: impl Fn(&Key) -> Option<Message> + 'a) -> Self {
+        self.on_key = Some(Box::new(on_key));
         self
     }
 }
@@ -279,7 +332,7 @@ struct Row<'a, Message> {
     selected: bool,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
-    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_right_press: Option<OnRightPress<'a, Message>>,
 }
 
 impl<Message> Row<'_, Message> {
@@ -539,7 +592,23 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Row<'_, Me
 
 impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message> {
     fn from(row: TreeRow<'a, Message>) -> Self {
-        Self::new(Row {
+        let name = row.control.unwrap_or_else(|| match &row.name {
+            NameCell::Label(name) | NameCell::Noted(name, _) | NameCell::Struck(name) => {
+                name.clone()
+            }
+            NameCell::Editor(_) => String::new(),
+        });
+        let send =
+            |message: &Option<Message>| message.clone().map(|message| move || message.clone());
+        let (select, open) = if row.picks {
+            (None, send(&row.on_press))
+        } else {
+            let open = row.on_double_click.as_ref().or(row.on_press.as_ref());
+            (send(&row.on_press), send(&open.cloned()))
+        };
+        let menu = row.on_right_press.clone().filter(|_| !row.picks);
+        let on_key = row.on_key;
+        let content = Self::new(Row {
             content: row_content(
                 row.glyph,
                 row.name,
@@ -555,6 +624,14 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             on_press: row.on_press,
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
-        })
+        });
+        crate::focus::stop(content, name, crate::focus::Role::Row)
+            .active(row.selected)
+            .on_press_maybe(open)
+            .on_ring_maybe(select)
+            .on_menu_maybe(menu.map(|menu| move |at| menu(at)))
+            .leaves_keys(row.leaves_keys)
+            .on_key(move |key| on_key.as_ref().and_then(|on_key| on_key(key)))
+            .into()
     }
 }
