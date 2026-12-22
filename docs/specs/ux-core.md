@@ -931,7 +931,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
-  reason in place of the group.
+  reason in place of the group. A tool that can run and has a key shows it
+  at the right edge of its row (`FoundTool::key`), of a tool with variants
+  the variant the key runs.
   Nothing found says `No tool named like this`.
 - The first tool that can run is highlighted, so Space, a few letters
   and Enter run it. Up and Down move the highlight over every row, greyed ones
@@ -953,6 +955,21 @@ switcher next to the panel button, on the Projects page too (5.6).
   work in the field, and the rest (Undo, Redo, Cmd+S, closing and
   switching tabs) do nothing. Quitting the app still works.
 - Left out: recent tools on an empty field.
+
+### 5.3.2 Keys that open a step
+
+- E opens Extrude outside a sketch (`toolbar::step_key`), also while a
+  part is edited in place in its Assembly. It does what a press on the
+  button does, so the selection made before fills `Profiles`. In a sketch E
+  is the Extend tool (`sketch.md`, section 2).
+- The button's tip names the key (`Extrude (E)`), and so does its row in
+  the tool search (5.3.1).
+- While the document lacks what the step needs, the key says so in the
+  notice above the suggestion bar (`Draw a sketch first`), the reason the
+  greyed button gives.
+- The key does nothing while a dialog, a confirm question, a menu or the
+  pick list is open. In History it says that the tab only shows an earlier
+  state (`history.md`). In a text or number field it types.
 
 ### 5.4 Document menu and switcher
 

@@ -627,7 +627,8 @@ Pickable outside sketch mode with no tool armed: faces (ray pick), edges
   has too many crossing curves to show its regions."
 
 Extrude flow A, selection first:
-1. Select one or more regions and/or planar faces, click `Extrude` (E).
+1. Select one or more regions and/or planar faces, click `Extrude` or press
+   E outside a sketch (`ux-core.md` 5.3.2).
 2. Draft opens with `Profiles: 2 selected` filled, preview visible
    immediately at the default depth, depth arrow handle shown.
 
