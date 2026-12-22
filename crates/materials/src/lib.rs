@@ -33,6 +33,7 @@
 
 mod bodies;
 mod built_in;
+mod density;
 mod fields;
 mod library;
 mod look;
@@ -40,6 +41,7 @@ mod write;
 
 pub use bodies::{library_in, of_bodies, of_solids, recolored, Resolved, Source};
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
+pub use density::DensityUnit;
 pub use fields::target;
 pub use library::{Library, LibraryChange, Material, MaterialChange, MAX_DENSITY};
 pub use look::{
