@@ -8,11 +8,10 @@ the selection with their value box and snap steps, the suggestion bar, the
 view cube menu, the layout at each screen size, touch in the custom
 widgets and the on-screen keyboard on the web.
 
-Builds on: the tool fits of `refactor/pick-fields`
-(`crates/part-workspace/src/tool_fit.rs`) and the preselection
-(`selection::Preselection`), the draft handles of `feat/preview-diff`
-(`ToolPreview::handle`, `value_handle.rs`), the pick list of
-`feat/pick-polish`, the `Workspace` boundary (`crates/workspace`) and the
+Builds on: the tool fits (`crates/part-workspace/src/tool_fit.rs`) and the
+preselection (`selection::Preselection`), the draft handles
+(`ToolPreview::handle`, `value_handle.rs`), the pick list
+(`picking.md`), the `Workspace` boundary (`crates/workspace`) and the
 camera work (view cube clicks go orthographic, the first orbit returns to
 the chosen projection).
 
@@ -39,12 +38,14 @@ ring at the middle reads like a bug, so only a grabbed pivot shows a mark,
 and desktop users need to hide the side panels too, with one panel button
 on every size.
 
-## Today
+## Before this spec
+
+How input and layout worked before, with the names of that time.
 
 - Viewport input (`modeling-workspace/src/viewport/navigation.rs` and the
   update node) reads `mouse::Event` only. Plain left drag pans, right drag
   or shift drag orbits around `camera.target`, the wheel zooms toward the
-  point under the cursor (`wheel_zoom`, line deltas 0.15 per line, pixel
+  point under the cursor (line deltas 0.15 per line, pixel
   deltas 0.005 per pixel). A press that travels less than 4 px is a click.
   Nothing handles `iced::Event::Touch`, so on a phone the viewport and the
   view cube ignore fingers.
@@ -64,7 +65,8 @@ on every size.
   Fit in sketch mode (`crates/part-workspace/src/view_controls.rs`).
 - The layout has one size. Side panels sit in a left column, dialogs float
   next to them, the header holds tabs and the toolbar groups, and groups
-  that don't fit collapse into a `Tools` menu (`icara::toolbar_band`).
+  that don't fit collapse into a `Tools` menu. Now they scroll sideways and
+  none folds into a menu (section 5.3).
 - Built-in iced buttons respond to taps. The custom widgets in `icara`
   (`tree_row`, `timeline`, `explorer`, `inline_text`, `selection_field`,
   `menu`, `overflow`, `tab`, `search`) match mouse events only, so taps on
@@ -117,13 +119,13 @@ Shift.
   the pointer rests, once per camera change and not while a button is down
   (`hover_camera`), and so it is when a menu or panel over the resting
   mouse goes away.
-- Zoom keeps the point under the pointer (or the pinch midpoint) fixed, as
-  `wheel_zoom` does today.
+- Zoom keeps the point under the pointer (or the pinch midpoint) fixed
+  (`navigation::zoom`).
 - A press on a handle (section 2) drags the handle instead of the camera.
   A press on a handle that never travels passes through as a click on what
   lies under it, so a handle never takes a pick.
 - Long press: 500 ms without travelling past the drag threshold opens the
-  pick list of `feat/pick-polish` at the press point (everything under it:
+  pick list (`picking.md`) at the press point (everything under it:
   face, edge, body, sketch region, sketch curve). With a mouse the same
   press and hold works, and so does a right click that doesn't travel.
 - Double click or double tap within 300 ms and 10 px: on empty space it
@@ -248,8 +250,8 @@ only navigate once a pen was seen".
   and modifiers.
   The view cube, the handles and the sketch tools read gestures. The
   camera functions in `navigation.rs` take gestures instead of raw events.
-- The timers (long press, the double tap window) run through the
-  conditional timers of `refactor/viewport-messages`, never a 20 ms poll.
+- The timers (long press, the double tap window) run through conditional
+  timers, never a 20 ms poll.
 - The debug driver gets `touch ID down X Y`, `touch ID move X Y`,
   `touch ID up` (several IDs make two-finger gestures), and
   `pixelscroll DX DY [ctrl|shift]` for touchpad swipes and browser
@@ -315,7 +317,7 @@ suggestion bar can never disagree with the toolbar.
 | One or more flat faces | Extrude arrow on the last picked face | Extrude |
 | One or more sketch regions (outside sketch mode) | Extrude arrow on the last picked region | Extrude |
 | One or more edges | Edge handle on the last picked edge | Fillet or Chamfer |
-| An inserted part (assembly) | The placement manipulator (`feat/joint-alignment`) | Placement edit, no step |
+| An inserted part (assembly) | The placement manipulator (`joint-alignment.md` section 8) | Placement edit, no step |
 | A body, curved faces, mixed selections | none | the suggestion bar only |
 
 - One arrow for several faces: the depth applies to all of them, each along
@@ -572,7 +574,7 @@ constraints) have their own checks.
   point offers it.
 - Two selected parts open Joint (also from the toolbar or J) with both
   snaps on the parts' origins, Flip on so the parts keep their turn, and a
-  grounded part as Snap 2 (`AssemblyWorkspace::selected_origins`). Measure
+  grounded part as Snap 2 (`new_joint` in `assembly-module`). Measure
   takes selected parts as picks and measures their minimum distance.
 - Some candidates send picks to a field the preselection wouldn't choose on
   its own (the circular edge goes into Pattern's Axis field, not its
@@ -628,9 +630,9 @@ One `tool_fits` answer drives four things, so they never disagree:
   the workspace boundary: `Panels::bar: Option<SuggestionBar<M>>`, whose
   suggestions have a label, a glyph and the message to send. The
   shell draws the bar, the workspace decides its content.
-- `icara::Tool` gets `fit: Fit { Invalid, Partial, Complete }`, so the
-  shell's toolbar band can hide tools by size without knowing the
-  workspace.
+- `icara::Tool` has `fit: Fit { Invalid, Partial, Complete }`, so the
+  shell's tool gallery can mark the tools the selection completes without
+  knowing the workspace.
 
 ## 4. View cube and its menu
 
@@ -792,7 +794,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   at Depth). A short sheet of a Midway Datum, which has no number, ends at
   its Second plane.
 - The camera frames the free area beside or above the sheet
-  (`feat/camera-free-area` reports the sheet as covering that side), and
+  (the sheet counts as covering that side), and
   above the floating buttons riding on it, again when a bottom sheet grows
   or shrinks between its short and full height. Of the area beside the view
   cube and the area below it and its `View` button, framing takes the one
@@ -835,6 +837,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
   touchpad, the wheel with a mouse. Groups give up width in proportion to
   their size (`icara::share_row`), and none narrows below three tools, so a short group like Inspect stays whole.
+  In a sketch the Draw group keeps all its tools in view.
   When even three tools of each don't fit, the groups after the history
   group scroll sideways as a whole the same ways (`side_scroll_fill`), a
   group's own tools first, while Undo and Redo stay at the left and `All
@@ -1099,7 +1102,7 @@ switcher next to the panel button, on the Projects page too (5.6).
 
 ## 7. Debug driver
 
-- New commands listed in 1.6, plus `msg layout` in `dump`: the size class,
+- New commands listed in 1.6, plus a `layout` line in `dump`: the size class,
   the orientation, touch density, whether the drawer is open and whether
   the dialog shows as a dialog, a bottom sheet or a side sheet.
 - `dump` lists the suggestions on screen and the handle on the selection
