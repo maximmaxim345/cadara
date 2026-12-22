@@ -90,15 +90,14 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
-            Self::Fillet(fillet) => match &fillet.target {
-                FilletTarget::WholeBody => {}
-                FilletTarget::Face(face) => topo_refs(face, &mut refs),
-                FilletTarget::Edges(edges) => {
-                    for edge in edges {
-                        topo_refs(edge, &mut refs);
-                    }
+            Self::Fillet(fillet) => {
+                if let FilletTarget::Face(face) = &fillet.target {
+                    topo_refs(face, &mut refs);
                 }
-            },
+                for edge in fillet.edges() {
+                    topo_refs(edge, &mut refs);
+                }
+            }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 for edge in edges {
@@ -208,7 +207,17 @@ impl ModelingOperation {
             refs.topo.contains(&reference)
         };
         Some(match self {
-            Self::Fillet(_) => FilletError::MissingTarget.into(),
+            Self::Fillet(fillet) => fillet
+                .more_sets
+                .iter()
+                .position(|s| s.edges.contains(reference))
+                .map_or_else(
+                    || FilletError::MissingTarget.into(),
+                    |further| WalkError::FilletSet {
+                        set: further + 1,
+                        error: FilletError::MissingTarget,
+                    },
+                ),
             Self::Chamfer(_) => ChamferError::MissingTarget.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
@@ -267,11 +276,14 @@ impl ModelingOperation {
                 }
                 refs.extend(&mut extrude.faces);
             }
-            Self::Fillet(fillet) => match &mut fillet.target {
-                FilletTarget::WholeBody => {}
-                FilletTarget::Face(face) => refs.push(face),
-                FilletTarget::Edges(edges) => refs.extend(edges),
-            },
+            Self::Fillet(fillet) => {
+                match &mut fillet.target {
+                    FilletTarget::WholeBody => {}
+                    FilletTarget::Face(face) => refs.push(face),
+                    FilletTarget::Edges(edges) => refs.extend(edges),
+                }
+                refs.extend(fillet.more_sets.iter_mut().flat_map(|s| &mut s.edges));
+            }
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &mut chamfer.target;
                 refs.extend(edges);

@@ -1,0 +1,377 @@
+//! Fillets of several sets of edges, each with its own radius.
+
+use super::edge_feature::{
+    builder, builds, edge_feature_error, failed_corner, normal_angle, size_that_builds,
+    EdgeBuilder, EdgeFeature, Part, DIAGNOSED_CHAINS,
+};
+use super::WalkState;
+use crate::built_model::BuiltModel;
+use crate::number::Number;
+use crate::operation::fillet::{Fillet, FilletTarget};
+use crate::step_error::{Corner, FilletError, Length, PickedEdge, StepWarning, WalkError};
+use crate::topo::name::TopoRef;
+use occara::shape::{Edge, Face, Shape};
+use uuid::Uuid;
+
+/// Edges of a step taking a feature of one size.
+pub(super) struct EdgeSet {
+    /// The place among the sets of a step that has several.
+    pub place: Option<usize>,
+    /// The number holding the size.
+    pub number: Number,
+    pub feature: EdgeFeature,
+    pub edges: Vec<Edge>,
+    /// The place in the pick list of each edge.
+    pub picks: Vec<Option<usize>>,
+}
+
+impl EdgeSet {
+    pub(super) fn part(&self) -> Part<'_> {
+        (self.feature, self.edges.iter().collect())
+    }
+
+    /// `message` naming this set in a step that has several.
+    pub(super) fn message(&self, message: String) -> String {
+        match self.place {
+            Some(set) => format!("In set {}, {message}", set + 1),
+            None => message,
+        }
+    }
+
+    /// The pick `edge` belongs to, itself or on the chain of tangent edges of `contours` it lies on.
+    fn pick_of(&self, edge: &Shape, contours: &[Vec<Shape>]) -> Option<PickedEdge> {
+        let chain = contours.iter().find(|c| holds(c, edge));
+        self.edges
+            .iter()
+            .zip(&self.picks)
+            .find(|(picked, _)| {
+                let picked = Shape::from_edge(picked);
+                picked.is_same(edge) || chain.is_some_and(|c| holds(c, &picked))
+            })
+            .map(|(_, pick)| PickedEdge(*pick))
+    }
+}
+
+/// `error` naming the set at `place`, when the step has several.
+pub(super) fn in_set(place: Option<usize>, error: WalkError) -> WalkError {
+    match (place, error) {
+        (Some(set), WalkError::Fillet(error)) => WalkError::FilletSet { set, error },
+        (_, error) => error,
+    }
+}
+
+/// The failure of `sets` without a cause.
+pub(super) fn plain_error(sets: &[EdgeSet]) -> WalkError {
+    match sets {
+        [set] => in_set(set.place, set.feature.kernel_error(&set.picks)),
+        _ => FilletError::Kernel.into(),
+    }
+}
+
+fn holds(shapes: &[Shape], shape: &Shape) -> bool {
+    shapes.iter().any(|s| s.is_same(shape))
+}
+
+impl WalkState<'_> {
+    /// Rounds every set of `fillet` with its radius in one build, so corners where sets meet blend.
+    pub(super) fn apply_fillet_sets(&mut self, step: Uuid, fillet: &Fillet) {
+        let failed = self.errors.len();
+        let mut sets = Vec::new();
+        if let Some((edges, picks)) = self.fillet_target(step, &fillet.target, Some(0)) {
+            sets.push(EdgeSet {
+                place: Some(0),
+                number: Number::Radius,
+                feature: EdgeFeature::Fillet {
+                    radius: fillet.radius,
+                },
+                edges,
+                picks,
+            });
+        }
+        for (further, set) in fillet.more_sets.iter().enumerate() {
+            let place = Some(further + 1);
+            let target = FilletTarget::Edges(set.edges.clone());
+            if let Some((edges, picks)) = self.fillet_target(step, &target, place) {
+                sets.push(EdgeSet {
+                    place,
+                    number: Number::RadiusOf(set.id),
+                    feature: EdgeFeature::Fillet { radius: set.radius },
+                    edges,
+                    picks,
+                });
+            }
+        }
+        if self.errors.len() > failed {
+            return;
+        }
+        self.drop_covered_edges(step, &mut sets);
+        if !sets.is_empty() {
+            self.apply_edge_feature(step, &sets);
+        }
+    }
+
+    /// Takes the edges out of later sets whose chain of tangent edges an earlier set rounds, with a warning.
+    /// The kernel would vary the radius along such a chain, depending on the order of the picks.
+    fn drop_covered_edges(&mut self, step: Uuid, sets: &mut Vec<EdgeSet>) {
+        // The chains so far, each with the place of the set rounding it.
+        let mut covered: Vec<(usize, Vec<Shape>)> = Vec::new();
+        for set in &mut *sets {
+            let place = set.place.unwrap_or(0);
+            let mut by: Option<usize> = None;
+            let mut dropped = 0;
+            let kept: Vec<(Edge, Option<usize>)> = std::mem::take(&mut set.edges)
+                .into_iter()
+                .zip(std::mem::take(&mut set.picks))
+                .filter(|(edge, _)| {
+                    let edge = Shape::from_edge(edge);
+                    let owner = covered.iter().find(|(_, chain)| holds(chain, &edge));
+                    if let Some((owner, _)) = owner {
+                        by.get_or_insert(*owner);
+                        dropped += 1;
+                    }
+                    owner.is_none()
+                })
+                .collect();
+            (set.edges, set.picks) = kept.into_iter().unzip();
+            if let Some(owner) = by.map(|owner| owner + 1) {
+                let message = if dropped == 1 {
+                    format!("1 picked edge lies on a chain of edges set {owner} rounds, so it takes the radius of set {owner}.")
+                } else {
+                    format!("{dropped} picked edges lie on chains of edges set {owner} rounds, so they take the radius of set {owner}.")
+                };
+                self.warnings.push(StepWarning {
+                    step,
+                    message: set.message(message),
+                    accept: None,
+                    pick_again: Some(in_set(set.place, FilletError::MissingTarget.into())),
+                });
+            }
+            let chains = builder(&self.body, &[set.part()]).map_or_else(Vec::new, |b| b.contours());
+            covered.extend(chains.into_iter().map(|chain| (place, chain)));
+        }
+        sets.retain(|set| !set.edges.is_empty());
+    }
+}
+
+impl BuiltModel {
+    /// The edges of `among` a fillet of `picked` rounds along with them, each picked or on a chain of tangent edges.
+    #[must_use]
+    pub fn edges_rounded_with(&self, picked: &[TopoRef], among: &[TopoRef]) -> Vec<TopoRef> {
+        let shapes = |r: &TopoRef| -> Vec<Edge> {
+            self.names
+                .resolve_each(std::slice::from_ref(r), Shape::as_edge)
+                .0
+        };
+        let picked: Vec<Edge> = picked.iter().flat_map(shapes).collect();
+        let part = (EdgeFeature::Fillet { radius: 1.0 }, picked.iter().collect());
+        let Some(rounding) = builder(&self.shape, &[part]) else {
+            return Vec::new();
+        };
+        let chains = rounding.contours();
+        among
+            .iter()
+            .filter(|r| {
+                shapes(r).iter().any(|edge| {
+                    let edge = Shape::from_edge(edge);
+                    chains.iter().any(|chain| holds(chain, &edge))
+                })
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+/// Why `sets` do not build together, naming the set to change where building the advice confirms it.
+pub(super) fn sets_error(
+    body: &Shape,
+    sets: &[EdgeSet],
+    contours: &[Vec<Shape>],
+    failed: &EdgeBuilder,
+    time_left: &dyn Fn() -> bool,
+) -> WalkError {
+    let parts: Vec<Part<'_>> = sets.iter().map(EdgeSet::part).collect();
+    if contours.len() <= DIAGNOSED_CHAINS * sets.len() {
+        if let Some((edge, on_chain)) = failed_corner(body, &parts, contours, failed, time_left) {
+            let owner = sets
+                .iter()
+                .find_map(|s| Some((s.place, s.pick_of(&edge, contours)?)));
+            if let Some((place, edge)) = owner {
+                return in_set(place, FilletError::Corner(Corner { edge, on_chain }).into());
+            }
+        }
+        if let Some(error) = sets
+            .iter()
+            .enumerate()
+            .find_map(|(index, set)| error_alone(body, set, &parts, index, time_left))
+        {
+            return error;
+        }
+        if let Some(error) = error_together(body, sets, &parts, contours, time_left) {
+            return error;
+        }
+    }
+    FilletError::Kernel.into()
+}
+
+/// Why `set`, whose part is at `index` of `parts`, does not build without the others,
+/// `None` when it does or when the cause may lie with the others.
+fn error_alone(
+    body: &Shape,
+    set: &EdgeSet,
+    parts: &[Part<'_>],
+    index: usize,
+    time_left: &dyn Fn() -> bool,
+) -> Option<WalkError> {
+    if !time_left() {
+        return None;
+    }
+    let mut alone = builder(body, std::slice::from_ref(&parts[index]))?;
+    if alone.build(body).is_some() {
+        return None;
+    }
+    let contours = alone.contours();
+    let mut others = parts.to_vec();
+    others.remove(index);
+    // Another set can fail too, and then no radius builds beside it.
+    let mut error = None;
+    for beside in [others.as_slice(), &[]] {
+        let found = edge_feature_error(
+            body,
+            &parts[index].1,
+            beside,
+            &set.picks,
+            &contours,
+            &alone,
+            set.feature,
+            time_left,
+        );
+        match found {
+            // The edges missing at the corner may be those of another set.
+            WalkError::Fillet(
+                FilletError::Corner(_) | FilletError::Kernel | FilletError::KernelOnEdge,
+            ) => {}
+            found => {
+                error = Some(in_set(set.place, found));
+                break;
+            }
+        }
+    }
+    error
+}
+
+/// Why sets that build alone don't build together: the largest radius is the one to lower.
+fn error_together(
+    body: &Shape,
+    sets: &[EdgeSet],
+    parts: &[Part<'_>],
+    contours: &[Vec<Shape>],
+    time_left: &dyn Fn() -> bool,
+) -> Option<WalkError> {
+    let (largest, set) = sets
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.feature.size().total_cmp(&b.feature.size()))?;
+    let meeting = narrowest_between(body, sets, largest, contours, time_left);
+    let size = size_that_builds(
+        set.feature.size(),
+        meeting.as_ref().map(|m| m.limit),
+        &|size| {
+            let mut resized = parts.to_vec();
+            resized[largest].0 = set.feature.resized(size);
+            builds(body, &resized)
+        },
+        time_left,
+    )
+    .map(Length::mm)?;
+    let error = meeting.map_or(FilletError::Smaller { builds: size }, |m| {
+        FilletError::MeetsSet {
+            edge: m.edge,
+            other: m.other,
+            set: m.set,
+            builds: size,
+        }
+    });
+    Some(in_set(set.place, error.into()))
+}
+
+/// Two fillets of different sets that overlap on the face between them.
+struct Meeting {
+    edge: PickedEdge,
+    other: PickedEdge,
+    /// The place of the set holding `other`.
+    set: usize,
+    /// The radius the face leaves the first beside the other.
+    limit: f64,
+}
+
+/// The tightest place where the fillets of `sets[of]` overlap those of another set on the face between them, as far as the time reaches.
+fn narrowest_between(
+    body: &Shape,
+    sets: &[EdgeSet],
+    of: usize,
+    contours: &[Vec<Shape>],
+    time_left: &dyn Fn() -> bool,
+) -> Option<Meeting> {
+    let faces: Vec<(Face, Vec<Shape>)> = body
+        .faces()
+        .map(|face| {
+            let edges = face.edges().map(|e| Shape::from_edge(&e)).collect();
+            (face, edges)
+        })
+        .collect();
+    // The edges of the chains with how far apart the normals of the faces beside them are.
+    let rounded: Vec<(&Shape, f64)> = contours
+        .iter()
+        .flatten()
+        .filter_map(|edge| {
+            let mut beside = faces.iter().filter(|(_, edges)| holds(edges, edge));
+            let ((first, _), (second, _)) = (beside.next()?, beside.next()?);
+            Some((edge, normal_angle(edge, first, second)?))
+        })
+        .collect();
+    let reach = |set: &EdgeSet, angle: f64| set.feature.reach(angle).max(1e-3);
+    let mut tightest: Option<Meeting> = None;
+    for (_, edges) in &faces {
+        let around = || rounded.iter().filter(|(edge, _)| holds(edges, edge));
+        for (edge, angle) in around() {
+            let Some(picked) = sets[of].pick_of(edge, contours) else {
+                continue;
+            };
+            let own = reach(&sets[of], *angle);
+            for (across, angle) in around() {
+                if !time_left() {
+                    return tightest;
+                }
+                let Some((place, set, other)) = sets
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| *index != of)
+                    .find_map(|(index, set)| {
+                        let other = set.pick_of(across, contours)?;
+                        Some((set.place.unwrap_or(index), set, other))
+                    })
+                else {
+                    continue;
+                };
+                let Some(room) = edge.distance(across).map(|d| d.value) else {
+                    continue;
+                };
+                let left = reach(set, *angle).mul_add(-set.feature.size(), room);
+                // Edges sharing a corner have no face between them to run out of.
+                if room <= 0.0 || left <= 0.0 || own * sets[of].feature.size() <= left {
+                    continue;
+                }
+                let limit = left / own;
+                if tightest.as_ref().is_none_or(|t| limit < t.limit) {
+                    tightest = Some(Meeting {
+                        edge: picked,
+                        other,
+                        set: place,
+                        limit,
+                    });
+                }
+            }
+        }
+    }
+    tightest
+}

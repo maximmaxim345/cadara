@@ -53,6 +53,9 @@ pub enum WalkError {
     Profile(#[from] ProfileError),
     #[error(transparent)]
     Fillet(#[from] FilletError),
+    /// A fillet of several sets failing at one of them, by its place among them.
+    #[error("In set {}, {}", .set + 1, lowercased(&.error.to_string()))]
+    FilletSet { set: usize, error: FilletError },
     #[error(transparent)]
     Chamfer(#[from] ChamferError),
     #[error(transparent)]
@@ -88,13 +91,8 @@ impl WalkError {
     #[must_use]
     pub const fn named_edge(&self) -> Option<usize> {
         match self {
-            Self::Fillet(
-                FilletError::TooLarge { edge, .. }
-                | FilletError::Meets { edge, .. }
-                | FilletError::NarrowFace { edge, .. }
-                | FilletError::Corner(Corner { edge, .. }),
-            )
-            | Self::Chamfer(
+            Self::Fillet(error) | Self::FilletSet { error, .. } => error.named_edge(),
+            Self::Chamfer(
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
@@ -103,6 +101,23 @@ impl WalkError {
             _ => None,
         }
     }
+
+    /// The place among a fillet's sets of the one the error names.
+    #[must_use]
+    pub const fn fillet_set(&self) -> Option<usize> {
+        match self {
+            Self::FilletSet { set, .. } => Some(*set),
+            _ => None,
+        }
+    }
+}
+
+/// `sentence` to go on after a comma.
+fn lowercased(sentence: &str) -> String {
+    let mut letters = sentence.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
 }
 
 /// Why a typed input does not evaluate.
@@ -438,12 +453,39 @@ pub enum FilletError {
         other: PickedEdge,
         builds: Length,
     },
+    /// The fillet of one set meeting the one of another.
+    #[error(
+        "The fillets on {edge} and {other} of set {} meet across the face between them. Try a radius of {builds} or less in this set, or a smaller one in set {}.",
+        .set + 1,
+        .set + 1
+    )]
+    MeetsSet {
+        edge: PickedEdge,
+        other: PickedEdge,
+        /// The place among the sets of the one holding `other`.
+        set: usize,
+        builds: Length,
+    },
     #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
     Smaller { builds: Length },
     #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]
     KernelOnEdge,
+}
+
+impl FilletError {
+    /// The place among the picked edges of its set of the edge the error names.
+    const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::TooLarge { edge, .. }
+            | Self::Meets { edge, .. }
+            | Self::MeetsSet { edge, .. }
+            | Self::NarrowFace { edge, .. }
+            | Self::Corner(Corner { edge, .. }) => edge.0,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

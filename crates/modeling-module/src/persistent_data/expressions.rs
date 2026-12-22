@@ -165,7 +165,7 @@ fn resolve_input(
     operation: &mut ModelingOperation,
     parameters: &[Parameter],
 ) -> Result<(), InputError> {
-    let label = input.label();
+    let label = input.label_in(operation);
     let value = expression
         .evaluate(input.unit(operation), parameters)
         .map_err(|error| InputError::Expression { label, error })?;

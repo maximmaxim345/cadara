@@ -4,7 +4,7 @@
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
@@ -248,6 +248,83 @@ fn a_fillet_ending_at_a_corner_it_cannot_round_says_to_pick_the_edges_there() {
     let mut edges = vec![pillar_top(&pd)];
     edges.extend(pillar_corners(&pd));
     assert_eq!(probe_errors(pd, fillet(edges, 1.0)), []);
+}
+
+/// The disc with a boss of radius 45 on it and a pillar out of its rim like the other one, but with a flat outer side,
+/// so the outline of its top is one chain of an arc, that side and another arc.
+fn disc_with_boss() -> PersistentData {
+    let mut pd = PersistentData::default();
+    for (id, sketch, height) in [
+        (1, circle_sketch((0.0, 0.0), 105.0, 100), 51.0),
+        (3, circle_sketch((0.0, -40.0), 45.0, 200), 100.0),
+    ] {
+        add(&mut pd, id, ModelingOperation::Sketch(sketch));
+        extrude(&mut pd, id + 1, id, height);
+    }
+    let point = |i: u128| Uuid::from_u128(300 + i);
+    let line = |start, end| SketchEntity::Line {
+        start: point(start),
+        end: point(end),
+    };
+    let arc = |center, start, end| SketchEntity::Arc {
+        center: point(center),
+        start: point(start),
+        end: point(end),
+    };
+    let places = [
+        (3.0, 102.0),
+        (3.0, 117.0),
+        (-3.0, 117.0),
+        (-3.0, 102.0),
+        (3.0, 109.5),
+        (-3.0, 109.5),
+    ];
+    let pillar = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: (0..)
+            .zip(places)
+            .map(|(i, (x, y))| {
+                let pos = Point2D::new(x, y);
+                (point(i), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: vec![
+            (Uuid::from_u128(310), arc(4, 0, 1)),
+            (Uuid::from_u128(311), line(1, 2)),
+            (Uuid::from_u128(312), arc(5, 2, 3)),
+            (Uuid::from_u128(313), line(3, 0)),
+        ],
+        ..Sketch::default()
+    };
+    add(&mut pd, 5, ModelingOperation::Sketch(pillar));
+    extrude(&mut pd, 6, 5, 51.0);
+    pd
+}
+
+#[test]
+fn a_corner_at_the_end_of_a_chain_names_the_set_rounding_it() {
+    let pd = disc_with_boss();
+    let boss = edges_where(&pd, |e| {
+        e.circle_radius().is_some_and(|r| (r - 45.0).abs() < 1e-6)
+            && e.centroid().is_some_and(|c| (c.z() - 100.0).abs() < 1e-6)
+    });
+    assert_eq!(boss.len(), 1);
+    let mut fillet = Fillet::new(30.0, FilletTarget::Edges(boss));
+    fillet.more_sets = vec![RadiusSet {
+        id: Uuid::from_u128(1000),
+        radius: 1.0,
+        edges: vec![edge_at(&pd, [0.0, 117.0, 51.0])],
+    }];
+    assert_eq!(
+        probe_errors(pd.clone(), ModelingOperation::Fillet(fillet)),
+        [WalkError::FilletSet {
+            set: 1,
+            error: FilletError::Corner(Corner {
+                edge: PickedEdge(Some(0)),
+                on_chain: true,
+            }),
+        }]
+    );
 }
 
 #[test]

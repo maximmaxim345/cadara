@@ -115,7 +115,7 @@ impl ModelingChange {
         use std::mem::discriminant as kind;
         match (self, earlier) {
             (Self::Extrude(a), Self::Extrude(b)) => kind(a) == kind(b),
-            (Self::Fillet(a), Self::Fillet(b)) => kind(a) == kind(b),
+            (Self::Fillet(a), Self::Fillet(b)) => a.sets_same_field(b),
             (Self::Chamfer(a), Self::Chamfer(b)) => kind(a) == kind(b),
             (Self::Datum(a), Self::Datum(b)) => kind(a) == kind(b),
             (Self::Hole(a), Self::Hole(b)) => kind(a) == kind(b),

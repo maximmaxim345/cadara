@@ -1107,11 +1107,68 @@
                 "suppressed": false
               },
               {
-                "expressions": [],
+                "expressions": [
+                  [
+                    {
+                      "Number": {
+                        "RadiusOf": "9820826b-ae5e-ab5f-d1e3-5bc9785121c9"
+                      }
+                    },
+                    {
+                      "text": "cebd336650c97ef626a0d891d80fb5fa283adc740ba37f34961a345a7fa19b32",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Centimeter"
+                      }
+                    }
+                  ]
+                ],
                 "id": "41464771-65b4-4042-fe9b-ffde92e37842",
                 "name": "efed91414c79f4bc74e44ba6a7997bbb40866b6bf5aa64f78943c3b7b0220f65",
                 "operation": {
                   "Fillet": {
+                    "more_sets": [
+                      {
+                        "edges": [
+                          {
+                            "adjacency": [
+                              {
+                                "kind": "Face",
+                                "parents": [],
+                                "step": "b11013ab-aed1-cf5e-eb79-449582947b40",
+                                "tag": {
+                                  "VertexOf": {
+                                    "index": 1
+                                  }
+                                }
+                              }
+                            ],
+                            "fingerprint": {
+                              "centroid": [
+                                6.5,
+                                8.75,
+                                1.5
+                              ],
+                              "geometry": "Unknown",
+                              "size": 1.75
+                            },
+                            "name": {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "b80e9cf5-96ea-e50b-77ae-39cabfdd1201",
+                              "tag": {
+                                "FaceExtrudeSide": {
+                                  "index": 1
+                                }
+                              }
+                            },
+                            "selector": "Single"
+                          }
+                        ],
+                        "id": "9820826b-ae5e-ab5f-d1e3-5bc9785121c9",
+                        "radius": 8.75
+                      }
+                    ],
                     "radius": 10.0,
                     "target": "WholeBody"
                   }

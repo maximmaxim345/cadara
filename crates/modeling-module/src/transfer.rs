@@ -354,10 +354,14 @@ struct Preview {
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.
 pub type Label = &'static str;
 
-/// Reads a [`Label`], keeping one copy of each for the rest of the run.
+/// Reads a [`Label`].
 pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'static str, D::Error> {
+    String::deserialize(deserializer).map(keep)
+}
+
+/// `label` as a [`Label`], keeping one copy of each for the rest of the run.
+pub(crate) fn keep(label: String) -> Label {
     static LABELS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-    let label = String::deserialize(deserializer)?;
     let mut labels = LABELS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -368,5 +372,5 @@ pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'stat
         leaked
     });
     drop(labels);
-    Ok(known)
+    known
 }

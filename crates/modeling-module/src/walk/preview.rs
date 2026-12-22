@@ -169,9 +169,15 @@ impl WalkState<'_> {
         }
     }
 
-    /// Records the previewed fillet or chamfer's handle, which moves from the
-    /// middle of the edge under its largest face onto that face in proportion to `size`.
-    pub(super) fn preview_edge_feature(&mut self, step: Uuid, faces: &[(Face, Edge)], size: f64) {
+    /// Records the handle of `number` of the previewed fillet or chamfer, which moves from the
+    /// middle of the edge under the largest of `faces` onto that face in proportion to `size`.
+    pub(super) fn preview_edge_feature(
+        &mut self,
+        step: Uuid,
+        number: Number,
+        faces: &[(Face, Edge)],
+        size: f64,
+    ) {
         if self.preview_step != Some(step) || size <= 0.0 {
             return;
         }
@@ -185,8 +191,14 @@ impl WalkState<'_> {
         else {
             return;
         };
-        if let Some(at) = nearest_on(face, corner) {
-            self.preview.handle = Some(arrow_to(corner, at, size));
+        let Some(at) = nearest_on(face, corner) else {
+            return;
+        };
+        let anchor = arrow_to(corner, at, size);
+        if matches!(number, Number::RadiusOf(_)) {
+            self.preview.number_handles.push((number, anchor));
+        } else {
+            self.preview.handle = Some(anchor);
         }
     }
 
