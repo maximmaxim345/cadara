@@ -551,7 +551,9 @@ message:
   (`Drybox`, `Drybox-1`), a hinge project with and without joint limits
   (`tester-b`, `tester-b-limits`), another project with several parts
   (`tester-a`), the example project a fresh library got before the desk
-  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order, a
+  lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order,
+  closed lofts through three squares and through squares and circles
+  (`closed-loft`), a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
@@ -631,8 +633,8 @@ message:
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
+- `crates/cadara/tests/format_upgrade.rs`: every baseline that is a `.cadara`
+  export of version 1 opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form

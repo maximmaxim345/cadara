@@ -140,6 +140,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    closed_loft: "closed-loft",
     coil: "coil",
     drybox: "Drybox",
     drybox_1: "Drybox-1",

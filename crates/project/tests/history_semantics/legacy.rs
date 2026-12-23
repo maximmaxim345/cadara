@@ -366,7 +366,7 @@ fn project_log(zip: &[u8]) -> &[u8] {
     panic!("the archive holds no project.log");
 }
 
-/// The baseline projects of `crates/cadara/tests/data/baselines`, read at build time so the web run
+/// The baseline projects of format version 1 in `crates/cadara/tests/data/baselines`, read at build time so the web run
 /// has them too.
 macro_rules! baselines {
     ($($name:literal),* $(,)?) => {
@@ -414,6 +414,10 @@ fn every_baseline_is_read() {
         .expect("the baselines are listed")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter(|p| {
+            let zip = std::fs::read(p).expect("a baseline is read");
+            project_log(&zip).starts_with(b"CADARA\x01\x00")
+        })
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
         .collect();
     files.sort();

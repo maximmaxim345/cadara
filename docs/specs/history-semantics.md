@@ -719,7 +719,7 @@ Main. The tests named are in `crates/project/tests/history_semantics/`.
     7 mm without the third copy's old 20 mm, which arrives later: no item
     (`old_copies_edited_apart_and_upgraded_raise_no_item`).
 27. Today's logs. The baselines and random logs of today's crate replay
-    as today, and the list read holds every baseline in the folder
+    as today, and the list read holds every baseline of format version 1 in the folder
     (section 10; `real_projects_replay_as_today`,
     `logs_written_before_the_new_fields_replay_as_today`,
     `every_baseline_is_read`).

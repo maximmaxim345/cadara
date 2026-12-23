@@ -513,6 +513,11 @@ fn baselines_read_alike_through_the_migration_pass() {
 }
 
 #[test]
+fn closed_lofts_build_as_recorded() {
+    check("closed-loft");
+}
+
+#[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
 }
