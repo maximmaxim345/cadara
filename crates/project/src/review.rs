@@ -185,9 +185,10 @@ fn items(
                 .collect()
         };
         let same = |a: &Value, b: &Value| {
-            hooks
-                .fields
-                .map_or_else(|| a == b, |fields| (fields.same)(&target, a, b))
+            hooks.fields.map_or_else(
+                || a == b,
+                |fields| (fields.same)(current_data, &target, a, b),
+            )
         };
         let rivals: Vec<Vec<usize>> = (0..n).map(rivals).collect();
         let mut keys: Vec<LogKey> = Vec::new();

@@ -257,6 +257,17 @@ impl FieldWrites for AssemblyModule {
         };
         Some(value)
     }
+
+    fn same_value(data: &Assembly, target: &Value, a: &Value, b: &Value) -> bool {
+        // An offset is stored as three numbers or, typed, as the one along the axis.
+        let mixed = target.get("input").is_some() && a.is_array() != b.is_array();
+        let same = || {
+            let object = find(data, target)?;
+            let (a, b) = (shown_number(&object, a)?, shown_number(&object, b)?);
+            Some((a - b).abs() <= 1e-12 * a.abs().max(b.abs()))
+        };
+        a == b || (mixed && same().unwrap_or(false))
+    }
 }
 
 // An edit of an instance, a joint, an inline part or a parameter that is gone has no effect when

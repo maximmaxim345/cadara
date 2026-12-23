@@ -198,9 +198,9 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
         ModelingChange::Hole(change) => return hole_text(data, change),
         ModelingChange::Shell(ShellChange::SetThickness(thickness)) => {
             if *thickness < 0.0 {
-                "Outward"
-            } else {
                 "Inward"
+            } else {
+                "Outward"
             }
         }
         ModelingChange::Shell(ShellChange::SetFaces(faces)) => {

@@ -33,10 +33,10 @@ pub trait FieldWrites: Module {
     /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
     /// value some write of the field stores.
     fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
-    /// Whether two values of `target` are the same input, such as two that differ only in what
-    /// another field holds.
+    /// Whether two values of the field `target` of `data` are the same input, such as two that
+    /// differ only in what another field holds.
     #[must_use]
-    fn same_value(_target: &Value, a: &Value, b: &Value) -> bool {
+    fn same_value(_data: &Self::PersistentData, _target: &Value, a: &Value, b: &Value) -> bool {
         a == b
     }
 }
@@ -306,7 +306,7 @@ pub struct FieldHooks {
     pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
     pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
     pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
-    pub same: fn(&Value, &Value, &Value) -> bool,
+    pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
 }
 
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
@@ -428,7 +428,10 @@ impl ModuleRegistry {
             value: |data, target, written| {
                 M::field_value(&data.downcast_ref::<M>()?.persistent, target, written)
             },
-            same: M::same_value,
+            same: |data, target, a, b| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::same_value(&data.persistent, target, a, b))
+            },
         });
     }
 

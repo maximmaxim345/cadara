@@ -219,9 +219,12 @@ impl ProjectView {
         a: &serde_json::Value,
         b: &serde_json::Value,
     ) -> bool {
-        let module = self.data.get(&data).map(|data| data.module);
-        let fields = module.and_then(|module| reg.hooks(module).fields);
-        fields.map_or_else(|| a == b, |fields| (fields.same)(target, a, b))
+        let held = self.data.get(&data);
+        let fields = held.and_then(|held| Some((held, reg.hooks(held.module).fields?)));
+        fields.map_or_else(
+            || a == b,
+            |(held, fields)| (fields.same)(held, target, a, b),
+        )
     }
 
     /// The document holding the data `data`, `None` when no document does.

@@ -229,10 +229,10 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
     )
 }
 
-/// `change` without its numbers.
+/// `change` with every number at 1, which keeps the side a wall thickness has as its sign.
 fn without_numbers(change: &Value) -> Option<ModelingChange> {
     let mut change = read(change)?;
-    each_number(&mut change, &mut |_, value| *value = 0.0);
+    each_number(&mut change, &mut |_, value| *value = 1.0);
     Some(change)
 }
 
@@ -306,6 +306,21 @@ fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
         }
         _ => None,
     }
+}
+
+/// The number the field `input` of `operation` shows for `value`, one a write of it stores,
+/// `None` for an expression that reads a parameter.
+fn shown_number(operation: &ModelingOperation, input: Input, value: &Value) -> Option<f64> {
+    let Some(number) = value.as_f64() else {
+        let expression: Expression = read(value)?;
+        return expression
+            .is_plain()
+            .then(|| expression.evaluate(input.unit(operation), &[]).ok())?;
+    };
+    Some(match input {
+        Input::Dimension(id) => shown_dimension(operation, id, number),
+        _ => number,
+    })
 }
 
 fn input_of(step: &Uuid, input: Input) -> Value {
@@ -468,15 +483,18 @@ impl FieldWrites for ModelingModule {
         }
     }
 
-    fn same_value(target: &Value, a: &Value, b: &Value) -> bool {
+    fn same_value(data: &PersistentData, target: &Value, a: &Value, b: &Value) -> bool {
         if a == b {
             return true;
         }
-        if target.get("input").is_some() {
+        if let Some(input) = target.get("input") {
+            let shown = |value| {
+                let operation = &step_of(data, target)?.operation;
+                shown_number(operation, held_as(operation, read(input)?), value)
+            };
             // An angle or a diameter comes back from its field with a rounding error.
-            return a
-                .as_f64()
-                .zip(b.as_f64())
+            return shown(a)
+                .zip(shown(b))
                 .is_some_and(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()));
         }
         let has_numbers = target.get("step").is_some() && a.is_object() && b.is_object();
