@@ -7,19 +7,44 @@ use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::text_input;
 use iced::{Background, Border, Element, Event, Length, Rectangle, Size, Vector};
 
-/// A borderless text field for renaming in place.
+/// The most bytes a name typed in place takes.
+pub const MAX_NAME: usize = 1 << 10;
+
+/// The most bytes any other text field takes.
+pub const MAX_INPUT: usize = 64 << 10;
+
+/// `on_input` with what is typed or pasted into a field holding `value` cut to at most `max` bytes.
+/// A field that is full, or held more before, takes nothing in rather than lose its end.
+pub(crate) fn cut_to<'a, Message: 'a>(
+    max: usize,
+    value: &str,
+    on_input: impl Fn(String) -> Message + 'a,
+) -> impl Fn(String) -> Message + 'a {
+    let full = (value.len() >= max).then(|| value.to_owned());
+    move |mut text| {
+        match &full {
+            Some(full) if text.len() > full.len() => text.clone_from(full),
+            Some(_) => {}
+            None => text.truncate(text.floor_char_boundary(max)),
+        }
+        on_input(text)
+    }
+}
+
+/// A borderless text field for renaming in place, which takes [`MAX_NAME`] bytes.
 pub fn inline_text<'a, Message: Clone + 'a>(
     id: impl Into<iced::widget::Id>,
     value: &str,
     on_input: impl Fn(String) -> Message + 'a,
     on_submit: Message,
 ) -> text_input::TextInput<'a, Message> {
-    inline_text_hint("", id, value, on_input, on_submit)
+    inline_text_hint("", MAX_NAME, id, value, on_input, on_submit)
 }
 
-/// An [`inline_text`] showing `placeholder` while it is empty.
+/// An [`inline_text`] showing `placeholder` while it is empty, which takes `max` bytes.
 pub fn inline_text_hint<'a, Message: Clone + 'a>(
     placeholder: &str,
+    max: usize,
     id: impl Into<iced::widget::Id>,
     value: &str,
     on_input: impl Fn(String) -> Message + 'a,
@@ -27,7 +52,7 @@ pub fn inline_text_hint<'a, Message: Clone + 'a>(
 ) -> text_input::TextInput<'a, Message> {
     text_input(placeholder, value)
         .id(id)
-        .on_input(on_input)
+        .on_input(cut_to(max, value, on_input))
         .on_submit(on_submit)
         .size(TEXT_ROW)
         .padding([2, 6])

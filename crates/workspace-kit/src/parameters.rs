@@ -61,7 +61,8 @@ pub fn typed_name(text: &str) -> &str {
     }
 }
 
-/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows it.
+/// Completions of `scope` for the name typed at the end of `text`, with Create when `create` allows
+/// it and the name is no longer than a parameter's may be.
 #[must_use]
 pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggestion> {
     let word = typed_name(text);
@@ -74,7 +75,8 @@ pub fn suggestions(scope: &[Parameter], text: &str, create: bool) -> Vec<Suggest
         .filter(|p| p.name != word && p.name.to_lowercase().starts_with(&lower))
         .map(|p| Suggestion::Use(p.name.clone()))
         .collect();
-    if create && expression::valid_name(word) && !scope.iter().any(|p| p.name == word) {
+    let new = word.len() <= expression::MAX_NAME && scope.iter().all(|p| p.name != word);
+    if create && new && expression::valid_name(word) {
         out.push(Suggestion::Create(word.to_string()));
     }
     out
@@ -418,30 +420,38 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
-        let field = |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
-            let input = icara::inline_text_hint(
-                hint,
-                id,
-                value,
-                move |t| wrap(on_input(t)),
-                wrap(ParamMessage::Commit),
-            );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
-                value,
-            )
-        };
+        let field =
+            |id, (hint, max), value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
+                let input = icara::inline_text_hint(
+                    hint,
+                    max,
+                    id,
+                    value,
+                    move |t| wrap(on_input(t)),
+                    wrap(ParamMessage::Commit),
+                );
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                )
+            };
         let fields = icara::tab_to(
             row![
-                field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
+                field(
+                    NAME_FIELD,
+                    ("Name", icara::MAX_NAME),
+                    &edit.name,
+                    ParamMessage::NameInput,
+                    2
+                ),
                 field(
                     EXPRESSION_FIELD,
-                    "Value",
+                    ("Value", icara::MAX_INPUT),
                     &edit.expression,
                     ParamMessage::ExpressionInput,
                     3
