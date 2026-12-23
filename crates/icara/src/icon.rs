@@ -49,6 +49,8 @@ pub enum Icon {
     BaseView,
     /// A wide and a narrow outline in line, for a view beside another.
     SideView,
+    /// A wide box in cells, for the title block of a drawing.
+    TitleBlock,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -181,6 +183,7 @@ impl Icon {
             Self::Drawing => outlines::DRAWING,
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
+            Self::TitleBlock => outlines::TITLE_BLOCK,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,

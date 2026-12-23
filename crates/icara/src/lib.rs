@@ -52,6 +52,7 @@ pub mod system_keyboard;
 pub mod tab;
 pub mod tab_to;
 pub mod tap_area;
+pub mod text_field;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
@@ -109,6 +110,7 @@ pub use system_keyboard::system_keyboard;
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
 pub use tap_area::{tap_area, TapArea};
+pub use text_field::{text_field, TextField};
 pub use theme::theme;
 pub use timeline::{timeline, RailMark};
 pub use toolbar::{
