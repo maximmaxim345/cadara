@@ -14,8 +14,9 @@ selection rules (sketch.md), the pattern dialog and its live preview
 1. In sketch mode, `Fillet` or `Chamfer` in the Modify group opens its dialog
    in place of the Sketch dialog, like the pattern dialog, and ends the active
    drawing tool. While a pattern, offset or polygon dialog is open both are
-   greyed with "Finish the open dialog first.", and while the fillet dialog
-   is open so are Mirror, Linear, Circular and Offset.
+   greyed with "Press Accept or Cancel in the open dialog first", and while
+   the fillet dialog is open so are Mirror, Linear, Circular, Offset and the
+   tools the pattern dialog greys (sketch-patterns.md).
 2. Clicking a corner point, or the two curves meeting there, adds the corner.
    A second click on a picked corner removes it. Any number of corners can
    be picked, a rectangle's four corners in one go.

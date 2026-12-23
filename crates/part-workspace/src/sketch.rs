@@ -5,6 +5,7 @@ use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::sketch_plane;
+use crate::toolbar::OPEN_STEP_TIP;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
@@ -430,7 +431,35 @@ impl PartWorkspace {
         groups.extend(
             Self::active_sketch(cx).map(|(_, sketch)| Self::constrain_group(cx, &sketch, locked)),
         );
+        // Cancel in the dialog takes back everything done since it opened.
+        if Self::sketch_dialog_open(cx) {
+            for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
+                if matches!(tool.on_press, Some(Message::Sketch(_))) {
+                    tool.on_press = None;
+                    tool.fit = icara::Fit::Invalid;
+                    tool.tip = Some(OPEN_STEP_TIP.into());
+                    tool.variants = std::mem::take(&mut tool.variants)
+                        .into_iter()
+                        .map(icara::MenuItem::greyed)
+                        .collect();
+                }
+            }
+        }
         groups
+    }
+
+    /// Whether a dialog of the sketch is open: a pattern, an offset, a fillet, a chamfer or a polygon.
+    pub(crate) fn sketch_dialog_open(cx: &ViewCx<'_>) -> bool {
+        Self::pattern_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+    }
+
+    /// Ends the active tool and the shape it was drawing, as a dialog of the sketch opens.
+    pub(crate) fn end_tool(cx: &mut Cx<'_>) {
+        if Self::session(&cx.read()).active_tool != SketchTool::Select {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
     }
 
     /// Drops what the running tool starts from once the sketch no longer holds it, however it went.
