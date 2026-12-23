@@ -21,6 +21,8 @@ const AREA_EPS: f64 = 1e-12;
 pub struct Profile {
     pub fragments: Vec<CurveFragment>,
     pub regions: Vec<ProfileRegion>,
+    /// Whether `regions` lacks a closed loop whose area is too large for a number.
+    pub too_large: bool,
 }
 
 /// One piece of a sketch entity between two intersections.
@@ -866,8 +868,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     fragments.sort_by_key(|f| f.key);
     let fragments = dedupe_coincident(fragments);
 
-    let regions = assemble_regions(sketch_id, &fragments);
-    Profile { fragments, regions }
+    Profile::of(sketch_id, fragments)
 }
 
 /// The split points of a curve sorted along it, cuts at the same position merged.
@@ -944,6 +945,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
 /// so adjacent regions meet on it instead of stacking duplicate walls.
 fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     // Coincident curves share their midpoint, so only kept curves in the cells around it can match.
+    // Places too far out for a cell of their own share the last one.
     #[allow(clippy::cast_possible_truncation)]
     let cell = |p: Point2D| {
         (
@@ -957,8 +959,8 @@ fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     for fragment in fragments {
         let samples = curve_samples(&fragment.curve);
         let (x, y) = cell(samples.2);
-        let coincident = (x - 1..=x + 1)
-            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+        let coincident = (x.saturating_sub(1)..=x.saturating_add(1))
+            .flat_map(|x| (y.saturating_sub(1)..=y.saturating_add(1)).map(move |y| (x, y)))
             .filter_map(|c| grid.get(&c))
             .flatten()
             .any(|&i| coincident_samples(kept[i].1, samples));
@@ -1007,6 +1009,33 @@ fn coincident_samples((a0, a1, am): CurveSamples, (b0, b1, bm): CurveSamples) ->
 }
 
 impl Profile {
+    fn of(sketch_id: Uuid, fragments: Vec<CurveFragment>) -> Self {
+        let (regions, too_large) = assemble_regions(sketch_id, &fragments);
+        Self {
+            fragments,
+            regions,
+            too_large,
+        }
+    }
+
+    /// How far the curves around `region` go from the origin at most.
+    pub(crate) fn reach(&self, region: &ProfileRegion) -> f64 {
+        region
+            .outer
+            .fragments
+            .iter()
+            .filter_map(|(key, _)| find_fragment(self, *key))
+            .map(|fragment| match fragment.curve {
+                FragmentCurve::Line { from, to } => from
+                    .distance(Point2D::default())
+                    .max(to.distance(Point2D::default())),
+                FragmentCurve::Arc { center, radius, .. } => {
+                    center.distance(Point2D::default()) + radius
+                }
+            })
+            .fold(0.0, f64::max)
+    }
+
     /// The current regions a stored region pick covers, all pieces when a curve split it.
     #[must_use]
     pub fn covered_by(&self, r: &RegionRef) -> Vec<&ProfileRegion> {
@@ -1213,8 +1242,7 @@ impl Profile {
     fn keeping(&self, keep: impl Fn(&CurveFragment) -> bool) -> Self {
         let fragments: Vec<CurveFragment> =
             self.fragments.iter().filter(|f| keep(f)).cloned().collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
-        Self { fragments, regions }
+        Self::of(Uuid::nil(), fragments)
     }
 
     /// Each closed loop with the sorted entities it runs along.
@@ -1262,8 +1290,7 @@ impl Profile {
             })
             .cloned()
             .collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
-        let drawn_profile = Self { fragments, regions };
+        let drawn_profile = Self::of(Uuid::nil(), fragments);
         let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
             return self.offset_filled_regions(sketch);
@@ -1336,7 +1363,7 @@ pub(crate) fn merge_profile_regions(
         .filter(|f| counts.get(&f.key) == Some(&1))
         .cloned()
         .collect();
-    let merged = assemble_regions(sketch_id, &boundary);
+    let merged = assemble_regions(sketch_id, &boundary).0;
     merged
         .into_iter()
         .filter(|m| {
@@ -1698,11 +1725,11 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
     loops
 }
 
-/// Assembles loops via half-edge traversal, then groups them into regions.
-fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
+/// Assembles loops via half-edge traversal, then groups them into regions. The flag is [`Profile::too_large`].
+fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> (Vec<ProfileRegion>, bool) {
     let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
     // A fragment one loop runs along both ways only bridges two loops, like a ring cut once.
-    let loops = loop {
+    let mut loops = loop {
         let loops = traverse_loops(fragments, &alive);
         let bridges: Vec<usize> = loops
             .iter()
@@ -1725,6 +1752,8 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         }
         alive = prune_dangles(fragments, alive);
     };
+    let too_large = loops.iter().any(|l| !l.area.is_finite());
+    loops.retain(|l| l.area.is_finite());
 
     let ccw: Vec<&LoopData> = loops.iter().filter(|l| l.area > AREA_EPS).collect();
     let cw: Vec<&LoopData> = loops.iter().filter(|l| l.area < -AREA_EPS).collect();
@@ -1806,7 +1835,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         });
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));
-    regions
+    (regions, too_large)
 }
 
 /// A point just outside a clockwise loop's enclosed area, inside whatever

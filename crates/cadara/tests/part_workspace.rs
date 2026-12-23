@@ -314,6 +314,40 @@ fn a_dimension_the_other_constraints_cannot_reach_is_refused() {
 }
 
 #[test]
+fn a_length_too_large_to_build_is_named_until_it_is_smaller() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("constraint:dimension");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, -10.0);
+    part.msg("dimval:1e308");
+    part.msg("dimcommit");
+
+    let too_large = "error: The sketch is too large or too far from its origin to build. Undo the last change or enter smaller dimensions.";
+    let shown = step_lines(&part, "draft", "error");
+    assert!(
+        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
+        "{shown:?}"
+    );
+    part.msg("undo");
+    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+    part.msg("redo");
+    part.msg("finish");
+    part.reopen();
+    let shown = step_lines(&part, "0", "error");
+    assert!(
+        matches!(shown.as_slice(), [line] if line.ends_with(too_large)),
+        "{shown:?}"
+    );
+
+    part.msg("edit:0");
+    part.msg("dim:0");
+    part.msg("dimval:30");
+    part.msg("dimcommit");
+    assert_eq!(step_lines(&part, "draft", "error"), Vec::<String>::new());
+}
+
+#[test]
 fn esc_closes_export_before_the_section_it_hides() {
     let mut part = WorkspaceHarness::part();
     draw_rectangle(&mut part);
