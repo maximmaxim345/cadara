@@ -20,12 +20,12 @@ has a name, vertices as `VertexOf`).
 Input: joints feel weak: two edges on one line failed, the joint angle did
 not work, there is no edges collinear mate. Then: inserted parts show the
 manipulator on selection, drags edit the placement in place (no move
-steps), jointed parts move only along their remaining freedom. Branch plan
-phase 5: edge and axis alignment, snap frames and the angle axis drawn,
-moving and fixed from the grounded state, face center snaps that don't
-drift when holes change.
+steps), jointed parts move only along their remaining freedom. Also: edge
+and axis alignment, snap frames and the angle axis drawn, moving and fixed
+from the grounded state, face center snaps that don't drift when holes
+change.
 
-## The case, read from the code
+## The case before this spec
 
 A rigid joint between two straight edges of two blocks, picked on the
 edges (an edge wins within 12 px, so the pick has no face):
@@ -39,8 +39,7 @@ edges (an edge wins within 12 px, so the pick has no face):
   from projecting the part's X axis, which has nothing to do with the
   faces at the edge. So the blocks end up rotated about the edge into each
   other ("stacked into each other", manager repro), not side by side or on
-  top of each other. `edge_midpoint_snaps_meet_with_the_edges_reversed` in
-  `assembly-module/tests/joints.rs` pins exactly this.
+  top of each other.
 - `angle_deg` turns the moving part about the fixed snap's Z, here the edge
   line. That is the one turn the user can't see, and its zero is the
   arbitrary projected X, so 0 and 90 degrees look upside down or sideways.
@@ -201,13 +200,9 @@ Decided from grounding when the build applies the joint, as
    group the joint closes a loop and the solver moves what isn't grounded,
    as today.
 
-`BuiltAssembly::joint_grounding` (two booleans per joint) is replaced by
-`joint_moves: Vec<(Uuid, Option<Uuid>)>`: per joint, the instance whose
-group it moved, `None` when it closed a loop. The UI marks that part
-instead of explaining a swap. "Untitled 1 (1) is grounded, Untitled 1 (2)
-moves instead" goes away. `JointGrounding` then stays only with the old part
-joints and goes with them in `refactor/drop-part-inserts`, instead of moving
-to `BuiltAssembly` as `document-kinds.md` planned.
+`BuiltAssembly::joint_moves: Vec<(Uuid, Option<Uuid>)>` holds per joint the
+instance whose group it moved, `None` when it closed a loop. The UI marks
+that part instead of explaining a swap.
 
 ## 6. Remaining freedom and drags
 
@@ -262,15 +257,10 @@ impl Joint {
   Levenberg-Marquardt solve changes.
 - `freedom` reads the groups and `joint_moves` the build recorded, it never
   solves.
-- `modeling-module`'s old part level joints (`walk/assembly.rs`, until
-  `refactor/drop-part-inserts`) call the same `frame_at`, so they get the
-  new frames too. Their `Joint` keeps `moving` and `fixed` until it is
-  deleted.
 
-## 8. Picking and drawing (UI, A5)
+## 8. Picking and drawing (UI)
 
-Candidates (`modeling-workspace`, `model_picks.rs`, after
-`feat/assembly-viewport`):
+Candidates (`modeling-workspace`, `model_picks.rs`):
 - Over a planar face: its center, its straight edges' midpoints and
   vertices with `on` set to the face, its circular edges' centers. Over a
   cylindrical or conical face: its rims' centers and its axis. Over
@@ -284,8 +274,8 @@ Candidates (`modeling-workspace`, `model_picks.rs`, after
   another curved face the nearest wins. While Snap 2 picks, the faces of
   Snap 1's instance take no hover (`Inbox::snaps_skip`)
   when the assembly shows another instance.
-- The frame of a candidate comes from `BuiltModel::snap_frame` on the
-  candidate snap, the same code the build uses.
+- The frame of a candidate comes from `snap::frame_at` on the candidate
+  snap, the same code the build uses.
 
 Drawn while picking:
 - The hovered candidate shows a triad at its origin: X red, Y green, Z
@@ -320,14 +310,14 @@ Dialog (replaces the fields of `assembly.md` section 3):
   segment shows X, Y and Z in the triad colors. `Offset` edits the offset
   along the joint axis.
 
-Manipulator on selection (A5 with `feat/selection-handles`): `Free` shows
-the full manipulator at the placement origin, `Joint` shows it at the joint
-axis with only the ring (turns) or the arrow (slides) along that axis, and
-`Held` shows none (not-allowed cursor, tooltip naming why).
+Manipulator on selection: `Free` shows the full manipulator at the
+placement origin, `Joint` shows it at the joint axis with only the ring
+(turns) or the arrow (slides) along that axis, and `Held` shows none
+(not-allowed cursor, tooltip naming why).
 
 ## 9. Debug driver
 
-With the Assembly workspace (A5): `msg jtype:<rigid|revolute|slider|cylindrical>`,
+In the Assembly workspace: `msg jtype:<rigid|revolute|slider|cylindrical>`,
 `msg jaxis:<x|y|z>`, `msg value:offset=<mm>`, `msg value:angle=<deg>`,
 `msg flip` (existing), snaps picked with `move`/`press`/`release`. `dump`
 logs per joint its kind, axis, both snaps (kind, instance, world origin, X
@@ -342,8 +332,7 @@ on unit cubes A (grounded) and B placed beside it unless said otherwise:
 
 1. Rigid between A's top front edge (picked from the top face) and B's
    bottom front edge (from the bottom face): B sits on A, B's bounding box
-   is A's raised by 1, the front edges on one line. Replaces
-   `edge_midpoint_snaps_meet_with_the_edges_reversed`.
+   is A's raised by 1, the front edges on one line.
 2. The same picks made on the bare edges with the cursor over the top and
    bottom faces give the same `on` and the same placement.
 3. Angle 90 on that Rigid joint (axis Z) turns B on A's top face about the
@@ -369,30 +358,10 @@ on unit cubes A (grounded) and B placed beside it unless said otherwise:
 11. A snap whose `on` face no longer touches its edge fails with the "no
     longer touches its face" error.
 
-UI (with A5, driver): hover an edge, `shot` shows the triad with Y along
+UI (driver): hover an edge, `shot` shows the triad with Y along
 the edge and Z out of the face under the cursor. After two picks, `shot`
 shows the axis line and the arc. Pick the grounded part first: no swap
 note, the other part's chip says "moves".
-
-## Branch cut
-
-`feat/joint-alignment` (L), after `feat/assembly-viewport` (C2) is merged,
-before `feat/assembly-ui` (A5), so A5 builds the dialog once on the final
-model. Commits in order:
-
-1. `feat(occara)`: `Face::outer_wire`, `Face::cylinder_axis`.
-2. `feat(modeling-module)`: snap frames with X from the geometry, `Vertex`
-   and `CylinderAxis`, outer loop face centers, `snap::face_center`, tests.
-   The old part joints and `cadara`'s joint dialog change only
-   mechanically (new `SnapGeometry` arms).
-3. `feat(assembly-module)`: `first` and `second`, `JointAxis`, Cylindrical,
-   `joint_moves`, tests 1 to 8.
-4. `feat(assembly-module)`: `Freedom`, `Joint::dragged`, tests 9 and 10.
-5. `feat(modeling-workspace)`: candidates with `on` always set for edge and
-   vertex snaps, cylinder axes, the shared face center.
-
-Then A5 builds the dialog, triads and axis drawing, and
-`feat/selection-handles` the manipulator on selection using `freedom`.
 
 ## Decided questions
 
