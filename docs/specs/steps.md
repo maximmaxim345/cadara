@@ -19,6 +19,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   chain, then ends the active tool, then Box select chosen for the next
   drag, then clears the selection, then stops showing the free sketch
   geometry, then stops the active pick field, then closes the open dialog.
+  In the dialogs inside a sketch an empty field takes no Esc, as it always
+  picks, so Esc closes one opened by mistake at once.
 - A click on a pick field that is already picking (a step's, the sketch
   pattern's or the sketch Fillet and Chamfer's Corners) stops it once the
   field holds a pick, and keeps it picking while the field is empty.
@@ -359,7 +361,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   `Project::history_changes_in`).
 - An undo in the middle of a line chain moves the chain's end back to the
   last of its points left, else restarts the chain
-  (`ToolState::forget_missing`).
+  (`ToolState::forget_missing`). Whatever else takes away a point a shape
+  starts from (Delete, Cancel, another person's change) does the same.
 - The notice of an undo or redo of a parameter names it like the tip
   ("Undid setting width to 32 mm", "Undid deleting width").
 - A sketch with nothing of its own to undo greys out Undo, and Ctrl+Z only

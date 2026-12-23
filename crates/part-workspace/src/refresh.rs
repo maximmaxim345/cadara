@@ -177,6 +177,7 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        Self::forget_missing_points(&cx.read());
         self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();

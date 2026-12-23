@@ -14,8 +14,9 @@ selection rules (sketch.md), the pattern dialog and its live preview
 1. In sketch mode, `Fillet` or `Chamfer` in the Modify group opens its dialog
    in place of the Sketch dialog, like the pattern dialog, and ends the active
    drawing tool. While a pattern, offset or polygon dialog is open both are
-   greyed with "Finish the open dialog first.", and while the fillet dialog
-   is open so are Mirror, Linear, Circular and Offset.
+   greyed with "Press Accept or Cancel in the open dialog first", and while
+   the fillet dialog is open so are Mirror, Linear, Circular, Offset and the
+   tools the pattern dialog greys (sketch-patterns.md).
 2. Clicking a corner point, or the two curves meeting there, adds the corner.
    A second click on a picked corner removes it. Any number of corners can
    be picked, a rectangle's four corners in one go.
@@ -33,7 +34,8 @@ selection rules (sketch.md), the pattern dialog and its live preview
      `Distance` taking the `Radius` (or `Radius` the `Distance`).
 4. Every change previews in the sketch at once: the corners turn into arcs
    (or lines) with their dimension pills. Accept leaves one undo step
-   ("Fillet", "Chamfer"), Cancel leaves none. Esc stops picking first.
+   ("Fillet", "Chamfer"), Cancel leaves none. Esc stops picking first
+   once a corner is picked.
    The first number (`Radius`, or a chamfer's `Distance`) takes typing as
    soon as the dialog opens, also while it picks, outlined in `ACCENT` like
    a step dialog's first number: a digit, `.` or `-` replaces it, Enter

@@ -14,6 +14,16 @@
 //! state to `state.json` and fails, so a recording run never passes. A commit that changes the state recorded for
 //! existing lines says in its message why it was wrong, since replaying a
 //! saved change differently changes saved projects.
+//!
+//! Two branches that each added lines conflict in both files. To settle it, keep
+//! the lines of both sides in `log.jsonl`, those of `main` first, delete the
+//! conflict markers and record again. That run numbers the lines after those of
+//! `main` on from its last one, as if they were written after it, and writes
+//! `state.json` whole, so it does not matter which side of that one is kept.
+//!
+//! `state-v1.json` is the state recorded for the lines written before format version 2, which
+//! a file of version 1 holding only them replays to on the path of version 1. It is never
+//! recorded again.
 
 mod common;
 
@@ -31,8 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// Variants the app never writes, which the log leaves out.
-const NEVER_WRITTEN: &[(&str, &str)] =
-    &[("LogPayload", "Checkpoint"), ("LogPayload", "MergeBranch")];
+const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
 
 /// The part and the assembly the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
@@ -69,8 +78,31 @@ fn assembly() -> String {
     <AssemblyModule as module::Module>::uuid().to_string()
 }
 
-/// The log as a saved project, both modules at the version 1 they had when the log was written.
+fn branches() -> String {
+    <project::BranchesModule as module::Module>::uuid().to_string()
+}
+
+/// The session of the lines a recording adds, which the log declares.
+const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
+
+/// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
+    let head = json!({
+        "modules": { modeling(): 1, assembly(): 1, branches(): 1 },
+        "uuid": "7e57da7a-0000-4000-8000-000000000001",
+    })
+    .to_string();
+    let body = format!(
+        "{},\"log\":[{}]}}",
+        head.trim_end_matches('}'),
+        log.join(",")
+    );
+    project::format::encode(body.as_bytes())
+}
+
+/// The lines written before format version 2, as a file of version 1 saved them: prefix
+/// version 1 and the open branch in the body.
+fn saved_version_1(log: &[String]) -> Vec<u8> {
     let head = json!({
         "modules": { modeling(): 1, assembly(): 1 },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
@@ -83,7 +115,10 @@ fn saved(log: &[String]) -> Vec<u8> {
         head.trim_end_matches('}'),
         log.join(",")
     );
-    project::format::encode(body.as_bytes())
+    let mut out = b"CADARA".to_vec();
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend(project::format::deflate(body.as_bytes()));
+    out
 }
 
 fn state(view: &project::ProjectView) -> Value {
@@ -94,12 +129,20 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "part": part.persistent, "user": part.persistent_user })
         } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(id) {
             json!({ "id": id, "assembly": assembly.persistent, "user": assembly.persistent_user })
+        } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(id) {
+            json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
         } else {
             panic!("data {id:?} is neither a part nor an assembly")
         }
     };
+    let mut outside: Vec<project::DataId> = view
+        .data_ids()
+        .filter(|id| view.owner_of(*id).is_none())
+        .collect();
+    outside.sort();
     json!({
         "folders": view.folders(),
+        "outside": outside.iter().map(|id| data(*id)).collect::<Vec<_>>(),
         "documents": documents.iter().map(|d| json!({
             "id": d.id,
             "path": d.path(),
@@ -366,6 +409,20 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             Some((kind, inner)) if kind == "Transaction" || kind == "UserTransaction" => {
                 (kind.as_str(), &inner["args"])
             }
+            // A choice traces as a change without its args, which then trace as a transaction.
+            Some((kind, inner)) if kind == "Resolve" => {
+                let mut bare = change.clone();
+                bare["Resolve"]
+                    .as_object_mut()
+                    .expect("a choice is an object")
+                    .remove("args");
+                seen.trace::<project::Change>(&bare)
+                    .map_err(|e| format!("change: {e}"))?;
+                if inner["args"].is_null() {
+                    continue;
+                }
+                ("Transaction", &inner["args"])
+            }
             _ => {
                 seen.trace::<project::Change>(change)
                     .map_err(|e| format!("change: {e}"))?;
@@ -389,6 +446,12 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("UserTransaction", m) if m == assembly() => seen
                 .trace::<assembly_module::user_data::UserChange>(data)
                 .map(drop),
+            ("Transaction", m) if m == branches() => {
+                seen.trace::<project::BranchListArgs>(data).map(drop)
+            }
+            ("UserTransaction", m) if m == branches() => {
+                seen.trace::<project::OpenBranchArgs>(data).map(drop)
+            }
             _ => return Err(format!("{kind} of unknown module {module}")),
         };
         traced.map_err(|e| format!("{kind}: {e}"))?;
@@ -683,9 +746,14 @@ fn sample<T: DeserializeOwned + Serialize>(
 
 /// Transaction arguments using the variants `seen` lacks, adding them to `seen`.
 ///
-/// `lamport` is the last one of the log, so no later recording draws the ids of an earlier one.
+/// What it draws follows from `lamport`, the last one of the log, and from the variants `seen`
+/// lacks, so neither a later recording nor one of another branch draws the same ids.
 fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
-    let random = Cell::new(0x2545_f491_4f6c_dd1d ^ lamport);
+    let missing = seen.missing().join("\n");
+    let drawn = missing.bytes().fold(lamport, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let random = Cell::new(0x2545_f491_4f6c_dd1d ^ drawn);
     let mut found = Vec::new();
     let mut fruitless = 0;
     while fruitless < 20_000 {
@@ -846,16 +914,19 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     }
 }
 
-/// A log entry of one transaction, its fields in the order the app writes them.
+/// What a log entry holds before its payload, in the order the app writes it.
 #[derive(Serialize)]
-struct Line<'a> {
+struct Head<'a> {
     lamport: u64,
-    session: &'a Value,
+    session: &'a str,
     wall_clock: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     scope: Option<&'a str>,
-    payload: BTreeMap<&'static str, [BTreeMap<&'static str, Transaction<'a>>; 1]>,
+    seen: BTreeSet<Stamp>,
 }
+
+/// The clock and the session that name a log entry.
+type Stamp = (u64, String);
 
 #[derive(Serialize)]
 struct Transaction<'a> {
@@ -870,9 +941,88 @@ struct Args {
     data: Value,
 }
 
-fn last_lamport(log: &[Value]) -> u64 {
+fn lamport(entry: &Value) -> u64 {
+    entry["lamport"].as_u64().expect("entries have a lamport")
+}
+
+fn stamp(entry: &Value) -> Stamp {
+    let session = entry["session"].as_str().expect("entries have a session");
+    (lamport(entry), session.to_owned())
+}
+
+/// The entry `session` writes after `log`, all of which it has seen.
+fn entry_after(log: &[Value], session: &str, scope: Option<&str>, payload: &str) -> String {
     let last = log.last().expect("the log has its own lines");
-    last["lamport"].as_u64().expect("entries have a lamport")
+    let own = log.iter().rev().find(|e| e["session"] == session);
+    let wall_clock = last["wall_clock"]
+        .as_u64()
+        .expect("entries have a wall clock");
+    let head = Head {
+        lamport: lamport(last) + 1,
+        session,
+        wall_clock: wall_clock + 1000,
+        scope,
+        seen: [last].into_iter().chain(own).map(stamp).collect(),
+    };
+    let head = serde_json::to_string(&head).expect("a line serializes");
+    let head = head.strip_suffix('}').expect("a head is an object");
+    format!("{head},\"payload\":{payload}}}")
+}
+
+/// `log` with every line from the first one that does not follow the line above it written as if
+/// it did: numbered on from there, having seen all lines above, in the current format.
+fn renumbered(log: &[String]) -> Vec<String> {
+    let mut entries = parsed(log);
+    let follows = |above: &Value, entry: &Value| {
+        lamport(entry) == lamport(above) + 1
+            && (entry.get("seen").is_some() || above.get("seen").is_none())
+    };
+    let kept = entries
+        .windows(2)
+        .position(|pair| !follows(&pair[0], &pair[1]))
+        .map_or(log.len(), |n| n + 1);
+    let moved = entries.split_off(kept);
+    let mut out = log[..kept].to_vec();
+    let mut stamps = Vec::new();
+    for (line, entry) in log[kept..].iter().zip(moved) {
+        let session = entry
+            .get("seen")
+            .and_then(|_| entry["session"].as_str())
+            .unwrap_or(SESSION);
+        let (_, payload) = line
+            .split_once(",\"payload\":")
+            .expect("entries have a payload");
+        let payload = payload.strip_suffix('}').expect("an entry is an object");
+        let line = entry_after(
+            &entries,
+            session,
+            entry["scope"].as_str(),
+            &restamped(payload, &stamps),
+        );
+        let now: Value = serde_json::from_str(&line).expect("a line is JSON");
+        let text = |entry| serde_json::to_string(&stamp(entry)).expect("a stamp serializes");
+        stamps.push((text(&entry), text(&now)));
+        entries.push(now);
+        out.push(line);
+    }
+    out
+}
+
+/// `payload` naming the lines in `stamps` by their new stamp instead of their old one.
+fn restamped(payload: &str, stamps: &[(String, String)]) -> String {
+    let mut out = String::new();
+    let mut rest = payload;
+    while let Some(at) = rest.find('[') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let (old, new) = stamps
+            .iter()
+            .find(|(old, _)| rest.starts_with(old))
+            .map_or(("[", "["), |(old, new)| (old, new));
+        out.push_str(new);
+        rest = &rest[old.len()..];
+    }
+    out + rest
 }
 
 /// `found` as log entries after `log`, removals last so the others still find what they change.
@@ -884,14 +1034,10 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
             "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
         )
     });
-    let lamport = last_lamport(log);
-    let last = log.last().expect("the log has its own lines");
-    let wall_clock = last["wall_clock"]
-        .as_u64()
-        .expect("entries have a wall clock");
-    (1..)
-        .zip(found)
-        .map(|(n, (target, args))| {
+    let mut log = log.to_vec();
+    found
+        .into_iter()
+        .map(|(target, args)| {
             let (data, module) = match target {
                 Target::Part | Target::PartUser => (PART, modeling()),
                 Target::Assembly | Target::AssemblyUser => (ASSEMBLY, assembly()),
@@ -906,14 +1052,11 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
                 id: data,
                 args: Args { module, data: args },
             };
-            let line = Line {
-                lamport: lamport + n,
-                session: &log[0]["session"],
-                wall_clock: wall_clock + n * 1000,
-                scope: (!user).then_some(data),
-                payload: BTreeMap::from([(payload, [BTreeMap::from([(change, transaction)])])]),
-            };
-            serde_json::to_string(&line).expect("a line serializes")
+            let payload = BTreeMap::from([(payload, [BTreeMap::from([(change, transaction)])])]);
+            let payload = serde_json::to_string(&payload).expect("a payload serializes");
+            let line = entry_after(&log, SESSION, (!user).then_some(data), &payload);
+            log.push(serde_json::from_str(&line).expect("a line is JSON"));
+            line
         })
         .collect()
 }
@@ -931,18 +1074,18 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
     let record = common::recording();
     let mut log = read_log();
     if record {
+        log = renumbered(&log);
         let entries = parsed(&log);
         let mut seen = traced(&entries);
-        let lamport = last_lamport(&entries);
-        let added = lines(&entries, samples(&mut seen, lamport));
-        let text: String = added.iter().map(|line| format!("{line}\n")).collect();
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(path("log.jsonl"))
-            .expect("the log is writable");
-        std::io::Write::write_all(&mut file, text.as_bytes()).expect("the log is writable");
-        log.extend(added);
+        let last = lamport(entries.last().expect("the log has its own lines"));
+        log.extend(lines(&entries, samples(&mut seen, last)));
+        let text: String = log.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(path("log.jsonl"), text).expect("the log is writable");
     }
+    assert!(
+        renumbered(&log) == log,
+        "every-change/log.jsonl has a line that does not follow the one above it, CADARA_RECORD=1 numbers it on"
+    );
     let missing = traced(&parsed(&log)).missing();
     assert!(
         missing.is_empty(),
@@ -972,4 +1115,84 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
         out.len(),
         out.join("\n")
     );
+}
+
+#[test]
+fn the_lines_of_version_1_replay_on_its_path_as_recorded_before_version_2() {
+    let log = read_log();
+    let old: Vec<String> = log
+        .iter()
+        .zip(parsed(&log))
+        .take_while(|(_, entry)| entry.get("seen").is_none())
+        .map(|(line, _)| line.clone())
+        .collect();
+    assert_eq!(old.len(), 272, "the lines older builds wrote");
+    let reg = modules::registry();
+    let project =
+        project::Project::from_bytes(&saved_version_1(&old), &reg).expect("the old lines load");
+    let mut now = state(&project.create_view(&reg).expect("the old lines replay"));
+    let outside = now
+        .as_object_mut()
+        .expect("the state is an object")
+        .remove("outside");
+    assert_eq!(
+        outside,
+        Some(json!([])),
+        "no data outside a document before version 2"
+    );
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(path("state-v1.json")).expect("the state of version 1 exists"),
+    )
+    .expect("the state is JSON");
+    let mut out = Vec::new();
+    common::differences("state", &recorded, &now, 0.0, &mut out);
+    assert!(
+        out.is_empty(),
+        "{} differences:\n{}",
+        out.len(),
+        out.join("\n")
+    );
+}
+
+#[test]
+fn the_lines_of_a_second_branch_are_numbered_on_from_the_first() {
+    const OLD: &str = "5e55107e-0000-4000-8000-000000000001";
+    let version_1 = |lamport: u64, payload: &str| {
+        format!(
+            r#"{{"lamport":{lamport},"session":"{OLD}","wall_clock":{lamport}000,"scope":"{PART}","payload":{payload}}}"#
+        )
+    };
+    let line = |lamport: u64, seen: &str, payload: &str| {
+        format!(
+            r#"{{"lamport":{lamport},"session":"{SESSION}","wall_clock":{lamport}000,"seen":[{seen}],"payload":{payload}}}"#
+        )
+    };
+    let at = |lamport: u64| format!(r#"[{lamport},"{SESSION}"]"#);
+    let main = [
+        version_1(1, r#"{"Old":1}"#),
+        line(2, &format!(r#"[1,"{OLD}"]"#), r#"{"Both":[1.50]}"#),
+        line(3, &at(2), r#"{"Main":[]}"#),
+    ];
+    let branch = [
+        line(3, &at(2), r#"{"Branch":{"z":[1.50],"a":[]}}"#),
+        line(4, &at(3), &format!(r#"{{"taken":[{},{}]}}"#, at(2), at(3))),
+        version_1(5, r#"{"Older":[]}"#),
+    ];
+    let mut both = main.to_vec();
+    both.extend(branch);
+    let now = renumbered(&both);
+    assert_eq!(now[..3], main, "the lines of the first branch stay");
+    assert_eq!(now[3], line(4, &at(3), r#"{"Branch":{"z":[1.50],"a":[]}}"#));
+    assert_eq!(
+        now[4],
+        line(5, &at(4), &format!(r#"{{"taken":[{},{}]}}"#, at(2), at(4))),
+        "a line the branch names keeps being named"
+    );
+    let head = line(6, &at(5), r#"{"Older":[]}"#);
+    assert_eq!(
+        now[5],
+        head.replace(r#","seen""#, &format!(r#","scope":"{PART}","seen""#)),
+        "a line of format version 1 becomes a current one"
+    );
+    assert_eq!(renumbered(&now), now, "numbered lines stay");
 }

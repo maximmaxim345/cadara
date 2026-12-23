@@ -6,6 +6,7 @@ use workspace_kit::analysis::SectionEscape;
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::starts_number;
 
+use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -31,6 +32,9 @@ impl PartWorkspace {
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         if let Some(task) = self.gate_drawing(cx, message) {
             return Some(task);
+        }
+        if Self::sketch_dialog_open(&cx.read()) && arms_or_edits(message) {
+            return Some(iced::Task::none());
         }
         match message {
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
@@ -239,7 +243,7 @@ impl PartWorkspace {
             return true;
         }
         if Self::fillet_draft(&cx.read()).is_some() {
-            if self.fillet_picking {
+            if self.fillet_picking && Self::fillet_holds_corners(&cx.read()) {
                 self.update_sketch_fillet(cx, FilletMessage::Activate);
             } else if Self::fillet_changed(&cx.read()) {
                 self.notify(KEEPS_CHANGES.into());
@@ -247,7 +251,7 @@ impl PartWorkspace {
                 self.update_sketch_fillet(cx, FilletMessage::Cancel);
             }
         } else if Self::pattern_draft(&cx.read()).is_some() {
-            if let Some(field) = self.pattern_field {
+            if let Some(field) = self.pattern_field_filled(&cx.read()) {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));
             } else if Self::pattern_changed(&cx.read()) {
                 self.notify(KEEPS_CHANGES.into());
@@ -379,6 +383,22 @@ impl PartWorkspace {
             return self.selected_step.take().is_some();
         }
         true
+    }
+}
+
+/// Whether `message` arms a tool of the sketch or is a key that changes the selected curves.
+const fn arms_or_edits(message: &Message) -> bool {
+    match message {
+        Message::Sketch(SketchMessage::SetTool(tool)) => !matches!(tool, SketchTool::Select),
+        Message::Sketch(
+            SketchMessage::ToolKey(_)
+            | SketchMessage::ToolButton(_)
+            | SketchMessage::ToggleConstruction
+            | SketchMessage::DeleteSelection,
+        )
+        | Message::Constraint(ConstraintMessage::ConstraintButton(_))
+        | Message::DimensionKey => true,
+        _ => false,
     }
 }
 

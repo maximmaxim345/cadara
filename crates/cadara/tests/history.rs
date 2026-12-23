@@ -44,7 +44,9 @@ fn part_with_a_draft() -> ShellHarness {
     shell.workspace_msg("add:datum");
     shell.workspace_msg("plane:xy");
     assert!(has(&shell.dump(), "draft: Some("), "{:?}", shell.dump());
-    // Leaving the tab once saves its camera, so leaving it again writes nothing.
+    // Leaving the tab once saves its camera, so leaving it again writes nothing. Before the first
+    // model landed the view is the one an empty Part opens with, which is not saved.
+    shell.settle();
     shell.msg("home");
     shell.msg("tab:1");
     shell
@@ -512,7 +514,7 @@ fn pin_in_hole(doc: usize) -> ShellHarness {
     shell.resize(1280.0, 800.0);
     shell.click_text("Pin in hole");
     shell.msg(&format!("opendoc:{doc}"));
-    shell.settle_view();
+    shell.settle();
     shell
 }
 
@@ -863,6 +865,7 @@ fn look_down(shell: &mut ShellHarness) {
 fn two_parts() -> ShellHarness {
     let mut shell = part_with_a_draft();
     shell.msg("newdoc");
+    shell.settle();
     shell.msg("tab:1");
     shell.msg("tab:2");
     shell.msg("tab:1");
@@ -1043,4 +1046,45 @@ fn history_hides_the_side_panels_of_its_own_tab_alone() {
         !shell.panels_shown(),
         "as the tabs in the present have them"
     );
+}
+
+#[test]
+fn looking_at_the_history_of_a_version_1_project_leaves_its_file_as_it_is() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();
+    shell.add_project("Old", include_bytes!("data/baselines/holes.cadara"));
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    let log = storage::layout::log_path(&shell.projects_dir().join("Old"));
+    let old = std::fs::read(&log).unwrap();
+    assert_eq!(&old[..8], b"CADARA\x01\x00");
+    let own = |shell: &ShellHarness| -> Vec<String> {
+        let dump = shell.history_dump();
+        let own = dump.into_iter().filter(|line| line.contains(": Own "));
+        own.collect()
+    };
+
+    shell.msg("history");
+    let before = own(&shell);
+    assert!(before.len() > 3, "{before:?}");
+    for point in 1..=before.len() {
+        shell.msg(&format!("historypoint:{point}"));
+        shell.settle_view();
+    }
+    shell.msg("present");
+    shell.msg("save");
+    assert!(std::fs::read(&log).unwrap() == old, "nothing was written");
+
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    shell.msg("history");
+    let after = own(&shell);
+    assert_eq!(after[..before.len()], before, "the old changes stay");
+    assert_eq!(after.len(), before.len() + 1);
+    shell.msg("present");
+    shell.msg("save");
+    assert_eq!(&std::fs::read(&log).unwrap()[..8], b"CADARA\x02\x00");
 }

@@ -45,6 +45,8 @@ struct State {
     guarded: BTreeMap<PathBuf, GuardedPath>,
     /// Files guarded writes found replaced, not taken yet.
     changed: Vec<Changed>,
+    /// Files [`create_file`] is storing, or failed to with the error not told yet.
+    creating: BTreeMap<PathBuf, Option<String>>,
 }
 
 /// The guarded writes of one path.
@@ -107,6 +109,7 @@ impl State {
             retry_wait: FIRST_RETRY_WAIT,
             guarded: BTreeMap::new(),
             changed: Vec::new(),
+            creating: BTreeMap::new(),
         }
     }
 }
@@ -624,6 +627,133 @@ fn take_blobs() -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.arrived))
 }
 
+/// Stores `bytes` at `path` unless storage holds a file there, reading and writing in one
+/// `IndexedDB` transaction, which the browser runs apart from those of other tabs.
+///
+/// `None` until the transaction is over. The mirror then holds what storage does, which the
+/// next call gives.
+///
+/// # Errors
+/// Returns an [`io::Error`] when browser storage is unavailable, or that of the last call.
+fn create_file(
+    path: &Path,
+    bytes: &[u8],
+    unusable: Option<(&[u8], &Path)>,
+) -> io::Result<Option<Vec<u8>>> {
+    match STATE.with_borrow_mut(|state| state.creating.remove(path)) {
+        Some(Some(error)) => return Err(io::Error::other(error)),
+        Some(None) => {
+            STATE.with_borrow_mut(|state| state.creating.insert(path.to_path_buf(), None));
+            return Ok(None);
+        }
+        None => {}
+    }
+    if let Ok(held) = read(path) {
+        if unusable.is_none_or(|(bad, _)| bad != held) {
+            return Ok(Some(held));
+        }
+    }
+    if let Some(dir) = path.parent() {
+        create_dir_all(dir)?;
+    }
+    let create = Create {
+        path: path.to_path_buf(),
+        bytes: bytes.to_vec(),
+        unusable: unusable.map(|(bad, kept)| (bad.to_vec(), kept.to_path_buf())),
+    };
+    STATE.with_borrow_mut(|state| {
+        let db = state.db.clone();
+        let db = db.ok_or_else(|| io::Error::other("Browser storage is unavailable"))?;
+        create
+            .issue(&db)
+            .map_err(|e| io::Error::other(describe(&e)))?;
+        state.writes_in_flight += 1;
+        state.creating.insert(path.to_path_buf(), None);
+        Ok(None)
+    })
+}
+
+/// A file [`create_file`] stores.
+struct Create {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    unusable: Option<(Vec<u8>, PathBuf)>,
+}
+
+impl Create {
+    fn issue(self, db: &IdbDatabase) -> Result<(), JsValue> {
+        let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
+        let files = transaction.object_store(STORE)?;
+        let stored = files.get(&key(&self.path))?;
+        let create = std::rc::Rc::new(self);
+        // The files to mirror once the transaction is over.
+        let written = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let (reading, creating, writing) = (stored.clone(), create.clone(), written.clone());
+        let aborting = transaction.clone();
+        let read = wasm_bindgen::closure::Closure::once_into_js(move || {
+            match creating.write(&files, &reading) {
+                Ok(files) => *writing.borrow_mut() = files,
+                Err(e) => {
+                    log::error!(
+                        "creating a file in browser storage failed: {}",
+                        describe(&e)
+                    );
+                    let _ = aborting.abort();
+                }
+            }
+        });
+        stored.set_onsuccess(Some(read.unchecked_ref()));
+        let watched = transaction.clone();
+        let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
+            let error = (event.type_() != "complete").then(|| {
+                watched
+                    .error()
+                    .map_or_else(|| "The write was aborted.".into(), |e| e.message())
+            });
+            STATE.with_borrow_mut(|state| {
+                state.writes_in_flight -= 1;
+                if let Some(error) = error {
+                    state.creating.insert(create.path.clone(), Some(error));
+                    return;
+                }
+                state.creating.remove(&create.path);
+                let now = crate::layout::now_secs();
+                for (path, bytes) in written.take() {
+                    if let Err(e) = state.fs.write(&path, &bytes, now) {
+                        log::error!("mirroring a created file failed: {e}");
+                    }
+                }
+            });
+        });
+        transaction.set_oncomplete(Some(done.unchecked_ref()));
+        transaction.set_onabort(Some(done.unchecked_ref()));
+        Ok(())
+    }
+
+    /// Writes the file unless `stored` read one, and gives the files storage then holds.
+    fn write(
+        &self,
+        files: &web_sys::IdbObjectStore,
+        stored: &IdbRequest,
+    ) -> Result<Vec<(PathBuf, Vec<u8>)>, JsValue> {
+        let mut writes = vec![(self.path.clone(), self.bytes.clone())];
+        if let Some(Node::File { bytes: stored, .. }) = decode(&stored.result()?) {
+            match &self.unusable {
+                Some((bad, kept)) if *bad == stored => writes.push((kept.clone(), stored)),
+                _ => return Ok(vec![(self.path.clone(), stored)]),
+            }
+        }
+        for (path, bytes) in &writes {
+            let node = Node::File {
+                bytes: bytes.clone(),
+                modified: crate::layout::now_secs(),
+            };
+            files.put_with_key(&encode(&node)?, &key(path))?;
+        }
+        Ok(writes)
+    }
+}
+
 /// The key in the blob store whose presence says that `path` holding `base` was replaced.
 fn marker(path: &Path, base: Revision) -> JsValue {
     JsValue::from_str(&format!(
@@ -911,6 +1041,15 @@ impl super::Store for BrowserStore {
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_atomic(path, bytes)
+    }
+
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        create_file(path, bytes, unusable)
     }
 
     fn write_guarded(
