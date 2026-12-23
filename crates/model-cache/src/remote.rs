@@ -5,8 +5,14 @@
 //! last, so the replica holds the very view the request was made on. The
 //! replica returns every entry it built with the record of what it read,
 //! which the page then checks against its own views like a build of its own.
-//! Each entry is a message of its own, so the page never reads the shapes of
-//! many parts in one go, and it keeps none of them before the last came.
+//! Each request also names the models of earlier answers the page's entries
+//! hold, and keeps them until its answer landed. The answer names those by
+//! id, so a drag sends placements only. A model the page let go or a new
+//! replica never sent crosses whole, and the page takes its own when another
+//! answer brought the same model since.
+//!
+//! A part crossing whole ends a message, so the page never reads the shapes
+//! of many parts in one go, and it keeps none of them before the last came.
 
 use crate::background::{Failed, Running};
 use crate::inputs::{Chain, OuterRead};
@@ -19,7 +25,7 @@ use modeling_module::inputs::Halt;
 use modeling_module::operation::import::{self, Outline, Replacement, Revision};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::ImportError;
-use modeling_module::transfer::{ReadError, Reader, Writer};
+use modeling_module::transfer::{Crossed, Held, ReadError, Reader, Writer};
 use occara::step::ReadWatch;
 use project::{
     Attachment, CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges,
@@ -28,6 +34,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use uuid::Uuid;
+
+/// What a request asks after the view changes: the build, the halts and the ids the page holds.
+type Asked = ((DataId, Build), Vec<(PartStep, Halt)>, Vec<Uuid>);
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
 pub trait Remote: Send + Sync + std::fmt::Debug {
@@ -57,6 +67,8 @@ pub struct Link {
     remote: Arc<dyn Remote>,
     /// The view the replica holds once it read every request sent, `None` for a new replica.
     sent: Mutex<Option<Arc<ProjectView>>>,
+    /// The models read from its answers.
+    crossed: Mutex<Crossed>,
     next_id: AtomicU64,
     abandoned: AtomicBool,
     /// The files the replica reads ahead of the steps importing them or compares, by request.
@@ -117,6 +129,12 @@ impl Link {
             .expect("no build panics while holding the lock")
     }
 
+    fn crossed(&self) -> MutexGuard<'_, Crossed> {
+        self.crossed
+            .lock()
+            .expect("no build panics while holding the lock")
+    }
+
     /// What brings the replica to `view`, headed by its length, which counts as sent.
     fn changes_to(&self, view: &Arc<ProjectView>) -> Vec<u8> {
         let mut sent = self.sent();
@@ -146,11 +164,10 @@ impl Link {
 struct Answer {
     /// How many messages the answer has.
     messages: usize,
-    /// How many of them hold a part instead of an assembly.
+    /// How many parts cross whole, each ending a message.
     parts: usize,
-    /// The entry with what [`crate::Kind::write`] of the data's kind wrote, `None` for an answer
-    /// without entries.
-    landed: Option<(Landed, Result<serde_json::Value, SourceError>)>,
+    /// Entries with what [`crate::Kind::write`] of the data's kind wrote.
+    landed: Vec<(Landed, Result<serde_json::Value, SourceError>)>,
 }
 
 /// One entry a replica built, without its value.
@@ -168,46 +185,51 @@ struct Landed {
 /// What the page took in of a replica's answer, which it keeps no entry of before the last message.
 #[derive(Debug, Default)]
 pub struct Taken {
+    /// Keeps the models the request named alive.
+    _held: Held,
     reader: Reader,
     landed: Vec<(Landed, Built)>,
     /// How many messages came, of how many.
     count: usize,
     messages: usize,
-    /// How many parts came, of how many.
-    parts_count: usize,
     parts: usize,
 }
 
-/// Whether `built` counts as a part in the progress of an answer.
-fn is_part(built: &Built) -> bool {
-    built
-        .as_ref()
-        .map_or(true, |shown| shown.model().occurrences.is_empty())
-}
-
 impl Taken {
+    pub(crate) fn beside(held: Held) -> Self {
+        Self {
+            _held: held,
+            ..Self::default()
+        }
+    }
+
+    /// How many of the parts crossing whole came, of how many.
     pub(crate) fn progress(&self) -> Option<(usize, usize)> {
-        (self.parts_count > 0 && self.parts > 1).then_some((self.parts_count, self.parts))
+        (self.count > 0 && self.parts > 1).then_some((self.count.min(self.parts), self.parts))
     }
 
     /// Takes in the next message of an answer built on `view`.
-    fn add(&mut self, kinds: &Kinds, view: &ProjectView, message: &[u8]) -> Result<(), ReadError> {
-        let answer: Answer = self.reader.take(message)?;
+    fn add(
+        &mut self,
+        kinds: &Kinds,
+        view: &ProjectView,
+        message: &[u8],
+        crossed: &mut Crossed,
+    ) -> Result<(), ReadError> {
+        let answer: Answer = self.reader.take(message, crossed)?;
         self.count += 1;
         self.messages = answer.messages;
         self.parts = answer.parts;
-        let Some((landed, value)) = answer.landed else {
-            return Ok(());
-        };
-        let value = match value {
-            Ok(written) => Ok(kinds
-                .of_data(view, landed.key.0)
-                .and_then(|kind| kind.read_written(written, &self.reader))
-                .ok_or(ReadError::Index)?),
-            Err(error) => Err(error),
-        };
-        self.parts_count += usize::from(is_part(&value));
-        self.landed.push((landed, value));
+        for (landed, value) in answer.landed {
+            let value = match value {
+                Ok(written) => Ok(kinds
+                    .of_data(view, landed.key.0)
+                    .and_then(|kind| kind.read_written(written, &self.reader))
+                    .ok_or(ReadError::Index)?),
+                Err(error) => Err(error),
+            };
+            self.landed.push((landed, value));
+        }
         Ok(())
     }
 }
@@ -244,6 +266,7 @@ impl ModelCache {
             remote: Some(Link {
                 remote,
                 sent: Mutex::new(None),
+                crossed: Mutex::default(),
                 next_id: AtomicU64::new(0),
                 abandoned: AtomicBool::new(false),
                 reads: Mutex::default(),
@@ -261,23 +284,39 @@ impl ModelCache {
             }
             return;
         }
-        let request = self.dispatch(view, key);
-        running.insert(key, crate::background::Running::sent(view, request));
+        let (request, held) = self.dispatch(view, key);
+        running.insert(key, Running::sent(view, request, held));
     }
 
-    fn dispatch(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> u64 {
+    /// Sends a request, and returns its id and the models it named as held here.
+    fn dispatch(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> (u64, Held) {
         let link = self
             .remote
             .as_ref()
             .expect("only a remote cache sends requests");
         let mut request = link.changes_to(view);
         let halts: Vec<(PartStep, Halt)> = self.halts().iter().map(|(s, h)| (*s, *h)).collect();
+        let held = self.held(link);
         request.extend_from_slice(
-            &serde_json::to_vec(&(key, halts)).expect("ids and halts serialize to JSON"),
+            &serde_json::to_vec(&(key, halts, held.ids()))
+                .expect("ids and halts serialize to JSON"),
         );
         let id = link.next_id.fetch_add(1, Ordering::Relaxed);
         link.remote.send(id, request);
-        id
+        (id, held)
+    }
+
+    /// The models of its answers the entries hold, which leaves out those only other requests keep.
+    fn held(&self, link: &Link) -> Held {
+        let entries = self.lock();
+        let mut shown = Vec::new();
+        for entry in entries.values().flatten() {
+            let sources = entry.sources.iter().map(|(_, built)| built);
+            let built = sources.chain([&entry.value]).flatten();
+            shown.extend(built.map(|built| Arc::clone(built.model())));
+        }
+        drop(entries);
+        link.crossed().held(&shown)
     }
 
     /// Has the replica read `file` ahead of the steps importing it, so its next build finds it read.
@@ -417,7 +456,9 @@ impl ModelCache {
             return false;
         };
         let mut taken = std::mem::take(&mut run.taken);
-        let added = reply.map(|reply| taken.add(&self.kinds, &run.view, reply));
+        let added = reply
+            .zip(self.remote.as_ref())
+            .map(|(reply, link)| taken.add(&self.kinds, &run.view, reply, &mut link.crossed()));
         if matches!(added, Some(Ok(()))) && taken.count < taken.messages {
             run.taken = taken;
             running.insert(key, run);
@@ -426,7 +467,10 @@ impl ModelCache {
         drop(running);
         let walking = run.walking();
         let (view, mut next) = run.into_views();
-        let landed = matches!(added, Some(Ok(()))) && self.insert_taken(&view, key, taken.landed);
+        let entries = std::mem::take(&mut taken.landed);
+        let landed = matches!(added, Some(Ok(()))) && self.insert_taken(&view, key, entries);
+        // The next request keeps only what the entries hold by now.
+        drop(taken);
         if !landed {
             if let Some(step) = walking.filter(|_| reply.is_none()) {
                 if !self.crashed().insert(step) {
@@ -634,9 +678,9 @@ impl ModelCache {
             .map(|(key, run)| (*key, Arc::clone(&run.view)))
             .collect();
         for (key, view) in waiting {
-            let request = self.dispatch(&view, key);
+            let (request, held) = self.dispatch(&view, key);
             if let Some(run) = running.get_mut(&key) {
-                run.resend(request);
+                run.resend(request, held);
             }
         }
     }
@@ -722,6 +766,8 @@ const KEPT_READS: usize = 3;
 pub struct Replica {
     view: Option<Arc<ProjectView>>,
     cache: ModelCache,
+    /// The models it sent.
+    crossed: Crossed,
     /// Hears the step each walk starts, and `None` once it ended.
     report: Option<fn(Option<PartStep>)>,
     /// The files read last, each until a view brings the import of it.
@@ -736,6 +782,7 @@ impl Replica {
         Self {
             view: None,
             cache: ModelCache::new(kinds),
+            crossed: Crossed::default(),
             report: None,
             read: VecDeque::new(),
         }
@@ -843,7 +890,7 @@ impl Replica {
         answer: &mut dyn FnMut(Vec<u8>),
     ) -> Result<(), ServeError> {
         let (changes, key) = split_headed(request)?;
-        let (key, halts): ((DataId, Build), Vec<(PartStep, Halt)>) = serde_json::from_slice(key)?;
+        let (key, halts, held): Asked = serde_json::from_slice(key)?;
         *self.cache.halts() = halts.into_iter().collect();
         let view = self.change_view(changes, reg)?;
         let chain = self
@@ -859,52 +906,65 @@ impl Replica {
         if let Some((_, Ok(shown))) = asked {
             model_mesh::rich_mesh::mesh_with(shown.model());
         }
-        self.answer(landed, &view, answer)
+        let mut writer = Writer::beside(std::mem::take(&mut self.crossed), held);
+        let answered = self.answer(landed, &view, &mut writer, answer);
+        self.crossed = writer.into_crossed();
+        answered
     }
 
-    /// Writes each entry of `landed` as a message of its own.
+    /// Writes `landed`, ending a message after each part the page lacks. What it has and the
+    /// assemblies go along with the next message, so a drag is answered by one.
     fn answer(
         &self,
         landed: Vec<(Landed, Built)>,
         view: &ProjectView,
+        writer: &mut Writer,
         answer: &mut dyn FnMut(Vec<u8>),
     ) -> Result<(), ServeError> {
-        let messages = landed.len().max(1);
-        let parts = landed.iter().filter(|(_, value)| is_part(value)).count();
-        let mut writer = Writer::new();
+        let mut lacking = HashSet::new();
+        let ends: Vec<bool> = landed
+            .iter()
+            .map(|(_, value)| {
+                value.as_ref().is_ok_and(|shown| {
+                    let model = shown.model();
+                    model.occurrences.is_empty()
+                        && !writer.has(model)
+                        && lacking.insert(Arc::as_ptr(model))
+                })
+            })
+            .collect();
+        let parts = lacking.len();
+        let messages = parts + usize::from(ends.last() != Some(&true));
+        let mut bodies = single_bodies(&landed);
+        let mut message = Vec::new();
         let mut send = |writer: &mut Writer, landed| -> Result<(), ServeError> {
-            let message = Answer {
+            answer(writer.message(&Answer {
                 messages,
                 parts,
                 landed,
-            };
-            answer(writer.message(&message)?);
+            })?);
             Ok(())
         };
-        if landed.is_empty() {
-            send(&mut writer, None)?;
-        }
-        let mut bodies = single_bodies(&landed);
-        for (landed, value) in landed {
+        for ((landed, value), ends) in landed.into_iter().zip(ends) {
             let value = value.map(|shown| {
-                let written = self
-                    .cache
-                    .kinds
-                    .of_data(view, landed.key.0)
-                    .expect("only data of a known kind has an entry")
-                    .write(&shown, &mut writer);
+                let model = shown.model();
                 // They share their shapes with the part, which stay shared only within a message.
-                for body in &shown.model().bodies {
-                    for single in bodies
-                        .remove(&body.shape.identity_hash())
-                        .unwrap_or_default()
-                    {
-                        writer.model(&single);
-                    }
+                let singles = model.bodies.iter();
+                let singles = singles.filter_map(|b| bodies.remove(&b.shape.identity_hash()));
+                for model in std::iter::once(Arc::clone(model)).chain(singles.flatten()) {
+                    writer.model(&model);
                 }
-                written
+                let kind = self.cache.kinds.of_data(view, landed.key.0);
+                kind.expect("only data of a known kind has an entry")
+                    .write(&shown, writer)
             });
-            send(&mut writer, Some((landed, value)))?;
+            message.push((landed, value));
+            if ends {
+                send(writer, std::mem::take(&mut message))?;
+            }
+        }
+        if messages > parts {
+            send(writer, message)?;
         }
         Ok(())
     }

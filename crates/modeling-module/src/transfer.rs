@@ -7,7 +7,9 @@
 //!
 //! Models may cross in several messages, the later ones naming models of the
 //! earlier ones. A model placing others crosses without its shape and names,
-//! which the reader makes of those it read.
+//! which the reader makes of those it read. A model keeps one id in every
+//! message, and one the reader still holds from an earlier answer ([`Held`])
+//! crosses as that id.
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
@@ -21,9 +23,69 @@ use nalgebra::Isometry3;
 use occara::shape::{Compound, OperationError, Shape};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex, Weak};
 use uuid::Uuid;
+
+/// The models that crossed between two sides, each with one id both sides know it by. Each side
+/// notes them and keeps none alive.
+#[derive(Debug, Default)]
+pub struct Crossed {
+    models: HashMap<Uuid, Weak<BuiltModel>>,
+    /// The id of each by its address, which no other model gets while `models` notes it.
+    ids: HashMap<usize, Uuid>,
+}
+
+impl Crossed {
+    fn note(&mut self, id: Uuid, model: &Arc<BuiltModel>) {
+        if let Some(old) = self.models.insert(id, Arc::downgrade(model)) {
+            self.ids.remove(&old.as_ptr().addr());
+        }
+        self.ids.insert(Arc::as_ptr(model).addr(), id);
+    }
+
+    fn id_of(&self, model: &Arc<BuiltModel>) -> Option<Uuid> {
+        self.ids.get(&Arc::as_ptr(model).addr()).copied()
+    }
+
+    fn alive(&self, id: Uuid) -> Option<Arc<BuiltModel>> {
+        self.models.get(&id)?.upgrade()
+    }
+
+    fn drop_dead(&mut self) {
+        self.models.retain(|_, model| model.strong_count() > 0);
+        self.ids.retain(|_, id| self.models.contains_key(id));
+    }
+
+    /// Those among `shown` and the models they place.
+    pub fn held<'a>(&mut self, shown: impl IntoIterator<Item = &'a Arc<BuiltModel>>) -> Held {
+        self.drop_dead();
+        let mut held = Held::default();
+        let mut seen = HashSet::new();
+        let mut waiting: Vec<_> = shown.into_iter().collect();
+        while let Some(model) = waiting.pop() {
+            if !seen.insert(Arc::as_ptr(model)) {
+                continue;
+            }
+            if let Some(id) = self.id_of(model) {
+                held.0.push((id, Arc::clone(model)));
+            }
+            waiting.extend(model.occurrences.iter().map(|placed| &placed.source));
+        }
+        held
+    }
+}
+
+/// Models that crossed before, kept alive while a message may name them by id.
+#[derive(Debug, Default)]
+pub struct Held(Vec<(Uuid, Arc<BuiltModel>)>);
+
+impl Held {
+    #[must_use]
+    pub fn ids(&self) -> Vec<Uuid> {
+        self.0.iter().map(|(id, _)| *id).collect()
+    }
+}
 
 /// Where a model sits among those of a [`Writer`], counted over all its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -35,13 +97,14 @@ pub struct Writer {
     /// The shapes of the next message.
     shapes: Vec<Shape>,
     /// The models of the next message.
-    models: Vec<Model>,
+    models: Vec<Written>,
     /// What a viewer derived from those models, in model order.
     derived: Vec<u8>,
-    /// The models of every message, kept alive so their addresses stay theirs.
-    kept: Vec<Arc<BuiltModel>>,
-    /// Index in `kept` of each written model, by its address.
-    written: HashMap<usize, usize>,
+    crossed: Crossed,
+    /// The ids of the models the reader holds.
+    held: HashSet<Uuid>,
+    /// The index of each model of every message.
+    written: HashMap<Uuid, usize>,
 }
 
 impl Writer {
@@ -50,13 +113,54 @@ impl Writer {
         Self::default()
     }
 
+    /// A writer for a reader that holds the models `held` of those that `crossed`, which it names
+    /// by their id only. It notes what it writes in `crossed`.
+    #[must_use]
+    pub fn beside(mut crossed: Crossed, held: Vec<Uuid>) -> Self {
+        crossed.drop_dead();
+        Self {
+            crossed,
+            held: held.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+
+    /// What crossed with these messages and before.
+    #[must_use]
+    pub fn into_crossed(self) -> Crossed {
+        self.crossed
+    }
+
+    /// Whether the reader has `model` already, which then crosses as its id or not at all.
+    #[must_use]
+    pub fn has(&self, model: &Arc<BuiltModel>) -> bool {
+        let id = self.crossed.id_of(model);
+        id.is_some_and(|id| self.held.contains(&id) || self.written.contains_key(&id))
+    }
+
     /// Writes `model` and the sources it places, each model once however often it is passed.
     pub fn model(&mut self, model: &Arc<BuiltModel>) -> ModelIndex {
-        let address = Arc::as_ptr(model).addr();
-        if let Some(&index) = self.written.get(&address) {
+        let id = self.crossed.id_of(model).unwrap_or_else(|| {
+            let id = Uuid::new_v4();
+            self.crossed.note(id, model);
+            id
+        });
+        if let Some(&index) = self.written.get(&id) {
             return ModelIndex(index);
         }
-        let occurrences: Vec<PlacedSource> = model
+        let written = if self.held.contains(&id) {
+            Written::Held(id)
+        } else {
+            Written::Whole(Box::new(self.whole(id, model)))
+        };
+        self.models.push(written);
+        let index = self.written.len();
+        self.written.insert(id, index);
+        ModelIndex(index)
+    }
+
+    fn whole(&mut self, id: Uuid, model: &BuiltModel) -> Model {
+        let occurrences = model
             .occurrences
             .iter()
             .map(|occurrence| PlacedSource {
@@ -71,14 +175,12 @@ impl Writer {
             self.derived.extend_from_slice(&bytes);
             bytes.len()
         });
-        let written = Model {
-            derived,
-            shape: occurrences.is_empty().then(|| self.shape(&model.shape)),
+        let own = model.occurrences.is_empty().then(|| OwnShape {
+            shape: self.shape(&model.shape),
             names: model
                 .names
                 .entries()
                 .iter()
-                .filter(|_| occurrences.is_empty())
                 .map(|(name, live)| {
                     let live = live
                         .iter()
@@ -87,6 +189,11 @@ impl Writer {
                     (name.clone(), live)
                 })
                 .collect(),
+        });
+        Model {
+            id,
+            derived,
+            own,
             occurrences,
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
@@ -107,12 +214,7 @@ impl Writer {
                 handle: preview.handle,
                 number_handles: preview.number_handles.clone(),
             }),
-        };
-        self.models.push(written);
-        self.kept.push(Arc::clone(model));
-        let index = self.kept.len() - 1;
-        self.written.insert(address, index);
-        ModelIndex(index)
+        }
     }
 
     fn shape(&mut self, shape: &Shape) -> usize {
@@ -177,6 +279,8 @@ pub enum ReadError {
     Json(#[from] serde_json::Error),
     #[error("The message names a shape or model it does not hold, or one that can't be placed.")]
     Index,
+    #[error("The message names a model that is not held here.")]
+    NotHeld,
     #[error(transparent)]
     Shapes(#[from] OperationError),
 }
@@ -188,16 +292,23 @@ impl Reader {
     /// Returns [`ReadError`] like [`Self::take`].
     pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
         let mut reader = Self::default();
-        let content = reader.take(bytes)?;
+        let content = reader.take(bytes, &mut Crossed::default())?;
         Ok((reader, content))
     }
 
-    /// Reads the message the [`Writer`] wrote after those read already, returning its content.
+    /// Reads the message the [`Writer`] wrote after those read already, returning its content. A
+    /// model sent whole that is still here from what `crossed` before is taken from here, and the
+    /// others are noted there.
     ///
     /// # Errors
     /// Returns [`ReadError`] when the message is cut short, its JSON is not one
-    /// `Writer` writes or the kernel can't read its shapes.
-    pub fn take<T: DeserializeOwned>(&mut self, bytes: &[u8]) -> Result<T, ReadError> {
+    /// `Writer` writes, the kernel can't read or place its shapes or it names a
+    /// model by the id of none alive here.
+    pub fn take<T: DeserializeOwned>(
+        &mut self,
+        bytes: &[u8],
+        crossed: &mut Crossed,
+    ) -> Result<T, ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -207,19 +318,36 @@ impl Reader {
         let message: Message<T> = serde_json::from_slice(json)?;
         let mut derived = Vec::with_capacity(message.models.len());
         for model in &message.models {
+            let length = match model {
+                Written::Held(_) => None,
+                Written::Whole(model) => model.derived,
+            };
             let (bytes, after) = rest
-                .split_at_checked(model.derived.unwrap_or(0))
+                .split_at_checked(length.unwrap_or(0))
                 .ok_or(ReadError::Short)?;
-            derived.push(model.derived.map(|_| bytes));
+            derived.push(length.map(|_| bytes));
             rest = after;
         }
         let shapes = Shape::read_binary(rest)?.children();
         for (model, derived) in message.models.into_iter().zip(derived) {
-            let mut model = self.build(model, &shapes).ok_or(ReadError::Index)?;
-            if let Some(bytes) = derived {
-                model.derived = Derived::read(bytes.to_vec());
-            }
-            self.models.push(Arc::new(model));
+            let model = match model {
+                Written::Held(id) => crossed.alive(id).ok_or(ReadError::NotHeld)?,
+                Written::Whole(model) => {
+                    let id = model.id;
+                    if let Some(here) = crossed.alive(id) {
+                        here
+                    } else {
+                        let mut model = self.build(*model, &shapes).ok_or(ReadError::Index)?;
+                        if let Some(bytes) = derived {
+                            model.derived = Derived::read(bytes.to_vec());
+                        }
+                        let model = Arc::new(model);
+                        crossed.note(id, &model);
+                        model
+                    }
+                }
+            };
+            self.models.push(model);
         }
         Ok(message.content)
     }
@@ -244,24 +372,19 @@ impl Reader {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let written = model
-            .names
-            .into_iter()
-            .map(|(name, live)| {
-                let live = live
-                    .into_iter()
-                    .map(|(index, fingerprint)| {
-                        Some(LiveSubshape {
-                            shape: shape(index)?,
-                            fingerprint,
-                        })
-                    })
-                    .collect::<Option<_>>()?;
-                Some((name, live))
-            })
-            .collect::<Option<_>>()?;
-        let (whole, names) = if let Some(index) = model.shape {
-            (shape(index)?, NameRegistry::from_entries(written).into())
+        let (whole, names) = if let Some(own) = model.own {
+            let live = |(index, fingerprint)| {
+                Some(LiveSubshape {
+                    shape: shape(index)?,
+                    fingerprint,
+                })
+            };
+            let names = own.names.into_iter().map(|(name, all)| {
+                let all = all.into_iter().map(live).collect::<Option<_>>()?;
+                Some((name, all))
+            });
+            let names = NameRegistry::from_entries(names.collect::<Option<_>>()?);
+            (shape(own.shape)?, names.into())
         } else {
             let shown = |all: &[Occurrence]| all.iter().filter(|o| o.shown).count();
             let built = shown(&occurrences);
@@ -327,19 +450,26 @@ impl Reader {
 
 #[derive(Serialize, Deserialize)]
 struct Message<T> {
-    models: Vec<Model>,
+    models: Vec<Written>,
     content: T,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+enum Written {
+    /// The id of a model the reader holds.
+    Held(Uuid),
+    Whole(Box<Model>),
 }
 
 /// A [`BuiltModel`] with shapes as indices among the message's shapes.
 #[derive(Debug, Serialize, Deserialize)]
 struct Model {
+    id: Uuid,
     /// The length of the bytes a viewer derived from it.
     derived: Option<usize>,
-    /// `None` for a model placing others.
-    shape: Option<usize>,
+    /// `None` for one placing others, whose shape and names follow from theirs.
+    own: Option<OwnShape>,
     occurrences: Vec<PlacedSource>,
-    names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
@@ -351,6 +481,12 @@ struct Model {
     unpreviewed_bodies: Option<Vec<WrittenBody>>,
     origins: crate::body::Origins,
     preview: Option<Preview>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct OwnShape {
+    shape: usize,
+    names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

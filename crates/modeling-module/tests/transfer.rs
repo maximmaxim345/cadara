@@ -1,6 +1,7 @@
+use modeling_module::model_names::ModelNames;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData};
-use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::transfer::{Crossed, ModelIndex, ReadError, Reader, Writer};
 use nalgebra::Isometry3;
 use occara::shape::Shape;
 use std::sync::Arc;
@@ -78,6 +79,143 @@ fn a_source_placed_twice_reads_back_as_one_model() {
     assert_eq!(b.placement, Isometry3::translation(10.0, 0.0, 0.0));
 }
 
+/// The two sides of a link models cross.
+#[derive(Default)]
+struct Link {
+    worker: Crossed,
+    page: Crossed,
+    /// What the page shows, the model it read last.
+    shown: Vec<Arc<BuiltModel>>,
+}
+
+impl Link {
+    /// Sends `model` beside what the page holds, and returns it as read and the message.
+    fn send(&mut self, model: &Arc<BuiltModel>) -> (Arc<BuiltModel>, Vec<u8>) {
+        let held = self.page.held(&self.shown);
+        let mut writer = Writer::beside(std::mem::take(&mut self.worker), held.ids());
+        let index = writer.model(model);
+        let message = writer.message(&index).unwrap();
+        self.worker = writer.into_crossed();
+        let mut reader = Reader::default();
+        let index: ModelIndex = reader.take(&message, &mut self.page).unwrap();
+        let read = Arc::clone(reader.model(index).unwrap());
+        self.shown = vec![Arc::clone(&read)];
+        (read, message)
+    }
+}
+
+/// An assembly placing `source` at `x`.
+fn placing(source: &Arc<BuiltModel>, x: f64) -> Arc<BuiltModel> {
+    let occurrence = Occurrence {
+        id: Uuid::from_u128(1),
+        source: Arc::clone(source),
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+    };
+    let shape = occurrence.placed_shape().unwrap();
+    Arc::new(BuiltModel {
+        shape: shape.clone(),
+        names: ModelNames::placed([(occurrence.clone(), shape)]),
+        occurrences: vec![occurrence],
+        ..PersistentData::default().build()
+    })
+}
+
+#[test]
+fn a_model_placing_others_reads_back_with_the_shape_and_names_of_what_it_shows() {
+    let model = placing(&two_cubes(), 10.0);
+
+    let read = round_trip(&model);
+
+    let names = face_names(&model, &model.shape);
+    assert_eq!(names.len(), 12);
+    assert!(names.iter().all(Option::is_some));
+    assert_eq!(face_names(&read, &read.shape), names);
+    assert_eq!(read.shape.bounding_box(), model.shape.bounding_box());
+}
+
+#[test]
+fn a_model_that_crossed_and_is_still_held_does_not_cross_again() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(Arc::ptr_eq(&read.occurrences[0].source, &part));
+    assert!(message.len() * 10 < first.len());
+    let (again, _) = link.send(&source);
+    assert!(Arc::ptr_eq(&again, &part));
+}
+
+#[test]
+fn a_model_the_reader_let_go_crosses_again() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+    drop(part);
+    link.shown.clear();
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(message.len() > first.len());
+    let read = &read.occurrences[0].source;
+    assert_eq!(
+        face_names(read, &read.shape),
+        face_names(&source, &source.shape)
+    );
+}
+
+#[test]
+fn a_model_that_crosses_again_is_the_one_the_reader_still_has() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, first) = link.send(&source);
+    link.shown.clear();
+
+    let (read, message) = link.send(&placing(&source, 10.0));
+
+    assert!(message.len() > first.len());
+    assert!(Arc::ptr_eq(&read.occurrences[0].source, &part));
+}
+
+#[test]
+fn a_held_model_counts_among_those_of_the_later_messages() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (part, _) = link.send(&source);
+    let held = link.page.held([&part]);
+    let mut writer = Writer::beside(std::mem::take(&mut link.worker), held.ids());
+    let models = [Arc::clone(&source), two_cubes(), placing(&source, 10.0)];
+
+    let messages = models.map(|model| {
+        let index = writer.model(&model);
+        writer.message(&index).unwrap()
+    });
+
+    let mut reader = Reader::default();
+    let [first, second, placed] = messages.map(|message| {
+        let index: ModelIndex = reader.take(&message, &mut link.page).unwrap();
+        Arc::clone(reader.model(index).unwrap())
+    });
+    assert!(Arc::ptr_eq(&first, &part));
+    assert!(!Arc::ptr_eq(&second, &part));
+    assert!(Arc::ptr_eq(&placed.occurrences[0].source, &part));
+}
+
+#[test]
+fn a_message_naming_a_model_not_held_is_not_read() {
+    let mut link = Link::default();
+    let source = two_cubes();
+    let (_part, _) = link.send(&source);
+    let (_, message) = link.send(&placing(&source, 10.0));
+
+    let read = Reader::default().take::<ModelIndex>(&message, &mut Crossed::default());
+
+    assert!(matches!(read, Err(ReadError::NotHeld)));
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Faces(Vec<u8>);
 
@@ -107,9 +245,9 @@ fn an_assembly_places_the_parts_of_the_messages_before_its_own() {
         writer.message(&index).unwrap()
     });
 
-    let mut reader = Reader::default();
+    let (mut reader, mut crossed) = (Reader::default(), Crossed::default());
     let read = messages.map(|message| {
-        let index: ModelIndex = reader.take(&message).unwrap();
+        let index: ModelIndex = reader.take(&message, &mut crossed).unwrap();
         Arc::clone(reader.model(index).unwrap())
     });
 

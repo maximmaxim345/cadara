@@ -13,7 +13,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::SessionData;
-use modeling_module::transfer::{ModelIndex, Reader, Writer};
+use modeling_module::transfer::{Crossed, ModelIndex, Reader, Writer};
 use module::DataSection;
 use occara::geom::{Direction, Point};
 use occara::shape::Shape;
@@ -443,33 +443,32 @@ fn a_nested_assembly_shows_what_meshing_its_placed_shape_shows() {
     assert_eq!(piece_bodies(&placed), runs);
 }
 
-/// `built` meshed in a worker and read back on the page.
-fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
-    mesh_with(built);
-    let mut writer = Writer::new();
-    let index = writer.model(built);
-    let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.message(&index).unwrap()).unwrap();
-    Arc::clone(reader.model(index).unwrap())
-}
-
 #[test]
-fn an_assembly_sent_from_a_worker_keeps_the_pieces_of_unmoved_instances() {
+fn an_assembly_sent_from_a_worker_copies_the_unmoved_instances_the_page_shows() {
     let sources = sources();
     let page = MeshCache::default();
-    let keys = |built: Arc<BuiltModel>| {
-        let mesh = page.mesh(&SharedModel(sent(&built), true));
-        mesh.pieces.iter().map(|p| p.key).collect::<Vec<_>>()
+    let (mut worker, mut read) = (Crossed::default(), Crossed::default());
+    let mut shown = None;
+    let mut show = |built: &Arc<BuiltModel>| {
+        mesh_with(built);
+        let held = read.held(&shown);
+        let mut writer = Writer::beside(std::mem::take(&mut worker), held.ids());
+        let index = writer.model(built);
+        let message = writer.message(&index).unwrap();
+        worker = writer.into_crossed();
+        let mut reader = Reader::default();
+        let index: ModelIndex = reader.take(&message, &mut read).unwrap();
+        let model = Arc::clone(reader.model(index).unwrap());
+        shown = Some(Arc::clone(&model));
+        page.mesh(&SharedModel(model, true))
     };
+    let before = show(&assembly(&sources, 0.0, HIDDEN));
+    let built = assembly(&sources, 3.0, HIDDEN);
 
-    let (before, after) = (
-        keys(assembly(&sources, 0.0, HIDDEN)),
-        keys(assembly(&sources, 3.0, HIDDEN)),
-    );
+    let after = show(&built);
 
-    assert_eq!(before.len(), 3);
-    assert_eq!(before[..2], after[..2]);
-    assert_ne!(before[2], after[2]);
+    assert_eq!(copied(&before, &after), [true, true, false]);
+    assert_equal(&after, &rich_mesh(&built));
 }
 
 /// The body ids the triangles of each piece of `mesh` carry.
