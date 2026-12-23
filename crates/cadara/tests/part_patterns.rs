@@ -619,6 +619,50 @@ fn delete_leaves_the_selected_copies_out() {
     assert_eq!(dumped(&harness, "copy").len(), 5);
 }
 
+/// The Delete tile sends the message `delpattern` sends.
+#[test]
+fn delete_on_a_selected_pattern_deletes_it_like_its_tile() {
+    let mut by_tile = six_legs();
+    by_tile.msg("patternrow:0");
+    assert!(dumped(&by_tile, "suggestions")[0].contains(r#""Delete""#));
+    by_tile.msg("delpattern:0");
+    let after = assembly(&by_tile);
+    assert!(after.patterns().is_empty() && after.instances().len() == 2);
+    let undo = by_tile.history_names().0;
+
+    for key in ["Delete", "Backspace"] {
+        let mut harness = six_legs();
+        harness.msg("patternrow:0");
+        harness.ui_key(key);
+        let left = assembly(&harness);
+        assert!(left.patterns().is_empty(), "{key}");
+        assert_eq!(left.instances().len(), 2, "{key}");
+        assert_eq!(harness.history_names().0, undo, "{key}");
+        harness.msg("undo");
+        assert_eq!(assembly(&harness).patterns().len(), 1, "{key}: one step");
+        assert_eq!(dumped(&harness, "copy").len(), 5, "{key}");
+    }
+}
+
+#[test]
+fn delete_on_a_selected_pattern_asks_before_a_joint_on_its_copy_goes() {
+    for key in ["Delete", "Backspace"] {
+        let mut harness = six_legs();
+        plate_on_a_copy(&mut harness, -50.0, 0.0);
+        let before = assembly(&harness);
+        harness.msg("patternrow:0");
+        harness.ui_key(key);
+        assert_eq!(assembly(&harness), before, "{key} asks first");
+        let question = "Delete Pattern 1? Rigid 1 joins its copies and will be deleted with it.";
+        confirm(&mut harness, question);
+        let left = assembly(&harness);
+        assert!(
+            left.patterns().is_empty() && left.joints().is_empty(),
+            "{key}"
+        );
+    }
+}
+
 #[test]
 fn a_copy_taken_out_can_be_moved_and_stays_hidden() {
     let mut harness = six_legs();
