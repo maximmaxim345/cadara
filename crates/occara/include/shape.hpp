@@ -137,6 +137,8 @@ struct Shape {
   bool is_null() const;
   bool is_closed() const;
   double volume() const;
+  // Area, volume and center of the volume in `out`.
+  void measures(double *out) const;
   void centroid_and_volume(double *out) const;
   bool has_two_sided_face(double step, const Shape *before) const;
   double area() const;
