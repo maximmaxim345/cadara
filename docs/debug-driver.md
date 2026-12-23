@@ -586,6 +586,9 @@ picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
 sweep. `msg value:taper_angle=<deg>` and `msg value:twist_angle=<deg>` type
 into its Taper and Twist angles.
+`msg sweepextent:<whole|distance|share>` sets the Sweep's Extent, `msg flip`
+presses its Flip, and `msg value:distance=<mm>` or `msg value:share=<percent>`
+types its number.
 `msg axis:<x|y|z>` puts that origin axis into the Axis field of a Revolve,
 Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 `msg coilsize:<pitch|height>` sets the Coil's Size by and

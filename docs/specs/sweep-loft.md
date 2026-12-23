@@ -2,8 +2,8 @@
 
 Scope: the options Fusion's Sweep and Loft have beyond a plain sweep and
 loft: a round profile without a sketch, twist, taper and orientation of a
-sweep, a sweep along a path with a guide rail, and a loft along a
-centerline. What the user does and sees,
+sweep, a sweep along part of its path or along a path with a guide rail,
+and a loft along a centerline. What the user does and sees,
 what is stored, and what is left for later.
 
 Builds on: the Sweep and Loft steps, the Sweep path and its `Chain
@@ -21,23 +21,25 @@ Fusion's:
 1. Type: `Path` or `Path + guide rail` (segment buttons, `Path` for a new
    sweep).
 2. Profiles, Path and `Chain selection`, as before.
-3. With `Path + guide rail`: a Guide rail field. It picks sketch curves like
+3. Extent: `Whole path`, `Distance` or `Share`, with the number below it and
+   `Flip` beside the number (Extent below).
+4. With `Path + guide rail`: a Guide rail field. It picks sketch curves like
    Path does and follows the same `Chain selection` checkbox: checked, a
    click picks a tangent chain, unchecked, single curves. The walk joins the
    rail's curves end to end like the path's. The rail may lie in the path's
    sketch or in another one.
-4. With `Path`: Orientation, `Perpendicular` (the profile turns with the
+5. With `Path`: Orientation, `Perpendicular` (the profile turns with the
    path, as every sweep did so far) or `Parallel` (the profile keeps the
    orientation it was drawn in and only moves along the path, like
    Fusion's Parallel).
-5. With `Path`: Taper angle and, while Perpendicular, Twist angle, both
+6. With `Path`: Taper angle and, while Perpendicular, Twist angle, both
    numbers in degrees with labels and units, typed like any step number
-   (expressions and parameters included). The first of them takes typing as
-   soon as the dialog opens.
-6. With `Path + guide rail`: Profile scaling, `None` (the rail only turns
+   (expressions and parameters included). The first number of the dialog
+   takes typing as soon as it opens.
+7. With `Path + guide rail`: Profile scaling, `None` (the rail only turns
    the profile about the path) or `Scale` (the profile also grows or shrinks
    so it keeps touching the rail).
-7. Operation, as before.
+8. Operation, as before.
 
 - Twist turns the profile about the path from its start to the path's far
   end by the angle, counter-clockwise when looking back along the path at
@@ -64,11 +66,64 @@ Fusion's:
   chain.", both with Pick again on the Guide rail field. A rail whose sketch
   fails stops the sweep like a failing path sketch.
 - A closed path (a circle, or curves that end where they start) takes no
-  Twist or Taper: the dialog says "Twist and taper need a path with two
-  ends. Pick an open path, or set both to 0." with Pick again on the Path
-  field. Orientation and a guide rail work on closed paths.
+  Twist or Taper, unless its Extent covers only part of it: the dialog says
+  "Twist and taper need a path with two ends. Pick an open path, or set both
+  to 0." with Pick again on the Path field. Orientation and a guide rail work on closed paths.
 - A sweep with all options at their defaults (Path, Perpendicular, no
   twist, no taper) builds exactly as before, with the same face names.
+
+### Extent
+
+The sweep runs along the whole path, or along part of it from its start:
+
+- `Distance` takes a length along the path in the document's unit, `Share`
+  a percentage of the path's length, above 0 and up to 100. Both are step
+  numbers with expressions. A distance stays as typed when the path gets
+  longer, a share grows with it.
+- The start of the path is its end nearest the profile. For a round profile
+  it is the end the rod starts at. `Flip` measures from the other end.
+- That end is saved with the part. A Fillet before the sweep on a corner the
+  path ends at, or a curve added at the far end, leaves a round sweep where
+  it is. Only when the path no longer ends there is the start chosen anew.
+  With a drawn profile the saved end counts where both ends of the path are
+  equally near to it.
+- On a closed path the sweep starts where the path crosses the profile's
+  plane, the crossing nearest the profile, also in the middle of a curve,
+  and a round one at the start of one of its curves. A path in one sketch
+  runs counterclockwise as its sketch is seen, whatever way its plane is
+  tilted. A path through several sketches or along edges runs
+  counterclockwise as seen from above, from the front when upright and from
+  the right when across the front. `Flip` runs the other way.
+- Choosing `Distance` starts at a round length up to half the path,
+  `Share` at 50 %. Switching
+  between the two keeps the end of the sweep, and `Whole path` and back
+  brings back what was typed.
+- While the number takes typing a knob with an arrow sits on the path where
+  the sweep ends. Dragging it follows the path around its bends, snaps to
+  round lengths or whole percent, and stops at the path's end. Where the
+  path crosses or closes on itself in the view, the knob stays on the part
+  it is on.
+- Twist spreads over the part, so it is reached where the sweep ends. Taper
+  and a guide rail act along the part as they do along the whole path.
+- A distance past the path's end sweeps the whole path and warns on the
+  step: "The path ends after 101 mm, so the sweep does too. Enter a smaller
+  distance, or sweep along the whole path."
+  A share above 100 warns "The path ends after 100 %, so the sweep does
+  too. Enter a smaller share, or sweep along the whole path."
+- An expression that comes to 0 says "The sweep needs a distance above 0.
+  Enter a larger one, or sweep along the whole path.", for a share "The
+  sweep needs a share above 0 %. Enter a larger one, or sweep along the
+  whole path."
+- The part has to reach the place nearest the profile where the path meets
+  the profile's plane, else "The sweep ends before the path reaches the
+  profile. Sweep a larger part of it, flip it, or draw the profile at the
+  start of the path." So a profile in the middle of the path needs a part
+  long enough, and `Flip` on a U with both ends in the profile's plane is
+  refused until the part comes round to the profile.
+- With a part, the end at the profile is the one named the start, also where
+  the far end comes back into the profile's plane, as at half a circle.
+- The faces swept along each curve keep their names whatever the part, so a
+  Fillet on one of them holds while the sweep still reaches it.
 
 ### Round profile
 
@@ -80,7 +135,8 @@ for its section, like Fusion's Pipe. The dialog then reads:
 2. `Hollow`, a checkbox. Checked, the rod is a tube and Thickness below it
    sets its wall, inward from the diameter. It starts at 1 mm, or at a
    quarter of the diameter when that is less.
-3. Path and `Chain selection` (sweep-path.md), and Operation.
+3. Path and `Chain selection` (sweep-path.md), Extent as above, and
+   Operation.
 
 - The circle sits across the start of the path with its center on it, so
   the path runs through the middle of the rod.
@@ -116,6 +172,9 @@ for its section, like Fusion's Pipe. The dialog then reads:
   hides while Parallel is chosen and its value is kept for switching back.
 - A guide rail sweep has no Orientation, Twist or Taper (the rail decides the
   orientation and the scaling), like Fusion's Path + Guide Rail type.
+- Fusion's Distance is a share from 0 to 1, and one more on the other side
+  for a profile in the middle of the path. Here a length can be typed as
+  well, and the sweep always measures from an end of the path.
 - Fusion's Profile scaling has a third choice, Stretch (scale across the
   rail only). Left for later, see below.
 
@@ -132,12 +191,18 @@ for its section, like Fusion's Pipe. The dialog then reads:
 - `round: Option<RoundProfile>`, where `RoundProfile { diameter: f64, wall:
   Option<f64> }`. `None` is a profile from a sketch. With it the sweep reads
   neither `profile_sketch` and `regions` nor the three fields above, and does
-  not depend on their sketches.
+  not depend on their sketches,
+- `part: Option<SweepPart>`, where `SweepPart { length: PartLength, flipped:
+  bool, start: Option<PathEnd> }` and `PartLength` is `Distance` in
+  millimeters or `Share` in percent. `PathEnd` names the end the part runs
+  from unless `flipped`, by its curve and which end of it. `None` is the
+  whole path.
 
 Two new step numbers, `Number::Twist` and `Number::Taper`, carry the typed
 expressions like other step numbers. `SweepChange` gains `SetOrientation`,
-`SetTwist`, `SetTaper`, `SetGuide` and `SetRound`. A round profile's sizes
-are `Number::Diameter` and `Number::Thickness`.
+`SetTwist`, `SetTaper`, `SetGuide`, `SetRound` and `SetPart`. A round
+profile's sizes are `Number::Diameter` and `Number::Thickness`, the extent's
+numbers `Number::Distance` and `Number::Share`.
 
 Every new field reads as its default when missing and is left out of the
 saved step while at its default, so a sweep saved before them loads, builds
@@ -158,6 +223,10 @@ auxiliary spine itself, and Scale a scaling law from the rail's distance to
 the path in each plane across it (OCCT's own contact modes either keep the
 width or scale from zero). Side faces
 keep their `SweepSide` names from the profile edge and the path curve.
+
+A sweep along part of its path (`walk/path_part.rs`) cuts the path's edges to
+length first and sweeps along what is left like along a whole path, one edge
+across the seam of a circle.
 
 A round profile (`walk/round_profile.rs`) builds as a plain sweep of a disc
 or ring made at the path's start. Two fixed ids name its outer and inner
@@ -221,6 +290,5 @@ every side face.
   own rules.
 - Profile scaling Stretch for a guide rail sweep (OCCT's pipe shell scales
   uniformly only).
-- Fusion's Distance (sweep along part of the path).
 - Loft end conditions (tangency or curvature to an adjacent face) and a
   closed loft.
