@@ -69,6 +69,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   beside it, except on a phone. It does so in a sketch too, unlike a lesson's
   card, since it is as high there as anywhere else.
 - The steps are for the pointer used last: click, or tap.
+- They are for the window too. On Compact and Phone, where the side panels are a
+  drawer and no tab strip shows, a step that names either says how to get there:
+  "Tap the round button at the bottom left, then the hole in the Design list."
 
 ### 3.1 Showing a tool
 
@@ -85,6 +88,11 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
 - On a phone most tools lie behind `More`. The press then opens the tool
   gallery and draws the ring there, also for a tile the suggestion bar has
   no room for. A name of the side panels opens these when they are hidden.
+- `Undo` gets its ring around the round arrow at the bottom of a phone.
+- `History` lies in the menu of the document's name. The ring leads there and
+  opens nothing by itself: it lies around the button of the side panels while they are
+  hidden, then around the document's name, then around `History` in the open
+  menu. A press on each of these takes it on, any other press ends it.
 - A variant under the arrow of a tool, such as `Circumscribed polygon`, gets
   its ring in the tool gallery, which shows every variant.
 - Closing the gallery, the panels or the dialog the control lies in ends the
@@ -116,8 +124,7 @@ opens, a line above the steps says what to do first:
 The line goes for good once the start is reached, since the steps
 themselves open dialogs and sketches. Only the line about the kind of document
 comes back whenever the other kind is on screen. A part edited in place counts
-as its Assembly. Where no tab strip shows, `Projects` in that line is a plain
-name.
+as its Assembly.
 
 A new sketch that waits for its plane is the middle of the first step for a goal that begins
 with `Sketch`, so no line about it shows there. For a goal that starts inside of
@@ -137,6 +144,9 @@ a sketch the line says to pick the plane.
   }
   ```
 
+- A step or a line that reads differently on Compact and Phone holds both texts,
+  `{"text": "Click the body in the [Parts] list.", "small": "Click the round button
+  at the bottom left, then the body in the [Parts] list."}`.
 - `[Fillet]` names a control. `start` is `part`, `solid`, `bodies`,
   `sketch`, `assembly`, `parts` or `any`. `"desktop": true` leaves the goal out
   of the web app. A step says "Click", which reads "Tap" for a finger.
@@ -144,8 +154,8 @@ a sketch the line says to pick the plane.
   `panels` when it lies in the side panels.
 - `crates/cadara/tests/goals.rs` checks that every tool a goal names is in a toolbar of
   the kind of document it starts in, that every other name is listed, that no two goals share a title,
-  and that each has two to five steps. It also opens the dialogs and asks for a
-  ring around every name, so a renamed tool, button or panel fails there.
+  and that each has two to five steps. It also opens the dialogs in a wide window and on
+  a phone and asks for a ring around every name, so a renamed tool, button or panel fails there.
 - A step says only what works when it is followed to the letter. Some that
   are easy to get wrong: the Depth comes before `Flip`, since a number typed
   after it points the Extrude outward again, `Done` ends Project and

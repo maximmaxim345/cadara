@@ -486,7 +486,7 @@ impl App {
                 turn: 0,
                 ring: looked_for.is_some_and(|(_, ring)| ring),
                 tools: looked_for.is_some_and(|(name, _)| crate::goals::is_tool(name)),
-                way: Vec::new(),
+                way: looked_for.map_or_else(Vec::new, |(name, _)| crate::goals::way(name)),
             };
             return icara::point_out(page, wanted, |pointed| match pointed {
                 icara::Pointed::Found(at) => Message::Goal(GoalMessage::Found(at)),

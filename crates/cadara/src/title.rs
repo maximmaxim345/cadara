@@ -347,7 +347,7 @@ fn title_box<'a>(
     let inset = if lead.is_some() { 4 } else { 0 };
     let row = iced::widget::row![]
         .push(lead)
-        .push(name)
+        .push(iced::widget::container(name).id(crate::goals::DOCUMENT_NAME))
         .spacing(2)
         .align_y(iced::Alignment::Center);
     iced::widget::container(iced::widget::column![].push(back).push(row).spacing(2))

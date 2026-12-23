@@ -392,17 +392,16 @@ impl App {
                 bottom: workspace_kit::view_frame::COLUMN_MARGIN,
             })
         } else {
-            container(shield(icara::panel_button(
-                false,
-                icara::PanelButton::Floating,
-                Message::TogglePanels,
-            )))
-            .padding(iced::Padding {
-                top: PANEL_TOP + TITLE_INSET,
-                left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
-                right: 0.0,
-                bottom: 0.0,
-            })
+            let button =
+                icara::panel_button(false, icara::PanelButton::Floating, Message::TogglePanels);
+            container(shield(container(button).id(crate::goals::PANELS_BUTTON))).padding(
+                iced::Padding {
+                    top: PANEL_TOP + TITLE_INSET,
+                    left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
+                    right: 0.0,
+                    bottom: 0.0,
+                },
+            )
         };
         (Some(layer.into()), None, None)
     }
@@ -560,14 +559,15 @@ impl App {
         } else {
             0.0
         } + if back.is_some() { BACK_WIDTH } else { 0.0 };
-        let left = row![shield(icara::panel_button(
+        let panels = icara::panel_button(
             page.panels,
             icara::PanelButton::Round,
             Message::TogglePanels,
-        ))]
-        .push((!upright_drawer).then(|| shield(self.switcher_button(beside))))
-        .push(back.filter(|_| !upright_drawer))
-        .spacing(8);
+        );
+        let left = row![shield(container(panels).id(crate::goals::PANELS_BUTTON))]
+            .push((!upright_drawer).then(|| shield(self.switcher_button(beside))))
+            .push(back.filter(|_| !upright_drawer))
+            .spacing(8);
         let left: iced::Element<'a, Message> = if history_only {
             icara::inert(left)
         } else {
@@ -600,7 +600,11 @@ impl App {
             });
             row![]
                 .push(finish)
-                .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
+                .push(
+                    // The goals look for the icon by this name.
+                    container(button(icara::Icon::Undo, history.can_undo, Message::Undo))
+                        .id("Undo"),
+                )
                 .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
                 .spacing(8)
         });

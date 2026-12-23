@@ -12,13 +12,9 @@ use iced::{Element, Length};
 /// Width of the number before a step.
 const NUMBER: f32 = 14.0;
 
-/// A line whose names draw the ring, on a `small` page without the tab strip and its `Projects`.
+/// A line whose names draw the ring, on a `small` page in its own words.
 fn line<'a>(text: &'static super::Text, small: bool) -> Element<'a, Message> {
-    let mut said = text.now().into_owned();
-    if small {
-        said = said.replace("[Projects]", "Projects");
-    }
-    icara::guide_links(&said, |name| {
+    icara::guide_links(&text.now(small), |name| {
         let name = text.names().find(|own| *own == name);
         Message::Goal(GoalMessage::Point(name.unwrap_or_default()))
     })

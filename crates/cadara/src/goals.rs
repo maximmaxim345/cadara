@@ -5,6 +5,7 @@ mod card;
 use crate::layout::Gallery;
 use crate::{home, App, Message};
 use icara::GuidePiece;
+use iced::widget::Id;
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -18,6 +19,8 @@ const ENDING: usize = 3;
 const SHORT: usize = 3;
 /// Tools named under a goal's title in the search.
 const NAMED_TOOLS: usize = 3;
+/// The entry of the document's menu that opens its History.
+const HISTORY: &str = "History";
 
 /// The English texts, in the order the search lists them.
 static ENGLISH: LazyLock<Texts> = LazyLock::new(|| {
@@ -27,6 +30,20 @@ static ENGLISH: LazyLock<Texts> = LazyLock::new(|| {
 
 pub fn texts() -> &'static Texts {
     &ENGLISH
+}
+
+/// The button that shows and hides the side panels.
+pub const PANELS_BUTTON: Id = Id::new("goal-panels-button");
+/// The document's name in the title box, which opens its menu.
+pub const DOCUMENT_NAME: Id = Id::new("goal-document-name");
+
+/// What the user presses to bring up the control of `name`, in order.
+pub fn way(name: &str) -> Vec<Id> {
+    if name == HISTORY {
+        vec![PANELS_BUTTON, DOCUMENT_NAME]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Whether `name` in a step is a tool, no other control.
@@ -83,18 +100,32 @@ pub struct Goal {
 
 /// A text with each `[name]` in it naming a control. It says click, which reads tap for a finger.
 #[derive(Debug, Deserialize)]
-#[serde(transparent)]
-struct Text(String);
+#[serde(untagged)]
+enum Text {
+    Same(String),
+    /// Another text where the side panels are a drawer, a layout with other controls on screen.
+    Sized {
+        text: String,
+        small: String,
+    },
+}
 
 impl Text {
-    /// The text for the pointer used last.
-    fn now(&self) -> Cow<'_, str> {
-        icara::pointer::tap_word(&self.0)
+    /// The text for the pointer used last, on a `small` page or a wide one.
+    fn now(&self, small: bool) -> Cow<'_, str> {
+        icara::pointer::tap_word(match self {
+            Self::Sized { small: text, .. } if small => text,
+            Self::Same(text) | Self::Sized { text, .. } => text,
+        })
     }
 
-    /// The names of the controls in it.
+    /// The names of the controls in it, on a page of any size.
     fn names(&self) -> impl Iterator<Item = &str> {
-        let pieces = icara::guide_pieces(&self.0).into_iter();
+        let texts = match self {
+            Self::Same(text) => vec![text],
+            Self::Sized { text, small } => vec![text, small],
+        };
+        let pieces = texts.into_iter().flat_map(|text| icara::guide_pieces(text));
         pieces.filter_map(|piece| match piece {
             GuidePiece::Control(name) => Some(name),
             GuidePiece::Words(_) => None,

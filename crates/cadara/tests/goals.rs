@@ -172,14 +172,48 @@ fn names_of(kind: Option<&str>) -> BTreeSet<String> {
 #[test]
 fn every_name_in_the_goals_gets_a_ring_where_it_is_used() {
     let _serial = serial();
+    every_name_gets_a_ring(DESKTOP);
+}
+
+#[test]
+fn every_name_in_the_goals_gets_a_ring_on_a_phone() {
+    let _serial = serial();
+    every_name_gets_a_ring(PHONE);
+}
+
+/// Asks for the names in the tool gallery and in the drawer, where a phone shows most of them.
+fn ring_put_away(shell: &mut ShellHarness, wanted: &mut BTreeSet<String>) {
+    // Asking for a name before may have opened either.
+    ask(shell, &["gallery:close", "gallery"]);
+    ring(shell, wanted);
+    ask(shell, &["gallery:close"]);
+    if !shell.panels_shown() {
+        ask(shell, &["drawer"]);
+    }
+    ring(shell, wanted);
+    ask(shell, &["drawer"]);
+}
+
+/// Opens what the goals tell the user to open in a window of `size` and asks for each name there.
+fn every_name_gets_a_ring(size: (f32, f32)) {
     let mut first: BTreeSet<_> = ShellHarness::first_names().into_iter().collect();
     let any = "goal:open:Measure a distance";
 
-    let mut part = open(DESKTOP, "newdoc");
+    let mut part = open(size, "newdoc");
     let mut wanted = names_of(part.tab_kind());
     wanted.append(&mut first);
+    if size == PHONE {
+        // The steps of a phone call the page by its name alone.
+        wanted.remove("Projects");
+    }
     ask(&mut part, &[any]);
     ring(&mut part, &mut wanted);
+    if size == PHONE {
+        ring_put_away(&mut part, &mut wanted);
+    }
+    play(&mut part, &["measure"]);
+    ring(&mut part, &mut wanted);
+    play(&mut part, &["measure"]);
     play(&mut part, &["add:sketch", "plane:xy"]);
     ring(&mut part, &mut wanted);
     ask(&mut part, &["gallery"]);
@@ -237,6 +271,9 @@ fn every_name_in_the_goals_gets_a_ring_where_it_is_used() {
         play(&mut assembly, &["accept"]);
     }
     assembly.settle_builds();
+    if size == PHONE {
+        ring_put_away(&mut assembly, &mut wanted);
+    }
     play(&mut assembly, &["part:1"]);
     ring(&mut assembly, &mut wanted);
     ask(&mut assembly, &["gallery:more"]);
@@ -472,6 +509,100 @@ fn a_variant_of_a_tool_gets_its_ring_in_the_gallery() {
             "{armed:?}"
         );
     }
+}
+
+#[test]
+fn the_ring_leads_to_history_one_press_after_the_other() {
+    let _serial = serial();
+    let title = "Undo a mistake or see an older version";
+    let compact = (820.0, 1180.0);
+    // Whether `text` shows inside of `ring`, apart from the card.
+    let beside = |shell: &ShellHarness, text: &str, ring: iced::Rectangle| {
+        let texts = shell.texts_beside_card();
+        let mut texts = texts.iter();
+        texts.any(|(shown, at)| shown == text && ring.contains(at.center()))
+    };
+    for (size, panels) in [
+        (DESKTOP, true),
+        (DESKTOP, false),
+        (compact, false),
+        (PHONE, false),
+    ] {
+        let mut part = open(size, "newdoc");
+        add_box(&mut part);
+        if part.panels_shown() != panels {
+            ask(&mut part, &["drawer"]);
+        }
+        ask(
+            &mut part,
+            &[&format!("goal:open:{title}"), "goal:show:History"],
+        );
+        if !panels {
+            let button = part.goal_ring().expect("a ring around the panels button");
+            assert!(
+                button.width < 60.0 && button.x < 40.0,
+                "{size:?} {button:?}"
+            );
+            part.page_tap(button.center());
+            assert!(part.panels_shown());
+        }
+        let name = part.goal_ring().expect("a ring around the name");
+        assert!(beside(&part, "Untitled 1", name), "{size:?} {name:?}");
+        part.page_tap(name.center());
+        let entry = part.goal_ring().expect("a ring around the entry");
+        assert!(beside(&part, "History", entry), "{size:?} {entry:?}");
+        part.page_tap(entry.center());
+        assert_eq!(part.goal_ring(), None);
+        assert!(part.shows_text("Back to present"), "{size:?}");
+    }
+}
+
+#[test]
+fn a_press_beside_the_way_ends_the_ring() {
+    let _serial = serial();
+    let mut part = open(PHONE, "newdoc");
+    let title = "Undo a mistake or see an older version";
+    ask(
+        &mut part,
+        &[&format!("goal:open:{title}"), "goal:show:History"],
+    );
+    assert!(part.goal_ring().is_some());
+    part.page_tap(iced::Point::new(200.0, 500.0));
+    assert_eq!(part.goal(), format!("{title:?}"));
+}
+
+#[test]
+fn undo_on_a_phone_gets_the_ring_around_its_arrow() {
+    let _serial = serial();
+    let mut part = open(PHONE, "newdoc");
+    add_box(&mut part);
+    let title = "Undo a mistake or see an older version";
+    ask(
+        &mut part,
+        &[&format!("goal:open:{title}"), "goal:show:Undo"],
+    );
+    let arrow = part.goal_ring().expect("a ring around the arrow");
+    assert!(arrow.x > 260.0 && arrow.y > 770.0, "{arrow:?}");
+    part.page_tap(arrow.center());
+    assert_eq!(part.goal(), format!("{title:?}"));
+}
+
+#[test]
+fn a_step_picked_in_the_drawer_goes_into_the_tool_of_the_next_line() {
+    let _serial = serial();
+    let mut part = open(PHONE, "newdoc");
+    add_box(&mut part);
+    ask(
+        &mut part,
+        &["goal:open:Repeat a hole in a row", "goal:show:Design"],
+    );
+    part.settle_page();
+    assert!(part.panels_shown());
+    let row = part.text_bounds("Extrude 1").expect("the row");
+    part.page_tap(row.center());
+    ask(&mut part, &["drawer"]);
+    play(&mut part, &["add:pattern"]);
+    assert!(part.shows_text("1 feature"));
 }
 
 #[test]

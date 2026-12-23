@@ -5,13 +5,22 @@
   "nothing": "No tool or goal like this",
   "missing": "{name} isn't on the screen now. It comes up as you follow the steps.",
   "first": {
-    "part": "This works in a Part. Open one, or make one on the [Projects] page.",
-    "assembly": "This works in an Assembly, where parts are put together. Open one, or make one on the [Projects] page.",
+    "part": {
+      "text": "This works in a Part. Open one, or make one on the [Projects] page.",
+      "small": "This works in a Part. Click the name at the bottom to open one, or to go to the Projects page and make one."
+    },
+    "assembly": {
+      "text": "This works in an Assembly, where parts are put together. Open one, or make one on the [Projects] page.",
+      "small": "This works in an Assembly, where parts are put together. Click the name at the bottom to open one, or to go to the Projects page and make one."
+    },
     "dialog": "Click [Accept] or [Cancel] in the open dialog first.",
     "end_sketch": "Click [Done] first to end the new sketch.",
     "plane": "First click a blue square or a flat face for the sketch to lie on.",
     "leave_sketch": "Click [Finish] first to leave the sketch.",
-    "sketch": "This works in a sketch. Double click one in the [Design] list, or click [Sketch] to start one.",
+    "sketch": {
+      "text": "This works in a sketch. Double click one in the [Design] list, or click [Sketch] to start one.",
+      "small": "This works in a sketch. Click [Sketch] to start one. Or click the round button at the bottom left and double click one in the [Design] list."
+    },
     "solid": "This needs a solid. The goal “Turn a drawing into a solid” says how to make one.",
     "bodies": "This needs two bodies. Make the second one like the first, and click [New body] before [Accept].",
     "parts": "This needs two parts. Click [Insert], choose one and confirm with Insert and [Accept], once for each."
@@ -54,6 +63,7 @@
     "Accept",
     "Cancel",
     "Done",
+    "Close",
     "Finish",
     "Finish and extrude",
     "Projects",
@@ -276,7 +286,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Click the hole in the [Design] list.",
+        {
+          "text": "Click the hole in the [Design] list.",
+          "small": "Click the round button at the bottom left, then the hole in the [Design] list. The same button closes the list."
+        },
         "Click [Pattern] and set the Count and the Spacing.",
         "Click [X], [Y] or [Z] for the direction, then [Accept]."
       ]
@@ -299,7 +312,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Click the hole in the [Design] list.",
+        {
+          "text": "Click the hole in the [Design] list.",
+          "small": "Click the round button at the bottom left, then the hole in the [Design] list. The same button closes the list."
+        },
         "Click [Pattern], then [Circular].",
         "Click the field Axis, then the round edge it goes around, or [X], [Y] or [Z]. Set the Count.",
         "Click [Accept]."
@@ -433,7 +449,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Double click the step in the [Design] list. A sketch holds the outline, an extrude the height.",
+        {
+          "text": "Double click the step in the [Design] list. A sketch holds the outline, an extrude the height.",
+          "small": "Click the round button at the bottom left, then double click the step in the [Design] list. A sketch holds the outline, an extrude the height."
+        },
         "Click the number and type the new one. A line without a number gets one with [Dimension].",
         "Click [Finish] in a sketch, else [Accept]. The steps after it follow."
       ]
@@ -452,9 +471,15 @@
       ],
       "start": "part",
       "steps": [
-        "Click [+ Parameter] and type a name and a value, such as wall and 2 mm.",
+        {
+          "text": "Click [+ Parameter] and type a name and a value, such as wall and 2 mm.",
+          "small": "Click the round button at the bottom left, then [+ Parameter]. Type a name and a value, such as wall and 2 mm."
+        },
         "Type the name in place of a number, in any size or dialog.",
-        "Change the value in the [Parameters] list, and all of them follow."
+        {
+          "text": "Change the value in the [Parameters] list, and all of them follow.",
+          "small": "Change the value in the [Parameters] list behind the same round button, and all of them follow."
+        }
       ]
     },
     {
@@ -470,7 +495,10 @@
       ],
       "start": "solid",
       "steps": [
-        "Click the body in the [Parts] list.",
+        {
+          "text": "Click the body in the [Parts] list.",
+          "small": "Click the round button at the bottom left, then the body in the [Parts] list. The same button closes the list."
+        },
         "Click [Move] and drag an arrow or a ring, or type the numbers.",
         "Click [Accept]."
       ]
@@ -532,7 +560,10 @@
       ],
       "start": "bodies",
       "steps": [
-        "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Measure] again.",
+        {
+          "text": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Measure] again.",
+          "small": "Click [Measure], then an edge, or the round face, of the part that goes in. Click [Close]."
+        },
         "Click [Sketch], then the face of the other part. Draw the hole with [Circle] or [Rect].",
         "Click [Dimension] and make each width 0.4 mm larger, so a printed part has 0.2 mm on each side. Click [Done].",
         "Click [Finish and extrude], set the Depth, then click [Flip] and [Accept]."
@@ -705,7 +736,10 @@
       "steps": [
         "Click [Section].",
         "Click a flat face, or [XY], [XZ] or [YZ], and drag the arrow through the part.",
-        "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list."
+        {
+          "text": "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list.",
+          "small": "[Cancel] shows the part whole again. [Accept] keeps the cut in the Sections list, behind the round button at the bottom left."
+        }
       ]
     },
     {
@@ -727,7 +761,10 @@
       "start": "any",
       "steps": [
         "Click [Undo] for the last few changes.",
-        "For older ones click the name of the document, not its tab, and pick [History]. There, click a mark at the bottom to see the model as it was."
+        {
+          "text": "For older ones click the name of the document, not its tab, and pick [History]. There, click a mark at the bottom to see the model as it was.",
+          "small": "For older ones click the round button at the bottom left, then the name of the document at the top, and pick [History]. There, click a mark at the bottom to see the model as it was."
+        }
       ]
     },
     {
@@ -814,7 +851,10 @@
       "start": "assembly",
       "steps": [
         "The first part you insert is held already. Click another one that should stay.",
-        "Click [Ground], unless it is pressed. The parts joined to it now move around it."
+        {
+          "text": "Click [Ground], unless it is pressed. The parts joined to it now move around it.",
+          "small": "Click [Ground]. Where it says Unground, the part is held already. The parts joined to it now move around it."
+        }
       ]
     },
     {
@@ -851,8 +891,14 @@
       ],
       "start": "assembly",
       "steps": [
-        "Click [New part]. It opens in a tab of its own, so switch back to the assembly.",
-        "Click the new part in the [Parts] list, then [Edit in place].",
+        {
+          "text": "Click [New part]. It opens in a tab of its own, so switch back to the assembly.",
+          "small": "Click [New part]. It opens on its own, so click its name at the bottom and pick the assembly again."
+        },
+        {
+          "text": "Click the new part in the [Parts] list, then [Edit in place].",
+          "small": "Click the round button at the bottom left, then the new part in the [Parts] list. Close the list with the same button, then click [Edit in place]."
+        },
         "Click [Sketch], then a blue square. The other parts show faintly to draw beside.",
         "Draw a closed shape. Click [Finish and extrude], set the Depth and click [Accept].",
         "Click the ‹ with the name of the assembly to go back to it."

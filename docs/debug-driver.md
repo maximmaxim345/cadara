@@ -1014,7 +1014,8 @@ and `msg goal:close`, `msg goal:fold` and `msg goal:unfold` close, fold and
 open the card, the last two on a phone. `dump` logs `debug dump goal:` with
 `none` or the title, what comes before the first step, a pressed name the
 page doesn't show and where the ring lies (`"Make a hollow box", ring around
-Shell at 318 700`). The tool search logs the goals it lists as rows
+Shell at 318 700`), which for `History` is what the user presses next to get
+to it. The tool search logs the goals it lists as rows
 like the tools.
 
 ## Section, Measure and Export
