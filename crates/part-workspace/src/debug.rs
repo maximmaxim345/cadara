@@ -1115,7 +1115,7 @@ impl PartWorkspace {
                         },
                     )
             }
-            "field" | "clear" => {
+            "field" | "clear" | "pickagain" | "removelost" => {
                 use crate::selection::PickField;
                 let field = match arg {
                     "profiles" => PickField::Profiles,
@@ -1138,11 +1138,12 @@ impl PartWorkspace {
                     "tools" => PickField::Tools,
                     _ => return None,
                 };
-                if head == "field" {
-                    Message::Draft(DraftMessage::ActivateField(field))
-                } else {
-                    Message::Draft(DraftMessage::ClearField(field))
-                }
+                Message::Draft(match head {
+                    "field" => DraftMessage::ActivateField(field),
+                    "clear" => DraftMessage::ClearField(field),
+                    "pickagain" => DraftMessage::PickAgain(field),
+                    _ => DraftMessage::RemoveLost(field),
+                })
             }
             "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,

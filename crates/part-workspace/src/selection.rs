@@ -2450,7 +2450,7 @@ impl PartWorkspace {
     }
 
     /// The model as the view shows it once built, with the overrides of its instance in place.
-    fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
+    pub(crate) fn shown_ready(&self, cx: &ViewCx<'_>) -> Option<model_cache::Shown> {
         Self::placed(cx).map_or_else(
             || self.cache.shown_ready(cx.view, cx.data),
             |placed| self.cache.placed_ready(cx.view, cx.data, placed),
@@ -2834,6 +2834,14 @@ impl PartWorkspace {
                 body_faces: &body_faces,
             },
         );
+        let lost = self.lost_picks(&cx.read(), draft.item.id);
+        field.fill_lost_places(
+            &draft.item.operation,
+            &mut operation,
+            &lost,
+            &self.unshown_picks,
+        );
+        field.unshow_replaced(&operation, &mut read, &lost);
         if curved {
             cx.request(workspace::Request::Notice(
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),

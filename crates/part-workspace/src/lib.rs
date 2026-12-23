@@ -21,6 +21,7 @@ mod glyphs;
 mod history;
 mod in_place;
 mod keys;
+mod lost_picks;
 mod manipulator;
 mod numbers;
 mod parameters;
@@ -83,6 +84,8 @@ pub struct PartWorkspace {
     active_field: Option<crate::selection::PickField>,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
+    /// The picks of the active field the view doesn't show, since the model lost them.
+    unshown_picks: Vec<modeling_module::step_error::ListPick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
@@ -225,6 +228,7 @@ impl PartWorkspace {
             value_input: String::new(),
             active_field: None,
             read_picks: None,
+            unshown_picks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             left_draft: None,

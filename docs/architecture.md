@@ -2052,7 +2052,8 @@ and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
 - `params.rs` (`new_step_operation`, `update_params` and its
   `DraftMessage`s), `draft.rs` (`add_draft_step`, `start_values`),
   `dialogs.rs` (`param_dialog`, `missing_field`).
-- `selection.rs`: its pick fields and how a selection fills them
+- `selection.rs`: its pick fields and how a selection fills them, and
+  `lost_picks.rs` for a field that holds a list of picks
   (section 3.8).
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.
