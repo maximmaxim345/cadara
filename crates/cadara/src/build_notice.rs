@@ -35,7 +35,8 @@ impl App {
         if running < SHOW_AFTER {
             return None;
         }
-        let step = progress.step.and_then(|step| {
+        let step = progress.step.filter(|_| progress.taken.is_none());
+        let step = step.and_then(|step| {
             let name = step_name(view, step)?;
             Some(if step.part == data {
                 name
@@ -51,10 +52,11 @@ impl App {
         } else {
             "Stop shows the model from before this change."
         };
-        let building = step.map_or_else(
-            || "Building the model".to_owned(),
-            |name| format!("Building {name}"),
-        );
+        let building = match (progress.taken, step) {
+            (Some((taken, parts)), _) => format!("Loading part {taken} of {parts}"),
+            (None, Some(name)) => format!("Building {name}"),
+            (None, None) => "Building the model".to_owned(),
+        };
         let body = |text: String| {
             iced::widget::text(text)
                 .size(icara::theme::TEXT_BODY)

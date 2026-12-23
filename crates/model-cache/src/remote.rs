@@ -5,6 +5,8 @@
 //! last, so the replica holds the very view the request was made on. The
 //! replica returns every entry it built with the record of what it read,
 //! which the page then checks against its own views like a build of its own.
+//! Each entry is a message of its own, so the page never reads the shapes of
+//! many parts in one go, and it keeps none of them before the last came.
 
 use crate::background::{Failed, Running};
 use crate::inputs::{Chain, OuterRead};
@@ -23,7 +25,7 @@ use project::{
     Attachment, CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -137,7 +139,19 @@ impl Link {
     }
 }
 
-/// One entry a replica built, with its shapes in the reply's message.
+/// One message of a replica's answer to a build request, with the shapes of its model.
+#[derive(Debug, Serialize, Deserialize)]
+struct Answer {
+    /// How many messages the answer has.
+    messages: usize,
+    /// How many of them hold a part instead of an assembly.
+    parts: usize,
+    /// The entry with what [`crate::Kind::write`] of the data's kind wrote, `None` for an answer
+    /// without entries.
+    landed: Option<(Landed, Result<serde_json::Value, SourceError>)>,
+}
+
+/// One entry a replica built, without its value.
 #[derive(Debug, Serialize, Deserialize)]
 struct Landed {
     key: (DataId, Build),
@@ -145,10 +159,55 @@ struct Landed {
     reads: Vec<Read>,
     outer: Option<OuterRead>,
     looped: bool,
-    /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
+    /// The builds of the parts and assemblies it placed, whose entries come before it in the answer.
     sources: Vec<(DataId, Build)>,
-    /// What [`crate::Kind::write`] of the data's kind wrote.
-    value: Result<serde_json::Value, SourceError>,
+}
+
+/// What the page took in of a replica's answer, which it keeps no entry of before the last message.
+#[derive(Debug, Default)]
+pub struct Taken {
+    reader: Reader,
+    landed: Vec<(Landed, Built)>,
+    /// How many messages came, of how many.
+    count: usize,
+    messages: usize,
+    /// How many parts came, of how many.
+    parts_count: usize,
+    parts: usize,
+}
+
+/// Whether `built` counts as a part in the progress of an answer.
+fn is_part(built: &Built) -> bool {
+    built
+        .as_ref()
+        .map_or(true, |shown| shown.model().occurrences.is_empty())
+}
+
+impl Taken {
+    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+        (self.parts_count > 0 && self.parts > 1).then_some((self.parts_count, self.parts))
+    }
+
+    /// Takes in the next message of an answer built on `view`.
+    fn add(&mut self, kinds: &Kinds, view: &ProjectView, message: &[u8]) -> Result<(), ReadError> {
+        let answer: Answer = self.reader.take(message)?;
+        self.count += 1;
+        self.messages = answer.messages;
+        self.parts = answer.parts;
+        let Some((landed, value)) = answer.landed else {
+            return Ok(());
+        };
+        let value = match value {
+            Ok(written) => Ok(kinds
+                .of_data(view, landed.key.0)
+                .and_then(|kind| kind.read_written(written, &self.reader))
+                .ok_or(ReadError::Index)?),
+            Err(error) => Err(error),
+        };
+        self.parts_count += usize::from(is_part(&value));
+        self.landed.push((landed, value));
+        Ok(())
+    }
 }
 
 /// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
@@ -316,11 +375,20 @@ impl ModelCache {
         drop(reads);
     }
 
+    /// Notes that the replica sent all of its answer to request `id` and serves the next one.
+    pub fn answered(&self, id: u64) {
+        let mut running = self.running();
+        if let Some(run) = running.values_mut().find(|run| run.request() == Some(id)) {
+            run.answered = true;
+        }
+    }
+
     /// Takes the replica's reply to request `id`, `None` when the replica
-    /// failed on it. A failed replica must be replaced by a new one before
-    /// this is called, which then receives every request still waiting. A
-    /// reply that can't be read replaces the replica here.
-    /// `false` when no request waits for `id`.
+    /// failed on it. A build is answered by several replies, each taken in on
+    /// its own, and shows once the last one is. A failed replica must be
+    /// replaced by a new one before this is called, which then receives every
+    /// request still waiting. A reply that can't be read replaces the replica
+    /// here. `false` when no request waits for `id`.
     pub fn land(&self, id: u64, reply: Option<&[u8]>) -> bool {
         if let Some(read) = self.landed_file(id, reply) {
             self.set_read(id, read);
@@ -334,13 +402,20 @@ impl ModelCache {
             .iter()
             .find(|(_, run)| run.request() == Some(id))
             .map(|(key, _)| *key);
-        let Some((key, run)) = key.and_then(|key| running.remove_entry(&key)) else {
+        let Some((key, mut run)) = key.and_then(|key| running.remove_entry(&key)) else {
             return false;
         };
+        let mut taken = std::mem::take(&mut run.taken);
+        let added = reply.map(|reply| taken.add(&self.kinds, &run.view, reply));
+        if matches!(added, Some(Ok(()))) && taken.count < taken.messages {
+            run.taken = taken;
+            running.insert(key, run);
+            return true;
+        }
         drop(running);
         let walking = run.walking();
         let (view, mut next) = run.into_views();
-        let landed = reply.is_some_and(|reply| self.insert_reply(&view, key, reply).is_ok());
+        let landed = matches!(added, Some(Ok(()))) && self.insert_taken(&view, key, taken.landed);
         if !landed {
             if let Some(step) = walking.filter(|_| reply.is_none()) {
                 if !self.crashed().insert(step) {
@@ -362,6 +437,17 @@ impl ModelCache {
         true
     }
 
+    /// Fails the request a replica that died served, after a new one replaced it, and sends the new
+    /// one every other, also a build whose answer the page had not taken in yet.
+    pub fn replica_died(&self) {
+        match self.served_request() {
+            Some(id) => {
+                self.land(id, None);
+            }
+            None => self.resend_waiting(),
+        }
+    }
+
     /// Notes the step the replica walks for request `id`, `None` once its walk ended.
     pub fn walking(&self, id: u64, step: Option<PartStep>) {
         if let Some(run) = self
@@ -381,12 +467,28 @@ impl ModelCache {
         build.into_iter().chain(read).min()
     }
 
-    /// Ends the replica while a request for `data` waits, and sends every
+    /// Drops the answer still coming in for `data`, else
+    /// ends the replica while a request for `data` waits, and sends every
     /// request again to a new one, without the step the one it served
     /// walked, or without that request when it walked none or a read only
     /// copy asked for it last.
     pub(crate) fn stop_remote(&self, link: &Link, data: DataId) {
         let mut running = self.running();
+        let answered: Vec<_> = running
+            .extract_if(|(running, _), run| *running == data && run.answered)
+            .collect();
+        if !answered.is_empty() {
+            drop(running);
+            for (key, run) in answered {
+                if key.1 != Build::BeforeDraft {
+                    let newest = run.next.as_ref().unwrap_or(&run.view);
+                    self.failed()
+                        .insert(key, Failed::on(&self.kinds, newest, key));
+                }
+            }
+            self.notify_landed();
+            return;
+        }
         if !running.keys().any(|(running, _)| *running == data) {
             return;
         }
@@ -528,31 +630,22 @@ impl ModelCache {
         }
     }
 
-    /// Keeps the entries of `reply`, built for `requested` on `view`.
-    fn insert_reply(
+    /// Keeps the entries `taken` in, built for `requested` on `view`, `false` when it isn't among them.
+    fn insert_taken(
         &self,
         view: &Arc<ProjectView>,
         requested: (DataId, Build),
-        reply: &[u8],
-    ) -> Result<(), ReadError> {
-        let (reader, landed): (Reader, Vec<Landed>) = Reader::read(reply)?;
+        taken: Vec<(Landed, Built)>,
+    ) -> bool {
         let mut resolved: HashMap<(DataId, Build), Built> = HashMap::new();
         let mut entries = self.lock();
-        for landed in landed {
+        for (landed, value) in taken {
             if let Some((_, own)) =
                 crate::valid(&self.kinds, &entries, landed.key, view, &mut HashMap::new())
             {
                 resolved.insert(landed.key, own);
                 continue;
             }
-            let value = match landed.value {
-                Ok(written) => Ok(self
-                    .kinds
-                    .of_data(view, landed.key.0)
-                    .and_then(|kind| kind.read_written(written, &reader))
-                    .ok_or(ReadError::Index)?),
-                Err(error) => Err(error),
-            };
             let sources: Option<Vec<crate::inputs::Source>> = landed
                 .sources
                 .iter()
@@ -576,11 +669,7 @@ impl ModelCache {
         }
         crate::drop_oldest(&mut entries);
         drop(entries);
-        if resolved.contains_key(&requested) {
-            Ok(())
-        } else {
-            Err(ReadError::Index)
-        }
+        resolved.contains_key(&requested)
     }
 }
 
@@ -599,13 +688,14 @@ fn split_headed(request: &[u8]) -> Result<(&[u8], &[u8]), ServeError> {
     rest.split_at_checked(length).ok_or(ServeError::Short)
 }
 
-/// The request a replica serves: it serves them in order, so the one sent first of those waiting.
+/// The request a replica serves: it serves them in order, so the one sent first of those it
+/// didn't answer.
 pub fn served_entry(
     running: &HashMap<(DataId, Build), Running>,
 ) -> Option<(&(DataId, Build), &Running)> {
     running
         .iter()
-        .filter(|(_, run)| run.request().is_some())
+        .filter(|(_, run)| run.request().is_some() && !run.answered)
         .min_by_key(|(_, run)| run.request())
 }
 
@@ -726,11 +816,17 @@ impl Replica {
         Ok(view)
     }
 
-    /// Applies the changes of `request` and builds what it asks for, the reply for [`ModelCache::land`].
+    /// Applies the changes of `request` and builds what it asks for, handing `answer` each reply
+    /// for [`ModelCache::land`] in turn.
     ///
     /// # Errors
     /// Returns [`ServeError`] when the request is not one [`ModelCache::remote`] sends.
-    pub fn serve(&mut self, request: &[u8], reg: &ModuleRegistry) -> Result<Vec<u8>, ServeError> {
+    pub fn serve(
+        &mut self,
+        request: &[u8],
+        reg: &ModuleRegistry,
+        answer: &mut dyn FnMut(Vec<u8>),
+    ) -> Result<(), ServeError> {
         let (changes, key) = split_headed(request)?;
         let (key, halts): ((DataId, Build), Vec<(PartStep, Halt)>) = serde_json::from_slice(key)?;
         *self.cache.halts() = halts.into_iter().collect();
@@ -741,21 +837,61 @@ impl Replica {
         let _ = self
             .cache
             .entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
-        let mut writer = Writer::new();
         let mut landed = Vec::new();
-        self.collect(key, &view, &mut writer, &mut landed);
-        Ok(writer.message(&landed)?)
+        self.collect(key, &view, &mut landed);
+        self.answer(landed, &view, answer)
+    }
+
+    /// Writes each entry of `landed` as a message of its own.
+    fn answer(
+        &self,
+        landed: Vec<(Landed, Built)>,
+        view: &ProjectView,
+        answer: &mut dyn FnMut(Vec<u8>),
+    ) -> Result<(), ServeError> {
+        let messages = landed.len().max(1);
+        let parts = landed.iter().filter(|(_, value)| is_part(value)).count();
+        let mut writer = Writer::new();
+        let mut send = |writer: &mut Writer, landed| -> Result<(), ServeError> {
+            let message = Answer {
+                messages,
+                parts,
+                landed,
+            };
+            answer(writer.message(&message)?);
+            Ok(())
+        };
+        if landed.is_empty() {
+            send(&mut writer, None)?;
+        }
+        let mut bodies = single_bodies(&landed);
+        for (landed, value) in landed {
+            let value = value.map(|shown| {
+                let written = self
+                    .cache
+                    .kinds
+                    .of_data(view, landed.key.0)
+                    .expect("only data of a known kind has an entry")
+                    .write(&shown, &mut writer);
+                // They share their shapes with the part, which stay shared only within a message.
+                for body in &shown.model().bodies {
+                    for single in bodies
+                        .remove(&body.shape.identity_hash())
+                        .unwrap_or_default()
+                    {
+                        writer.model(&single);
+                    }
+                }
+                written
+            });
+            send(&mut writer, Some((landed, value)))?;
+        }
+        Ok(())
     }
 
     /// Adds the entry at `key` holding on `view` to `landed` after the entries of its sources.
-    fn collect(
-        &self,
-        key: (DataId, Build),
-        view: &ProjectView,
-        writer: &mut Writer,
-        landed: &mut Vec<Landed>,
-    ) {
-        if landed.iter().any(|l| l.key == key) {
+    fn collect(&self, key: (DataId, Build), view: &ProjectView, landed: &mut Vec<(Landed, Built)>) {
+        if landed.iter().any(|(landed, _)| landed.key == key) {
             return;
         }
         let entries = self.cache.lock();
@@ -773,25 +909,38 @@ impl Replica {
         let value = entry.value.clone();
         drop(entries);
         for source in &sources {
-            self.collect(*source, view, writer, landed);
+            self.collect(*source, view, landed);
         }
-        let value = match value {
-            Ok(shown) => {
-                let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
-                    return;
-                };
-                Ok(kind.write(&shown, writer))
-            }
-            Err(error) => Err(error),
-        };
-        landed.push(Landed {
+        let landed_here = Landed {
             key,
             validator,
             reads,
             outer,
             looped,
             sources,
-            value,
-        });
+        };
+        landed.push((landed_here, value));
     }
+}
+
+/// The models of one body the assemblies of `landed` place, which are no entries themselves, by
+/// the identity of their shape.
+fn single_bodies(landed: &[(Landed, Built)]) -> HashMap<u64, Vec<Arc<BuiltModel>>> {
+    let models = || {
+        landed
+            .iter()
+            .filter_map(|(_, value)| value.as_ref().ok())
+            .map(Shown::model)
+    };
+    let mut seen: HashSet<*const BuiltModel> = models().map(Arc::as_ptr).collect();
+    let mut singles: HashMap<_, Vec<_>> = HashMap::new();
+    for source in models().flat_map(|model| model.occurrences.iter().map(|o| &o.source)) {
+        if source.occurrences.is_empty() && seen.insert(Arc::as_ptr(source)) {
+            singles
+                .entry(source.shape.identity_hash())
+                .or_default()
+                .push(Arc::clone(source));
+        }
+    }
+    singles
 }

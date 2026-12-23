@@ -1,4 +1,7 @@
-use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
+use assembly_module::assembly::{
+    AssemblyTransaction, InlinePart, Instance, InstanceChange, InstanceTarget,
+};
+use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
 use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, WalkedStep};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
@@ -99,12 +102,21 @@ fn waiting(wire: &Wire) -> u64 {
     sent[0].0
 }
 
+/// Every reply a replica gives to `request`.
+fn replies(f: &Fixture, replica: &mut Replica, request: &[u8]) -> Vec<Vec<u8>> {
+    let mut replies = Vec::new();
+    let served = replica.serve(request, f.registry(), &mut |reply| replies.push(reply));
+    served.unwrap();
+    replies
+}
+
 /// Serves every request sent so far and lands the replies, the count served.
 fn serve(f: &Fixture, wire: &Wire, replica: &mut Replica, cache: &ModelCache) -> usize {
     let sent = std::mem::take(&mut *wire.sent.lock().unwrap());
     for (id, request) in &sent {
-        let reply = replica.serve(request, f.registry()).unwrap();
-        assert!(cache.land(*id, Some(&reply)));
+        for reply in replies(f, replica, request) {
+            assert!(cache.land(*id, Some(&reply)));
+        }
     }
     sent.len()
 }
@@ -175,6 +187,67 @@ fn a_model_a_replica_built_names_like_one_built_here() {
         .shown(&view, part)
         .unwrap();
     assert_eq!(names(landed.model()), names(here.model()));
+}
+
+/// What `model` places, with its names, hidden instances and errors, down to its parts.
+fn placed(model: &BuiltModel) -> Vec<String> {
+    let mut placed = names(model);
+    placed.push(format!("{:?} {:?}", model.errors, model.warnings));
+    for occurrence in &model.occurrences {
+        placed.push(format!(
+            "{} {:?} {} {}",
+            occurrence.id, occurrence.placement, occurrence.grounded, occurrence.shown
+        ));
+        placed.extend(self::placed(&occurrence.source));
+    }
+    placed
+}
+
+#[test]
+fn an_assembly_put_together_on_the_page_is_the_one_built_directly() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 14.829_037_328_432_975, 3);
+    let (leg, rig) = (f.assembly(), f.assembly());
+    f.place(leg, 1, part, 0.1);
+    f.place(leg, 2, part, 5.0);
+    f.place(rig, 3, leg, 0.3);
+    f.place(rig, 4, part, 40.0);
+    f.place(rig, 5, leg, 80.0);
+    let view = f.view();
+    let bodies = ModelCache::new(modules::kinds()).shown(&view, part);
+    let body = bodies.unwrap().model().bodies[1].id.clone();
+    for id in [6, 7] {
+        let one = Instance {
+            target: InstanceTarget::Body(body.clone()),
+            ..common::instance(id, part, 20.0)
+        };
+        f.change(rig, AssemblyTransaction::AddInstance(one));
+    }
+    let hidden = uuid::Uuid::from_u128(4);
+    f.session::<AssemblyModule>(rig, SessionChange::ToggleHidden(hidden));
+    let view = f.view();
+    let (wire, cache) = remote();
+    assert!(matches!(cache.shown_soon(&view, rig), Some(Soon::Building)));
+
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+
+    let Some(Soon::Built(Ok(landed))) = cache.shown_soon(&view, rig) else {
+        panic!("the assembly landed");
+    };
+    let landed = landed.model();
+    let here = ModelCache::new(modules::kinds()).shown(&view, rig).unwrap();
+    assert_eq!(placed(landed), placed(here.model()));
+    let shown: Vec<bool> = landed.occurrences.iter().map(|o| o.shown).collect();
+    assert_eq!(shown, [true, false, true, true, true]);
+    let single = &landed.occurrences[3].source;
+    assert_eq!(single.bodies.len(), 1);
+    let whole = &landed.occurrences[1].source;
+    assert_eq!(
+        single.shape.identity_hash(),
+        whole.bodies[1].shape.identity_hash(),
+        "one body shares its shape with the part"
+    );
 }
 
 #[test]
@@ -273,6 +346,194 @@ fn a_failed_build_keeps_the_last_model_until_the_next_change_builds_on_a_new_rep
     let _ = cache.shown_ready(&f.view(), part).unwrap();
     serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
     assert_eq!(bodies(&cache, &f, part), 3);
+}
+
+/// An Assembly of two parts, whose build a replica answered and the page took the first part of.
+struct HalfTaken {
+    f: Fixture,
+    assembly: project::DataId,
+    wire: Arc<Wire>,
+    cache: Arc<ModelCache>,
+    replica: Replica,
+    id: u64,
+    rest: Vec<Vec<u8>>,
+}
+
+fn half_taken() -> HalfTaken {
+    let mut f = Fixture::new();
+    let (first, second) = (f.part(0.0).1, f.part(20.0).1);
+    let assembly = f.assembly();
+    f.place(assembly, 1, first, 0.0);
+    f.place(assembly, 2, second, 5.0);
+    f.place(assembly, 3, first, 50.0);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    assert!(matches!(
+        cache.built_soon(&f.view(), assembly),
+        Soon::Building
+    ));
+    let (id, request) = wire.sent.lock().unwrap().remove(0);
+    let mut rest = replies(&f, &mut replica, &request);
+    assert_eq!(rest.len(), 3, "a reply per part and one for the assembly");
+    assert_eq!(cache.progress(&f.view(), assembly).unwrap().taken, None);
+    assert!(cache.land(id, Some(&rest.remove(0))));
+    assert_eq!(
+        cache.progress(&f.view(), assembly).unwrap().taken,
+        Some((1, 2))
+    );
+    HalfTaken {
+        f,
+        assembly,
+        wire,
+        cache,
+        replica,
+        id,
+        rest,
+    }
+}
+
+impl HalfTaken {
+    /// Asserts that the page holds no part and drops the replies still coming.
+    fn assert_nothing_taken(&self) {
+        for reply in &self.rest {
+            assert!(!self.cache.land(self.id, Some(reply)));
+        }
+        assert_eq!(self.held(), 0);
+    }
+
+    /// How many of the parts and the assembly the page holds a model of.
+    fn held(&self) -> usize {
+        let view = self.f.view();
+        view.documents()
+            .filter(|document| self.cache.shown_landed(&view, document.primary()))
+            .count()
+    }
+
+    /// Builds the assembly in `replica` and asserts that it holds its three instances.
+    fn assert_builds(&self, replica: &mut Replica) {
+        let view = self.f.view();
+        let _ = self.cache.built_soon(&view, self.assembly);
+        assert_eq!(serve(&self.f, &self.wire, replica, &self.cache), 1);
+        let Soon::Built(Ok(built)) = self.cache.built_soon(&view, self.assembly) else {
+            panic!("the assembly landed");
+        };
+        assert_eq!(built.occurrences.len(), 3);
+    }
+}
+
+#[test]
+fn an_assembly_lands_part_by_part_and_shows_once_all_of_it_came() {
+    let mut half = half_taken();
+    let view = half.f.view();
+    let last = half.rest.pop().unwrap();
+    for reply in std::mem::take(&mut half.rest) {
+        assert!(half.cache.land(half.id, Some(&reply)));
+    }
+    let taken = half
+        .cache
+        .progress(&half.f.view(), half.assembly)
+        .unwrap()
+        .taken;
+    assert_eq!(taken, Some((2, 2)));
+    let soon = half.cache.built_soon(&view, half.assembly);
+    assert!(matches!(soon, Soon::Building));
+    assert_eq!(half.held(), 0);
+
+    assert!(half.cache.land(half.id, Some(&last)));
+    assert_eq!(half.held(), 3);
+
+    let Soon::Built(Ok(built)) = half.cache.built_soon(&view, half.assembly) else {
+        panic!("the assembly landed");
+    };
+    let sources: Vec<_> = built.occurrences.iter().map(|o| &o.source).collect();
+    assert_eq!(sources.len(), 3);
+    assert!(Arc::ptr_eq(sources[0], sources[2]), "one part placed twice");
+    assert!(half.wire.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_stop_between_two_parts_leaves_nothing_and_keeps_a_replica_that_answered() {
+    let mut half = half_taken();
+    half.cache.answered(half.id);
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 0);
+    assert!(!half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+
+    let part = half.f.part(80.0).1;
+    half.f.place(half.assembly, 4, part, 90.0);
+    let view = half.f.view();
+    let _ = half.cache.built_soon(&view, half.assembly);
+    let mut replica = std::mem::replace(&mut half.replica, Replica::new(modules::kinds()));
+    assert_eq!(serve(&half.f, &half.wire, &mut replica, &half.cache), 1);
+    assert!(matches!(
+        half.cache.built_soon(&view, half.assembly),
+        Soon::Built(Ok(_))
+    ));
+}
+
+#[test]
+fn a_stop_while_a_replica_still_answers_ends_it_and_leaves_nothing() {
+    let half = half_taken();
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(!half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+}
+
+#[test]
+fn a_replica_that_ends_between_two_parts_leaves_nothing_of_them() {
+    let half = half_taken();
+
+    half.wire.restart();
+    assert!(half.cache.land(half.id, None));
+
+    assert!(half.cache.take_failure(&half.f.view(), half.assembly));
+    half.assert_nothing_taken();
+}
+
+#[test]
+fn a_replica_that_dies_after_its_answer_leaves_no_build_waiting_for_parts() {
+    let half = half_taken();
+    half.cache.answered(half.id);
+    assert_eq!(half.cache.served_request(), None);
+
+    half.wire.restart();
+    half.cache.replica_died();
+
+    assert!(half.cache.building(half.assembly));
+    half.assert_nothing_taken();
+    half.assert_builds(&mut Replica::new(modules::kinds()));
+}
+
+#[test]
+fn a_new_replica_answers_a_build_from_its_first_part_again() {
+    let mut half = half_taken();
+    let other = half.f.part(80.0).1;
+    let view = half.f.view();
+    assert!(matches!(
+        half.cache.built_soon(&view, other),
+        Soon::Building
+    ));
+    let failing = waiting(&half.wire);
+
+    half.wire.restart();
+    assert!(half.cache.land(failing, None));
+
+    assert!(half.cache.building(half.assembly));
+    assert_eq!(
+        half.cache
+            .progress(&half.f.view(), half.assembly)
+            .unwrap()
+            .taken,
+        None
+    );
+    half.assert_nothing_taken();
+    half.assert_builds(&mut Replica::new(modules::kinds()));
 }
 
 #[test]

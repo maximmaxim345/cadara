@@ -467,8 +467,8 @@ fn a_post_built_in_a_worker_replica_lands_with_what_its_kind_built() {
     assert!(matches!(page.built_soon(&view, data), Soon::Building));
     let requests = std::mem::take(&mut *wire.0.lock().unwrap());
     for (id, request) in requests {
-        let reply = replica.serve(&request, &kinds.registry).unwrap();
-        assert!(page.land(id, Some(&reply)));
+        let mut land = |reply: Vec<u8>| assert!(page.land(id, Some(&reply)));
+        replica.serve(&request, &kinds.registry, &mut land).unwrap();
     }
     let Some(Soon::Built(Ok(shown))) = page.shown_soon(&view, data) else {
         panic!("the replica's post landed");
