@@ -108,8 +108,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 5: the round edge a Hole follows (`hole.md`). Older args and drafts
     read unchanged.
-  - 6: heat-set inserts and wood screws as the size of a Hole (`hole.md`).
-    Older args and drafts read unchanged.
+  - 6: heat-set inserts, wood screws, nuts and D shafts as the size of a
+    Hole, its hexagon and D shapes and the direction they line up with
+    (`hole.md`). Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

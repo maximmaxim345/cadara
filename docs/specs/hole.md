@@ -3,7 +3,8 @@
 Status: in 0.1.
 
 Scope: the Hole step, Fusion's Hole for a first release. A hole drills
-round holes into the bodies of a part without a sketch and a cut extrude:
+round holes, or hexagon and D shaped pockets, into the bodies of a part
+without a sketch and a cut extrude:
 one hole placed by a click on a flat face and held by distances to edges,
 or several holes on the points of a sketch. Simple, counterbore and
 countersink holes, to a depth, to a face or through everything, with a flat
@@ -68,7 +69,8 @@ frames (sketch.md).
    Fillet's Edges, and while the dialog is open they draw picked with a
    line from each to the center (`Inbox::held_edges`,
    `guide_lines`).
-4. Type: Simple, Counterbore or Countersink, as segment buttons.
+4. Type: Simple, Counterbore or Countersink, and under them Hexagon or
+   D shaft, as segment buttons. Item 10 is about the last two.
    Counterbore adds "Counterbore diameter" and "Counterbore depth",
    Countersink adds "Countersink diameter" and "Countersink angle". A type
    picked first starts its numbers from the hole diameter (1.8 times wider,
@@ -84,7 +86,8 @@ frames (sketch.md).
    and a value box like Extrude's depth. To face shows an End face field in
    the Depth row that picks one flat face or datum plane and ends picking,
    and greys the Tip row, and leaving To face picks into the field the
-   dialog opens with. Each hole then runs from its center along the
+   dialog opens with. The caption of a greyed row says why: "Tip, for a
+   hole with a distance". Each hole then runs from its center along the
    drilling direction to where its axis meets that face's or datum's plane
    and ends flat there, so a hole drills to the floor of a pocket or
    through to a face behind a gap. Pressing To face before a face is picked
@@ -106,11 +109,13 @@ frames (sketch.md).
    sizes of one group, each with the diameter it gives. The tabs over the
    list choose the group: Screw, metric screws from M1.6 to M36, Insert,
    heat-set inserts from M2 to M5 named by thread and length like
-   "M3 x 5.7", and Wood, wood screws from 3 to 6 mm. The rest of this item
-   is about metric screws, item 9 about the other groups. Fit under it
+   "M3 x 5.7", Wood, wood screws from 3 to 6 mm, and Nut, hexagon nuts from
+   M2 to M8. A D shaft has a list of shafts without tabs. The rest of this
+   item is about metric screws, items 9 and 10 about the others. Fit under it
    chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
-   thread is cut into, and is greyed for anything but a metric screw. A size picked
+   thread is cut into. For anything but a metric screw it is greyed with
+   Threaded, and its caption says "Fit and thread, for metric screws". A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills
@@ -149,7 +154,36 @@ frames (sketch.md).
    same group. Both take the thread away and grey Threaded and Fit. A screw
    picked after an insert brings the Depth from before the insert back,
    unless one was typed.
-10. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
+10. A Hexagon takes a nut or a hexagon head, a D shaft the shaft of a motor
+   or a knob. Both are pockets with a flat floor, so Tip shows Flat, greyed
+   with "Tip, always flat for a hexagon or D". A Hexagon has "Across flats",
+   "Depth" and "Angle", a D shaft "Diameter", "Across flat" (from the flat to
+   the round side across), "Depth" and "Angle". Pressing Hexagon starts with
+   the nut of the screw or insert the hole was sized for, else the one
+   nearest to its diameter, and D shaft with the nearest shaft of its list.
+   Picking a nut from any list makes the hole a Hexagon, 0.3 mm wider than
+   the nut and 0.25 mm deeper, and picking a screw or insert in a Hexagon
+   makes it round again. A shaft has 0.25 mm play on both numbers and leaves
+   the Depth. Every number can be changed after, and another width or
+   diameter, or a D's other "Across flat", makes the size Custom. Switching
+   between a round type, Hexagon and D shaft and back brings back the size,
+   the numbers and the Depth the draft had (`StepTool::reshaped`), unless
+   another size was picked since: then Hexagon takes the nut of that screw,
+   and a round type the screw of that nut, as for a saved nut pocket. The
+   next new hole starts as the last pocket, at an Angle of 0, and a size
+   without a depth then makes it twice as deep as it started wide. The Angle stays.
+   At an Angle of 0 a flat runs along the longest straight edge of the face,
+   of two as long the one nearer the face's horizontal, and along the
+   horizontal on a face with round edges only. A pocket on sketch points
+   takes the face under the sketch. It lines up when it is placed, moved to
+   another point or made a pocket, not when the face changes later
+   (`Hole::along`). The Angle turns every pocket of the step, typed or with a
+   knob on an arc around the first one while Angle takes typing, from -360 to
+   360 degrees.
+   The pocket has no hole for the screw. Drill that first, then place a
+   second Hole on its round edge and pick the nut: it stays centered on the
+   screw hole and follows it.
+11. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
    screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
    without a metric size, unless the hole has a thread. The line under Size then names the
    thread, like "M5 x 0.8 thread", and so does the suggestion bar for a
@@ -163,23 +197,25 @@ frames (sketch.md).
    Another size brings its own thread, a clearance fit takes the thread
    away, and a typed diameter keeps it, so a printed hole can be drilled a
    little wider. The next new hole is threaded like the last one.
-11. Every number has its label and unit in the dialog. Diameter takes
+12. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
    `Inbox::handle_number`), but not while Centers picks:
    an arrow across the hole for the diameters,
    along its axis for the depths, and across the face from the edge for
-   "From edge" distances. The value box names the number short where the
+   "From edge" distances. A pocket's arrows run from its center to a flat,
+   and its Angle is a knob on an arc. The value box names the number short where the
    dialog label is too long for it: "Bore", "Bore depth" and "Sink", and
    the distances "From edge 1" and "From edge 2" like the dialog. They
    stay while the hole fails on its sizes (a countersink narrower than the
-   hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
+   hole), so a drag can go back. The angles of a tip and a countersink have
+   no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
-12. The preview draws what the hole removes in red, like a cut extrude,
+13. The preview draws what the hole removes in red, like a cut extrude,
    with the helix of its thread.
-13. Errors show in the dialog's status block. A missing face, sketch point
+14. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
 
 ## What the user sees, in errors and warnings
@@ -191,6 +227,9 @@ frames (sketch.md).
   for a Distance or To face hole.
 - "The countersink must be shallower than the hole. Make the hole deeper or
   enter a smaller countersink diameter." for a Distance or To face hole.
+- "The flat must cut into the round side. Enter a width across the flat
+  below the diameter." for a D shaft whose "Across flat" is its diameter or
+  more.
 - "The hole depth must be above 0."
 - "The hole is too wide for its M5 x 0.8 thread. Enter a smaller diameter
   or turn Threaded off." as a warning, for a hole as wide as the screw or
@@ -276,6 +315,8 @@ pub struct Hole {
     pub thread: Option<Thread>,         // None: no thread, left out of the file
     #[serde(default)]
     pub concentric: Option<Box<TopoRef>>, // the round edge it follows, left out when None
+    #[serde(default)]
+    pub along: Option<Box<Point2D>>,    // a pocket's first flat runs this way, left out when None
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
@@ -283,14 +324,16 @@ pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
 pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
 pub struct HoleSize { pub standard: HoleStandard, pub designation: String, pub fit: HoleFit }
-pub enum HoleStandard { IsoMetric, HeatSetInsert, WoodScrew } // the last two appended
+pub enum HoleStandard { IsoMetric, HeatSetInsert, WoodScrew, HexNut, DShaft } // the last four appended
 pub enum HoleFit { Close, Normal, Loose, TapDrill }
 pub struct Thread { pub standard: HoleStandard, pub designation: String, pub diameter: f64, pub pitch: f64 }
 
-pub enum HoleKind {              // unchanged
+pub enum HoleKind {
     Simple { diameter: f64 },
     Counterbore { diameter: f64, bore_diameter: f64, bore_depth: f64 },
     Countersink { diameter: f64, sink_diameter: f64, angle: f64 },
+    Hexagon { width: f64, turn: f64 },                // appended
+    DShaft { diameter: f64, flat: f64, turn: f64 },   // appended
 }
 
 HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
@@ -299,6 +342,7 @@ HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
 HoleChange::SetThread(Option<Thread>)
 HoleChange::SetConcentric(Option<Box<TopoRef>>)
+HoleChange::SetAlong(Option<Box<Point2D>>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
@@ -312,6 +356,11 @@ the plane, and `centers` keeps the place it was picked at for the day the
 edge is gone or its hole drills at `points`. A step with several `centers`,
 which the app no longer makes, ignores it. A hole saved without it, also one
 placed by "Hole at center" before, stays where it was placed.
+
+`along` is a unit vector in the frame of the plane and `turn` the angle in
+radians counterclockwise from it, seen against the frame's normal. The
+first flat's outward normal lies a quarter turn further. A round hole has no
+`along`, and a pocket without one starts from the frame's x axis.
 
 `size` only names what the numbers were filled for: a hole builds from
 `kind` and `extent` alone, and the tables (`operation/hole_size.rs`) are read when a size
@@ -348,7 +397,8 @@ stays in place, and fails naming the pick once the edit moves it.
 The numbers of a drilled hole are `Number::HoleDepth`,
 `CounterboreDiameter`, `CounterboreDepth`, `CountersinkDiameter`,
 `CountersinkAngle`, `TipAngle`, `FromEdge1` and `FromEdge2`, appended to
-`Number`, beside `Diameter`. A hole without a `drill` keeps `Depth`, and
+`Number`, beside `Diameter`. A pocket has `AcrossFlats` or `Diameter` and
+`AcrossFlat`, `HoleDepth` and `Turn`. A hole without a `drill` keeps `Depth`, and
 its expression moves to `HoleDepth` when the edit drills it, negated when
 the depth ran into the face. A hole on sketch points reads
 their solved positions at its place in the timeline, so it moves with the
@@ -370,12 +420,17 @@ NameTag::HoleFloor { center: u32, section: u8 } // a flat floor, appended
 ```
 
 `section` is `hole_section::BORE` (0), `COUNTER` (1, the counterbore or
-the countersink, as holes saved before already number it) or `TIP` (2).
+the countersink, as holes saved before already number it), `TIP` (2) or
+`FLAT` (3) and up for the flats of a pocket.
 The bore's wall and, for a blind hole with a Flat tip or a To face hole,
 its floor, the drill tip's cone (a `HoleWall` of `TIP`), the counterbore's
 wall and its flat shoulder (a `HoleFloor` of `COUNTER`) and the
 countersink's cone. The names last through the fuse of a hole's sections,
-so the bore keeps its name below a counterbore. Through the body, a hole
+so the bore keeps its name below a counterbore. The flats of a hexagon are
+walls numbered from `FLAT` on, counterclockwise from the one the Angle
+turns, a D has a wall of `FLAT` and its round wall of `BORE`, and the floor
+of both is a `HoleFloor` of `BORE`. So a pick on a flat holds through
+another size and turns with the pocket. Through the body, a hole
 has no floor.
 
 ## Decisions (Fusion where the request left a choice)
@@ -435,6 +490,22 @@ has no floor.
     hole, so nobody takes the one for the other.
 17. Wood screws have no pilot hole and no fit: the hole is for the part the
     screw goes through, not the one it holds in.
+18. Hexagon and D shaft are types, not only sizes, so a custom one can be
+    made without a size, and Nut is also a group of sizes, where someone
+    looks who has a nut in hand. Rejected: a Hole tool of its own for each,
+    which would repeat Centers, References and Extent.
+19. A pocket is only the pocket, without a hole for the screw. A screw hole
+    in its floor would double the numbers of the dialog, and the nut often
+    sits on the other side of the part. Two Hole steps on one center do it
+    today, and a screw hole can be added to the step later.
+20. The direction of the Angle 0 is stored when the pocket is placed. Read
+    from the face on each build it would jump to another edge once a later
+    edit makes that one the longest.
+21. A nut pocket is made by the nut's greatest size in the standard and a
+    play for a print: nuts of any make fit. The middle of what the guides
+    ask for is 0.3 mm across the flats and 0.25 mm in the depth.
+22. The D shafts are those of common hobby motors, with a flat 0.5 mm deep,
+    and the 6 mm shaft of potentiometers, 4.5 mm across the flat.
 
 ## Size tables
 
@@ -448,6 +519,8 @@ has no floor.
 | Insert, depth | The insert's length and 1 mm, both makers |
 | Wood screw, clearance | The middle of two drill charts: 0.4 mm more than the screw, 0.5 mm from 5 mm up |
 | Wood screw, countersink | DIN 7505 form A, the widest head: twice the screw's diameter, 90 degrees |
+| Nut | ISO 4032, the greatest width across the flats and height, 0.3 mm and 0.25 mm more |
+| D shaft | Data sheets of motors and potentiometers, 0.25 mm more on the diameter and across the flat |
 
 A number is listed only when two independent sources agree on it. That
 leaves out the counterbore below M3, for M3.5, M7, M18 and M22 and from M27
@@ -457,6 +530,8 @@ and M18.
 
 ## Left out
 
+- A screw hole in the floor of a nut pocket, nuts above M8, thin and lock
+  nuts, square nuts, shafts with two flats and a key.
 - Pilot holes for wood screws, inserts above M5 and inch sizes of either.
 - Modeled threads, a thread depth, threads in a STEP file, fine pitches, inch sizes and counterbores for a
   washer or a hexagon head.
