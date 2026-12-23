@@ -28,8 +28,8 @@ Contents:
 
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
-workspaces it opens (`part-workspace`, `assembly-workspace`, on
-`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
+workspaces it opens (`part-workspace`, `assembly-workspace` and
+`drawing-workspace`, on `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
 `crates/model-io/tests/step_import.rs` and
 `crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
 the browser.
@@ -37,9 +37,10 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
+| `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
 | `modeling-workspace` | The 3D view of parts and assemblies: view state, gestures, picking, camera, sketch interaction, rendering |
 | `icara` | Widgets and the visual language on top of iced |
@@ -47,7 +48,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
-| `drawing-module` | Drawing data: sheets and their views. Nothing registers or opens it yet |
+| `drawing-module` | Drawing data: sheets and their views |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -70,6 +71,7 @@ and target dependencies dashed):
 flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
+    cadara --> drawing-workspace
     cadara --> workspace-kit
     cadara --> modeling-workspace
     cadara --> workspace
@@ -114,6 +116,18 @@ flowchart TD
     assembly-workspace --> storage
     assembly-workspace --> module
     assembly-workspace --> occara
+    drawing-workspace --> workspace-kit
+    drawing-workspace --> workspace
+    drawing-workspace --> model-cache
+    drawing-workspace --> drawing-module
+    drawing-workspace --> modeling-module
+    drawing-workspace --> assembly-module
+    drawing-workspace --> view-lines
+    drawing-workspace --> icara
+    drawing-workspace --> viewport
+    drawing-workspace --> computegraph
+    drawing-workspace --> project
+    drawing-workspace --> module
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -147,9 +161,11 @@ flowchart TD
     modules --> model-cache
     modules --> assembly-module
     modules --> modeling-module
+    modules --> drawing-module
     modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
+    model-cache --> drawing-module
     model-cache --> project
     model-cache --> occara
     model-cache --> model-mesh
@@ -196,9 +212,10 @@ are worth knowing before reading on:
   `part-workspace`) and `occara` (export, Measure and some Part and
   Assembly files), and so does the shell for thumbnails, so rules about
   solving and kernel queries live in the UI crates too.
-- `part-workspace` and `assembly-workspace` do not name each other. What
-  both use, and what the shell lends them, is in `workspace-kit`, and only
-  `cadara` names them both (`crates/cadara/src/workspaces.rs`).
+- `part-workspace`, `assembly-workspace` and `drawing-workspace` do not name
+  each other. What they share, and what the shell lends them, is in
+  `workspace-kit`, and only `cadara` names them all
+  (`crates/cadara/src/workspaces.rs`).
 
 ### Glossary
 
@@ -552,15 +569,14 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
-and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
-`modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
-app, its web worker and the tests that need both modules call it. The
+Three modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`),
+`AssemblyModule` (`crates/assembly-module/src/lib.rs`) and `DrawingModule`
+(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`).
+`modules::registry` (`crates/modules/src/lib.rs`) registers them all, and the
+app, its web worker and the tests that need every module call it. The
 module crates' own tests register what they use, and `model-cache` takes
-the registry from its caller. A third, `DrawingModule`
-(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`), is not
-registered yet, so no project the app opens holds its data. What the two
-registered ones keep where:
+the registry from its caller. A drawing keeps only `PersistentData`, its
+sheets and views. What the other two keep where:
 
 - `PersistentData`: the steps, body names, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -1097,12 +1113,12 @@ nodes (`sketch_overlay.rs`) and reference images.
   geometry is pending. A settled view keeps its shaded texture. A hover
   or a new selection draws over it without restarting the tracer.
 
-### 3.8 The `Workspace` trait and the two workspaces
+### 3.8 The `Workspace` trait and the workspaces
 
 Each workspace is a crate of its own (`crates/part-workspace`,
-`crates/assembly-workspace`), and what both use, or the shell and a
-workspace share, is in `crates/workspace-kit`. Neither workspace names the
-other or the shell.
+`crates/assembly-workspace`, `crates/drawing-workspace`), and what they
+share, or the shell and a workspace share, is in `crates/workspace-kit`. No
+workspace names another or the shell.
 
 **The trait** (`crates/workspace/src/lib.rs`, `Workspace`) is what a tab's
 workspace gives the shell: viewport plugins, toolbar groups, the history
@@ -1134,9 +1150,9 @@ timeline. Spec: `docs/specs/document-kinds.md` section 4.
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
 detail, icon, how a tab opens it and its `Shared` state), implemented in
-`crates/part-workspace/src/boundary.rs` and
-`crates/assembly-workspace/src/boundary.rs`. `Kind::of_workspace` turns
-it into a `Kind` (`PART`, `ASSEMBLY` in `crates/cadara/src/workspaces.rs`),
+the `src/boundary.rs` of each workspace. `Kind::of_workspace` turns
+it into a `Kind` (`PART`, `ASSEMBLY`, `DRAWING` in
+`crates/cadara/src/workspaces.rs`),
 and `workspaces::kinds` is the one list of the app's, which
 `workspaces::kind_of` reads. A kind makes its `Shared` state from that list
 (`Kinds::shared`), so the Assembly's Insert picker and Parts panel read the
@@ -1174,8 +1190,31 @@ so the assembly rebuilds with the played joints in place of the stored ones
 while the placed parts and their meshes come from the model cache and the
 mesh cache. Stopping commits an empty list, which puts the parts back.
 
+**Drawing workspace** (`crates/drawing-workspace`). It does not use the
+modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
+with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
+stroke, in millimeters of paper around the middle of its view, so panning,
+zooming and dragging write only offsets. It takes the gestures of the modeling
+view (`viewport::gesture::Recognizer`), which the shell reaches through
+`Workspace::pointer`, and hands the workspace what they ask
+as `SheetRequest`s in its state. After every message `refresh` lays out the
+sheet on screen from the drawing, with the inputs of the open View dialog in
+place of the saved ones, and puts it into that state.
+
+`Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
+of what a view shows, kept by data and direction, and again only once the
+cache holds another model of it. So moving a view asks for nothing, two views
+alike share their lines, and a view shows its last lines until new ones land.
+`failure.rs` then looks for a failed step or a part without a place in the
+model, following an assembly into its parts, and `sizes.rs` keeps the exact box
+of each model, since measuring it is slow.
+A drawing holds no model: `model_cache::DrawingKind` builds an empty one, which
+gives its thumbnail the icon of its kind. The inputs of the View dialog live in
+the workspace with their own undo, not in session data, so the recovery file
+keeps none.
+
 **Section, Measure and Interference** (`crates/workspace-kit/src/analysis.rs`,
-`crates/workspace-kit/src/analysis/`) are shared by both workspaces, Interference
+`crates/workspace-kit/src/analysis/`) are shared by the Part and the Assembly workspace, Interference
 offered only in an Assembly. Measure's quantities come from
 `crates/model-io/src/measure.rs`. `analysis/interference.rs` starts a
 `Check` on the occurrences of the model the view shows whenever that model
@@ -1231,7 +1270,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   Compact, Phone), the drawer and the sheet, and `view_frame.rs` decides
   where the free view lies and when to frame (`crates/workspace-kit/src/view_frame.rs`).
   `crates/workspace-kit/src/value_box.rs` places a value box beside the tip
-  of its handle, for both workspaces. Spec:
+  of its handle, for the Part and the Assembly workspace. Spec:
   `docs/specs/ux-core.md` section 5.
 - **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
   (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
@@ -1325,7 +1364,7 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ, DXF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
-  The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
+  The dialog the Part and the Assembly workspace open is `export/dialog.rs` of `workspace-kit`
   (`ExportDialog`), generic over how a workspace names its parts: a
   workspace lists them and builds the checked ones, the dialog keeps the
   choices and saves. `export/files.rs` names the files of an export per part
@@ -1608,10 +1647,11 @@ each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
 sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
 lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
-shows. The DXF export of a view uses it, and drawings are to.
+shows. The DXF export of a view and the views of a drawing use it.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
-lines of bodies or placed instances of a built model where the cache builds,
+lines of bodies, of placed instances or of all of a built model
+(`ViewParts`) where the cache builds,
 reading a part that stands in several places once. It gives an `AskedLines`
 that holds them once they are there. Dropping it stops the work. One async
 loop (`LinesTask::run`) serves all three places, asking its caller every few
@@ -1939,7 +1979,7 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     side (`modules::kinds` for the model cache, `workspaces::kinds` for the
     shell, section 3.8), but shell files still name Part or Assembly where
     a feature belongs to one of them: inline parts (`explorer.rs`,
-    `thumbnails.rs`), the title, dropping a part into an assembly
+    `thumbnails.rs`), the title and its `New drawing` (`title.rs`), dropping a part into an assembly
     (`place_drop.rs`) and the debug driver's pointer events, sent to every
     tab as Part messages (`workspaces::event`). So do five files of
     `workspace-kit`, which names both modules: `export.rs`, `documents.rs`,
@@ -2216,8 +2256,8 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   (section 3.2), with no `saved_draft.rs` of its own.
 - The crate in `members` and `[workspace.dependencies]` of the root
   `Cargo.toml` and in the `Cargo.toml` of each crate using it, as
-  `assembly-module` is in `cadara`, `model-cache`, `modeling-workspace`
-  and `replay-check`, and in the crate table and dependency graph of
+  `drawing-module` is in `cadara`, `model-cache`, `modules` and
+  `replay-check`, and in the crate table and dependency graph of
   section 1 and "Workspace Structure" in `CLAUDE.md`.
 - `modules::registry` in `crates/modules/src/lib.rs` (`register`, or
   `register_references`), which the app, `worker.rs`, `harness.rs` and
@@ -2272,7 +2312,8 @@ makes its shared state (section 3.8).
 **Files.**
 
 - The workspace in a crate `crates/<name>-workspace` on `workspace-kit`,
-  as `part-workspace` and `assembly-workspace` are, with the trait
+  as `part-workspace`, `assembly-workspace` and `drawing-workspace` are,
+  with the trait
   implemented in their `src/boundary.rs`, in `members` and
   `[workspace.dependencies]` of the root `Cargo.toml`, in the `Cargo.toml`
   of `cadara` with its `debug-driver` feature, among the UI crates of
@@ -2282,9 +2323,10 @@ makes its shared state (section 3.8).
   (`Kind::of_workspace`) in `APP_KINDS`. Shell code sends it a message
   with `WorkspaceMessage::of::<W>`.
 - The plugins `viewport_plugins` returns. `ModelingViewportPlugin`
-  (`crates/modeling-workspace/src/viewport.rs`) serves both workspaces
-  today, and a workspace using it takes every `ViewRequest` kind its tools
-  produce ("Requests from the view" in section 4).
+  (`crates/modeling-workspace/src/viewport.rs`) serves the Part and the
+  Assembly workspace, and a workspace using it takes every `ViewRequest` kind its tools
+  produce ("Requests from the view" in section 4). A workspace that shows no
+  model brings a plugin of its own, as `SheetPlugin` of `drawing-workspace`.
 - `debug_message` and `debug_dump` for the debug driver, documented in
   `docs/debug-driver.md`.
 
