@@ -7,7 +7,7 @@ use common::messages::{
     frames, message, packed, piece, wants, ENOUGH, ENTRIES, HAVE, HELLO, LACKS, PIECE, STATUS,
     SUMMARY, UNSAVED, WANT, WELCOME,
 };
-use common::{Rng, World};
+use common::{large_changes, Rng, World};
 use project::{AttachmentId, Change, LogEntry, LogKey, LogPayload, SessionId};
 use serde_json::{json, Value};
 use sync::{Channel, LinkError, MAX_FRAME};
@@ -526,9 +526,7 @@ fn a_peer_that_does_not_wait_for_answers_is_cut_off() {
             lamport: first.key().lamport + clock,
             session: SessionId::new(),
         };
-        let folder = format!("/{}", "a".repeat(1 << 20));
-        let change = Change::CreateFolder(folder.try_into().unwrap());
-        let payload = LogPayload::Changes(vec![change]);
+        let payload = LogPayload::Changes(large_changes(1 << 10));
         LogEntry::new(key, 0, None, Some(vec![first.key()]), payload)
     };
     let entries = std::iter::once(first.clone()).chain((1..40).map(large));

@@ -9,11 +9,22 @@ pub mod peers;
 pub mod messages;
 
 use peers::Peer as Part;
-use project::{AttachmentId, ChangeBuilder, LogEntry, LogKey, ModuleRegistry, Project, UserId};
+use project::{
+    AttachmentId, Change, ChangeBuilder, LogEntry, LogKey, ModuleRegistry, Project, UserId,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use sync::{Channel, Disconnected, Event, FileRead, Files, LinkError, LinkId, Local, Transport};
+
+/// Changes of about `kib` KiB, none of whose names is longer than a peer takes.
+#[allow(dead_code, reason = "not every test file needs large entries")]
+pub fn large_changes(kib: usize) -> Vec<Change> {
+    let folder = |i| format!("/{i} {}", "a".repeat(50 << 10));
+    (0..kib.div_ceil(50))
+        .map(|i| Change::CreateFolder(folder(i).try_into().unwrap()))
+        .collect()
+}
 
 type Messages = VecDeque<(Channel, Vec<u8>)>;
 

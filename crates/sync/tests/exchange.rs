@@ -3,7 +3,7 @@
 mod common;
 
 use common::peers::{bracket, depth, depth_of, user};
-use common::{Device, End, Wire, World};
+use common::{large_changes, Device, End, Wire, World};
 use project::{Change, LogEntry, LogKey, LogPayload, Project, SessionId};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -279,9 +279,7 @@ fn an_entry_let_go_is_sent_again_and_never_counts_as_there() {
             lamport: next + 6,
             session: *session,
         };
-        let folder = format!("/{}", "a".repeat(5 << 20));
-        let change = Change::CreateFolder(folder.try_into().unwrap());
-        let payload = LogPayload::Changes(vec![change]);
+        let payload = LogPayload::Changes(large_changes(5 << 10));
         LogEntry::new(key, 0, None, Some(vec![bad.key()]), payload)
     };
     let mut sessions: Vec<SessionId> = (0..6).map(|_| SessionId::new()).collect();
@@ -378,16 +376,15 @@ fn other_content_at_a_held_key_counts_as_refused() {
 #[wasm_bindgen_test(unsupported = test)]
 fn a_long_history_arrives_in_parts() {
     let mut world = World::new(2);
-    let reg = modules::registry();
-    let long = "x".repeat(700 << 10);
     let project = &mut world.devices[0].part.project;
-    for i in 0..12 {
-        let view = project.create_view(&reg).unwrap();
-        let mut cb = project::ChangeBuilder::from(&view);
-        let path = format!("/{i} {long}");
-        view.create_folder(&mut cb, project::Path::new(path).unwrap())
-            .unwrap();
-        project.apply_changes(cb, &reg).unwrap();
+    for _ in 0..12 {
+        let last = project.log().last().unwrap().key();
+        let key = LogKey {
+            lamport: last.lamport + 1,
+            ..last
+        };
+        let payload = LogPayload::Changes(large_changes(700));
+        project.write_unchecked(LogEntry::new(key, 0, None, Some(vec![last]), payload));
     }
     world.connect(0, 1);
     world.run();
