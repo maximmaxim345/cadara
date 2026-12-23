@@ -1396,6 +1396,16 @@ The transaction args, version 1:
   `TopoRef` as a step's pick stores it, `at` the clicked point in
   millimeters in the frame of its part, and `instance` the placed part it
   is on, left out for a part's own.
+- For a part inside a placed assembly `instance` is the outermost
+  placement, the one in the assembly the pin is about. Each further one is
+  an `Inserted` level around `on.name` and around every name in
+  `on.adjacency`, the one closest to the part innermost. `at`, the
+  fingerprint, `numbered` and `holes` are in the frame of the innermost
+  part, never in that of a placed assembly. Table places Gearbox as `I1`,
+  Gearbox places Leg as `I2` at x = 30, and the pin sits 5 mm from Leg's own
+  origin, at x = 35 in Gearbox:
+
+      {"Item":{"instance":"I1","on":{"name":{"step":"I2","kind":"Face","tag":"Inserted","parents":[{"step":"E1","kind":"Face","tag":{"ExtrudeCap":{...}},"parents":[]}]},"selector":...,"fingerprint":{"centroid":[5.0,5.0,40.0],...},"adjacency":[{"step":"I2","kind":"Edge","tag":"Inserted","parents":[{"step":"E1",...}]},...]},"at":[5.0,5.0,40.0]}}
 - `numbered` of an `Item` tells which faces or edges had a name an edit can
   swap with its own: all whose names are equal after
   `TopoName::unnumbered`, itself among them. It is left out when no other

@@ -95,6 +95,7 @@ flowchart TD
     part-workspace --> model-cache
     part-workspace --> assembly-module
     part-workspace --> modeling-module
+    part-workspace --> annotations
     part-workspace --> icara
     part-workspace --> viewport
     part-workspace --> project
@@ -109,6 +110,7 @@ flowchart TD
     assembly-workspace --> model-mesh
     assembly-workspace --> assembly-module
     assembly-workspace --> modeling-module
+    assembly-workspace --> annotations
     assembly-workspace --> icara
     assembly-workspace --> viewport
     assembly-workspace --> project
@@ -123,6 +125,7 @@ flowchart TD
     workspace-kit --> scene
     workspace-kit --> assembly-module
     workspace-kit --> modeling-module
+    workspace-kit --> annotations
     workspace-kit --> icara
     workspace-kit --> viewport
     workspace-kit --> computegraph
@@ -176,6 +179,7 @@ flowchart TD
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
+    annotations --> assembly-module
     annotations --> modeling-module
     annotations --> project
     annotations --> module
@@ -623,10 +627,14 @@ with `EnsureData`, and that entry and every change lie in the data's own
 scope, so no tab's Undo reaches a comment and none clears a Redo
 (`annotations::plan_change`). A pin stores a `TopoRef` and a point in the
 frame of its part, and `PartPins` (`crates/annotations/src/look_up.rs`)
-finds it in the model the cache holds, never saving the result. It refuses
-a name whose step is deleted or suppressed, which the names of a finished
-model alone would repair onto another step's face. `NameRegistry::repairs`
-gathers the candidates for lost names once per model. The model cache never
+finds it in the model the cache holds, never saving the result. On a placed
+part `AssemblyPins` (`crates/annotations/src/placed.rs`) follows the
+placements the pin names through the occurrences of the shown assembly and
+asks `PartPins` of the part's own model, once per model, so a part that only
+moves is not asked again. `PartPins` refuses a name whose step is deleted or
+suppressed, which the names of a finished model alone would repair onto
+another step's face. `NameRegistry::repairs` gathers the candidates for lost
+names once per model. The model cache never
 reads the comments, so writing one builds nothing. Duplicating a document
 points the pins at the copy through `RemapReferences`.
 

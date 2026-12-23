@@ -1,9 +1,9 @@
 # Comments
 
-Status: built in a Part (`crates/annotations`,
-`crates/workspace-kit/src/comments.rs`,
-`crates/part-workspace/src/comments.rs`). An Assembly shows and takes no
-comments yet, and neither does a part edited in place.
+Status: built in a Part and in an Assembly (`crates/annotations`,
+`crates/workspace-kit/src/comments.rs`, `comments.rs` in
+`crates/part-workspace/src` and `crates/assembly-workspace/src`). A part
+edited in place takes no comments yet.
 
 Scope: comments people write on a document, pinned to a face, an edge, a
 placed part or the whole document, with answers and a mark that they are
@@ -162,6 +162,27 @@ were on another one.
 take 0.05 s in the desktop app and under 0.1 s in a browser build. 100 pins
 on a step with 300 holes take 2 to 10 ms after a rebuild.
 
+### 4.1 On placed parts
+
+- A comment belongs to the document it was written in. One on a face of
+  Leg 2 in the Assembly Table shows on that leg only, and only in Table. A
+  comment written in the Part Leg shows in Leg's own tab. The comments of an
+  inline part show in the inline part's tab, numbered with those of its
+  Assembly, since both are in one document.
+- The pin holds the point in the frame of its part, so it goes where the
+  part goes: with a move, a joint, an open dialog, a drag and a playing
+  joint. It is looked up in the model the view shows
+  (`crates/annotations/src/placed.rs`), also while a newer one builds. Where
+  the project is ahead of that model, like for a part just deleted, the pin
+  waits for the new one.
+- Within the part the rules above hold, with the values this placement
+  gives the part.
+- A part inside a placed assembly works the same. The pin names every
+  placement on the way to it.
+- A pin on a whole part sits on the middle of its top.
+- When its part or an assembly it is in is no longer placed, the pin says
+  `Its part is gone`. Undo brings it back. On a hidden part it is not shown.
+
 ## 5. What the user sees
 
 ### 5.1 Writing one
@@ -170,10 +191,18 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   bar of one face or one edge. With one of them picked it opens a card
   beside the pick with the caret in it, named after what it sits on (`Face
   of Extrude 1`).
+- In an Assembly the toolbar has it, and the bar of a selected part has no
+  room for it. A selected part takes the comment as a whole (`Leg 2`), a
+  picked face or edge of it is named with the part (`Face of Leg 2`, `Face
+  of Bolt in Gearbox` in a placed assembly).
 - With nothing picked the tool waits: the bar says `Click a face or an edge`
   and offers `Whole document`. `Done`, Esc or a second press on the tool
-  ends the wait, and so does starting a step, a sketch, Section or Measure.
-  With several faces or edges picked it takes the one picked last.
+  ends the wait, and so does starting a step, a sketch, Section or Measure,
+  and in an Assembly Insert, Joint, Move and Interference. With several
+  faces or edges picked it takes the one picked last.
+- While it waits in an Assembly, a click takes the face or edge at once, not
+  the part first, and drags no part. A press on a row of the Parts panel
+  takes that part as a whole.
 - `Post` or Ctrl+Enter (Cmd+Enter on a Mac) posts, Enter starts a new line.
   The card of a new comment closes, the one of an answer stays open and
   scrolls to it.
@@ -195,10 +224,11 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 - A pin behind the model or cut away by a section is faint. That is looked
   for in the model the view draws, once the camera rested for 0.12 s, and
   never waits for a changed model.
-- While a step dialog, a sketch, Section, Measure or a comment waiting for
-  its pick takes clicks in the view, all pins are faint and clicks go
-  through them.
-- Until a changed model is built the pins stay where the last one had them.
+- While a step dialog, a sketch, Section, Measure, Interference, the Insert
+  picker or a comment waiting for its pick takes clicks in the view, all
+  pins are faint and clicks go through them.
+- Until a changed model is built the pins stay where the last one had them,
+  and those on placed parts go with the model the view shows (4.1).
 
 ### 5.3 The card
 
@@ -216,17 +246,21 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   comment back.
 - An unsure pin says `This may be another face now.` with `Looks right`,
   which keeps what it found, and `Pick again`. A lost one says `Its face is
-  gone.` with `Pick again`. An edge is called an edge.
-- `Pick again` is grey while a step dialog, a sketch, Section or Measure is
-  open, and its tip says what to close. `Looks right` is grey until the
-  finished model is built.
+  gone.` with `Pick again`, or `Its part is gone.` An edge is called an edge.
+  One that is not built says `The model is still building`, or that a step
+  fails.
+- When its part goes while a new comment is written, its card says so too,
+  and `Post` still works.
+- `Pick again` is grey while a dialog, a sketch, Section, Measure or
+  Interference is open, and its tip says what to close. `Looks right` is
+  grey until the finished model is built.
 - Esc closes a menu, a question or an edit first, then the card. A card that
   waits behind a dialog (5.5) keeps its place, Esc goes to the dialog.
 
 ### 5.4 The Comments panel
 
-- It comes with the first comment, below Parts and above Parameters, and
-  counts the open threads.
+- It comes with the first comment, above Parameters, and counts the open
+  threads.
 - Order: the open threads, `Needs a look` with those whose pin is unsure or
   gone, then `Resolved`, folded at first. A thread that is not shown or not
   built is grey and says so.
@@ -236,9 +270,8 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 ### 5.5 On a phone
 
 - The card is a bottom sheet, in a landscape window a side sheet, in the
-  place of the step dialogs. `Close` and `Post` stay at its bottom. Section,
-  Measure and step dialogs go before it: the sheet comes back when they
-  close.
+  place of the step dialogs. `Close` and `Post` stay at its bottom. All
+  other dialogs go before it: the sheet comes back when they close.
 - The browser opens its keyboard for the field, and Enter on it starts a new
   line (`web.md`).
 
@@ -260,8 +293,14 @@ open to read and `Look at` works, but nothing can be written.
   model or renders a thumbnail. `crates/icara/tests/text_area.rs`: the field.
 - `crates/modeling-workspace/tests/pins.rs`: which pins the model or a
   section hides, and where `Look at` moves the camera.
+- `crates/cadara/tests/assembly_comments.rs`: one leg of four, a moved, a
+  jointed, a hidden and a deleted part, a part of a placed assembly, also a
+  turned one, an inline part, a whole part, a click that takes the face at
+  once, a press on a row, a new comment whose part goes, pins while newer
+  models build, and the phone sheet.
 - `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
-  of the document, an older build, and that writing builds nothing.
+  of the document, a copy of an Assembly and a merge that takes the part
+  away, an older build, and that writing builds nothing.
 - `crates/cadara/tests/every_change.rs` and the baseline `comments`
   (`saved-format.md` section 11): what older builds saved replays alike on
   every platform.

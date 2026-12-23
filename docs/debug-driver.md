@@ -1042,8 +1042,9 @@ place.
 
 ## Comments
 
-These work in a Part (`docs/specs/comments.md`). `msg comment` presses the
-tool, which comments on the picked face or edge or waits for one, and `msg
+These work in a Part and an Assembly (`docs/specs/comments.md`). `msg comment`
+presses the tool, which comments on the picked face, edge or placed part or
+waits for a face or an edge, and `msg
 commentwhole` takes the whole document. `msg commenttext:<text>` pastes into
 the field of the open card (`\n` starts a line), `msg commentpost` posts or
 saves it. `msg commentopen:<n>` opens thread n by its number, `msg
