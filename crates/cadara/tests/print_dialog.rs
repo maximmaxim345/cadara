@@ -1,6 +1,8 @@
 //! The Print dialog of a Part and an Assembly, the file it makes and the program that gets it.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use std::path::PathBuf;
 
@@ -289,6 +291,315 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     click(&mut part, "Lay flat");
     assert_eq!(size(&part, "Part 1"), "20 x 10 x 10");
     assert!(part.ui_text("Lay flat").is_none());
+}
+
+/// Models a bar through a block, which no pull takes apart, and a box beside them.
+fn add_held(part: &mut WorkspaceHarness) {
+    add_body(part, [0.0, 0.0], [20.0, 20.0], 10);
+    add_body(part, [5.0, 5.0], [15.0, 15.0], 30);
+    add_body(part, [40.0, 0.0], [50.0, 10.0], 5);
+}
+
+/// Models a box as a body of its own.
+fn add_body(part: &mut WorkspaceHarness, from: [f64; 2], to: [f64; 2], height: u32) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:rect");
+    part.click_sketch(from[0], from[1]);
+    part.click_sketch(to[0], to[1]);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("emode:newbody");
+    part.msg(&format!("value:{height}"));
+    part.msg("accept");
+}
+
+/// The piece of others that hold the dumped `body`, if any.
+fn held_in(workspace: &WorkspaceHarness, body: &str) -> Option<String> {
+    let lines = workspace.dump();
+    let start = format!("debug dump print body: {body:?} ");
+    let line = lines.iter().find(|line| line.starts_with(&start)).unwrap();
+    let piece = line.split_once(" in=\"")?.1;
+    Some(piece.trim_end_matches('"').to_owned())
+}
+
+/// The names of the objects in the printed file `name`, each with its bodies, after a look at
+/// where the bodies of [`add_held`] stand.
+#[cfg(unix)]
+fn printed_names(name: &str) -> Vec<(String, Vec<String>)> {
+    let file = project().join("prints").join(name);
+    let objects = common::three_mf::read(&std::fs::read(file).unwrap());
+    let mut taken: Vec<Extent> = Vec::new();
+    for object in &objects {
+        let extents = object.bodies.iter();
+        let extents: Vec<Extent> = extents
+            .map(|(_, extent)| extent.map(|corner| corner.map(|v| v.round() as i32)))
+            .collect();
+        let [[x, y, z], _] = extents[0];
+        assert_eq!(z, 0, "{} stands on the plate", object.name);
+        // The bar goes through the middle of the block, as modeled.
+        let around = if extents.len() == 2 {
+            let block = [[x, y, 0], [x + 20, y + 20, 10]];
+            let bar = [[x + 5, y + 5, 0], [x + 15, y + 15, 30]];
+            assert_eq!(extents, [block, bar], "{}", object.name);
+            block
+        } else {
+            assert_eq!(extents, [[[x, y, 0], [x + 10, y + 10, 5]]]);
+            extents[0]
+        };
+        let apart = |[from, to]: &Extent| {
+            (0..2).any(|axis| to[axis] <= around[0][axis] || from[axis] >= around[1][axis])
+        };
+        assert!(taken.iter().all(apart), "{} stands on another", object.name);
+        taken.push(around);
+    }
+    objects
+        .into_iter()
+        .map(|object| {
+            let bodies = object.bodies.into_iter().map(|(name, _)| name);
+            (object.name, bodies.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn bodies_that_hold_each_other_lie_as_one_while_both_are_checked() {
+    let mut part = WorkspaceHarness::part();
+    add_held(&mut part);
+    part.msg("print");
+    click(&mut part, "All");
+    let piece = Some("Part 1, Part 2".to_owned());
+    for body in ["Part 1", "Part 2"] {
+        assert_eq!(held_in(&part, body), piece);
+        assert_eq!(size(&part, body), "20 x 20 x 30");
+    }
+    assert_eq!(held_in(&part, "Part 3"), None);
+    assert_eq!(size(&part, "Part 3"), "10 x 10 x 5");
+
+    // A side of either turns both.
+    let lies = |part: &WorkspaceHarness| {
+        let size = size(part, "Part 2");
+        assert_eq!(self::size(part, "Part 1"), size);
+        size.ends_with(" x 20")
+    };
+    for body in 0..2 {
+        assert!(!lies(&part));
+        let turned = (0..6).any(|face| {
+            part.msg(&format!("printface:{body}:{face}"));
+            lies(&part)
+        });
+        assert!(turned, "no side of body {body} turns the piece");
+        click(&mut part, "Lay flat");
+    }
+    assert!(part.ui_text("Lay flat").is_none());
+
+    click(&mut part, "Part 2");
+    assert_eq!(held_in(&part, "Part 1"), None);
+    assert_eq!(size(&part, "Part 1"), "20 x 20 x 10");
+    click(&mut part, "Part 2");
+    assert_eq!(held_in(&part, "Part 1"), piece);
+}
+
+#[test]
+fn a_piece_lies_apart_until_it_is_kept_together_again() {
+    let mut part = WorkspaceHarness::part();
+    add_held(&mut part);
+    part.msg("print");
+    click(&mut part, "All");
+    assert!(part.ui_text("Kept together: Part 1, Part 2").is_some());
+    click(&mut part, "Lay apart");
+    assert_eq!(held_in(&part, "Part 1"), None);
+    assert_eq!(size(&part, "Part 1"), "20 x 20 x 10");
+    assert!(part.ui_text("Laid apart: Part 1, Part 2").is_some());
+
+    // It stays while a body is unchecked, and after the model is built again.
+    click(&mut part, "Part 2");
+    assert!(part.ui_text("Laid apart: Part 1, Part 2").is_none());
+    click(&mut part, "Part 2");
+    assert_eq!(held_in(&part, "Part 1"), None);
+    part.msg("undo");
+    part.msg("redo");
+    assert_eq!(held_in(&part, "Part 1"), None);
+
+    click(&mut part, "Keep together");
+    assert_eq!(held_in(&part, "Part 1").as_deref(), Some("Part 1, Part 2"));
+    assert_eq!(size(&part, "Part 1"), "20 x 20 x 30");
+}
+
+#[test]
+fn the_last_choice_to_lay_a_piece_apart_counts_for_a_body_checked_later() {
+    let mut part = WorkspaceHarness::part();
+    add_held(&mut part);
+    // A knob held by the bar, like the one of a lid.
+    add_body(&mut part, [7.0, 7.0], [13.0, 13.0], 40);
+    part.msg("print");
+    click(&mut part, "All");
+    let all = Some("Part 1, Part 2, Part 4".to_owned());
+    assert_eq!(held_in(&part, "Part 1"), all);
+
+    part.msg("exportpart:3");
+    click(&mut part, "Lay apart");
+    part.msg("exportpart:3");
+    let apart = |part: &mut WorkspaceHarness| {
+        assert_eq!(held_in(part, "Part 1"), None);
+        let line = "Laid apart: Part 1, Part 2, Part 4";
+        assert!(part.ui_text(line).is_some());
+    };
+    apart(&mut part);
+    part.msg("undo");
+    part.msg("redo");
+    apart(&mut part);
+
+    part.msg("exportpart:3");
+    click(&mut part, "Keep together");
+    part.msg("exportpart:3");
+    assert_eq!(held_in(&part, "Part 4"), all);
+}
+
+#[test]
+fn a_side_put_down_leaves_the_ones_of_other_bodies_and_the_last_one_turns_a_piece() {
+    let mut part = WorkspaceHarness::part();
+    add_held(&mut part);
+    part.msg("print");
+    click(&mut part, "All");
+    click(&mut part, "Lay apart");
+    // The first face of each body that turns it.
+    let turn = |part: &mut WorkspaceHarness, body: usize, name: &str| {
+        let before = size(part, name);
+        let found = (0..6).find(|face| {
+            part.msg(&format!("printface:{body}:{face}"));
+            size(part, name) != before
+        });
+        (found.expect("a side turns it"), size(part, name))
+    };
+    for order in [[0, 1], [1, 0]] {
+        let names = ["Part 1", "Part 2"];
+        let first = turn(&mut part, order[0], names[order[0]]);
+        let second = turn(&mut part, order[1], names[order[1]]);
+        assert_eq!(size(&part, names[order[0]]), first.1, "it keeps its side");
+
+        click(&mut part, "Keep together");
+        let together = size(&part, "Part 1");
+        part.msg(&format!("printface:{}:{}", order[1], second.0));
+        assert_eq!(size(&part, "Part 1"), together, "the last click counts");
+        click(&mut part, "Lay flat");
+        part.msg(&format!("printface:{}:{}", order[1], second.0));
+        assert_eq!(size(&part, "Part 1"), together);
+        click(&mut part, "Lay flat");
+        click(&mut part, "Lay apart");
+    }
+}
+
+#[test]
+fn parts_that_take_too_long_to_check_lie_apart_and_the_dialog_says_so() {
+    use occara::geom::{Axis, Direction, Point, Transformation};
+    use occara::shape::Shape;
+    use occara::step::{Content, Product};
+
+    let cylinder = |from: f64, radius: f64, height: f64| {
+        let base = Point::new(0.0, 0.0, from).plane_axis_with(&Direction::z());
+        Shape::cylinder(&base, radius, height).unwrap()
+    };
+    // A pin with a head at both ends, and bores in more directions than are tried.
+    let mut ring = cylinder(-12.0, 14.0, 24.0)
+        .subtract(&cylinder(-12.0, 4.0, 24.0))
+        .unwrap();
+    let axis = Axis::new(&Point::new(0.0, 0.0, 0.0), &Direction::x());
+    for bore in 1..14 {
+        let turn = Transformation::rotation(&axis, f64::from(bore) * std::f64::consts::PI / 14.0);
+        let bore = cylinder(-30.0, 0.5, 60.0).transform_op(&turn);
+        ring = ring.subtract(&bore.shape().unwrap()).unwrap();
+    }
+    let pin = [-15.0, 12.2]
+        .into_iter()
+        .fold(cylinder(-15.0, 4.0, 30.0), |pin, head| {
+            pin.fuse(&cylinder(head, 8.0, 2.8)).unwrap()
+        });
+    let bodies = [("Ring", ring), ("Pin", pin)].map(|(name, shape)| Product {
+        name: name.into(),
+        content: Content::Part(shape),
+    });
+    let part = Product {
+        name: "Lamp".into(),
+        content: Content::Bodies {
+            placed: None,
+            bodies: bodies.into(),
+        },
+    };
+    let file = occara::step::write(&part).unwrap();
+
+    let reg = modules::registry();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let root = project::FolderPath::Root;
+    let lamp = std::path::Path::new("Lamp.step");
+    let document = model_io::step_import::add_document(&view, &mut cb, &root, lamp, file).unwrap();
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let document = view.documents().find(|d| d.id == document).unwrap();
+    let data = *document.data().first().unwrap();
+    let archive = storage::files::archive_project(
+        &storage::files::serialize_project(&project, &reg).unwrap(),
+        project.attachments().map(|(id, bytes)| (id, &bytes[..])),
+    );
+    let mut part = WorkspaceHarness::import(&archive.unwrap(), data);
+    part.msg("print");
+    click(&mut part, "All");
+    assert_eq!(
+        warnings(&part),
+        ["Some parts could not be checked for holding each other, so they lie apart."]
+    );
+    assert!(!part.dump().iter().any(|line| line.contains(" in=")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_piece_of_bodies_is_one_object_in_the_file_for_each_placed_part() {
+    let mut assembly = WorkspaceHarness::assembly();
+    let home = assembly.data();
+    assembly.create_tab(cadara_lib::workspaces::PART, "/Lock");
+    add_held(&mut assembly);
+    let slicer = Slicer::new("Slicer", "");
+    let print = |workspace: &mut WorkspaceHarness| {
+        workspace.msg("print");
+        click(workspace, "All");
+        workspace.msg(&format!("printslicer:{}", slicer.program.display()));
+        click(workspace, "Open in slicer");
+        workspace.finish_export();
+        let got = slicer.got();
+        std::fs::remove_file(&slicer.got).unwrap();
+        let name = std::path::Path::new(&got).file_name().unwrap();
+        printed_names(&name.to_string_lossy())
+    };
+    let named = |name: &str, bodies: &[&str]| {
+        let bodies = bodies.iter().map(ToString::to_string);
+        (name.to_owned(), bodies.collect::<Vec<_>>())
+    };
+    let pair = ["Part 1", "Part 2"];
+    assert_eq!(
+        print(&mut assembly),
+        [named("Part 1, Part 2", &pair), named("Part 3", &["Part 3"])]
+    );
+
+    assembly.show_tab_of(home);
+    // One inside the other, which joins nothing between them, and on its side.
+    for (x, turn) in [(0, 0), (5, 90)] {
+        assembly.msg("insertsrc:1");
+        assembly.msg(&format!("value:x={x}"));
+        assembly.msg(&format!("value:rotate_x={turn}"));
+        assembly.msg("accept");
+    }
+    assert_eq!(
+        print(&mut assembly),
+        [
+            named("Lock, Part 1, Part 2", &pair),
+            named("Part 3", &["Part 3"]),
+            named("Lock 2, Part 1, Part 2", &pair),
+            named("Part 3", &["Part 3"]),
+        ]
+    );
 }
 
 #[test]
