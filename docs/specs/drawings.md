@@ -95,8 +95,22 @@ yet" lists the rest.
 - Esc during the drag of a view puts it back, and the rest of the drag moves
   nothing. A pan stops when the middle of the window reaches the edge of the
   paper.
-- The middle of a view stays on the sheet, and a drop is rounded to 0.01 mm.
-  Moving a view asks for no lines and is one undo entry.
+- The middle of a view stays on the sheet, also of one whose model grew or
+  moved, and a drop is rounded to 0.01 mm. Moving a view asks for no lines and is
+  one undo entry.
+- A view the sheet has no room for has an amber frame and a warning on its row in
+  the Sheets panel, whose tip says why and what helps:
+  - "Front is too large for the sheet. Choose a smaller scale or a larger sheet."
+  - "Part of Front lies off the sheet. Move it, or choose a smaller scale." A
+    side view names the base view to move.
+  - "There is no room for Right next to Front. Choose a smaller scale or a larger
+    sheet, or move Front." for a side view that lies over its view or off the
+    sheet beside it.
+    Moving is left out when the views in that row are larger than the sheet
+    together.
+- The sheet says the same below the selected view, or below the first one with a
+  warning when that has none. While a view is dragged and while a dialog is open,
+  which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
   views with what they show, a side view under the one it belongs to. A double
   click on a sheet opens its dialog. A right press on a row opens `Edit`,
@@ -140,8 +154,10 @@ yet" lists the rest.
 - Undo and Redo without a choice to step to say to press Accept or Cancel first
   while the drawing has a step for them, else "Nothing to undo" and "Nothing to
   redo".
-- The dialog says when the view passes the border of the sheet or lies on the
-  title block, and names its first side view that does.
+- The dialog warns when the sheet has no room for the view or a side view of it,
+  in the words of "The sheet on screen". Else it says when the view passes the
+  border of the sheet or lies on the title block, and names its first side view
+  that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
@@ -162,7 +178,12 @@ yet" lists the rest.
   and tangent edges of its view. After Accept that view is selected, so
   `Side view` again adds the next side.
 - It is always in line with its view and has its scale unless it gets one of its
-  own. Dragging it changes only the gap, which ends where the two touch.
+  own. Dragging it changes only the gap, which ends where the two touch and where
+  the side view meets the edge of the paper.
+- When the views grow or move, the gap closes before the side view would pass the
+  edge of the paper. Without room even where the two touch it stays there, and
+  lies over its view only as far as keeps its middle on the sheet. Nothing is
+  written for this: with room again, it has its old gap.
 - It is called after the direction it shows, "Right" or "Top". A side of a side
   view can show the model turned in a way no direction does, and is then called
   "Right side" or "From above".
@@ -185,8 +206,8 @@ yet" lists the rest.
   between A and ANSI. Neither asks for any lines.
 - All of it is previewed, and Accept writes it as one change. Views can't be
   dragged while the dialog is open.
-- The dialog names the first view that passes the border of the sheet or lies on
-  its title block.
+- The dialog warns of the first view the sheet has no room for, else it names the
+  first that passes the border of the sheet or lies on its title block.
 
 ## The Title block dialog
 
@@ -219,8 +240,9 @@ yet" lists the rest.
 - A view has `VISIBLE`, and `HIDDEN` when it shows hidden lines. Tangent edges
   are left out, since a cutter would follow them.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
-  above that what to know first: a failed step in what a view shows, a view on the
-  border or the title block, and letters the font lacks.
+  above that what to know first: a failed step in what a view shows, every view
+  the sheet has no room for, which the file cuts off at the edge of the paper, else
+  a view on the border or the title block, and letters the font lacks.
 - Esc closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
   whose part was deleted, keeps the sheet from being written, and the dialog names
@@ -258,7 +280,8 @@ yet" lists the rest.
 - Or it shows a side of another view of its sheet: left, right, above or
   below. The view on the right shows what someone standing right of the first
   view sees, whatever that view shows. It stores the gap between the two in
-  millimeters of paper, and no place.
+  millimeters of paper, and no place. The sheet can show a smaller gap than the
+  stored one ("Side views").
 - An Iso view has no side views. Adding one to it does nothing, nor does
   turning a view that has sides to Iso.
 - The projection angle says where a side view lies. In third angle the right

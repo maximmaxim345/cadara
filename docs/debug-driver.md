@@ -1018,8 +1018,9 @@ the texts of the title block and beside the border as the sheet shows them:
 
 and a line per view of that sheet with its scale, its middle and size in
 millimeters of paper, its number of strokes, where its middle shows in the
-window, and `label=` (its scale written below it), `side of`, `selected` or
-`trouble=` where they apply:
+window, and `label=` (its scale written below it), `side of`, `selected`,
+`misfit=` (what the sheet says of a view it has no room for) or `trouble=` where
+they apply:
 
     view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
 

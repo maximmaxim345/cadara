@@ -227,7 +227,9 @@ impl DrawingWorkspace {
         }
         warnings.dedup();
         if alone.is_none() {
-            warnings.extend(self.misplaced(cx, None));
+            // The file cuts such a view off at the edge of the paper.
+            warnings.extend(self.misfits(cx));
+            warnings.extend(self.misplaced(cx, None).1);
             let written = |dialog: &ExportDialog| {
                 dialog.format == Format::Pdf || dialog.text == TextAs::Lines
             };

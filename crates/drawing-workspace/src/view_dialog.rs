@@ -4,7 +4,7 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::lines::{Subject, Trouble};
-use crate::panels::{note, view_name};
+use crate::panels::{misfit_text, name_of, note, view_name};
 use crate::place::{clear_place, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
@@ -705,31 +705,53 @@ impl DrawingWorkspace {
             .into()
     }
 
-    /// Says which view passes the border of the sheet or lies on its title block, the first among
-    /// `of` and the side views that move with it, or among all without one.
-    pub(crate) fn misplaced(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
-        let state = Self::state(cx)?;
+    /// What keeps a view from its place on the sheet, the first among `of` and the side views that
+    /// move with it, or among all without one: a warning for one the sheet has no room for, else a
+    /// note for one that passes the border or lies on the title block.
+    pub(crate) fn misplaced<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        of: Option<Uuid>,
+    ) -> (Option<icara::StatusLine<'a, Message>>, Option<String>) {
         let preview = self.preview(cx);
-        let sheet = self.sheet_of(&preview)?;
+        let Some((state, sheet)) = Self::state(cx).zip(self.sheet_of(&preview)) else {
+            return (None, None);
+        };
         let mut along: Vec<Uuid> = of.into_iter().collect();
-        let (id, over) = state.sheet.views.iter().find_map(|view| {
+        let mut views = state.sheet.views.clone();
+        views.retain(|view| {
             // A view comes before its sides.
             if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
                 along.push(view.id);
             }
-            let over = over(sheet, &view.area())?;
-            (of.is_none() || along.contains(&view.id)).then_some((view.id, over))
-        })?;
-        let name = if of == Some(id) {
-            "It"
-        } else {
-            view_name(&preview, preview.view(id)?.1)
-        };
-        let does = match over {
-            Over::Border => "passes the border of the sheet",
-            Over::TitleBlock => "lies on the title block",
-        };
-        Some(format!("{name} {does}."))
+            of.is_none() || along.contains(&view.id)
+        });
+        if let Some(text) = views.iter().find_map(|view| misfit_text(&preview, view)) {
+            return (Some(icara::StatusLine::warning(text)), None);
+        }
+        let over = (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)));
+        let note = over.map(|(id, over)| {
+            let name = if of == Some(id) {
+                "It"
+            } else {
+                name_of(&preview, id)
+            };
+            let does = match over {
+                Over::Border => "passes the border of the sheet",
+                Over::TitleBlock => "lies on the title block",
+            };
+            format!("{name} {does}.")
+        });
+        (None, note)
+    }
+
+    /// Why each view the sheet on screen has no room for does not fit.
+    pub(crate) fn misfits(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let preview = self.preview(cx);
+        let state = Self::state(cx);
+        (state.iter().flat_map(|state| &state.sheet.views))
+            .filter_map(|view| misfit_text(&preview, view))
+            .collect()
     }
 
     /// What is wrong with the view of `dialog`, and why Accept is off.
@@ -743,10 +765,11 @@ impl DrawingWorkspace {
         });
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
-        let misplaced = self.misplaced(cx, Some(dialog.id));
+        let (misfit, passes) = self.misplaced(cx, Some(dialog.id));
         // Above the footer, so the inputs stay in place when a line comes or goes.
-        let below = lines(hint.map(str::to_owned).into_iter().chain(misplaced));
-        (status.is_some() || below.is_some())
+        let below = lines(hint.map(str::to_owned).into_iter().chain(passes));
+        let status: Vec<_> = status.into_iter().chain(misfit).collect();
+        (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }
 }
