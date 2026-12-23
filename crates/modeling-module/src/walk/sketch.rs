@@ -3,7 +3,7 @@ use crate::operation::datum::{angled_frame, midway_frame, DatumKind, DatumPlane}
 use crate::operation::sketch::{
     compute_regions, projected_point_ids, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint,
 };
-use crate::operation::sketch_pattern::OFFSET_TOO_LARGE;
+use crate::operation::sketch_pattern::{OFFSET_TOO_LARGE, TOO_MANY_COPIES};
 use crate::step_error::{DatumError, ProjectionError, SketchError, StepWarning};
 use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
@@ -94,6 +94,14 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step: step_id,
                 message: OFFSET_TOO_LARGE.into(),
+                accept: None,
+                pick_again: None,
+            });
+        }
+        if sketch.too_many_copies() {
+            self.warnings.push(StepWarning {
+                step: step_id,
+                message: TOO_MANY_COPIES.into(),
                 accept: None,
                 pick_again: None,
             });

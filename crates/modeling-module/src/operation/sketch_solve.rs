@@ -269,7 +269,7 @@ fn translate_pattern_points(
     sys: &mut System,
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
-    for (pattern_id, pattern) in &sketch.patterns {
+    for (pattern_id, pattern) in sketch.copying_patterns() {
         // A polygon centered on an earlier pattern's copy gets its corners once that copy has a handle.
         translate_polygon_corners(sketch, sys, points);
         let sources = pattern.source_points(sketch);
@@ -360,7 +360,7 @@ fn translate_offset_points(
     sys: &mut System,
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
-    for (pattern_id, pattern) in &sketch.patterns {
+    for (pattern_id, pattern) in sketch.copying_patterns() {
         let Some(plan) = pattern.offset_plan(sketch) else {
             continue;
         };
@@ -399,7 +399,7 @@ fn translate_pattern_scalars(
     sys: &mut System,
     scalars: &mut HashMap<Uuid, ScalarHandle>,
 ) {
-    for (pattern_id, pattern) in &sketch.patterns {
+    for (pattern_id, pattern) in sketch.copying_patterns() {
         let radii = pattern
             .offset_plan(sketch)
             .map_or_else(Vec::new, |plan| plan.radii);
