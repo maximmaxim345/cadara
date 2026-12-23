@@ -130,10 +130,20 @@ impl<'a> StepTool<'a> {
         self.session.step(self.steps(), id)
     }
 
+    /// Whether the step the open draft edits is no longer in the part, so Accept adds it again.
+    #[must_use]
+    pub fn deleted(&self) -> bool {
+        self.draft().is_some_and(|draft| {
+            matches!(draft.origin, DraftOrigin::Edit { .. })
+                && self.steps().iter().all(|s| s.id != draft.item.id)
+        })
+    }
+
     /// Whether a step before the draft puts material into the own body.
     #[must_use]
     pub fn body_before(&self) -> bool {
-        self.draft()
+        self.session
+            .placed_draft()
             .is_some_and(|draft| draft.body_before(self.steps()))
     }
 
@@ -469,7 +479,12 @@ impl<'a> StepTool<'a> {
             return writes;
         };
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
-        let (transactions, session) = draft.accept(committed, self.session.rollback);
+        let deleted = self.session.draft_deleted.as_ref();
+        // A step deleted before anything followed its dialog is added as drafted, at the end.
+        let lost =
+            (self.deleted() && deleted.is_none()).then(|| draft.clone().rebased(self.steps()).0);
+        let draft = lost.as_ref().unwrap_or(draft);
+        let (transactions, session) = draft.accept(committed, deleted, self.session.rollback);
         for tx in self.persistent.settled(transactions) {
             writes.persistent(tx);
         }

@@ -12,7 +12,9 @@ use crate::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
-use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
+use modeling_module::session_data::{
+    DeletedStep, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool,
+};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
@@ -32,6 +34,16 @@ pub struct KeptDraft {
     pattern: Option<PatternDraft>,
     /// The sketch fillet dialog open over the sketch.
     fillet: Option<FilletDraft>,
+    /// The step the draft edits, once it was deleted under the dialog. The recovery file leaves
+    /// it out.
+    #[serde(skip)]
+    deleted: Option<DeletedStep>,
+}
+
+/// What the dialog of a step deleted since it opened says, that of a sketch or another step.
+pub fn step_gone(sketch: bool) -> String {
+    let accept = if sketch { "Finish" } else { "Accept" };
+    format!("The step this dialog edited was deleted since. {accept} adds it again as a new step.")
 }
 
 impl KeptDraft {
@@ -43,6 +55,7 @@ impl KeptDraft {
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
+            deleted: data.session_data.draft_deleted.clone(),
         })
     }
 
@@ -65,15 +78,20 @@ impl KeptDraft {
 
     /// Opens the draft in `data` again, with its preview off while `held`.
     pub fn reopen(self, data: &DataView<ModelingModule>, held: bool, cb: &mut ChangeBuilder) {
-        let (mut draft, fits) = self.draft.rebased(data.persistent.steps());
+        let mut steps = data.persistent.steps().to_vec();
+        let deleted = self
+            .deleted
+            .filter(|deleted| steps.iter().all(|s| s.id != deleted.step.id));
+        steps.extend(deleted.iter().map(|deleted| deleted.step.clone()));
+        let (mut draft, fits) = self.draft.rebased(&steps);
         draft.preview = !held;
         let sketch =
             matches!(draft.item.operation, ModelingOperation::Sketch(_)).then_some(draft.item.id);
         data.apply_session(SessionChange::OpenDraft(draft), cb);
-        let accept = if sketch.is_some() { "Finish" } else { "Accept" };
-        let gone = format!(
-            "The step this dialog edited was deleted since. {accept} adds it again as a new step."
-        );
+        if deleted.is_some() {
+            data.apply_session(SessionChange::SetDraftDeleted(deleted), cb);
+        }
+        let gone = step_gone(sketch.is_some());
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(gone),

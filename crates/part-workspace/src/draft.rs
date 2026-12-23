@@ -11,7 +11,7 @@ use modeling_module::operation::{
     extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
-use modeling_module::session_data::{Draft, SessionChange};
+use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
 pub use modeling_module::tool::sizes::{default_depth, default_radius, round_nice, DEFAULT_RADIUS};
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
@@ -355,6 +355,44 @@ impl PartWorkspace {
             modeling_module::tool::record(writes, data, cb);
         });
         self.selected_step = None;
+    }
+
+    /// Follows what happened outside the dialog to the step it edits: another name, or its
+    /// deletion, which leaves the dialog open to add the step again where it was.
+    pub(crate) fn follow_edited_step(&mut self, cx: &mut Cx<'_>) {
+        // An earlier state in History may hold neither the step nor its name of today.
+        if cx.read_only {
+            return;
+        }
+        let read = cx.read();
+        let Some(draft) =
+            Self::draft(&read).filter(|d| matches!(d.origin, DraftOrigin::Edit { .. }))
+        else {
+            self.edited = None;
+            return;
+        };
+        let steps = Self::persistent(&read).steps();
+        let was_deleted = Self::session(&read).draft_deleted.as_ref();
+        let id = draft.item.id;
+        let mut taken = None;
+        let deleted = if let Some(step) = steps.iter().find(|s| s.id == id) {
+            self.edited = DeletedStep::of(steps, id);
+            taken = (step.name != draft.item.name && !draft.renamed()).then(|| step.name.clone());
+            None
+        } else {
+            // Another tab on the same part may know the step where this one never saw it.
+            let seen = self.edited.as_ref().filter(|seen| seen.step.id == id);
+            was_deleted
+                .or(seen)
+                .map(|deleted| deleted.clone().placed(steps))
+        };
+        if deleted.as_ref() != was_deleted {
+            Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
+        }
+        if let Some(name) = taken {
+            self.rename_draft.clone_from(&name);
+            Self::commit_session(cx, SessionChange::TakeName(name));
+        }
     }
 
     /// Closes the dialog like [`Self::cancel_draft`], keeping its draft for Undo.

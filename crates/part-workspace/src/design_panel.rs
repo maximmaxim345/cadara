@@ -2,7 +2,6 @@
 //! inline rename.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::parts_panel::PanelMessage;
@@ -744,7 +743,7 @@ impl PartWorkspace {
                 )
             });
         let mut steps = Self::steps(cx);
-        if let Some(draft) = &draft {
+        if let Some(draft) = session.shown().draft {
             draft.splice_into(&mut steps);
         }
         let draft_index = draft

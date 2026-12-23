@@ -154,6 +154,8 @@ pub struct PartWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<modeling_module::session_data::Draft>,
+    /// The step the open dialog edits, as the part last held it.
+    edited: Option<modeling_module::session_data::DeletedStep>,
     /// Picks were last checked against a model standing in for one still building.
     recheck_picks: bool,
     /// The active field seeds its picks once the model without the draft's preview lands.
@@ -222,6 +224,7 @@ impl PartWorkspace {
             selected_constraint: None,
             selected_step: None,
             rename_draft: String::new(),
+            edited: None,
             value_input: String::new(),
             active_field: None,
             read_picks: None,

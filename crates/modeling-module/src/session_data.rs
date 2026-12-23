@@ -98,7 +98,11 @@ impl Drafted for Step {
     type Place = Option<Uuid>;
 
     fn apply(&mut self, edit: &ModelingTransaction) {
-        if edit.step_id() == Some(self.id) {
+        if let ModelingTransaction::Rename(rename) = edit {
+            if rename.id == self.id {
+                self.name.clone_from(&rename.new_name);
+            }
+        } else if edit.step_id() == Some(self.id) {
             self.apply_edit(edit.clone());
         }
     }
@@ -121,8 +125,8 @@ impl Drafted for Step {
         self.expressions = snapshot.expressions;
     }
 
-    /// Keeps the name typed in the dialog.
     fn rebase(snapshot: &mut StepSnapshot, replayed: Self) {
+        snapshot.name = replayed.name;
         snapshot.operation = replayed.operation;
         snapshot.expressions = replayed.expressions;
     }
@@ -193,8 +197,96 @@ impl ShownDraft<'_> {
     }
 }
 
+/// The step of an open dialog as the part last held it, to add it again once it was deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DeletedStep {
+    pub step: Step,
+    /// The steps of the part then, in order, `step` among them.
+    order: Vec<Uuid>,
+    /// The step it goes before on accept, `None` appends it.
+    before: Option<Uuid>,
+}
+
+impl DeletedStep {
+    /// The step `id` as `steps` hold it now.
+    #[must_use]
+    pub fn of(steps: &[Step], id: Uuid) -> Option<Self> {
+        let step = steps.iter().find(|s| s.id == id)?.clone();
+        Some(Self {
+            step,
+            order: steps.iter().map(|s| s.id).collect(),
+            before: None,
+        })
+    }
+
+    /// Places the step into `steps`, which no longer hold it: before the next step of those
+    /// that followed it, at the end when none is left, and in any case after the nearest step
+    /// left of those before it.
+    #[must_use]
+    pub fn placed(mut self, steps: &[Step]) -> Self {
+        let position = |id: &Uuid| steps.iter().position(|s| s.id == *id);
+        let mut sides = self.order.split(|id| *id == self.step.id);
+        let after = sides
+            .next()
+            .and_then(|ids| ids.iter().rev().find_map(position));
+        let next = sides
+            .next()
+            .and_then(|ids| ids.iter().find_map(position))
+            .unwrap_or(steps.len());
+        let at = after.map_or(next, |after| next.max(after + 1));
+        self.before = steps.get(at).map(|s| s.id);
+        self
+    }
+
+    /// The transactions that add the step as it was and then make `edits` to it, so they still
+    /// change the step where its deletion was undone and the `Create` is ignored.
+    fn accept(&self, edits: &[ModelingTransaction]) -> Vec<ModelingTransaction> {
+        let mut transactions = create(&self.step, self.before);
+        transactions.extend_from_slice(edits);
+        transactions
+    }
+}
+
+/// The transactions that add `step` before `before`, or at the end.
+fn create(step: &Step, before: Option<Uuid>) -> Vec<ModelingTransaction> {
+    let suppress = step.suppressed.then_some(ModelingTransaction::Suppress {
+        step_id: step.id,
+        suppressed: true,
+    });
+    let expressions =
+        step.expressions
+            .iter()
+            .map(|(input, expression)| ModelingTransaction::SetExpression {
+                step_id: step.id,
+                input: *input,
+                expression: Some(expression.clone()),
+                settled: None,
+            });
+    std::iter::once(ModelingTransaction::Create(Create {
+        id: step.id,
+        before,
+        name: step.name.clone(),
+        operation: step.operation.clone(),
+        part_number: step.part_number,
+    }))
+    .chain(suppress)
+    .chain(expressions)
+    .collect()
+}
+
+/// Whether `edits` give the step a name.
+fn rename(edits: &[ModelingTransaction]) -> bool {
+    edits
+        .iter()
+        .any(|edit| matches!(edit, ModelingTransaction::Rename(_)))
+}
+
 /// What a step draft does beyond every draft.
 pub trait StepDraft: Sized {
+    /// Whether the dialog of an edited step changed its name.
+    #[must_use]
+    fn renamed(&self) -> bool;
+
     #[must_use]
     fn shown(&self) -> ShownDraft<'_>;
 
@@ -210,11 +302,13 @@ pub trait StepDraft: Sized {
     #[must_use]
     fn body_before(&self, steps: &[Step]) -> bool;
 
-    /// The persistent and session changes that accept this draft as one batch.
+    /// The persistent and session changes that accept this draft as one batch, `deleted` being
+    /// the step it edits where that is no longer `committed`.
     #[must_use]
     fn accept(
         &self,
         committed: Option<&Step>,
+        deleted: Option<&DeletedStep>,
         rollback: Rollback,
     ) -> (Vec<ModelingTransaction>, Vec<SessionChange>);
 
@@ -228,6 +322,10 @@ pub trait StepDraft: Sized {
 }
 
 impl StepDraft for Draft {
+    fn renamed(&self) -> bool {
+        matches!(&self.origin, DraftOrigin::Edit { edits } if rename(edits))
+    }
+
     fn shown(&self) -> ShownDraft<'_> {
         ShownDraft {
             step: &self.item,
@@ -265,6 +363,7 @@ impl StepDraft for Draft {
     fn accept(
         &self,
         committed: Option<&Step>,
+        deleted: Option<&DeletedStep>,
         rollback: Rollback,
     ) -> (Vec<ModelingTransaction>, Vec<SessionChange>) {
         let mut session = vec![];
@@ -274,40 +373,25 @@ impl StepDraft for Draft {
                 if rollback != Rollback::End {
                     session.push(SessionChange::SetRollback(Rollback::After(self.item.id)));
                 }
-                let create = ModelingTransaction::Create(Create {
-                    id: self.item.id,
-                    before: *before,
-                    name: self.item.name.clone(),
-                    operation: self.item.operation.clone(),
-                    part_number: self.item.part_number,
-                });
-                std::iter::once(create)
-                    .chain(self.item.expressions.iter().map(|(input, expression)| {
-                        ModelingTransaction::SetExpression {
-                            step_id: self.item.id,
-                            input: *input,
-                            expression: Some(expression.clone()),
-                            settled: None,
-                        }
-                    }))
-                    .collect()
+                create(&self.item, *before)
             }
-            DraftOrigin::Edit { edits } => committed.map_or_else(Vec::new, |step| {
-                let mut txs = if step.operation == self.item.operation
-                    && step.expressions == self.item.expressions
-                {
-                    vec![]
-                } else {
-                    edits.clone()
+            DraftOrigin::Edit { edits } => {
+                let changes = |step: &Step| {
+                    let unchanged = step.operation == self.item.operation
+                        && step.expressions == self.item.expressions
+                        && (step.name == self.item.name || !self.renamed());
+                    if unchanged {
+                        &[][..]
+                    } else {
+                        edits
+                    }
                 };
-                if step.name != self.item.name {
-                    txs.push(ModelingTransaction::Rename(Rename {
-                        id: self.item.id,
-                        new_name: self.item.name.clone(),
-                    }));
+                match (committed, deleted) {
+                    (Some(step), _) => changes(step).to_vec(),
+                    (None, Some(deleted)) => deleted.accept(changes(&deleted.step)),
+                    (None, None) => vec![],
                 }
-                txs
-            }),
+            }
         };
         session.push(SessionChange::CloseDraft);
         (transactions, session)
@@ -322,6 +406,14 @@ impl StepDraft for Draft {
         let committed = steps.iter().find(|s| s.id == self.item.id);
         self.rebased_onto(committed)
     }
+}
+
+/// Puts `to` in place of parameter `from` in the expressions of `step`.
+fn replace_in_step(step: &mut Step, from: &str, to: &str) {
+    for (_, expression) in &mut step.expressions {
+        expression.text = crate::expression::replace_name(&expression.text, from, to);
+    }
+    step.settle_plain_expressions();
 }
 
 /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
@@ -342,8 +434,7 @@ fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
             }
         }
     };
-    replace(&mut draft.item.expressions);
-    draft.item.settle_plain_expressions();
+    replace_in_step(&mut draft.item, from, to);
     if let DraftOrigin::Edit { edits } = &mut draft.origin {
         replace_in_edits(edits);
     }
@@ -434,6 +525,9 @@ pub struct SessionData {
     pub draft: Option<Draft>,
     /// Why the open draft may not show what was drafted, shown in its dialog.
     pub draft_notice: Option<String>,
+    /// The step the open draft edits, once it was deleted under the dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_deleted: Option<DeletedStep>,
     /// Whether a handle is being dragged, which leaves the slow body difference out of the draft's preview.
     pub handle_drag: bool,
     /// The sketch pattern dialog open over the draft's sketch, which ends with the draft.
@@ -448,11 +542,44 @@ impl SessionData {
     #[must_use]
     pub fn shown(&self) -> ShownSession<'_> {
         ShownSession {
-            draft: self.draft.as_ref().map(Draft::shown),
+            draft: self.draft.as_ref().map(|draft| ShownDraft {
+                splice: self.splice_of(draft),
+                ..draft.shown()
+            }),
             rollback: self.rollback,
             hidden_parts: &self.hidden_parts,
             handle_drag: self.handle_drag,
         }
+    }
+
+    /// Where the open draft's step goes: in place of its own, or back where that was once deleted.
+    fn splice_of(&self, draft: &Draft) -> Splice {
+        match (draft.shown().splice, &self.draft_deleted) {
+            (Splice::Replace, Some(deleted)) => Splice::Insert {
+                before: deleted.before,
+            },
+            (splice, _) => splice,
+        }
+    }
+
+    /// Puts `to` in place of parameter `from` in the open draft and its deleted step.
+    fn replace_parameter(&mut self, from: &str, to: &str) {
+        if let Some(draft) = &mut self.draft {
+            replace_parameter(draft, from, to);
+        }
+        if let Some(deleted) = &mut self.draft_deleted {
+            replace_in_step(&mut deleted.step, from, to);
+        }
+    }
+
+    /// The open draft with its step deleted under the dialog as a new one, where it was.
+    #[must_use]
+    pub fn placed_draft(&self) -> Option<Draft> {
+        let mut draft = self.draft.clone()?;
+        if let Splice::Insert { before } = self.splice_of(&draft) {
+            draft.origin = DraftOrigin::New(before);
+        }
+        Some(draft)
     }
 
     /// The step as this session sees it: the draft version while drafting.
@@ -560,6 +687,11 @@ pub enum SessionChange {
     /// Reverts the draft to its state after this many undo steps, leaving nothing to redo.
     RevertDraft(usize),
     RenameDraft(String),
+    /// Gives the draft and its undo steps the name its step got outside the dialog, where the
+    /// dialog gave none.
+    TakeName(String),
+    /// The step the open draft edits once it was deleted, `None` when it is back.
+    SetDraftDeleted(Option<DeletedStep>),
     /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
     ReplaceParameter {
         from: String,
@@ -606,6 +738,7 @@ impl DataSection for SessionData {
             SessionChange::OpenDraft(draft) => {
                 self.draft = Some(draft);
                 self.draft_notice = None;
+                self.draft_deleted = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
@@ -637,14 +770,26 @@ impl DataSection for SessionData {
             }
             SessionChange::RenameDraft(name) => {
                 if let Some(draft) = &mut self.draft {
-                    draft.item.name = name;
+                    draft.edit(ModelingTransaction::Rename(Rename {
+                        id: draft.item.id,
+                        new_name: name,
+                    }));
                 }
             }
-            SessionChange::ReplaceParameter { from, to } => {
+            SessionChange::TakeName(name) => {
                 if let Some(draft) = &mut self.draft {
-                    replace_parameter(draft, &from, &to);
+                    if !draft.renamed() {
+                        draft.item.name.clone_from(&name);
+                    }
+                    for checkpoint in draft.history.iter_mut().chain(&mut draft.redo) {
+                        if !rename(&checkpoint.edits) {
+                            checkpoint.snapshot.name.clone_from(&name);
+                        }
+                    }
                 }
             }
+            SessionChange::SetDraftDeleted(deleted) => self.draft_deleted = deleted,
+            SessionChange::ReplaceParameter { from, to } => self.replace_parameter(&from, &to),
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
                     draft.preview = preview;
@@ -658,6 +803,7 @@ impl DataSection for SessionData {
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
+                self.draft_deleted = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
@@ -681,6 +827,8 @@ impl DataSection for SessionData {
             SessionChange::RedoDraft => "Redo in step dialog",
             SessionChange::RevertDraft(_) => "Revert step dialog",
             SessionChange::RenameDraft(_) => "Rename step dialog",
+            SessionChange::TakeName(_) => "Take the step's name",
+            SessionChange::SetDraftDeleted(_) => "Note the deleted step",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::SetHandleDrag(_) => "Drag handle",

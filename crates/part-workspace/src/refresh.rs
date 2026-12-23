@@ -134,6 +134,7 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        self.follow_edited_step(cx);
         if self.follow_parameters(cx) {
             self.apply_typed_numbers(cx);
         }
