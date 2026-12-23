@@ -935,7 +935,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the
   current document's name and kind glyph (`P Bracket ▾`), floating next to
-  the panel button. It opens a list of open
+  the panel button, while a part is edited in place that part's
+  (`edit-in-place.md` section 6). It opens a list of open
   documents (with the draft pencil mark), each with a close button, plus
   Projects at the top.
 - A swipe sideways on the switcher switches to the neighbour document.
