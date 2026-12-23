@@ -68,24 +68,29 @@ fn block(
 
 /// A pin of radius 1 around (`x`, 1), 2 tall.
 fn pin(pd: &mut PersistentData, base: u128, x: f64) {
+    pin_at(pd, base, (x, 1.0), (0.0, 2.0), 1.0);
+}
+
+/// A pin of `radius` around the (x, y) `center` between the two heights `z`.
+fn pin_at(pd: &mut PersistentData, base: u128, center: (f64, f64), z: (f64, f64), radius: f64) {
     let id = |i: u128| Uuid::from_u128(base * 100 + i);
     let center = SketchPoint {
-        pos: Point2D::new(x, 1.0),
+        pos: Point2D::new(center.0, center.1),
         fixed: false,
     };
     let sketch = Sketch {
-        plane: plane(0.0),
+        plane: plane(z.0),
         points: vec![(id(0), center)],
         entities: vec![(
             id(1),
             SketchEntity::Circle {
                 center: id(0),
-                radius: 1.0,
+                radius,
             },
         )],
         ..Sketch::default()
     };
-    extrude(pd, base, sketch, 2.0, NEW);
+    extrude(pd, base, sketch, z.1 - z.0, NEW);
 }
 
 /// Two boxes 2 mm wide, deep and tall that share the plane x = 2, the second moved back by `shift`.
@@ -534,6 +539,49 @@ fn a_twisted_cut_into_two_tangent_pins_keeps_the_names_it_had() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     assert_eq!(counts_and_names(&built), (2, 13, 27, 0x0d9b_a40a_87ef_320a));
+}
+
+#[test]
+fn a_pattern_of_a_block_beside_a_pin_on_a_box_cuts_nothing_away() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (4.0, 2.0), (0.0, 2.0), NEW);
+    pin_at(&mut pd, 3, (2.0, 1.0), (2.0, 4.0), 0.8);
+    block(&mut pd, 5, (0.3, 0.5), (1.3, 1.5), (2.0, 4.5), ADD);
+    add(
+        &mut pd,
+        7,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(6)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 2,
+            spacing: 1.2,
+        }),
+    );
+    // The block reaches a segment of the pin, and below the pin's top its copy lies inside the pin.
+    let segment = 0.64 * sketch_solver::math::acos(0.7 / 0.8) - 0.7 * (0.64_f64 - 0.49).sqrt();
+    let blocks = 2.5 - 2.0 * segment + 0.5;
+    gives(&pd, 1, 16.0 + 2.0 * 0.64 * PI + blocks);
+}
+
+#[test]
+fn a_pattern_of_a_small_block_beside_a_large_pin_cuts_nothing_away() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (40.0, 20.0), (0.0, 20.0), NEW);
+    pin_at(&mut pd, 3, (20.0, 10.0), (20.0, 22.0), 8.0);
+    block(&mut pd, 5, (11.0, 9.0), (13.0, 11.0), (20.0, 22.5), ADD);
+    let before = pd.build().shape.volume();
+    add(
+        &mut pd,
+        7,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(6)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 2,
+            spacing: 1.2,
+        }),
+    );
+    // Below the pin's top the copy lies inside the pin.
+    gives(&pd, 1, before + 1.2);
 }
 
 /// `data/touching-bodies.log` holds two boxes side by side and a narrower slab across their seam, written by

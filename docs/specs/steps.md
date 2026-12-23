@@ -210,6 +210,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   with the same warning. A cutting Coil only has its own check, and fails
   when that refuses the bodies cut as one shape. A cut that leaves nothing
   of the model fails, also when the bodies touch.
+- A Pattern of a feature that added to or cut touching bodies copies what
+  the feature changed, checked the same way.
 
 ## Revolve extent
 

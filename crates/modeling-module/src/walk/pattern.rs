@@ -1,4 +1,4 @@
-use super::{body_is_empty, kernel_point, touches, united, WalkState};
+use super::{body_is_empty, kernel_point, touches, touching, united, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepNote, StepWarning};
@@ -202,8 +202,7 @@ impl WalkState<'_> {
         let delta_add = if body_is_empty(&before) {
             after.clone()
         } else {
-            let op = after.subtract_op(&before);
-            let Ok(delta) = op.shape() else {
+            let Some(delta) = touching::difference(&after, &before) else {
                 self.fail(step, PatternError::Boolean);
                 return None;
             };
@@ -212,8 +211,7 @@ impl WalkState<'_> {
         let delta_sub = if body_is_empty(&before) || body_is_empty(&after) {
             empty()
         } else {
-            let op = before.subtract_op(&after);
-            let Ok(delta) = op.shape() else {
+            let Some(delta) = touching::difference(&before, &after) else {
                 self.fail(step, PatternError::Boolean);
                 return None;
             };

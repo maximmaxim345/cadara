@@ -4,7 +4,7 @@
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
-use super::{changed_solids, united, Made, SHARED_TOLERANCE};
+use super::{changed_solids, cut_solids, united, Made, SHARED_TOLERANCE};
 use occara::shape::{Shape, ShapeHistory};
 
 /// How far apart two boxes may lie for their solids to count as touching.
@@ -125,6 +125,17 @@ impl Expected {
         })
     }
 
+    /// [`Expected::after_cut`] for bodies as they are on the two sides of a feature, which can be far smaller than
+    /// they are and which a wrong cut leaves whole pieces of.
+    fn of_feature(bodies: &[Shape], others: &[Shape]) -> Option<Self> {
+        let expected = Self::after_cut(bodies, others)?;
+        let others: f64 = volumes(others)?.iter().sum();
+        Some(Self {
+            least: (expected.whole - others).abs(),
+            ..expected
+        })
+    }
+
     /// Whether `solids` have the expected volume, `None` when the kernel can't measure them.
     fn met_by(&self, solids: &[Shape]) -> Option<bool> {
         let slack = (self.least * SHARED_TOLERANCE).max(self.whole * ROUNDING);
@@ -210,4 +221,30 @@ impl<P, A> Ways<P, A> {
         }
         plain.map(|made| (made, false))
     }
+}
+
+/// `shape` with `other` cut out, every solid of both on its own when the plain cut is unsound.
+/// `None` when the cut fails.
+pub(super) fn difference(shape: &Shape, other: &Shape) -> Option<Shape> {
+    let plain = shape.subtract_op(other).shape().ok();
+    let (solids, tools) = (shape.solids(), other.solids());
+    if !may_touch(&solids) && !may_touch(&tools) {
+        return plain;
+    }
+    let judge = Judge {
+        reached: &solids,
+        untouched: &[],
+        expected: Expected::of_feature(&solids, &tools),
+    };
+    if plain
+        .as_ref()
+        .is_some_and(|left| judge.sound(left) != Some(false))
+    {
+        return plain;
+    }
+    cut_solids(&solids, &tools, None)
+        .ok()
+        .map(|(_, left)| left)
+        .filter(|left| judge.sound(left) == Some(true))
+        .or(plain)
 }
