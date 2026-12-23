@@ -63,6 +63,8 @@ pub enum Icon {
     Coil,
     /// A bent sheet seen from its end, the curve it follows on its outside.
     ContourFlange,
+    /// A sheet seen from its end with a wall bent up at its edge.
+    Flange,
     Hole,
     Pattern,
     Mirror,
@@ -190,6 +192,7 @@ impl Icon {
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
             Self::ContourFlange => outlines::CONTOUR_FLANGE,
+            Self::Flange => outlines::FLANGE,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
