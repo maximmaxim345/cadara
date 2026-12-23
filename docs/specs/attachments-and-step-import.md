@@ -75,8 +75,10 @@ How projects were stored and read before, with the names of that time.
 - `Attachment::memo::<T>(|bytes| ...) -> Arc<T>` computes a value from the
   bytes once per type and keeps it with the attachment (a map keyed by
   `TypeId`), so decoded files survive rebuilds and are freed with the
-  project. `project` stays module agnostic: the STEP reader and reference
-  images each memoize their own type.
+  project. Threads asking for it at once wait for one to compute it, so parts
+  of one file that build at the same time read it once. `project` stays
+  module agnostic: the STEP reader and reference images each memoize their
+  own type.
 - `Attachment` derefs to `[u8]` and is `Send + Sync`. `tests/thread_safety.rs`
   covers it and `AttachmentId`.
 

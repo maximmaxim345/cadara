@@ -64,8 +64,10 @@ impl<'de> Deserialize<'de> for AttachmentId {
 pub struct Attachment {
     bytes: Box<[u8]>,
     id: OnceLock<AttachmentId>,
-    memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    memos: Mutex<HashMap<TypeId, Arc<OnceLock<Memo>>>>,
 }
+
+type Memo = Arc<dyn Any + Send + Sync>;
 
 /// The bytes of an attachment as a file of the store holds them.
 struct Deflated(Vec<u8>);
@@ -96,7 +98,8 @@ impl Attachment {
             .memos
             .lock()
             .expect("no code panics while holding the memo lock");
-        let memo = memos.get(&TypeId::of::<T>()).cloned();
+        let memo = memos.get(&TypeId::of::<T>());
+        let memo = memo.and_then(|memo| memo.get().cloned());
         drop(memos);
         memo.map(|memo| {
             memo.downcast()
@@ -125,29 +128,28 @@ impl Attachment {
             .lock()
             .expect("no code panics while holding the memo lock")
             .remove(&TypeId::of::<Deflated>());
-        kept.and_then(|kept| kept.downcast::<Deflated>().ok())
+        kept.and_then(|kept| Arc::into_inner(kept)?.into_inner())
+            .and_then(|kept| kept.downcast::<Deflated>().ok())
             .and_then(Arc::into_inner)
             .map_or_else(|| crate::format::deflate(self), |kept| kept.0)
     }
 
-    /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.
+    /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment. Other
+    /// threads asking for it meanwhile wait for the one computing it.
     ///
     /// # Panics
     /// Panics when another thread panicked while holding the memo lock.
     pub fn memo<T: Any + Send + Sync>(&self, compute: impl FnOnce(&[u8]) -> T) -> Arc<T> {
-        let key = TypeId::of::<T>();
-        if let Some(memo) = self.memoized() {
-            return memo;
-        }
-        let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
         let memo = Arc::clone(
             self.memos
                 .lock()
                 .expect("no code panics while holding the memo lock")
-                .entry(key)
-                .or_insert(computed),
+                .entry(TypeId::of::<T>())
+                .or_default(),
         );
-        memo.downcast()
+        let memo = memo.get_or_init(|| Arc::new(compute(&self.bytes)));
+        Arc::clone(memo)
+            .downcast()
             .expect("memos are keyed by the type they hold")
     }
 }

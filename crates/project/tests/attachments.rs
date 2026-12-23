@@ -114,6 +114,24 @@ fn memo_computes_once_per_type() {
 }
 
 #[test]
+fn threads_asking_for_a_memo_at_once_wait_for_one_to_compute_it() {
+    let attachment = Attachment::new(b"abc".to_vec());
+    let computed = AtomicUsize::new(0);
+    let length = || {
+        *attachment.memo(|bytes| {
+            computed.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            bytes.len()
+        })
+    };
+    std::thread::scope(|threads| {
+        let asked = [(); 4].map(|()| threads.spawn(length));
+        assert_eq!(asked.map(|thread| thread.join().unwrap()), [3; 4]);
+    });
+    assert_eq!(computed.into_inner(), 1);
+}
+
+#[test]
 fn a_shared_attachment_keeps_what_was_computed_from_it() {
     let reg = registry();
     let read = Arc::new(Attachment::new(b"file".to_vec()));
