@@ -625,6 +625,20 @@ impl Shape {
         ))
     }
 
+    /// This solid with `faces` moved by `motion`, the others cut or grown on the surface they have until all meet again.
+    /// Every face, edge and corner counts as modified into the one it became.
+    #[must_use]
+    pub fn move_faces_op(&self, faces: &[Self], motion: &FaceMotion) -> ShapeOperation {
+        let (axis, amount, turns) = motion.parts();
+        ShapeOperation::from(ffi::Shape_move_faces_op(
+            &self.0,
+            &shape_list(faces),
+            axis,
+            amount,
+            turns,
+        ))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
@@ -990,6 +1004,47 @@ impl ShapeHistory for FilletBuilder {
 
     fn is_deleted(&self, sub: &Shape) -> bool {
         logged(ffi::FilletBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
+    }
+}
+
+/// How [`Shape::move_faces_op`] moves faces.
+#[derive(Debug, Clone)]
+pub enum FaceMotion {
+    Along {
+        axis: geom::Axis,
+        distance: f64,
+    },
+    /// Turned by `angle` in radians.
+    About {
+        axis: geom::Axis,
+        angle: f64,
+    },
+}
+
+impl FaceMotion {
+    fn parts(&self) -> (&ffi::Axis, f64, bool) {
+        match self {
+            Self::Along { axis, distance } => (&axis.0, *distance, false),
+            Self::About { axis, angle } => (&axis.0, *angle, true),
+        }
+    }
+
+    /// Whether `edge`, where the face `moved` by this meets the face `still`, keeps its curve: it slides along the still
+    /// face, or the moved face slides along it. Faces that run smoothly into each other only meet again when it does.
+    #[must_use]
+    pub fn keeps_edge(&self, edge: &Edge, moved: &Face, still: &Face) -> bool {
+        let (axis, amount, turns) = self.parts();
+        logged(ffi::edge_follows(
+            &edge.0, &moved.0, &still.0, axis, amount, turns,
+        ))
+        .unwrap_or(false)
+    }
+
+    /// Whether this only slides `face` along its own surface, as a hole moved along its axis.
+    #[must_use]
+    pub fn slides(&self, face: &Face) -> bool {
+        let (axis, amount, turns) = self.parts();
+        logged(ffi::face_slides(&face.0, axis, amount, turns)).unwrap_or(false)
     }
 }
 

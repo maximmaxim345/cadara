@@ -783,6 +783,10 @@ inline std::unique_ptr<ShapeOperation> Shape_offset_faces_op(const Shape& solid,
     return std::make_unique<ShapeOperation>(ShapeOperation::offset_faces(solid, faces, distance));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_move_faces_op(const Shape& solid, const ShapeList& faces, const geom::Axis& axis, double amount, bool turns) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::move_faces(solid, faces, axis, amount, turns));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
