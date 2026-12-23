@@ -597,40 +597,8 @@ impl<'a> WalkState<'a> {
             Ok((op, with_untouched(fused, &untouched)))
         };
         if let Some(check) = check {
-            let body = self.body.clone();
-            let (union, body_volume) = self
-                .judged_body(arguments.as_ref(), &untouched)
-                .ok_or(OperationError::Invalid)?;
-            let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
-            let slack = 1e-6 * (body_volume + tool_volume);
-            let least = tool_volume * 1e-3;
-            let shared = Shared::new(
-                union.as_ref().unwrap_or(&target),
-                std::slice::from_ref(&tool),
-                tool_volume,
-            );
-            let judge = |made: &Shape, fuzzy: Option<f64>| {
-                let volume = solid_volume(made)?;
-                let pieces = made.solids().len().saturating_sub(untouched.len());
-                let sound = volume > body_volume.max(tool_volume) - slack
-                    && volume <= body_volume + tool_volume + slack
-                    && made.is_valid()
-                    && samples.agree(volume - body_volume, |inside| tool_volume - inside)
-                    // A tool that vanished must lie in the body, and one kept whole or apart must stay out of it.
-                    && (volume - body_volume > least || samples.inside())
-                    && ((pieces == 1 && volume < body_volume + tool_volume - least)
-                        || samples.clear())
-                    && shared.agree(fuzzy, volume - body_volume, |shared| tool_volume - shared);
-                sound.then_some(volume)
-            };
-            // A flush tool kept apart from the body means the boolean missed the faces they share.
-            let defect = |made: &Shape| {
-                keeps_flush_apart(made, &untouched)
-                    || leaves_two_sided_face(made, &untouched, &body)
-            };
-            let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
-            let checked = checked_boolean(run, &body, judge, defect, OperationError::Invalid)?;
+            let checked =
+                self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?;
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&checked.body, names, &checked.history());
                 return Ok(checked.body);
@@ -647,6 +615,52 @@ impl<'a> WalkState<'a> {
         self.names.apply_history(&op, &result);
         self.body = unify_same_domain(&mut self.names, result, &self.body);
         Ok(self.body.clone())
+    }
+
+    /// The body `fuse` joins `tool` into through [`checked_boolean`], where the reached solids are the `target`
+    /// or, when some overlap each other, the `arguments`.
+    fn checked_fuse(
+        &mut self,
+        check: &Check,
+        target: &Shape,
+        tool: &Shape,
+        arguments: Option<&overlaps::Arguments>,
+        untouched: &[Shape],
+        fuse: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), OperationError>,
+    ) -> Result<Checked, OperationError> {
+        let body = self.body.clone();
+        let (union, body_volume) = self
+            .judged_body(arguments, untouched)
+            .ok_or(OperationError::Invalid)?;
+        let tool_volume = check.volume;
+        let samples = ToolSamples::new(check, &body);
+        let slack = 1e-6 * (body_volume + tool_volume);
+        let least = tool_volume * 1e-3;
+        let shared = Shared::new(
+            union.as_ref().unwrap_or(target),
+            std::slice::from_ref(tool),
+            tool_volume,
+        );
+        let judge = |made: &Shape, fuzzy: Option<f64>| {
+            let volume = solid_volume(made)?;
+            let pieces = made.solids().len().saturating_sub(untouched.len());
+            let sound = volume > body_volume.max(tool_volume) - slack
+                && volume <= body_volume + tool_volume + slack
+                && made.is_valid()
+                && samples.agree(volume - body_volume, |inside| tool_volume - inside)
+                // A tool that vanished must lie in the body, and one kept whole or apart must stay out of it.
+                && (volume - body_volume > least || samples.inside())
+                && ((pieces == 1 && volume < body_volume + tool_volume - least)
+                    || samples.clear())
+                && shared.agree(fuzzy, volume - body_volume, |shared| tool_volume - shared);
+            sound.then_some(volume)
+        };
+        // A flush tool kept apart from the body means the boolean missed the faces they share.
+        let defect = |made: &Shape| {
+            keeps_flush_apart(made, untouched) || leaves_two_sided_face(made, untouched, &body)
+        };
+        let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
+        checked_boolean(run, &body, judge, defect, OperationError::Invalid)
     }
 
     /// Adds `tool` with its `names` to the model as bodies of their own, or makes it the body when there is none.
