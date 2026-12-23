@@ -7,6 +7,7 @@
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_MARGIN};
 use part_workspace::PartWorkspace;
+use project::Project;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::parameters::ParamMessage;
@@ -168,6 +169,71 @@ fn present_is_a_point_of_its_own_after_a_change_of_another_document() {
     let dump = shell.history_dump();
     assert!(has(&dump, "separate true"), "{dump:?}");
     assert!(has(&dump, "mark 5: Present"), "{dump:?}");
+}
+
+/// The entries of the log saved for the only project of the collection `History test`.
+fn saved_entries(shell: &mut ShellHarness) -> usize {
+    shell.msg("save");
+    let log = storage::layout::log_path(&shell.projects_dir().join("History test/New project"));
+    let project = Project::from_bytes(&std::fs::read(log).unwrap(), &modules::registry()).unwrap();
+    project.log().len()
+}
+
+/// Undoes and redoes more often than there are changes, by the message of the buttons and by key.
+fn undo_and_redo_past_the_ends(shell: &mut ShellHarness, on: &str) {
+    for _ in 0..6 {
+        shell.msg("undo");
+        shell.command_key("z");
+    }
+    let undone = saved_entries(shell);
+    shell.msg("undo");
+    shell.command_key("z");
+    assert_eq!(
+        saved_entries(shell),
+        undone,
+        "an Undo with nothing left on {on}"
+    );
+    for _ in 0..12 {
+        shell.msg("redo");
+    }
+    let redone = saved_entries(shell);
+    shell.msg("redo");
+    shell.command_key("y");
+    assert_eq!(
+        saved_entries(shell),
+        redone,
+        "a Redo with nothing left on {on}"
+    );
+    assert_eq!(redone - undone, 2, "each change once on {on}");
+}
+
+#[test]
+fn undo_and_redo_with_nothing_left_write_nothing() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("newassembly");
+    shell.msg("tab:1");
+    add_datum(&mut shell);
+    add_datum(&mut shell);
+    undo_and_redo_past_the_ends(&mut shell, "the Part");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate false"), "{dump:?}");
+    shell.msg("present");
+
+    shell.msg("tab:2");
+    for (name, value) in [("width", "10 mm"), ("depth", "20 mm")] {
+        shell.workspace_msg(&format!("addparam:{name}={value}"));
+    }
+    undo_and_redo_past_the_ends(&mut shell, "the Assembly");
+
+    // The project's own history holds the two documents.
+    shell.msg("home");
+    undo_and_redo_past_the_ends(&mut shell, "the Projects page");
 }
 
 #[test]
