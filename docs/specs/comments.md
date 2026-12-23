@@ -1,0 +1,175 @@
+# Comments
+
+Status: the data, the changes and the look-up of a pin are built
+(`crates/annotations`), nothing of it shows in the app yet. The panel, the
+card, the pins on the model and the phone sheet of a Part come next, the
+Assembly after that.
+
+Scope: comments people write on a document, pinned to a face, an edge, a
+placed part or the whole document, with answers and a mark that they are
+settled.
+
+Builds on: names of faces and edges (`naming.md`), data with a fixed id
+(`saved-format.md` section 14.6), copies of a document (`duplicate.md`) and
+merged histories (`history-semantics.md`).
+
+## 1. What a comment is
+
+- A comment starts a thread: one pin, the first comment and the answers
+  below it, in the order of the project's log.
+- Every thread has a number, its place among all threads the document ever
+  had. Deleting a thread renumbers none. Two people who both write a
+  comment offline can see their numbers change once when their copies meet.
+- Everyone who opens the project sees the same threads. Who wrote a comment
+  and when is saved with it. The time is the clock of the writer's device.
+- A person's name is the one they last opened the project with, from the
+  sessions of the log (`Project::user_names`).
+
+## 2. What is saved
+
+Each document has at most one more data, of the module Annotations, at the
+id fixed by the purpose `annotations` and the document. It is created with
+the first comment, so two people who both write the first one offline end
+up in one list. A project without comments saves exactly what it saved
+before.
+
+- A thread holds its id, its pin, its comments and the comments a Resolve
+  settled.
+- A comment holds its id, its writer, its time, its text, and whether it was
+  edited or deleted.
+- A pin holds the data it is about (the Part, the Assembly or an inline
+  part) and where on it: the whole document, a placed part, or a face or
+  edge with its name, its measurements and the clicked point in the frame
+  of its part. On a placed part it also names the placement, so moving the
+  part cannot hurt the pin.
+
+The changes:
+
+| Change | What it does |
+| --- | --- |
+| Comment | Starts a thread. |
+| Answer | Adds a comment to a thread. A resolved thread is open again. |
+| Edit | Replaces a comment's text and marks it as edited. |
+| Delete | Takes a comment's text away. Its place stays while other comments of the thread are left, a thread with none left no longer shows. |
+| Pin again | Pins the thread to something else. |
+| Resolve | Settles the comments its writer saw. |
+| Reopen | Opens a resolved thread. |
+
+- A thread is resolved while every comment that is not deleted is settled.
+  When Ben resolves offline while Ana answers offline, the thread is open
+  after the two copies meet, in either order, so nobody misses her answer.
+  Two people who both resolve settle what either of them saw.
+- Two edits of one comment, or two new pins of one thread: the later one in
+  the log wins. A deleted comment stays deleted whatever is edited after.
+  None of it shows in the merge review, since no geometry depends on it.
+- A blank text and a pin with a number that is not finite are refused.
+- A deleted text stays in the project's history.
+
+Writing a comment never builds or meshes a model. The change lies in an
+undo history of its own that no button shows: Undo in a tab never takes a
+comment back, and writing one clears no Redo. It makes no mark on the
+History timeline.
+
+## 3. When something else changes
+
+| Change | The comment |
+| --- | --- |
+| The document is renamed or moved | Nothing. |
+| The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. |
+| The document is deleted | Goes with it and comes back with Undo. |
+| A branch is merged | The comments written on it come along. |
+| STEP, STL and 3MF export | Never holds comments. The `.cadara` file does. |
+| An older version opens the project | It refuses a project with a comment, as for every module it does not know (`saved-format.md` section 14.18). |
+
+## 4. How a pin follows its face
+
+Where a pin sits is worked out from the finished model each time and never
+saved, so a face that comes back brings its comment back
+(`crates/annotations/src/look_up.rs`). The model with every step built
+counts, not what a rolled back or half edited tab shows.
+
+| The look-up says | When |
+| --- | --- |
+| Found | The model has the face or edge under its name, and no edit gave its name to another one. |
+| Unsure | Its name is gone and its neighbors or its position point at another one, it was cut in pieces and it is not clear which piece was meant, or the numbers in its name were given anew and it no longer is where it was. |
+| Gone | The step that made it is deleted or suppressed, or nothing in the model fits. |
+| Not shown | Its part is hidden, or its step lies after the rollback bar or an open draft. |
+| Not built | It is not in the model while a step fails, which can be why. |
+
+- A pin never moves onto the face of another step because its own step is
+  gone. A piece of a cut face whose cut is gone is the whole face again.
+- A face cut in pieces: the pin takes the piece touching the most of the
+  faces it touched before, the nearest to the clicked point among equals.
+  That is sure when the clicked point lies nearest to this piece, or when
+  it alone touches all of them and no other piece holds the clicked point,
+  else Unsure. When the pieces join again the pin is on the whole face.
+- Some names differ only in a number: the holes of one Hole step count its
+  centers, the bodies a cut leaves count from the first, the edges between
+  two faces count in an order. An edit can give such a number to another
+  one, so a pin also stores the middles of all that shared its name but for
+  the number, and those of the holes its name counts (`saved-format.md`
+  section 14.18).
+  - While there are as many as before and they moved about no farther than
+    to the closest ones, only a number of the design changed: the pin
+    follows its number and is sure. When some of them stand exactly where
+    another one stood it is Unsure.
+  - Else the numbers were given anew. The pin is sure on the one that lies
+    exactly where it was or still holds the clicked point, never on one
+    that was another one before, and Unsure on what is left. It is gone
+    when only the others are left.
+  - A direction in which all of them share one place doesn't count, so a
+    thicker plate moves no pin of a hole's rim.
+  - Of more than 300 only their number is stored. Once it changed the pin
+    is Unsure, unless its face lies exactly where it was.
+- The copies of a pattern count the same way, and a pin stores how many
+  there were. With as many as before it follows its copy, whatever the
+  spacing or the angle. When their number changed it is sure on the copy
+  that stands where its own stood, in a circle of 4 made one of 8 the one
+  still at 180 degrees, and Unsure when none does. For a pattern of a
+  pattern either number counts.
+- Known limits, where a pin can be sure on another one:
+  - The last or only hole of a Hole step deleted and another one drawn,
+    however far away, saves the same as the hole moved there, so the pin
+    goes to the new hole. In a Hole step from before drills with a
+    counterbore any hole drawn again nearby reads like that.
+  - The seam line of a sweep along a round profile lies elsewhere on the
+    same surface once the profile is cut.
+  - Of two pieces of a cut face, one keeps the name. Another cut can hand
+    that name to the other piece.
+  - Two edges on either side of a bore join when the bore goes. While another
+    edge takes the free number, the pin of the second can follow it there.
+  - Where two holes or threads grow into each other, edges join and vanish,
+    and a pin on one can end on its neighbor.
+- Two faces merged into one keep the pins of both.
+- The point: on a face that kept its size it moves as far as the middle of
+  the face. On a resized face it stays where it is while the face still
+  covers it, else it moves as far as the middle and to the nearest point of
+  the face.
+- Accepting an unsure pin stores the name, the measurements and the point
+  of what it sits on now.
+
+Tried on 20 designs built with the driver, also with two more slots cut
+through them: every face and edge pinned, every number changed, and hole
+centers, sketch curves, pattern copies and slots removed, added and drawn
+anew, steps swapped and blind cuts made through. Each found pin was compared
+with what became of its face without looking at a name. Of 277,683 found pins
+91 were on another one, 0.3 in 1,000. 1.8% of all pins were unsure, or gone
+though their face was still there. That counts one edit at a time. After
+three in a row on five designs with holes and patterns 4 of 6,867 found pins
+were on another one.
+
+200 pins whose names were lost, on a part with 1,200 faces and 2,400 edges,
+take 0.05 s in the desktop app and under 0.1 s in a browser build. 100 pins
+on a step with 300 holes take 2 to 10 ms after a rebuild.
+
+## 5. Tests
+
+- `crates/annotations/tests/`: the changes, two replicas in both orders,
+  a merged branch, and the look-up over changed numbers, cuts, merged faces,
+  removed and added holes, slots and grooves, deleted, suppressed and failing
+  steps.
+- `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
+  of the document, an older build, and that writing builds nothing.
+- `crates/cadara/tests/every_change.rs` and the baseline `comments`
+  (`saved-format.md` section 11): what older builds saved replays alike on
+  every platform.
