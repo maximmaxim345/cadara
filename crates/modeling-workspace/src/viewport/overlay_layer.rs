@@ -59,7 +59,8 @@ use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
-use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+pub use strokes::Segment;
+use strokes::{Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 

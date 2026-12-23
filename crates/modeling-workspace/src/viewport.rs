@@ -25,7 +25,7 @@ pub mod plane_pick;
 pub mod point_drag;
 pub mod reference_images;
 mod rendering;
-pub use overlay_layer::AXIS_COLORS;
+pub use overlay_layer::{Segment, AXIS_COLORS};
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
 pub mod ruler;
