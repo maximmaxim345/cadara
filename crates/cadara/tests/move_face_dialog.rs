@@ -7,6 +7,9 @@ use modeling_module::operation::move_face::MoveFace;
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
+use occara::geom::{Point, Vector};
+use occara::shape::{AddableToWire, Edge, Face, Wire};
+use storage::files::{archive_project, serialize_project};
 
 const TOP: [f64; 3] = [20.0, 12.0, 10.0];
 const FRONT: [f64; 3] = [20.0, 0.0, 5.0];
@@ -219,6 +222,71 @@ fn a_click_picks_one_face_until_connected_faces_is_on() {
     part.msg("connected");
     part.click_world(FLOOR);
     assert_eq!(draft(&part).faces.len(), 5);
+}
+
+/// The box imported from a STEP file, with a hole of radius 5 at (20, 12) whose wall comes as two halves.
+fn halved_hole() -> WorkspaceHarness {
+    let at = |x, y| Point::new(x, y, 0.0);
+    let corners = [at(0.0, 0.0), at(40.0, 0.0), at(40.0, 25.0), at(0.0, 25.0)];
+    let sides = [0, 1, 2, 3].map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap());
+    let halves = [17.0, 7.0]
+        .map(|y| Edge::arc_of_circle(&at(25.0, 12.0), &at(20.0, y), &at(15.0, 12.0)).unwrap());
+    let sides = Wire::new(&sides.each_ref().map(|e| e as &dyn AddableToWire)).unwrap();
+    let halves = Wire::new(&halves.each_ref().map(|e| e as &dyn AddableToWire)).unwrap();
+    let solid = Face::from_wires(&sides, &[&halves])
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 10.0))
+        .unwrap();
+    let file = occara::step::write(&occara::step::Product {
+        name: "Box".into(),
+        content: occara::step::Content::Part(solid),
+    });
+    let reg = modules::registry();
+    let mut project = project::Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    let root = project::FolderPath::Root;
+    let path = std::path::Path::new("box.step");
+    model_io::step_import::add_document(&view, &mut cb, &root, path, file.unwrap()).unwrap();
+    project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let data = view.documents().next().unwrap().data()[0];
+    let held = project.attachment_ids();
+    let files = held
+        .iter()
+        .map(|id| (*id, &***view.attachment(*id).unwrap()));
+    let log = serialize_project(&project, &reg).unwrap();
+    let mut part = WorkspaceHarness::import(&archive_project(&log, files).unwrap(), data);
+    part.msg("view:iso");
+    part.msg("fit");
+    part
+}
+
+#[test]
+fn a_click_takes_both_halves_of_a_hole() {
+    let mut part = halved_hole();
+    let before = volume(&part);
+    let halves = [[16.464, 15.536, 9.0], [15.302, 10.29, 9.0]];
+    part.msg("add:moveface");
+    part.click_world(halves[0]);
+    assert_eq!(draft(&part).faces.len(), 2);
+    part.click_world(halves[1]);
+    assert_eq!(draft(&part).faces.len(), 0);
+    part.msg("connected");
+    part.click_world(halves[1]);
+    assert_eq!(draft(&part).faces.len(), 2);
+    part.msg("cancel");
+
+    part.click_world(halves[1]);
+    part.msg("add:moveface");
+    assert_eq!(draft(&part).faces.len(), 2);
+    part.msg("value:4");
+    part.msg("accept");
+    assert!((volume(&part) - before).abs() < 1e-6);
+    let shape = shape(&part);
+    let walls = shape.faces().filter(|f| f.cylinder_radius().is_some());
+    let middles: Vec<f64> = walls.map(|f| f.centroid().unwrap().x()).collect();
+    assert!(middles.len() == 2 && middles.iter().all(|x| (x - 24.0).abs() < 1e-6));
 }
 
 #[test]

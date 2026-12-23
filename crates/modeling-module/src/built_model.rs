@@ -364,6 +364,13 @@ impl BuiltModel {
         self.faces_with(face, crate::connected_faces::smooth_faces)
     }
 
+    /// `face` with the other pieces of the round surface it is part of, like the second half of a hole's wall,
+    /// empty when the model does not hold it.
+    #[must_use]
+    pub fn round_pieces(&self, face: &TopoRef) -> Vec<TopoRef> {
+        self.faces_with(face, crate::connected_faces::round_pieces)
+    }
+
     /// The axis `face` starts to move along: its own normal out of the body when it is flat, else the origin axis
     /// most across the axis it goes around.
     #[must_use]

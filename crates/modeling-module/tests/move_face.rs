@@ -15,6 +15,7 @@ use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, HandleAnchor, PersistentData};
 use modeling_module::step_error::{AxisError, MoveFaceError, WalkError};
 use modeling_module::topo::name::TopoRef;
+use occara::geom::{Direction, Point};
 use occara::shape::{Edge, Face, Shape};
 use std::f64::consts::PI;
 
@@ -141,6 +142,51 @@ fn round(face: &Face, _: [f64; 3]) -> bool {
 
 fn of_pocket(_: &Face, at: [f64; 3]) -> bool {
     in_pocket(at)
+}
+
+/// `solid` with `tool` cut out as two halves, so its round wall comes in two pieces.
+fn cut_in_halves(solid: &Shape, tool: &Shape) -> Shape {
+    let half = |min: f64, max: f64| tool.subtract(&block([0.0, min, -5.0], [100.0, max, 15.0]));
+    let one = solid.subtract(&half(30.0, 60.0).unwrap()).unwrap();
+    one.subtract(&half(0.0, 30.0).unwrap()).unwrap()
+}
+
+/// How many faces a click on a round face takes with it, itself included.
+fn pieces(solid: &Shape) -> Vec<usize> {
+    let (files, pd) = imported(solid);
+    let built = pd.build_with(&files);
+    let round = refs(&built, |face, _| face.revolution_axis().is_some());
+    round.iter().map(|f| built.round_pieces(f).len()).collect()
+}
+
+#[test]
+fn a_click_takes_the_pieces_of_a_round_face() {
+    let hole = rod(30.0, -1.0, 5.0, 12.0);
+    let halves = cut_in_halves(&plate(), &hole);
+    assert_eq!(pieces(&halves), [2, 2]);
+    let axis = Point::new(30.0, 30.0, -1.0).plane_axis_with(&Direction::z());
+    let sink = Shape::cone(&axis, 5.0, 9.0, 12.0).unwrap();
+    assert_eq!(pieces(&cut_in_halves(&plate(), &sink)), [2, 2]);
+
+    let built = moved(&halves, along(world(WorldAxis::X), 12.0), round);
+    assert_kept(&built, halves.volume());
+    let round = built.shape.faces().filter(is_round);
+    let middles: f64 = round.map(|f| middle(&f.centroid().unwrap())[0]).sum();
+    assert!(near(middles, 84.0));
+}
+
+#[test]
+fn a_click_leaves_the_faces_a_round_one_only_runs_into() {
+    let slot = block([30.0, 25.0, -1.0], [60.0, 35.0, 11.0]);
+    let ends = [30.0, 60.0].map(|x| rod(x, -1.0, 5.0, 12.0));
+    let mut slotted = plate().subtract(&slot).unwrap();
+    for end in &ends {
+        slotted = slotted.subtract(end).unwrap();
+    }
+    // The seam of its cylinder splits one end in two.
+    assert_eq!(pieces(&slotted), [1, 2, 2]);
+    let corners = filleted(&plate(), 6.0, |at| near(at[2], 5.0));
+    assert_eq!(pieces(&corners), [1; 4]);
 }
 
 const TOO_FAR: MoveFaceError = MoveFaceError::TooFar;

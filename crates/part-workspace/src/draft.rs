@@ -167,10 +167,13 @@ impl PartWorkspace {
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if matches!(
             operation,
-            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+            ModelingOperation::DeleteFace(_)
+                | ModelingOperation::OffsetFace(_)
+                | ModelingOperation::MoveFace(_)
         ) {
             let built = Self::model_in_view(&cx.read());
-            crate::selection::bring_faces(&built, false, None, &mut operation);
+            let single = matches!(operation, ModelingOperation::MoveFace(_));
+            crate::selection::bring_faces(&built, single, None, &mut operation);
         }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);

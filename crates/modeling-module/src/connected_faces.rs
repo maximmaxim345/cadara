@@ -1,10 +1,13 @@
 //! The faces that make up one hole, pocket, boss or run of fillets, read from the shape alone.
 
+use nalgebra::Vector3;
 use occara::shape::{Edge, Face, Shape, SurfaceType};
 use std::collections::{HashMap, HashSet};
 
 /// Fillets whose radii differ by less than this share of them count as one run.
 const SAME_RADIUS: f64 = 1e-3;
+/// Two pieces of one round face go around the same line to within this many mm.
+const SAME_AXIS: f64 = 1e-3;
 
 /// How the faces of one solid meet.
 struct Meetings {
@@ -160,6 +163,35 @@ impl Meetings {
         })
     }
 
+    /// Whether the faces at `a` and `b`, which run smoothly into each other, are pieces of one cylinder, cone or ball.
+    fn is_same_round(&self, a: usize, b: usize) -> bool {
+        let [a, b] = [&self.faces[a], &self.faces[b]];
+        let around_one_line = || {
+            let (Some(a), Some(b)) = (a.revolution_axis(), b.revolution_axis()) else {
+                return false;
+            };
+            let [from, to] =
+                [a.location(), b.location()].map(|p| Vector3::new(p.x(), p.y(), p.z()));
+            let along = Vector3::from(<[f64; 3]>::from(a.direction().get_components()));
+            (to - from).cross(&along).norm() < SAME_AXIS
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < a.abs() * SAME_RADIUS;
+        match (a.surface_type(), b.surface_type()) {
+            (
+                Some(SurfaceType::Cylinder { radius: a, .. }),
+                Some(SurfaceType::Cylinder { radius: b, .. }),
+            )
+            | (
+                Some(SurfaceType::Cone { half_angle: a, .. }),
+                Some(SurfaceType::Cone { half_angle: b, .. }),
+            ) => near(a, b) && around_one_line(),
+            (Some(SurfaceType::Sphere { radius: a }), Some(SurfaceType::Sphere { radius: b })) => {
+                near(a, b)
+            }
+            _ => false,
+        }
+    }
+
     /// The faces around the one at `start` up to the holes in other faces they come out of,
     /// as the walls and floor of a pocket or all of a closed void, `None` when no such border closes them in.
     fn enclosed(&self, start: usize) -> Option<Vec<usize>> {
@@ -198,6 +230,18 @@ pub fn smooth_faces(solid: &Shape, face: &Face) -> Vec<Face> {
     };
     let smooth = meetings.reached(start, |edge, _| meetings.smooth.contains(&edge));
     meetings.faces_at(&smooth)
+}
+
+/// `face` of `solid` with the other pieces of the cylinder, cone or ball it is part of.
+pub fn round_pieces(solid: &Shape, face: &Face) -> Vec<Face> {
+    let meetings = Meetings::of(solid);
+    let Some(start) = meetings.index_of(face) else {
+        return vec![face.clone()];
+    };
+    let pieces = meetings.reached(start, |edge, other| {
+        meetings.smooth.contains(&edge) && meetings.is_same_round(start, other)
+    });
+    meetings.faces_at(&pieces)
 }
 
 /// Whether one of `picks` runs smoothly into a face of `solid` that is not among them.

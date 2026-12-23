@@ -20,10 +20,14 @@ Builds on: Offset face (`offset-face.md`), the connected faces of Delete face
    the Type (Move or Turn), and
    - with Move the Direction and the Distance in mm,
    - with Turn the Axis and the Angle in degrees.
-3. A click on a face picks or drops that face alone. With Connected faces
-   on, a click picks or drops the whole hole, pocket, boss or run of fillets
-   the face belongs to, as in Delete face. It is off whenever the dialog
-   opens. Selected faces fill the field as they are.
+3. A click on a face picks or drops that face alone. Only a cylinder, cone
+   or ball that comes in several pieces, like a hole whose wall another CAD
+   program wrote as two halves, is picked and dropped whole, since its
+   pieces can't move apart. The round end of a slot still comes without the
+   rest of the slot. With Connected faces on, a click picks or drops the
+   whole hole, pocket, boss or run of fillets the face belongs to, as in
+   Delete face. It is off whenever the dialog opens. The selection seeds the
+   field the same way as single clicks.
 4. The Direction fills in with the first face: a flat face moves straight
    out of the body, a round one along the one of X, Y and Z that lies most
    across its own axis, X first. When the first face is dropped, it changes
@@ -128,12 +132,13 @@ around their edges, by small and large amounts, 11,798 builds in all:
   and the slowest took 71 ms.
 
 20 public STEP files, written by SolidWorks, Creo, Inventor, FreeCAD and
-others, with 23 to 7,564 faces, gave 148 holes and 223 flat sides to move by 1 mm:
+others, with 23 to 7,564 faces, gave 148 holes and 223 flat sides to move by
+1 mm:
 
 - 110 holes moved, picked as one face, as their whole wall or with Connected
-  faces. These programs often write a hole's wall as two halves. A click on
-  one face alone moved 33 holes and was refused for 73 since the face runs
-  smoothly into another, with the message to pick that one too.
+  faces. One face of the wall alone moved 33 holes and was refused for 73
+  since it runs smoothly into another. Many of these walls come as two
+  halves, so a click now takes both.
 - 78 flat sides moved, and 145 were refused, nearly all of them where Offset
   face refuses too.
 - No body came out wrong, going by its volume against what the moved faces
@@ -169,6 +174,10 @@ found when it builds.
 - Connected faces starts off, unlike in Delete face. A click on the top of a
   boss or one wall of a pocket should move just that, and a whole pocket is
   one tick away.
+- A click takes the pieces of one round surface together, but not all faces
+  it runs smoothly into as in Offset face. That would pick every side of a
+  plate with rounded corners, and one side or one end of a slot could no
+  longer move by itself.
 - A fillet comes along without a click, since the face can't move without
   it, as in Offset face.
 

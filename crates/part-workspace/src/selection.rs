@@ -2031,7 +2031,8 @@ fn faces_of(operation: &ModelingOperation) -> &[TopoRef] {
 
 /// Brings the faces that go with those picked since `before` into `operation`, and takes those of the dropped ones away.
 /// Delete face and Move face bring what makes up a feature with one picked face, unless `single`, and take several picked at once as they are.
-/// Offset face brings what every picked face runs smoothly into, since it can't move without them.
+/// Offset face brings what every picked face runs smoothly into, and Move face the other pieces of a round one, since
+/// they can't move without them.
 /// Whether that changed the faces.
 pub fn bring_faces(
     built: &BuiltModel,
@@ -2040,14 +2041,16 @@ pub fn bring_faces(
     operation: &mut ModelingOperation,
 ) -> bool {
     let before = before.map_or(&[][..], faces_of);
-    let (faces, smooth) = match operation {
-        ModelingOperation::DeleteFace(DeleteFace { faces })
-        | ModelingOperation::MoveFace(MoveFace { faces, .. })
-            if !single =>
-        {
-            (faces, false)
+    let none = |_: &BuiltModel, _: &TopoRef| Vec::new();
+    let (faces, feature, each): (_, _, fn(&BuiltModel, &TopoRef) -> Vec<TopoRef>) = match operation
+    {
+        ModelingOperation::DeleteFace(DeleteFace { faces }) if !single => (faces, true, none),
+        ModelingOperation::MoveFace(MoveFace { faces, .. }) => {
+            (faces, !single, BuiltModel::round_pieces)
         }
-        ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => (faces, true),
+        ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => {
+            (faces, false, BuiltModel::smooth_faces)
+        }
         _ => return false,
     };
     let beyond = |all: &[TopoRef], rest: &[TopoRef]| -> Vec<TopoRef> {
@@ -2057,11 +2060,11 @@ pub fn bring_faces(
             .collect()
     };
     let with = |picked: Vec<TopoRef>| -> Vec<TopoRef> {
-        match picked.as_slice() {
-            _ if smooth => picked.iter().flat_map(|f| built.smooth_faces(f)).collect(),
-            [only] => built.connected_faces(only),
-            _ => Vec::new(),
+        let mut with: Vec<TopoRef> = picked.iter().flat_map(|f| each(built, f)).collect();
+        if let ([only], true) = (picked.as_slice(), feature) {
+            with.extend(built.connected_faces(only));
         }
+        with
     };
     let count = faces.len();
     let added = beyond(faces, before);
