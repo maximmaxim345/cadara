@@ -2248,6 +2248,12 @@ impl ShellHarness {
         self.app.lesson_text()
     }
 
+    /// The control of the page the lesson draws a ring around.
+    #[must_use]
+    pub fn lesson_ring(&self) -> Option<iced::Rectangle> {
+        self.app.lesson_ring()
+    }
+
     /// The saved state of the lessons, as the library state on disk holds it.
     #[must_use]
     pub fn saved_lessons(&self) -> workspace_kit::ui::lessons::LessonsState {

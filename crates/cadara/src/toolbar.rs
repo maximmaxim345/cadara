@@ -51,10 +51,11 @@ impl App {
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);
+        let tabs = || container(self.tab_bar()).id(icara::NO_CONTROL);
         if page.tabs() && history_only {
-            icara::tab_strip(icara::inert(self.tab_bar()), band)
+            icara::tab_strip(icara::inert(tabs()), band)
         } else if page.tabs() {
-            icara::tab_strip(self.tab_bar(), band)
+            icara::tab_strip(tabs(), band)
         } else {
             band.into()
         }

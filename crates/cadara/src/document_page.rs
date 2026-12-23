@@ -348,8 +348,12 @@ impl App {
             );
             container(
                 iced::widget::sensor(shield(
-                    iced::widget::scrollable(container(side).width(crate::SIDE_PANEL_WIDTH))
-                        .spacing(0.0),
+                    iced::widget::scrollable(
+                        container(side)
+                            .id(icara::USER_NAMES)
+                            .width(crate::SIDE_PANEL_WIDTH),
+                    )
+                    .spacing(0.0),
                 ))
                 .key(data)
                 .on_show(Message::ColumnResized)
@@ -429,7 +433,7 @@ pub fn drawer<'a>(
     );
     let panels = shield(icara::swipe_left(
         container(iced::widget::scrollable(
-            container(side).padding(FLOAT_MARGIN),
+            container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN),
         ))
         .style(icara::floating::drawer_style)
         .width(page.drawer_width())
