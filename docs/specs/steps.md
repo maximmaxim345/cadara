@@ -178,6 +178,8 @@ open with its values, and Accept writes only what was changed in it.
 - An open dialog reads a parameter renamed elsewhere by its new name, and
   takes the value of one deleted elsewhere, like when it is renamed or deleted
   in the same window.
+  This also holds for a dialog left open in a tab that was closed meanwhile,
+  once its document opens again, while the project stayed open.
 - Values of a step that change elsewhere show in its open dialog only after
   it closes. Accept keeps them unless the dialog changed the same input.
 
