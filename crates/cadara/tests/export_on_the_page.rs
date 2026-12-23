@@ -1,0 +1,120 @@
+//! The Export dialog on the page: it takes the suggestion bar's place and the view moves beside it.
+//! The project is the one of `edit_in_place.rs`: a plate of
+//! 80 x 50 x 8 mm and an Assembly placing it twice.
+//!
+//! Touch density is process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::ShellHarness;
+use iced::{Point, Rectangle, Size};
+use modeling_module::ModelingModule;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const LANDSCAPE: Size = Size::new(844.0, 390.0);
+const PORTRAIT: Size = Size::new(390.0, 844.0);
+const TABLET: Size = Size::new(820.0, 1180.0);
+const PART: usize = 0;
+const ASSEMBLY: usize = 1;
+
+/// Keeps the tests of this file from running at the same time in one process.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The shell showing document `doc`, built and framed as Fit does.
+fn shell(window: Size, doc: usize) -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(window.width, window.height);
+    shell.msg("openproject:0");
+    shell.msg(&format!("opendoc:{doc}"));
+    settle(&mut shell);
+    shell.key("f");
+    settle(&mut shell);
+    shell
+}
+
+/// Lets the page measure its panels and the view follow them.
+fn settle(shell: &mut ShellHarness) {
+    for _ in 0..3 {
+        shell.comes_to_rest();
+        shell.settle();
+    }
+}
+
+/// The part of the window the plate of the Part, which the Assembly holds grounded, is drawn in.
+fn plate(shell: &ShellHarness, window: Size) -> Rectangle {
+    let view = shell.project_view().expect("a tab is on screen");
+    let part = view
+        .data_ids()
+        .find_map(|data| view.open_data_by_id::<ModelingModule>(data))
+        .expect("the project holds a part");
+    let (low, high) = part
+        .persistent
+        .build()
+        .shape
+        .bounding_box()
+        .expect("the plate has a size");
+    let camera = shell.camera().expect("the view has a camera");
+    let corners = (0..8_usize).map(|i| {
+        let at = [0, 1, 2].map(|axis| {
+            if (i >> axis) & 1 == 0 {
+                low[axis]
+            } else {
+                high[axis]
+            }
+        });
+        camera
+            .world_to_screen(at, Rectangle::new(Point::ORIGIN, window))
+            .expect("the plate lies in front of the camera")
+    });
+    corners
+        .map(|at| Rectangle::new(at, Size::ZERO))
+        .reduce(|a, b| a.union(&b))
+        .expect("a box has corners")
+}
+
+#[test]
+fn export_takes_the_place_of_the_suggestion_bar() {
+    let _serial = serial();
+    for window in [LANDSCAPE, PORTRAIT, TABLET] {
+        for doc in [PART, ASSEMBLY] {
+            let mut shell = shell(window, doc);
+            assert!(shell.shows_text("Nothing selected"), "{window:?} {doc}");
+            shell.workspace_msg("export");
+            settle(&mut shell);
+            assert!(shell.shows_text("Format"));
+            assert!(!shell.shows_text("Nothing selected"), "{window:?} {doc}");
+            shell.click_text("Cancel");
+            settle(&mut shell);
+            assert!(shell.shows_text("Nothing selected"), "{window:?} {doc}");
+        }
+    }
+}
+
+#[test]
+fn the_model_moves_beside_export() {
+    let _serial = serial();
+    for window in [LANDSCAPE, PORTRAIT] {
+        for doc in [PART, ASSEMBLY] {
+            let mut shell = shell(window, doc);
+            shell.workspace_msg("export");
+            settle(&mut shell);
+            let title = shell.text_bounds("Export").expect("the dialog shows");
+            let cancel = shell.text_bounds("Cancel").expect("the dialog shows");
+            let plate = plate(&shell, window);
+            if window == LANDSCAPE {
+                // The side sheet is 320 px wide.
+                assert!(cancel.x < 160.0 && plate.x > 320.0, "{doc}: {plate:?}");
+            } else {
+                assert!(
+                    plate.y + plate.height < title.y,
+                    "{doc}: {plate:?} {title:?}"
+                );
+            }
+            assert!(plate.x + plate.width < window.width, "{doc}: {plate:?}");
+        }
+    }
+}

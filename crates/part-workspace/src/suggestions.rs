@@ -164,7 +164,7 @@ type SuggestionKey = (
 );
 
 impl PartWorkspace {
-    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog or Measure is open.
+    /// The selection's name and the actions the suggestion bar offers, no bar while a dialog, Measure or Export is open.
     pub(crate) fn suggestion_bar(&self, cx: &ViewCx<'_>) -> Option<SuggestionBar<Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         if !self.bar_shown(cx) {
@@ -217,7 +217,7 @@ impl PartWorkspace {
         Some(bar)
     }
 
-    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section, Measure or Export is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()
@@ -227,7 +227,10 @@ impl PartWorkspace {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+        !dialog
+            && self.export.is_none()
+            && !self.analysis.measuring()
+            && !self.analysis.section_shown()
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.

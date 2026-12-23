@@ -54,7 +54,7 @@ impl App {
         call: impl FnOnce(&mut WorkspaceState, Lend<'_>) -> R,
     ) -> Option<R> {
         let index = self.active_doc?;
-        let layout = self.page().layout();
+        let layout = self.shown_page().layout();
         let stamp = self.export_stamp();
         let mut requests = Vec::new();
         let result = {
@@ -139,7 +139,7 @@ impl App {
             thumbnails: self.thumbnails.handles(),
             loading: !self.loading_attachments.is_empty(),
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
-            layout: self.page().layout(),
+            layout: self.shown_page().layout(),
             in_place: tab.in_place(),
             read_only: tab.workspace.read_only(),
         };

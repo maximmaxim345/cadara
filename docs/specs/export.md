@@ -13,6 +13,9 @@ export in `attachments-and-step-import.md`.
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer, and
   Esc closes it first.
+- Like every other dialog it takes the suggestion bar away while it is
+  open, and the view moves beside it when it opens and closes
+  (`framing.md`).
 - It takes the place of an open step (in a Part), Section or Measure
   dialog, which shows again as it was when Export closes.
 - While the dialog is open only Undo and Redo take presses outside it, in

@@ -772,6 +772,7 @@ impl AssemblyWorkspace {
     /// The free part of the view, beside or below the dialog while one is open.
     fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         let insets = if Self::draft(cx).is_some()
+            || self.export.is_some()
             || self.analysis.section_shown()
             || self.analysis.interfering()
         {
@@ -969,7 +970,10 @@ impl AssemblyWorkspace {
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| Self::part_drag_label(cx)),
         ];
-        let dialog = self.export_dialog().or_else(|| {
+        let export = self
+            .export_dialog()
+            .map(|dialog| dialog.measure(&"export", |size| Message::DialogResized(size, None)));
+        let dialog = export.or_else(|| {
             self.draft_dialog(cx)
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
@@ -1115,14 +1119,15 @@ impl AssemblyWorkspace {
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),
             self.analysis.interference_framed(),
+            self.export.is_some(),
         );
         self.dialog_frame.show(
             key,
             &cx.layout,
-            key.0.is_some() || key.1.is_some() || key.2 == Some(true),
+            key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3,
             &mut self.dialog_height,
         );
-        if key.2 == Some(false) {
+        if key.2 == Some(false) && !key.3 {
             self.dialog_frame.shows_unframed();
         }
         self.sync_free_frame(&cx.read());

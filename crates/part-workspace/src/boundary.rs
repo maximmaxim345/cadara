@@ -298,14 +298,10 @@ impl PartWorkspace {
         let dialog = self
             .export_dialog(cx)
             .or_else(|| {
-                self.param_dialog(cx).or_else(section).map(|content| {
-                    workspace::Dialog::measured(
-                        content,
-                        &self.dialog_key(cx),
-                        Message::DialogResized,
-                    )
-                })
+                let content = self.param_dialog(cx).or_else(section);
+                content.map(workspace::Dialog::unmeasured)
             })
+            .map(|dialog| dialog.measure(&self.dialog_key(cx), Message::DialogResized))
             .or_else(|| {
                 self.analysis
                     .measure_panel(Self::units(cx), |part| match part {

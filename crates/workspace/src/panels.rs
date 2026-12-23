@@ -48,12 +48,7 @@ impl<'a, M: 'a> Dialog<'a, M> {
         key: &impl std::hash::Hash,
         resized: impl Fn(iced::Size) -> M + 'a,
     ) -> Self {
-        Self {
-            content,
-            key: icara::dialog::key_of(key),
-            resized: Some(Box::new(resized)),
-            modal: false,
-        }
+        Self::unmeasured(content).measure(key, resized)
     }
 
     #[must_use]
@@ -64,6 +59,18 @@ impl<'a, M: 'a> Dialog<'a, M> {
             resized: None,
             modal: false,
         }
+    }
+
+    /// The dialog measured again whenever `key` changes, sending `resized` of its size.
+    #[must_use]
+    pub fn measure(
+        mut self,
+        key: &impl std::hash::Hash,
+        resized: impl Fn(iced::Size) -> M + 'a,
+    ) -> Self {
+        self.key = icara::dialog::key_of(key);
+        self.resized = Some(Box::new(resized));
+        self
     }
 
     #[must_use]

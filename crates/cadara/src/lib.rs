@@ -48,6 +48,7 @@ pub mod workspaces;
 
 use keys::app_event;
 
+#[allow(clippy::struct_excessive_bools)]
 struct App {
     project: project::Project,
     project_view: Arc<project::ProjectView>,
@@ -112,6 +113,8 @@ struct App {
     sheet: layout::Sheet,
     /// The sheet of the modal dialog on screen.
     modal_sheet: layout::Sheet,
+    /// The dialog on screen is modal.
+    modal_shown: bool,
     /// The key of the dialog on screen that isn't modal.
     dialog_shown: Option<u64>,
     /// The key of the dialog a modal dialog hides, which shows again with its sheet as it was.
@@ -298,6 +301,7 @@ impl App {
             panels_shown: true,
             sheet: layout::Sheet::default(),
             modal_sheet: layout::Sheet::default(),
+            modal_shown: false,
             dialog_shown: None,
             dialog_hidden: None,
             gallery: None,
@@ -380,6 +384,7 @@ impl App {
             Message::ToolSearch(message) => return self.update_tool_search(message),
             Message::DialogShown { key, modal } => self.dialog_shown(key, modal),
             Message::NoDialog => {
+                self.modal_shown = false;
                 self.dialog_shown = None;
                 self.dialog_hidden = None;
             }
