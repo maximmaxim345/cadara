@@ -3093,12 +3093,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                     iced::Point::ORIGIN,
                     iced::Size::new(0.5, 1.0),
                 )],
-                zoom_out: false,
-                pan_first: false,
-                changed: false,
-                focus: Vec::new(),
-                restore: false,
-                resized: false,
+                ..FitIfCovered::default()
             }),
             ..Default::default()
         }
