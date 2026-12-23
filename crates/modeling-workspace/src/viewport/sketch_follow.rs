@@ -159,7 +159,7 @@ pub fn follow(
     view.camera.zoom_at(1.0 / scale, at);
     view.camera.clip_to(view.scene_bounds);
     if framed {
-        view.framed_zoom = Some(view.camera.view_height());
+        state.note_framed();
     }
     state.animate_to(from);
 }

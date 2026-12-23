@@ -3098,6 +3098,7 @@ fn a_dialog_frames_only_once_the_drawn_mesh_is_the_settled_model() {
                 changed: false,
                 focus: Vec::new(),
                 restore: false,
+                resized: false,
             }),
             ..Default::default()
         }

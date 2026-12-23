@@ -1466,6 +1466,29 @@ impl ShellHarness {
         (low <= high).then_some(high - low)
     }
 
+    /// The part of the window the scene of the tab on screen fills, `None` before the view has one.
+    #[must_use]
+    pub fn scene_on_screen(&self) -> Option<iced::Rectangle> {
+        let state = self
+            .app
+            .tab()?
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()?;
+        let (min, max) = state.view.scene_bounds?;
+        let corners: Vec<glam::Vec3> = (0..8)
+            .map(|i| {
+                glam::Vec3::select(
+                    glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                    max,
+                    min,
+                )
+            })
+            .collect();
+        let window = iced::Rectangle::with_size(self.app.window);
+        state.view.camera.screen_box(&corners, window)
+    }
+
     /// The instance the tab on screen edits in place, with its assembly.
     #[must_use]
     pub fn in_place(&self) -> Option<workspace::InPlace> {

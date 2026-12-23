@@ -90,6 +90,10 @@ pub fn fit_if_covered(
     else {
         return;
     };
+    if request.resized {
+        frame_resized(state, &request, points, bounds);
+        return;
+    }
     // A restored close-up, a scene larger than the view, stays as it was saved.
     if request.restore
         && state
@@ -115,6 +119,36 @@ pub fn fit_if_covered(
         }
     } else if !framed.same_as(&shown) {
         state.view.restored = None;
+    }
+}
+
+/// Brings `points` out from under the covers of a resized window, unless the user placed the view.
+/// Every size starts from the view before the first one, so a window back at its size shows it again.
+fn frame_resized(
+    state: &mut ModelingViewportState,
+    request: &FitIfCovered,
+    points: &[glam::Vec3],
+    bounds: iced::Rectangle,
+) {
+    if !state.view_is_framed() {
+        return;
+    }
+    let from = state.view.camera.clone();
+    let before = state.view.before_resize.take();
+    let before = before.unwrap_or_else(|| from.clone());
+    state.view.camera = before.clone();
+    state.note_framed();
+    frame_if_covered(state, request, points, &[], bounds);
+    if let Some(moved) = state.view.view_animation.take() {
+        state.view.camera = moved.to;
+    }
+    state.view.before_resize = Some(before);
+    if !state
+        .view_of(&state.view.camera)
+        .same_as(&state.view_of(&from))
+    {
+        state.view.restored = None;
+        state.animate_to(from);
     }
 }
 
