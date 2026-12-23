@@ -75,7 +75,7 @@ History timeline.
 | Change | The comment |
 | --- | --- |
 | The document is renamed or moved | Nothing. |
-| The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. |
+| The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. Comments about a part that moved to its own document stay with the original, and the others keep their numbers. |
 | The document is deleted | Goes with it and comes back with Undo. |
 | A branch is merged | The comments written on it come along. |
 | STEP, STL and 3MF export | Never holds comments. The `.cadara` file does. |

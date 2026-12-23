@@ -9,14 +9,16 @@ use annotations::{
     annotations, annotations_id, Annotations, AnnotationsChange, Comment, PartPins, Pin, PinState,
     Siblings, Target,
 };
+use assembly_module::{move_to_own_document, new_inline_part, AssemblyModule};
 use model_cache::ModelCache;
+use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
 use occara::geom::Point;
 use occara::shape::{Shape, Vertex};
 use outside_tool::{archive, bracket, built, deepen, open, DEEPENED};
 use project::fixed::{ANNOTATIONS, ANNOTATIONS_MODULE};
-use project::{DataId, DocumentId, ModuleRegistry, Project};
+use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -142,6 +144,86 @@ fn a_copy_of_the_document_has_the_comments_pinned_to_its_own_part() {
         .thread(THREAD)
         .unwrap()
         .is_resolved());
+}
+
+/// Applies `plan` to a fresh view of `project`.
+fn change<T>(project: &mut Project, plan: impl FnOnce(&ProjectView, &mut ChangeBuilder) -> T) -> T {
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let planned = plan(&view, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    planned
+}
+
+/// Starts a thread on the whole of `data`, saved in `document`.
+fn post(project: &mut Project, document: DocumentId, data: DataId, text: &str) {
+    let thread = AnnotationsChange::AddThread {
+        thread: Uuid::new_v4(),
+        pin: Pin {
+            data,
+            on: Target::Whole,
+        },
+        comment: comment(project, text),
+    };
+    write(project, document, thread);
+}
+
+/// The number, the data and the text of each comment `document` shows.
+fn shown(project: &Project, document: DocumentId) -> Vec<(usize, DataId, String)> {
+    comments(project, document)
+        .threads()
+        .map(|(number, thread)| (number, thread.pin.data, thread.comments[0].text.clone()))
+        .collect()
+}
+
+#[test]
+fn a_copy_leaves_out_the_comments_on_a_part_that_moved_to_its_own_document() {
+    let mut project = Project::new();
+    let (document, table) = change(&mut project, |view, cb| {
+        let table = view.create_document::<AssemblyModule>(cb, "/Table".try_into().unwrap());
+        (table.id, table.primary)
+    });
+    let [leg, top] = [(); 2].map(|()| {
+        change(&mut project, |view, cb| {
+            new_inline_part(view, cb, table, Placement::default()).unwrap()
+        })
+    });
+    post(&mut project, document, leg, "Print it");
+    post(&mut project, document, table, "Which bolts?");
+    post(&mut project, document, top, "Oak");
+    change(&mut project, |view, cb| {
+        move_to_own_document(view, cb, table, leg).unwrap()
+    });
+    let kept = [
+        (1, leg, "Print it".to_string()),
+        (2, table, "Which bolts?".to_string()),
+        (3, top, "Oak".to_string()),
+    ];
+    assert_eq!(shown(&project, document), kept);
+
+    let reg = modules::registry();
+    let copy = project
+        .duplicate_document(document, "/Table (2)".try_into().unwrap(), &reg)
+        .unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let copied_document = view.open_document(copy).unwrap();
+    let copied_table = copied_document.primary();
+    let copied_top = copied_document
+        .open_data_by_type::<ModelingModule>()
+        .next()
+        .unwrap()
+        .id;
+    assert_eq!(
+        shown(&project, copy),
+        [
+            (2, copied_table, "Which bolts?".to_string()),
+            (3, copied_top, "Oak".to_string()),
+        ]
+    );
+    assert_eq!(shown(&project, document), kept, "the original keeps all");
+    post(&mut project, copy, copied_table, "Which wood?");
+    assert_eq!(shown(&project, copy)[2].0, 4);
 }
 
 /// The registry of a build from before comments.

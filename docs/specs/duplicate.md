@@ -109,7 +109,7 @@ separately.
   section 6.3 gives it.
 - Its own comments, a copy of each thread pinned to the copy's own part and
   inline parts (`comments.md` section 3), under the id section 6.3 gives
-  them.
+  them. A thread about a part that moved to its own document is left out.
 - Faces and edges keep their names inside the copy (`naming.md`), so
   every pick of a step, a sketch or a joint finds the same face in the
   copy as in the original.

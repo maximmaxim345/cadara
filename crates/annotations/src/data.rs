@@ -342,11 +342,13 @@ impl Annotations {
             .find(|comment| comment.id == id && !comment.deleted)
     }
 
-    /// Points the pins on data `map` names at their copies.
+    /// Points the pins on data `map` names at their copies. A thread about any other data, like a
+    /// part moved to its own document, is about nothing in the copy, so only its number stays.
     pub(crate) fn remap(&mut self, map: &HashMap<DataId, DataId>) {
         for thread in &mut self.threads {
-            if let Some(copy) = map.get(&thread.pin.data) {
-                thread.pin.data = *copy;
+            match map.get(&thread.pin.data) {
+                Some(copy) => thread.pin.data = *copy,
+                None => thread.comments.clear(),
             }
         }
     }
