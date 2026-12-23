@@ -2437,6 +2437,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "blake3",
+ "drawing-module",
  "model-mesh",
  "modeling-module",
  "module",

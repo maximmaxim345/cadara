@@ -14,6 +14,7 @@
 mod assembly;
 mod background;
 mod building;
+mod drawing;
 mod inputs;
 mod kind;
 mod lines;
@@ -24,6 +25,7 @@ mod remote;
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
+pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};
 pub use lines::{AskedLines, Lines, LinesError, LinesTask, ViewParts};
 pub use modeling_module::inputs::{Halt, WalkedStep};
