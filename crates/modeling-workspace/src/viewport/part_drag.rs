@@ -95,6 +95,16 @@ fn settled(value: f64, stored: f64) -> f64 {
     }
 }
 
+/// `value` rounded to `step`, or `start` while the drag moved it by less than half a step, so a
+/// number the cursor did not mean to change keeps what is stored.
+fn snapped(start: f64, value: f64, step: f64) -> f64 {
+    if (value - start).abs() < step / 2.0 {
+        start
+    } else {
+        (value / step).round() * step
+    }
+}
+
 impl PartDrag {
     /// A drag of `instance` grabbed at the world point `grab` under `cursor`.
     #[must_use]
@@ -172,8 +182,7 @@ impl PartDrag {
                         if !fine {
                             let px_per_mm = f64::from(1.0 / per_px);
                             let floor = length_floor(px_per_mm, self.touch);
-                            let step = length_step(offset, total, floor);
-                            total = (total / step).round() * step;
+                            total = snapped(offset, total, length_step(offset, total, floor));
                         }
                         let [low, high] = offset_range;
                         self.offset = settled(total.min(high).max(low), offset);
@@ -227,8 +236,7 @@ impl PartDrag {
         self.turned += (wrapped - self.turned + pi).rem_euclid(2.0 * pi) - pi;
         let mut total = angle_deg + f64::from(self.turned).to_degrees();
         if !fine {
-            let step = angle_step(radius / per_px);
-            total = (total / step).round() * step;
+            total = snapped(angle_deg, total, angle_step(radius / per_px));
         }
         self.angle_deg = settled(total, angle_deg);
     }

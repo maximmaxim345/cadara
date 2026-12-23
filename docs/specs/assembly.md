@@ -369,8 +369,11 @@ turns, the group's other parts drag the group.
 - Snapping: the angle snaps to 15, 5 or 1 degree and the offset to the
   round step a draft's value handle takes (at most a fifth of the distance
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
-  for a finger). Shift held during the drag drags
-  freely. A free drag never snaps (Move gives exact numbers).
+  for a finger). Each number keeps its stored value, and with it its
+  expression, until the drag moved it by half a step, so a drag along the
+  axis of a Cylindrical joint leaves a typed angle as it is. Shift held
+  during the drag drags freely. A free drag never snaps (Move gives exact
+  numbers).
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
   with limits stops the drag at them, see section 9.
