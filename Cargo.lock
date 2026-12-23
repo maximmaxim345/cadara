@@ -2540,6 +2540,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "flate2",
  "glam 0.33.1",
  "model-cache",
  "model-mesh",
@@ -2549,6 +2550,7 @@ dependencies = [
  "project",
  "scene",
  "serde_json",
+ "sketch-solver",
  "uuid",
  "zip",
 ]
