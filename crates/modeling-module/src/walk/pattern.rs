@@ -25,8 +25,46 @@ struct BodyMeasure {
     previewed: Vec<Shape>,
 }
 
+/// How much of the original's cut a copy makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CutFit {
+    Whole,
+    Less,
+    Nothing,
+}
+
+impl CutFit {
+    /// The fit of a copy that removes the volume `removed` where the original removes `whole`.
+    fn of(removed: f64, whole: f64) -> Self {
+        if removed >= whole * (1.0 - 1e-3) {
+            Self::Whole
+        } else if removed > whole * 1e-3 {
+            Self::Less
+        } else {
+            Self::Nothing
+        }
+    }
+}
+
+/// The instances whose copies cut less than the original, and those that cut nothing.
+#[derive(Default)]
+struct ShortCuts {
+    less: Vec<String>,
+    nothing: Vec<String>,
+}
+
+impl ShortCuts {
+    fn add(&mut self, instance: String, cut: CutFit) {
+        match cut {
+            CutFit::Whole => {}
+            CutFit::Less => self.less.push(instance),
+            CutFit::Nothing => self.nothing.push(instance),
+        }
+    }
+}
+
 struct InstanceFit {
-    cuts_fully: bool,
+    cuts: CutFit,
     touches: bool,
     /// Whether every copy of the instance lands on its original, so it adds nothing.
     lands: bool,
@@ -253,7 +291,8 @@ impl WalkState<'_> {
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
-        let (mut short_cuts, mut loose_joins, mut landed) = (Vec::new(), Vec::new(), Vec::new());
+        let mut short_cuts = ShortCuts::default();
+        let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         // One boolean slows down sharply with each tool on a spline surface the body shares, as a cut through a fillet has.
         let on_spline = deltas.sub.faces().any(|face| face.is_spline());
         if body_is_empty(&deltas.add) && !on_spline {
@@ -270,9 +309,7 @@ impl WalkState<'_> {
                 else {
                     return;
                 };
-                if !fit.cuts_fully {
-                    short_cuts.push((index + 1).to_string());
-                }
+                short_cuts.add((index + 1).to_string(), fit.cuts);
                 if !fit.touches {
                     loose_joins.push((index + 1).to_string());
                 }
@@ -283,9 +320,15 @@ impl WalkState<'_> {
         }
         self.note_landed(step, p, &landed, transforms.len());
         let plural = |list: &[String]| list.len() > 1;
-        if !short_cuts.is_empty() {
-            let verb = if plural(&short_cuts) { "cut" } else { "cuts" };
-            self.warn_instances(step, &short_cuts, &format!("{verb} less than the original"));
+        let ShortCuts { less, nothing } = short_cuts;
+        for (instances, what) in [
+            (less, "less than the original"),
+            (nothing, "nothing, as the body has no material there"),
+        ] {
+            if !instances.is_empty() {
+                let verb = if plural(&instances) { "cut" } else { "cuts" };
+                self.warn_instances(step, &instances, &format!("{verb} {what}"));
+            }
         }
         if !loose_joins.is_empty() {
             let verb = if plural(&loose_joins) {
@@ -328,7 +371,7 @@ impl WalkState<'_> {
     }
 
     /// Cuts every copy of a pattern that only removes material in one boolean,
-    /// returning the instances that cut less than the original and adding those landing on it to
+    /// returning the instances that cut less than the original or nothing and adding those landing on it to
     /// `landed`, `None` when a kernel call failed.
     fn cut_pattern_copies(
         &mut self,
@@ -336,7 +379,7 @@ impl WalkState<'_> {
         transforms: &[geom::Transformation],
         deltas: &PatternDeltas,
         landed: &mut Vec<String>,
-    ) -> Option<Vec<String>> {
+    ) -> Option<ShortCuts> {
         let (mut indices, mut copies, mut names) =
             (Vec::new(), Vec::new(), NameRegistry::default());
         for (index, transformation) in (1..).zip(transforms) {
@@ -354,7 +397,7 @@ impl WalkState<'_> {
             copies.push(copy);
         }
         if copies.is_empty() || body_is_empty(&self.body) {
-            return Some(Vec::new());
+            return Some(ShortCuts::default());
         }
         let before = self.body.clone();
         let mass_before = before.volume();
@@ -364,22 +407,16 @@ impl WalkState<'_> {
         }
         #[allow(clippy::cast_precision_loss)]
         if mass_before - self.body.volume() >= deltas.sub_mass * (copies.len() as f64 - 1e-3) {
-            return Some(Vec::new());
+            return Some(ShortCuts::default());
         }
-        let full = deltas.sub_mass * (1.0 - 1e-3);
-        Some(
-            indices
-                .iter()
-                .zip(&copies)
-                .filter(|(_, copy)| {
-                    before
-                        .intersect_op(copy)
-                        .shape()
-                        .is_ok_and(|cut| cut.volume() < full)
-                })
-                .map(|(index, _)| (index + 1).to_string())
-                .collect(),
-        )
+        let mut short = ShortCuts::default();
+        for (index, copy) in indices.iter().zip(&copies) {
+            if let Ok(cut) = before.intersect_op(copy).shape() {
+                let cut = CutFit::of(cut.volume(), deltas.sub_mass);
+                short.add((index + 1).to_string(), cut);
+            }
+        }
+        Some(short)
     }
 
     /// Applies one transformed copy of the pattern deltas to the body,
@@ -393,7 +430,7 @@ impl WalkState<'_> {
         body: &mut BodyMeasure,
     ) -> Option<InstanceFit> {
         let mut fit = InstanceFit {
-            cuts_fully: true,
+            cuts: CutFit::Whole,
             touches: true,
             lands: true,
         };
@@ -424,7 +461,7 @@ impl WalkState<'_> {
                     return None;
                 }
                 let after = self.body.volume();
-                fit.cuts_fully &= before - after >= deltas.sub_mass * (1.0 - 1e-3);
+                fit.cuts = CutFit::of(before - after, deltas.sub_mass);
                 body.mass = Some(after);
                 body.solids = None;
             } else {

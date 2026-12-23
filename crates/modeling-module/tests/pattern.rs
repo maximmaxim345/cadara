@@ -421,6 +421,31 @@ fn linear_pattern_warns_about_an_instance_off_the_body() {
 }
 
 #[test]
+fn a_pattern_past_the_end_of_the_body_says_its_copies_cut_nothing() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 5,
+            spacing: 1.25,
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let warnings: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        warnings,
+        [
+            "Instance 3 cuts less than the original.",
+            "Instances 4, 5 cut nothing, as the body has no material there."
+        ]
+    );
+}
+
+#[test]
 fn linear_pattern_cuts_copies_that_overlap_each_other() {
     let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
     add(
