@@ -211,8 +211,9 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
-  `Delete`. Deleting a folder lists how many documents it contains and
-  names the documents that use them.
+  `Delete`. While it shows, Enter answers Delete, Esc Cancel, and no key
+  reaches the row behind it. Deleting a folder lists how many documents it
+  contains and names the documents that use them.
 - A document whose primary data is gone shows greyed and its menu offers
   only Delete.
 - `+ New document`: opens a menu of the document kinds, Part first and
