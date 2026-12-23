@@ -2,6 +2,7 @@
 
 use crate::dialogs::{axis_color, axis_index};
 use crate::joints::{kind_label, SnapField};
+use crate::placed::PlacedAssembly;
 use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, Limits};
@@ -330,37 +331,45 @@ impl AssemblyWorkspace {
                 );
                 projector.joint_axis(&frame, (turns, joint.kind.slides()), slide, &mut lines);
                 let motion = (joint.kind.turns(), joint.kind.slides());
-                self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
+                if let Some(edited) = self.edited(cx) {
+                    self.joint_limits(cx, &projector, &edited, joint, motion, LIMIT_PX, &mut lines);
+                }
             }
         }
-        if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
-            let moved = match built.freedom(drag.instance) {
+        let dragged = state.tools.part_drag.as_ref().and_then(|drag| {
+            let part = *drag.path.last()?;
+            Some((drag, part, self.assembly_around(cx, &drag.path)?))
+        });
+        if let Some((drag, part, around)) = dragged {
+            let inside = drag.path.len() > 1;
+            let moved = match around.built.freedom(part) {
                 Freedom::Joint {
                     joint,
                     axis,
                     turns,
                     slides,
                 } => Some((joint, axis, (turns, slides))),
-                Freedom::Linkage { joint } => built.joint_axis(joint).and_then(|axis| {
-                    let kind = Self::assembly(cx).joint(joint)?.kind;
+                Freedom::Linkage { joint } => around.built.joint_axis(joint).and_then(|axis| {
+                    let kind = around.assembly.joint(joint)?.kind;
                     Some((joint, axis, (kind.turns(), kind.slides())))
                 }),
                 Freedom::Held | Freedom::Free { .. } => None,
             };
             if let Some((id, axis, (turns, slides))) = moved {
-                let slide = slide_arrow(&|h| h.instance == drag.instance);
+                let slide = slide_arrow(&|h| drag.path == [h.instance]);
+                let axis = around.placement * axis;
                 projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
                 let dragged = Self::draft_joint(cx)
-                    .filter(|j| j.id == id)
-                    .or_else(|| Self::assembly(cx).joint(id))
-                    .filter(|_| joint.as_ref().is_none_or(|j| j.id != id));
+                    .filter(|j| j.id == id && !inside)
+                    .or_else(|| around.assembly.joint(id))
+                    .filter(|_| inside || joint.as_ref().is_none_or(|j| j.id != id));
                 if let Some(dragged) = dragged {
                     let motion = (
                         turns && drag.handle != Some(JointHandle::Slide),
                         slides && drag.handle != Some(JointHandle::Turn),
                     );
                     let radius = (joint_handle::TURN_PX + HANDLE_GAP_PX) * state.handle_scale();
-                    self.joint_limits(cx, &projector, dragged, motion, radius, &mut lines);
+                    self.joint_limits(cx, &projector, &around, dragged, motion, radius, &mut lines);
                 }
             }
         }
@@ -374,7 +383,7 @@ impl AssemblyWorkspace {
 }
 
 impl AssemblyWorkspace {
-    /// The limits of `joint` for the motion it `turns` and `slides`, drawn where the part it
+    /// The limits of `joint` of `placed` for the motion it `turns` and `slides`, drawn where the part it
     /// holds still sets them, at the angle and offset it or its live drag has, the arc
     /// `radius_px` round.
     #[allow(clippy::too_many_arguments)]
@@ -382,14 +391,13 @@ impl AssemblyWorkspace {
         &self,
         cx: &ViewCx<'_>,
         projector: &Projector<'_>,
+        placed: &PlacedAssembly<'_>,
         joint: &Joint,
         (turns, slides): (bool, bool),
         radius_px: f32,
         lines: &mut Lines,
     ) {
-        let Some(built) = self.built(cx) else {
-            return;
-        };
+        let built = &placed.built;
         let (angle_deg, offset) = cx
             .viewport
             .state
@@ -404,8 +412,9 @@ impl AssemblyWorkspace {
                     .map(|own| (own.angle_deg, own.offset))
             })
             .unwrap_or_else(|| (joint.angle_deg, joint.offset[axis_index(joint.axis)]));
-        let second_moves = self
-            .moved_by(cx, joint.id)
+        let moved = built.joint_moves.iter().find(|(id, _)| *id == joint.id);
+        let second_moves = moved
+            .and_then(|(_, moved)| *moved)
             .zip(joint.second.as_deref())
             .map(|(moved, second)| moved == second.instance);
         let seated = built.seated.contains(&joint.id);
@@ -414,6 +423,7 @@ impl AssemblyWorkspace {
         else {
             return;
         };
+        let frame = placed.placement * frame;
         if turns {
             let at = frame * nalgebra::Translation3::new(0.0, 0.0, offset);
             projector.angle_limits(&at, joint.limits.angle, angle_deg, radius_px, lines);

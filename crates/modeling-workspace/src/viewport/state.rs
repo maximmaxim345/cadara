@@ -408,8 +408,9 @@ pub struct Inbox {
     pub column_height: f32,
     /// The instance, moved body or image showing the placement manipulator, set by the application.
     pub manipulator: Option<super::manipulator::Manipulator>,
-    /// How each assembly part a drag may move moves, set by the application, empty while parts don't drag.
-    pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
+    /// How each assembly part a drag may move moves, by the instances from the one the model places
+    /// down to it, set by the application, empty while parts don't drag.
+    pub part_motions: Vec<(Vec<Uuid>, super::part_drag::PartMotion)>,
     /// The selected part that moves by a joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.

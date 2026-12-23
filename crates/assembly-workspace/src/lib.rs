@@ -22,6 +22,7 @@ mod overrides;
 mod panels;
 mod parameters;
 mod picker;
+mod placed;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};

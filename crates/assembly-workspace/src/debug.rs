@@ -397,7 +397,7 @@ impl AssemblyWorkspace {
                     })
                     .map(|own| (own.joint, own.angle_deg, own.offset)),
                 state.tools.part_drag.as_ref().map(|d| (
-                    d.instance,
+                    &d.path,
                     d.angle_deg,
                     d.offset,
                     d.shift,
