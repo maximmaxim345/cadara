@@ -1426,6 +1426,29 @@ impl Project {
         self.user
     }
 
+    /// The display name of every user who wrote under one, the last of each in the order of the
+    /// log.
+    #[must_use]
+    pub fn user_names(&self) -> HashMap<UserId, String> {
+        let mut named: Vec<_> = self
+            .log
+            .iter()
+            .filter_map(|entry| match &entry.payload {
+                LogPayload::NewSession {
+                    user,
+                    name: Some(name),
+                    ..
+                } => Some((entry.key(), *user, name)),
+                _ => None,
+            })
+            .collect();
+        named.sort_by_key(|(key, ..)| *key);
+        named
+            .into_iter()
+            .map(|(_, user, name)| (user, name.clone()))
+            .collect()
+    }
+
     /// What breaks a rule of the stored form in the file this project was loaded from, each
     /// reported once: the project loads and replays such entries as written.
     #[must_use]
