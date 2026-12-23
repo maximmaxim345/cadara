@@ -194,7 +194,7 @@ fn a_loop_that_closes_gives_the_recorded_bits() {
 }
 
 /// Tilt, direction and angle of the rod's foot, then of its head, at each corner of the way, as
-/// bits. The last corner is past the most the foot tilts.
+/// bits. The last corner is past the most the foot tilts and turns.
 const RECORDED_ROD: [[u64; 6]; 3] = [
     [
         0x4031_8b25_720a_5614,
@@ -213,12 +213,12 @@ const RECORDED_ROD: [[u64; 6]; 3] = [
         0x4032_a11e_96b5_be90,
     ],
     [
-        0x4045_7c65_15b6_fa30,
-        0x4063_14d0_f66e_b2fa,
-        0x403e_fe4b_b149_052a,
-        0x4045_7c65_15b6_fa2d,
-        0x4063_14d0_f66e_b2fa,
-        0x403e_fe4b_b149_0526,
+        0x4045_7c65_13ca_d854,
+        0x4066_5e7e_866f_d972,
+        0x404c_a5dc_1a63_c2ea,
+        0x4045_7c65_13ca_d854,
+        0x4066_5e7e_866f_d972,
+        0x404c_a5dc_1a63_c2ea,
     ],
 ];
 
@@ -243,7 +243,7 @@ fn a_rod_with_a_ball_at_each_end_gives_the_recorded_bits() {
         unknowns: [first, first + 1, first + 2],
         start: UnitQuaternion::identity(),
         reversed: false,
-        most_tilt,
+        tilts: [0.0, most_tilt],
         angles: [-1.0, 1.0],
         angle: 0.0,
     };

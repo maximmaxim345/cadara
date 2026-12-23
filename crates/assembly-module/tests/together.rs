@@ -6,6 +6,7 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimi
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
+use assembly_module::swing::Swing;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -35,6 +36,7 @@ const BOTTOM: [f64; 3] = [0.5, 0.5, 0.0];
 
 const HINGE: JointKind = JointKind::Revolute;
 const RIGID: JointKind = JointKind::Rigid;
+const BALL: JointKind = JointKind::Ball;
 
 /// `kind`, the moving and the fixed part, `along` X and `up` from the fixed part, the angle.
 type Joining = (JointKind, [u128; 2], [f64; 2], f64);
@@ -117,20 +119,24 @@ impl Fixture {
     fn build_editing(&self, joint: u128, edit: impl FnOnce(&mut Joint)) -> BuiltAssembly {
         let mut joint = self.clone().joint(joint).clone();
         edit(&mut joint);
-        let session = AssemblySession {
-            draft: Some(AssemblyDraft {
-                draft: ItemDraft {
-                    item: DraftItem::Joint(joint),
-                    origin: DraftOrigin::Edit { edits: Vec::new() },
-                    preview: true,
-                    history: Vec::new(),
-                    redo: Vec::new(),
-                },
-                parameters_only: false,
-            }),
-            ..AssemblySession::default()
-        };
-        self.assembly().build(Some(&session), &self.sources())
+        (self.assembly()).build(Some(&editing(joint)), &self.sources())
+    }
+}
+
+/// `joint` open in its dialog.
+fn editing(joint: Joint) -> AssemblySession {
+    AssemblySession {
+        draft: Some(AssemblyDraft {
+            draft: ItemDraft {
+                item: DraftItem::Joint(joint),
+                origin: DraftOrigin::Edit { edits: Vec::new() },
+                preview: true,
+                history: Vec::new(),
+                redo: Vec::new(),
+            },
+            parameters_only: false,
+        }),
+        ..AssemblySession::default()
     }
 }
 
@@ -873,4 +879,256 @@ fn a_joint_solved_as_before_is_saved_without_the_flag() {
     let saved = serde_json::to_value(&joint).unwrap();
     assert!(saved.get("together").is_none());
     assert_eq!(serde_json::from_value::<Joint>(saved).unwrap(), joint);
+}
+
+/// The same random numbers each run.
+struct Random(u64);
+
+impl Random {
+    fn between(&mut self, low: f64, high: f64) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        low + (high - low) * (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn one_of<T: Copy>(&mut self, of: &[T]) -> T {
+        of[(self.between(0.0, of.len() as f64) as usize).min(of.len() - 1)]
+    }
+}
+
+/// An assembly edited and dragged, each change stored as the app does.
+struct Edited {
+    assembly: Assembly,
+    sources: Fixed,
+    built: BuiltAssembly,
+}
+
+impl Edited {
+    fn new(fixture: &Fixture) -> Self {
+        let (mut assembly, sources) = (fixture.assembly(), fixture.sources());
+        accept(&mut assembly, &sources, 1);
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        Self {
+            assembly,
+            sources,
+            built,
+        }
+    }
+
+    fn joint(&self, id: u128) -> &Joint {
+        self.assembly.joint(Uuid::from_u128(id)).unwrap()
+    }
+
+    /// Edits `joint` in its dialog and accepts what the preview shows.
+    fn edit(&mut self, joint: u128, change: JointChange) {
+        let id = Uuid::from_u128(joint);
+        let mut draft = self.joint(joint).clone();
+        draft.apply_change(change.clone());
+        let session = editing(draft);
+        let preview = self.assembly.build(Some(&session), &self.sources);
+        assert_built(&preview);
+        (self.assembly).apply(AssemblyTransaction::EditJoint { id, change });
+        for change in preview.kept(&self.assembly, id) {
+            self.assembly.apply(change);
+        }
+        self.built = self.assembly.build(None, &self.sources);
+        assert_same_places(&self.built, &preview);
+    }
+
+    /// Drags the center of `part` by `by` in view of an eye above and drops it.
+    fn drag(&mut self, part: u128, by: [f64; 2]) {
+        let center = centers(&self.built)[&part];
+        let part = Uuid::from_u128(part);
+        let mut drag = LinkageDrag::new(&self.built, part, center.into()).unwrap();
+        for step in 1..=8 {
+            let [x, y] = by.map(|by| by * f64::from(step) / 8.0);
+            drag.pull([center.x + x, center.y + y, 500.0], [0.0, 0.0, -1.0]);
+        }
+        let edits: Vec<AssemblyTransaction> = (drag.changed().into_iter())
+            .flat_map(|value| {
+                let id = value.joint;
+                let changes = self.assembly.joint(id).unwrap().moved_to(&value);
+                (changes.into_iter())
+                    .map(move |change| AssemblyTransaction::EditJoint { id, change })
+            })
+            .collect();
+        let along = self.built.taken_along(&self.assembly, &edits);
+        for change in edits.into_iter().chain(along) {
+            self.assembly.apply(change);
+        }
+        self.built = self.assembly.build(None, &self.sources);
+        assert_built(&self.built);
+    }
+
+    /// Limits of `joint` around where it stands, half of them of one number only.
+    fn limits(&self, joint: u128, random: &mut Random) -> JointLimits {
+        let at = self.built.stands(Uuid::from_u128(joint)).unwrap();
+        let mut around = |at: f64, most: f64| {
+            let some = random.between(0.0, 1.0) < 0.5;
+            if some {
+                Limits {
+                    min: Some(at - random.between(0.1 * most, most)),
+                    max: Some(at + random.between(0.1 * most, most)),
+                }
+            } else {
+                Limits::default()
+            }
+        };
+        let mut limits = JointLimits {
+            angle: around(at.angle_deg, 60.0),
+            ..JointLimits::default()
+        };
+        match self.joint(joint).kind {
+            JointKind::Slider => {
+                limits.angle = Limits::default();
+                limits.offset = around(at.offset, 40.0);
+            }
+            JointKind::Planar => limits.across = at.across.map(|at| around(at, 40.0)),
+            JointKind::Ball => {
+                let tilt = at.swing.tilt_deg + random.between(1.0, 30.0);
+                limits.tilt = (random.between(0.0, 1.0) < 0.7).then_some(tilt);
+            }
+            _ => {}
+        }
+        limits
+    }
+
+    fn assert_within_limits(&self) {
+        for joint in self.assembly.joints() {
+            let at = self.built.stands(joint.id).unwrap();
+            let within = |limits: Limits, at: f64| {
+                let name = &joint.name;
+                assert!(limits.min.is_none_or(|min| at > min - 1e-6), "{name}");
+                assert!(limits.max.is_none_or(|max| at < max + 1e-6), "{name}");
+            };
+            within(joint.limits.angle, at.angle_deg);
+            within(joint.limits.offset, at.offset);
+            within(joint.limits.across[0], at.across[0]);
+            within(joint.limits.across[1], at.across[1]);
+            assert!(joint
+                .limits
+                .tilt
+                .is_none_or(|most| at.swing.tilt_deg < most + 1e-6));
+        }
+    }
+}
+
+/// A crank whose end holds a rod of 131 mm up to a slider beside it, a ball at each end. The rod
+/// never lies flat, where it could fold over.
+fn lift() -> Fixture {
+    let mut lift = Fixture::new(
+        &[GROUND, CRANK, COUPLER, ROCKER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], 30.0),
+            (BALL, [COUPLER, CRANK], [40.0, 0.0], 0.0),
+            (JointKind::Slider, [ROCKER, GROUND], [80.0, 121.0], 0.0),
+            (BALL, [ROCKER, COUPLER], [0.0, 130.0], 0.0),
+        ],
+    );
+    lift.joint(COUPLER_JOINT).swing = Swing {
+        tilt_deg: 22.0,
+        direction_deg: -54.0,
+    };
+    lift
+}
+
+#[test]
+fn random_edits_never_mirror_a_rod_with_ball_ends() {
+    let mut random = Random(88_172_645_463_325_252);
+    for case in 0..12 {
+        let mut lift = Edited::new(&lift());
+        for edit in 0..12 {
+            match random.between(0.0, 4.0) as u8 {
+                0 => {
+                    let angle = lift.joint(CRANK_JOINT).angle_deg + random.between(-170.0, 170.0);
+                    lift.edit(CRANK_JOINT, JointChange::SetAngle(angle));
+                }
+                1 => {
+                    let up = [80.0, 0.0, random.between(30.0, 125.0)];
+                    lift.edit(ROCKER_JOINT, JointChange::SetOffset(up));
+                }
+                2 => {
+                    let joint = random.one_of(&[1, 2, 3, 4]);
+                    let limits = lift.limits(joint, &mut random);
+                    lift.edit(joint, JointChange::SetLimits(limits));
+                }
+                _ => {
+                    let part = random.one_of(&[CRANK, COUPLER]);
+                    let by = [(); 2].map(|()| random.between(-60.0, 60.0));
+                    lift.drag(part, by);
+                }
+            }
+            lift.assert_within_limits();
+            let at = centers(&lift.built);
+            let up = at[&ROCKER].z - at[&CRANK].z;
+            assert!(up > 50.0, "edit {edit} of {case} mirrors the rod: {up}");
+        }
+    }
+}
+
+const FEET: [u128; 3] = [CRANK, COUPLER, ROCKER];
+
+/// A plate on balls on three feet, which stand on the ground at different heights by a Planar
+/// joint each.
+fn plate() -> Fixture {
+    let planar = JointKind::Planar;
+    let mut plate = Fixture::new(
+        &[GROUND, FEET[0], FEET[1], FEET[2], PIN],
+        &[
+            (planar, [FEET[0], GROUND], [0.0, 5.0], 0.0),
+            (planar, [FEET[1], GROUND], [80.0, 10.0], 0.0),
+            (planar, [FEET[2], GROUND], [20.0, 20.0], 0.0),
+            (BALL, [PIN, FEET[0]], [0.0, 0.0], 0.0),
+            (BALL, [FEET[1], PIN], [80.0, 3.0], 0.0),
+            (BALL, [FEET[2], PIN], [20.0, 13.0], 0.0),
+        ],
+    );
+    plate.joint(3).offset[1] = 70.0;
+    plate.joint(6).offset[1] = 70.0;
+    plate
+}
+
+/// Twice the area between the feet of [`plate`], above zero in the order they start in.
+fn area(built: &BuiltAssembly) -> f64 {
+    let at = centers(built);
+    let [first, second] = [1, 2].map(|foot| at[&FEET[foot]] - at[&FEET[0]]);
+    first.x * second.y - first.y * second.x
+}
+
+#[test]
+fn random_edits_never_mirror_a_plate_on_three_feet() {
+    let mut random = Random(362_436_069);
+    for case in 0..8 {
+        let mut plate = Edited::new(&plate());
+        let start = area(&plate.built);
+        for edit in 0..10 {
+            let joint = random.one_of(&[1, 2, 3]);
+            match random.between(0.0, 4.0) as u8 {
+                0 => {
+                    let angle = plate.joint(joint).angle_deg + random.between(-90.0, 90.0);
+                    plate.edit(joint, JointChange::SetAngle(angle));
+                }
+                1 => {
+                    let [x, y, up] = plate.joint(joint).offset;
+                    let [x, y] = [x, y].map(|at| at + random.between(-60.0, 60.0));
+                    plate.edit(joint, JointChange::SetOffset([x, y, up]));
+                }
+                2 => {
+                    let joint = random.one_of(&[1, 2, 3, 4, 5, 6]);
+                    let limits = plate.limits(joint, &mut random);
+                    plate.edit(joint, JointChange::SetLimits(limits));
+                }
+                _ => {
+                    let part = random.one_of(&[FEET[0], FEET[1], FEET[2], PIN]);
+                    let by = [(); 2].map(|()| random.between(-60.0, 60.0));
+                    plate.drag(part, by);
+                }
+            }
+            plate.assert_within_limits();
+            let off = area(&plate.built) - start;
+            assert!(off.abs() < 0.01, "edit {edit} of {case} mirrors it: {off}");
+        }
+    }
 }

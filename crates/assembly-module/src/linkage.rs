@@ -7,7 +7,9 @@
 
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointAxis, JointKind, Limits};
-use crate::mechanism::{nearest_turn, Ball, Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::mechanism::{
+    nearest_turn, within, Ball, Closing, Link, Mechanism, Memory, On, Pull, Unknown,
+};
 use crate::number::{axis_index, Number};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
@@ -47,6 +49,8 @@ const fn with_turn(values: [f64; 6], turn: BallTurn) -> [f64; 6] {
     ]
 }
 
+/// The range of a value without limits.
+const ANY: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
 /// The place of [`Number::Angle`] in [`Number::JOINT`].
 const ANGLE: usize = 1;
 
@@ -604,12 +608,8 @@ impl<'a> Bodies<'a> {
         let holding = |holds: &dyn Fn(&Moving) -> bool| {
             let unknowns = (loops.unknowns.iter().zip(&loops.moving))
                 .map(|(unknown, moving)| {
-                    let held = holds(moving);
-                    let range = if held {
-                        [f64::NEG_INFINITY, f64::INFINITY]
-                    } else {
-                        moving.range()
-                    };
+                    let held = holds(&moving.holder());
+                    let range = if held { ANY } else { moving.range() };
                     Unknown {
                         range,
                         held,
@@ -617,13 +617,26 @@ impl<'a> Bodies<'a> {
                     }
                 })
                 .collect();
+            let balls = (loops.balls.iter()).map(|(ball, moving)| {
+                let [angle, tilt, direction] = ball.unknowns.map(|roll| holds(&loops.moving[roll]));
+                let [tilts, angles] = if direction {
+                    [ANY; 2]
+                } else {
+                    moving.ranges([tilt, angle], &moving.stored)
+                };
+                Ball {
+                    tilts,
+                    angles,
+                    ..ball.clone()
+                }
+            });
             Mechanism::new(
                 loops.links.clone(),
                 unknowns,
                 loops.closings.clone(),
                 loops.size,
             )
-            .with_balls(loops.balls.iter().map(|(ball, _)| ball.clone()).collect())
+            .with_balls(balls.collect())
         };
         let any = |holds: &dyn Fn(&Moving) -> bool| loops.moving.iter().any(holds);
         let both = |moving: &Moving| edited(moving) || bound(moving);
@@ -738,13 +751,9 @@ impl<'a> Bodies<'a> {
         places
     }
 
-    /// Whether an expression gives the number `moving`, or one of the turn it is a part of.
+    /// Whether an expression gives the number `moving`.
     fn bound(&self, moving: &Moving) -> bool {
-        if moving.roll {
-            self.swing_bound(moving.joint)
-        } else {
-            self.parts.applied[moving.joint].bound[moving.index()]
-        }
+        self.parts.applied[moving.joint].bound[moving.index()]
     }
 
     /// Whether an expression gives a number of the turn of the applied Ball `joint`.
@@ -850,7 +859,7 @@ impl<'a> Bodies<'a> {
                 frames: [within(first) * after.inverse(), from * before],
             });
         }
-        let balls = self.balls(&on);
+        let balls = self.balls(holds, &on);
         let (unknowns, values, moving) = self.unknowns(of, holds, on);
         LoopMechanism {
             size: self.size(of),
@@ -875,7 +884,12 @@ impl<'a> Bodies<'a> {
     }
 
     /// The Ball joints whose numbers are `on` the links and closings of a loop.
-    fn balls(&self, on: &[(usize, usize, On)]) -> Vec<(Ball, MovingBall)> {
+    /// An angle or tilt `holds` names keeps its value like in [`Self::mechanism`].
+    fn balls(
+        &self,
+        holds: &dyn Fn(&Moving) -> bool,
+        on: &[(usize, usize, On)],
+    ) -> Vec<(Ball, MovingBall)> {
         let mut balls = Vec::new();
         for (unknown, (joint, number, on)) in on.iter().enumerate() {
             let applied = &self.parts.applied[*joint];
@@ -886,27 +900,44 @@ impl<'a> Bodies<'a> {
             let [_, second] = applied.parts();
             let moved = self.parts.moves[*joint].1;
             let [_, angle, .., tilt, _] = applied.limits();
-            let ball = Ball {
-                unknowns: [unknown, unknown + 1, unknown + 2],
-                start: start.rotation(),
-                reversed: matches!(on, On::Link(_)) && moved == Some(second),
-                most_tilt: tilt.max.unwrap_or(MOST_TILT).to_radians(),
-                angles: [
-                    angle.min.unwrap_or(f64::NEG_INFINITY).to_radians(),
-                    angle.max.unwrap_or(f64::INFINITY).to_radians(),
-                ],
-                angle: start.angle_deg.to_radians(),
-            };
             let [_, angle_bound, .., tilt_bound, direction_bound] = applied.bound;
             let places = moved.is_some();
-            let moving = MovingBall {
+            let mut moving = MovingBall {
                 joint: *joint,
+                stored: applied.ball_turn(),
                 start,
                 shown: start,
                 angle,
                 tilt,
+                held: [false; 2],
                 places,
                 kept: [angle_bound, tilt_bound, direction_bound].map(|bound| bound && !places),
+            };
+            let stays = |number, at: f64, stored: f64| {
+                let roll = Moving {
+                    places,
+                    ..Moving::roll(*joint, number)
+                };
+                places && holds(&roll) && (at - stored).abs() < STORED
+            };
+            let stored = &moving.stored;
+            moving.held = [
+                stays(Number::Tilt, start.swing.tilt_deg, stored.swing.tilt_deg),
+                stays(Number::Angle, start.angle_deg, stored.angle_deg),
+            ];
+            let [tilts, angles] = moving.ranges(moving.held, &start);
+            // A loop closed beyond a limit goes no farther.
+            let wide = |[low, high]: [f64; 2], at: f64| {
+                let at = at.to_radians();
+                [low.min(at), high.max(at)]
+            };
+            let ball = Ball {
+                unknowns: [unknown, unknown + 1, unknown + 2],
+                start: start.rotation(),
+                reversed: matches!(on, On::Link(_)) && moved == Some(second),
+                tilts: wide(tilts, start.swing.tilt_deg),
+                angles: wide(angles, start.angle_deg),
+                angle: start.angle_deg.to_radians(),
             };
             balls.push((ball, moving));
         }
@@ -930,13 +961,13 @@ impl<'a> Bodies<'a> {
             if applied.kind().swings() {
                 let roll = Moving {
                     places,
-                    ..Moving::roll(joint)
+                    ..Moving::roll(joint, Number::JOINT[number])
                 };
                 unknowns.push(Unknown {
                     on,
                     turns: true,
                     range: [f64::NEG_INFINITY, f64::INFINITY],
-                    held: places && holds(&roll) && self.stands_as_stored(applied),
+                    held: places && holds(&roll.holder()) && self.stands_as_stored(applied),
                 });
                 values.push(0.0);
                 moving.push(roll);
@@ -1072,10 +1103,13 @@ struct Moving {
 struct MovingBall {
     /// The applied joint.
     joint: usize,
+    stored: BallTurn,
     start: BallTurn,
     shown: BallTurn,
     angle: Limits,
     tilt: Limits,
+    /// Whether its tilt and its angle keep the values they start at.
+    held: [bool; 2],
     /// Whether the build places a part by it.
     places: bool,
     /// Whether its angle, tilt and direction keep their stored values, expressions that place nothing.
@@ -1083,6 +1117,39 @@ struct MovingBall {
 }
 
 impl MovingBall {
+    /// The lowest and highest tilt and angle in radians, those `held` staying as in `turn`.
+    fn ranges(&self, held: [bool; 2], turn: &BallTurn) -> [[f64; 2]; 2] {
+        let most = Limits {
+            max: self.tilt.max.filter(|max| *max < MOST_TILT),
+            min: None,
+        };
+        let numbers = [(most, turn.swing.tilt_deg), (self.angle, turn.angle_deg)];
+        [0, 1].map(|i| {
+            let (limits, at) = numbers[i];
+            if held[i] {
+                [at.to_radians(); 2]
+            } else {
+                [
+                    limits.min.unwrap_or(f64::NEG_INFINITY).to_radians(),
+                    limits.max.unwrap_or(f64::INFINITY).to_radians(),
+                ]
+            }
+        })
+    }
+
+    /// `turn` with its tilt and angle exactly at the start or at a limit where only closing the
+    /// loops tells them apart.
+    fn exact(&self, mut turn: BallTurn) -> BallTurn {
+        let to = |at: f64, start: f64, limits: Limits| {
+            let known = [Some(start), limits.min, limits.max];
+            let near = |known: &f64| (at - known).abs() < STORED;
+            known.into_iter().flatten().find(near).unwrap_or(at)
+        };
+        turn.swing.tilt_deg = to(turn.swing.tilt_deg, self.start.swing.tilt_deg, self.tilt);
+        turn.angle_deg = to(turn.angle_deg, self.start.angle_deg, self.angle);
+        turn
+    }
+
     /// The limit `turn` is beyond, if any.
     fn beyond(&self, turn: &BallTurn) -> Option<(Number, bool, f64)> {
         let numbers = [
@@ -1118,11 +1185,11 @@ impl Moving {
         }
     }
 
-    /// One of the three ways the Ball `joint` turns.
-    const fn roll(joint: usize) -> Self {
+    /// One of the three ways the Ball `joint` turns, standing for one of its numbers.
+    const fn roll(joint: usize, number: Number) -> Self {
         Self {
             joint,
-            number: Number::Angle,
+            number,
             stored: 0.0,
             limits: [f64::NEG_INFINITY, f64::INFINITY],
             places: false,
@@ -1130,6 +1197,16 @@ impl Moving {
             snapped: None,
             roll: true,
         }
+    }
+
+    /// The number that says whether it keeps its value: a Ball joint stops turning only where its
+    /// direction stays, which means nothing without the tilt.
+    fn holder(&self) -> Self {
+        let mut holder = self.clone();
+        if self.roll {
+            holder.number = Number::Direction;
+        }
+        holder
     }
 
     /// Its place in [`Number::JOINT`].
@@ -1148,15 +1225,9 @@ impl Moving {
         low <= value && value <= high
     }
 
-    /// `turn` with as many whole turns as put it between the limits, itself where none do. Beyond
-    /// a single limit it stays, as whole turns the other way always end within that.
+    /// `turn` with as many whole turns as put it between the limits, see [`within`].
     fn within(&self, turn: f64) -> f64 {
-        if !self.limits.iter().all(|limit| limit.is_finite()) {
-            return turn;
-        }
-        ([0.0, TAU, -TAU].into_iter().map(|whole| turn + whole))
-            .find(|turn| self.holds(*turn))
-            .unwrap_or(turn)
+        within(turn, self.range())
     }
 
     /// The ways from the value `from` to `to`: the shorter and the longer way round for a turn
@@ -1310,6 +1381,18 @@ impl LinkageDrag {
                 self.mechanism.set_range(index, moving.range());
             }
         }
+        for (index, moving) in self.balls.iter().enumerate() {
+            let ball = &self.mechanism.balls()[index];
+            let turn = BallTurn {
+                angle_deg: ball.angle.to_degrees(),
+                ..moving.shown
+            };
+            let turn = BallTurn::near(&ball.turn(&self.pulled), &turn);
+            if moving.beyond(&turn).is_none() {
+                let ranges = moving.ranges(moving.held, &moving.start);
+                self.mechanism.set_ball_ranges(index, ranges);
+            }
+        }
         self.show(self.pulled.clone());
     }
 
@@ -1338,7 +1421,7 @@ impl LinkageDrag {
                     angle_deg: ball.angle.to_degrees(),
                     ..moving.shown
                 };
-                BallTurn::near(&ball.turn(&values), &last)
+                moving.exact(BallTurn::near(&ball.turn(&values), &last))
             })
             .collect();
         self.beyond = self.beyond.or_else(|| {
