@@ -336,7 +336,8 @@ impl App {
                     .is_some_and(|design| {
                         design.persistent.steps().iter().any(|step| {
                             matches!(&step.operation, ModelingOperation::Import(import)
-                                if attachments.contains(&import.attachment))
+                                if attachments.contains(&import.attachment)
+                                    || import.names.is_some_and(|names| attachments.contains(&names)))
                         })
                     })
             })

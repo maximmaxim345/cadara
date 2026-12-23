@@ -425,6 +425,8 @@ impl Remote for Wire {
 
     fn drop_read(&self, _id: u64) {}
 
+    fn compare(&self, _id: u64, _request: Vec<u8>) {}
+
     fn restart(&self) {
         self.0.lock().unwrap().clear();
     }

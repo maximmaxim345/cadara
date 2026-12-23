@@ -4,7 +4,8 @@ use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::import::read_ahead;
+use modeling_module::operation::import::{compare, read_ahead, Import, Replacement};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::step_error::{ImportError, WalkError};
@@ -24,6 +25,8 @@ struct Wire {
     sent: Mutex<Vec<(u64, Vec<u8>)>>,
     /// The files to read, which a replica takes in the order of their ids with the requests.
     files: Mutex<Vec<(u64, Vec<u8>)>>,
+    /// The requests to compare a file, in the same order.
+    compared: Mutex<Vec<(u64, Vec<u8>)>>,
     restarts: AtomicUsize,
     first_away: bool,
 }
@@ -41,9 +44,14 @@ impl Remote for Wire {
         self.files.lock().unwrap().retain(|(waits, _)| *waits != id);
     }
 
+    fn compare(&self, id: u64, request: Vec<u8>) {
+        self.compared.lock().unwrap().push((id, request));
+    }
+
     fn restart(&self) {
         self.sent.lock().unwrap().clear();
         self.files.lock().unwrap().clear();
+        self.compared.lock().unwrap().clear();
         self.restarts.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -692,4 +700,77 @@ fn an_abandoned_replica_leaves_a_file_to_the_page() {
 #[test]
 fn a_cache_that_builds_here_reads_no_file_away() {
     assert_eq!(ModelCache::new(modules::kinds()).read_file(bracket()), None);
+}
+
+/// A part whose first step imports the bracket.
+fn imported(f: &mut Fixture) -> (project::DataId, Replacement) {
+    let part = f.document::<ModelingModule>().1;
+    let import = Import {
+        attachment: f.attach(bracket()),
+        file_name: "bracket.step".into(),
+        placed_as_written: true,
+        part: None,
+        names: None,
+    };
+    f.step(part, 1, ModelingOperation::Import(import.clone()));
+    (part, Replacement { import, part: None })
+}
+
+/// Takes the one comparison waiting to be made.
+fn comparison(wire: &Wire) -> (u64, Vec<u8>) {
+    let mut compared = wire.compared.lock().unwrap();
+    assert_eq!(compared.len(), 1);
+    compared.remove(0)
+}
+
+#[test]
+fn a_replica_compares_a_file_with_the_import_it_replaces() {
+    let mut f = Fixture::new();
+    let (part, replacement) = imported(&mut f);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let expected = compare(&f.view(), &replacement, &bracket());
+    assert!(expected.is_ok());
+
+    let id = cache
+        .compare_file(f.view(), vec![replacement], bracket())
+        .unwrap();
+    assert_eq!(cache.read_state(id), Some(ReadState::Running(0)));
+    let (sent, request) = comparison(&wire);
+    assert_eq!(sent, id);
+    let reply = replica.compare(&request, f.registry(), |_| {}).unwrap();
+    assert!(cache.land(id, Some(&reply)));
+    assert_eq!(
+        cache.read_state(id),
+        Some(ReadState::Compared(vec![expected]))
+    );
+
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert_eq!(bodies(&cache, &f, part), 3, "the replica holds the view");
+}
+
+#[test]
+fn a_new_replica_gets_the_whole_project_for_a_comparison_that_waits() {
+    let mut f = Fixture::new();
+    let (part, replacement) = imported(&mut f);
+    let (wire, cache) = remote();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let building = waiting(&wire);
+    let id = cache
+        .compare_file(f.view(), vec![replacement], bracket())
+        .unwrap();
+
+    wire.restart();
+    assert!(cache.land(building, None));
+
+    let (sent, request) = comparison(&wire);
+    assert_eq!(sent, id);
+    let mut fresh = Replica::new(modules::kinds());
+    let reply = fresh.compare(&request, f.registry(), |_| {}).unwrap();
+    assert!(cache.land(id, Some(&reply)));
+    let Some(ReadState::Compared(compared)) = cache.read_state(id) else {
+        panic!("the comparison landed");
+    };
+    assert!(matches!(compared.as_slice(), [Ok(_)]));
 }

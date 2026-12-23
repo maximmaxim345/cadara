@@ -17,16 +17,20 @@ use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build, serve_read } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_compare, serve_read } from "GLUE";
 let ready;
 // Requests wait here in turn, so a file dropped before its turn is never read.
 const waiting = [];
 const next = () => {
-  const { id, request, file } = waiting.shift() ?? {};
+  const { id, request, file, compare } = waiting.shift() ?? {};
   if (id === undefined) {
     return;
   }
-  Promise.resolve().then(() => (file ? serve_read(id, file) : serve_build(id, request))).then(
+  const serve = () => {
+    if (file) return serve_read(id, file);
+    return compare ? serve_compare(id, compare) : serve_build(id, request);
+  };
+  Promise.resolve().then(serve).then(
     (reply) => self.postMessage({ id, reply }, [reply.buffer]),
     (error) => self.postMessage({ id, failed: String(error) }),
   );
@@ -335,6 +339,10 @@ impl Remote for WorkerRemote {
         });
     }
 
+    fn compare(&self, id: u64, request: Vec<u8>) {
+        self.post(id, "compare", &request);
+    }
+
     fn restart(&self) {
         if let Some(cache) = self.cache.upgrade() {
             restart(self.worker, &cache);
@@ -379,14 +387,28 @@ pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
         .map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// Compares an imported body with a file as request `id`, in the worker, and returns the reply the page lands.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's model cache sends.
+#[wasm_bindgen]
+pub fn serve_compare(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
+    SERVING.set(id);
+    with_replica(|replica, reg| replica.compare(request, reg, report_percent))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Posts how much of the file it reads the worker read.
+fn report_percent(percent: u8) {
+    post("percent", &f64::from(percent).into());
+}
+
 /// Reads `file` as request `id`, in the worker, and returns the reply the page lands.
 #[wasm_bindgen]
 #[must_use]
 pub fn serve_read(id: f64, file: Vec<u8>) -> Vec<u8> {
     SERVING.set(id);
-    with_replica(|replica, _| {
-        replica.read(file, |percent| post("percent", &f64::from(percent).into()))
-    })
+    with_replica(|replica, _| replica.read(file, report_percent))
 }
 
 /// Posts the step the worker walks to the page, `None` once the walk ended.
