@@ -571,9 +571,11 @@ impl App {
         let result = self.edit_project(path, None, |view, cb| {
             assembly_module::delete_inline_part(view, cb, host, part)
         });
-        match result {
-            Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
-            Ok(()) => self.refresh_with_users(path, host),
+        if let Err(e) = result {
+            self.report_file_error(format!("Deleting the part failed. {e}"));
+        } else {
+            self.refresh_with_users(path, host);
+            self.refresh_with_users(path, part);
         }
         self.home.selected = None;
     }

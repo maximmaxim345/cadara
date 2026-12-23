@@ -11,7 +11,7 @@ use iced::futures::{stream, Stream, StreamExt};
 use iced::time::{Duration, Instant};
 use image::ImageEncoder;
 use modeling_module::ModelingModule;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::documents;
@@ -33,11 +33,29 @@ pub struct Thumbnails {
     queued: HashMap<project::DataId, PathBuf>,
     /// Data whose last render had nothing to show.
     blank: HashSet<project::DataId>,
-    /// Data on screen, when it was shown or last rendered, and the log length then.
-    last_refresh: Option<(project::DataId, Instant, usize)>,
+    last_refresh: Option<LastRefresh>,
     queue: Option<Queue>,
     /// Jobs asked for before the render worker started.
     waiting: Vec<Job>,
+}
+
+/// The data on screen when it was shown or last rendered.
+#[derive(Debug, Clone)]
+struct LastRefresh {
+    data: project::DataId,
+    at: Instant,
+    log_len: usize,
+    /// The parts modeled inside it then.
+    parts: BTreeSet<project::DataId>,
+}
+
+/// The parts modeled inside the assembly `data`.
+fn parts_inside(view: &project::ProjectView, data: project::DataId) -> BTreeSet<project::DataId> {
+    (view.open_data_by_id::<AssemblyModule>(data))
+        .iter()
+        .flat_map(|assembly| assembly.persistent.parts())
+        .map(|part| part.data)
+        .collect()
 }
 
 impl Thumbnails {
@@ -305,23 +323,37 @@ impl App {
         };
         let (path, data) = (path.to_path_buf(), self.tabs[index].data);
         let log_len = self.project.log_len();
-        let unchanged = matches!(
-            self.thumbnails.last_refresh,
-            Some((last, _, seen)) if last == data && seen == log_len
-        );
-        self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
+        let unchanged = (self.thumbnails.last_refresh.as_ref())
+            .is_some_and(|last| last.data == data && last.log_len == log_len);
         if !unchanged {
             self.refresh_with_users(&path, data);
         }
+        self.note_refresh(data);
     }
 
-    /// Renders `data`, every data placing or drawing it and the parts modeled inside it that read
-    /// its parameters, with what draws them.
+    /// Notes that the thumbnail of `data` on screen is that of the project as it is now.
+    fn note_refresh(&mut self, data: project::DataId) {
+        self.thumbnails.last_refresh = Some(LastRefresh {
+            data,
+            at: Instant::now(),
+            log_len: self.project.log_len(),
+            parts: parts_inside(&self.project_view, data),
+        });
+    }
+
+    /// Renders `data` and every data placing or drawing it. Of the parts modeled inside it, renders
+    /// those reading its parameters with what draws them, and what draws one that came or went
+    /// since `data` was last rendered.
     pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
         let Some(view) = self.project_view_of(path) else {
             return;
         };
         let mut outdated = view.users(data);
+        if let Some(last) = (self.thumbnails.last_refresh.as_ref()).filter(|l| l.data == data) {
+            for part in last.parts.symmetric_difference(&parts_inside(view, data)) {
+                outdated.extend(view.users(*part));
+            }
+        }
         if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
             let assembly = assembly.persistent;
             for parameter in assembly.parameters().iter() {
@@ -591,7 +623,8 @@ impl App {
             && self
                 .thumbnails
                 .last_refresh
-                .is_some_and(|(_, _, seen)| seen != self.project.log_len())
+                .as_ref()
+                .is_some_and(|last| last.log_len != self.project.log_len())
     }
 
     /// Notes the data on screen, and natively refreshes it once a minute while it changes.
@@ -601,15 +634,17 @@ impl App {
         };
         let path = path.to_path_buf();
         let data = self.tabs[index].data;
-        let log_len = self.project.log_len();
-        match self.thumbnails.last_refresh {
-            Some((last, at, seen)) if last == data => {
-                if cfg!(not(target_arch = "wasm32")) && seen != log_len && at.elapsed() >= REFRESH {
-                    self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
+        match &self.thumbnails.last_refresh {
+            Some(last) if last.data == data => {
+                if cfg!(not(target_arch = "wasm32"))
+                    && last.log_len != self.project.log_len()
+                    && last.at.elapsed() >= REFRESH
+                {
                     self.refresh_with_users(&path, data);
+                    self.note_refresh(data);
                 }
             }
-            _ => self.thumbnails.last_refresh = Some((data, Instant::now(), log_len)),
+            _ => self.note_refresh(data),
         }
     }
 }
