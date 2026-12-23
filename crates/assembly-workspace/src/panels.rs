@@ -245,7 +245,7 @@ impl AssemblyWorkspace {
                 .padding([6, 6]),
             );
         }
-        for instance in instances {
+        for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
             let kind = cx
@@ -254,10 +254,11 @@ impl AssemblyWorkspace {
                 .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
-            let note = Self::row_note(cx, &instance);
-            let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
-            let trailing = self.row_marks(cx, &instance, hidden.contains(&id));
-            let error = self.instance_error(cx, &instance);
+            let note = Self::row_note(cx, instance);
+            let shown = workspace_kit::documents::instance_name(cx.view, &instances, id);
+            let name = self.name_cell(target, shown, Some(note));
+            let trailing = self.row_marks(cx, instance, hidden.contains(&id));
+            let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
                 if inline {
                     icara::RowIcon::Icon(glyph)
@@ -313,8 +314,9 @@ impl AssemblyWorkspace {
     fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         let mut rows = Vec::new();
         let free = Self::draft(cx).is_none();
+        let instances = Self::instances(cx);
         for part in Self::assembly(cx).parts() {
-            if Self::instances(cx).iter().any(|i| i.source == part.data) {
+            if instances.iter().any(|i| i.source == part.data) {
                 continue;
             }
             let data = part.data;
