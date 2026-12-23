@@ -14,8 +14,8 @@ use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
 use uuid::Uuid;
+use web_time::{Duration, Instant};
 
 /// How long the first caller asking for a new state waits for its build before taking the stand-in.
 const WAIT: Duration = Duration::from_millis(16);
@@ -82,7 +82,7 @@ impl Failed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     /// When the build started.
-    pub since: web_time::Instant,
+    pub since: Instant,
     /// The step it walks, `None` outside a walk.
     pub step: Option<PartStep>,
     /// How many parts of a replica's answer the page took in, of how many, `None` before the
@@ -99,7 +99,7 @@ pub struct Running {
     /// The request a replica builds it under, `None` on a thread.
     request: Option<u64>,
     /// When the build of `view` started.
-    since: web_time::Instant,
+    since: Instant,
     walking: Arc<Mutex<Option<PartStep>>>,
     /// What came of a replica's answer.
     pub(crate) taken: crate::remote::Taken,
@@ -115,7 +115,7 @@ impl Running {
             view: Arc::clone(view),
             next: None,
             request,
-            since: web_time::Instant::now(),
+            since: Instant::now(),
             walking: Arc::default(),
             taken: crate::remote::Taken::default(),
             answered: false,
@@ -139,7 +139,7 @@ impl Running {
     }
 
     fn restart(&mut self) {
-        self.since = web_time::Instant::now();
+        self.since = Instant::now();
         self.note(None);
     }
 
