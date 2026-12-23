@@ -696,7 +696,8 @@ neighbors. Names never hold B-Rep indices or coordinates. `NameRegistry`
 follows kernel history (`apply_history`), names what no rule names
 (`name_unnamed`) and resolves stored refs, repairing by neighbors or
 fingerprint and reporting when it did (`repaired_by_neighbors`,
-`found_by_fingerprint`). Spec: `docs/specs/naming.md`.
+`found_by_fingerprint`). A new pick's selector also holds where it lay
+(`RefSelector::Near`, `src/topo/place.rs`), which keeps its repair there. Spec: `docs/specs/naming.md`.
 
 **Sketches and the solver.** A `Sketch` (`src/operation/sketch.rs`) stores
 points with solved positions, entities, constraints, construction ids,

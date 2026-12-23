@@ -259,9 +259,37 @@ touch the subshape (share a vertex), itself excluded. `PickableFace` and
 so no site stores `adjacency: vec![]`. Inserted parts store
 the source document's names, like the name itself.
 
-When the name resolves to nothing, `resolve_all` repairs in this order,
-but only while the step that made the name is part of the walk: a name of
-a suppressed or deleted step is lost (`NameRegistry::repair_only`).
+A new pick also stores where it lay (`RefSelector::Near`, `topo/place.rs`):
+the box around it and how the two faces beside an edge leave it, or
+whether a cylinder face is a boss or the wall of a hole. The Part
+workspace adds this place to every pick a step did not hold before
+(`ModelingOperation::place_new_picks`). A pick saved without one, and every
+snap of a joint, has `RefSelector::Single`.
+
+When the name resolves to nothing, `resolve_all` repairs the pick, but only
+while the step that made the name is part of the walk: a name of a
+suppressed or deleted step is lost (`NameRegistry::repair_only`).
+
+A pick with a place only takes what is plausible there. A candidate has to
+face alike, lie between faces that leave it alike (within the repair angle),
+and be near: its middle no farther from the picked one's than the picked
+piece's box is long, a corner within half its shortest edge.
+1. Everything lying on the picked line, circle, plane or cylinder with one
+   middle inside the other is a piece of it, and the pick stands for all
+   pieces: an edge a notch cut in two is both halves. Of faces, only those
+   beside a stored neighbor when some are, so a pillar in the gap of a
+   picked ring is no piece of it.
+2. With no such piece, the three steps below among the near candidates only.
+3. Nothing near: the pick is lost.
+
+A field that takes one plane or line, and an edge projected into a sketch,
+reads it from the nearest piece (`NameRegistry::resolve_nearest`). An edge
+found by step 2 that another pick of the same Fillet or Chamfer holds is not
+the picked one: one of the two counts as found, the other as lost. Two picks
+lying on one edge, the halves of a side drawn whole again, are both found.
+
+A pick without a place (`RefSelector::Single`) is repaired as before places
+were stored, however far away the candidate is:
 1. Candidates of the same kind and `GeometryKey` variant, facing the same
    way (plane normals within the repair angle, axes parallel), scored by how
    many stored neighbors touch them. Keep the top score if it is more than
@@ -275,9 +303,10 @@ a suppressed or deleted step is lost (`NameRegistry::repair_only`).
 hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
-- Saved format: none (the field exists, it now holds data).
+- Saved format: the variant `RefSelector::Near` (modeling version 3).
 - User sees: picks survive edits that move or resize the picked face, as
-  long as its neighbors are still there.
+  long as its neighbors are still there and it stays near. A pick never
+  moves to another side of the part: the step says it is lost.
 
 ## 11. Trim keeps the id and the constraints
 
@@ -448,6 +477,10 @@ Sections 10 to 12:
   line.
 - Repair by neighbors: a face pick whose name died and whose face moved
   beyond the fingerprint tolerance resolves through its neighbors.
+- Lost picks (`tests/lost_picks.rs`): plates and brackets with one side
+  deleted and drawn again at random, where a picked edge, corner or hole
+  face never moves to another place, and a pick saved without its place
+  is repaired as it was.
 - Picks from `rich_mesh` carry their neighbor names, and a step's
   dependencies leave out the adjacency steps.
 
@@ -466,8 +499,8 @@ migration that rewrites stored names, which needs a rebuild per step.
 2. A pick repaired through its neighbors shows a light warning in the step
    status ("a pick was repaired, check it"), as a step warning through the
    existing warnings path. Looks right beside it
-   stores the repaired subshape's current reference as one undo step, which
-   clears the warning.
+   stores the repaired subshape's current reference as one undo step, one
+   for each piece of a cut edge, which clears the warning.
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
    their bodies. Rule: compare the pieces by the
