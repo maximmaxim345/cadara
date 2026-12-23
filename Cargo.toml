@@ -16,6 +16,7 @@ members = [
   "crates/modeling-workspace",
   "crates/modeling-module",
   "crates/assembly-module",
+  "crates/merge-review",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",

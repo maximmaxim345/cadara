@@ -1,0 +1,726 @@
+//! What the review of a merge and of a branch lists (`docs/specs/branches.md` sections 6, 7 and
+//! 11), on parts and assemblies that build.
+
+#[path = "../../modules/tests/common/peers.rs"]
+mod peers;
+
+use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange, InstanceTarget};
+use assembly_module::joint::{Joint, JointChange, JointKind, Snap};
+use assembly_module::number::Number as AssemblyNumber;
+use assembly_module::AssemblyModule;
+use merge_review::{review_left, review_merge, About, Builds, Field, Item, Review};
+use model_cache::ModelCache;
+use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::number::{Input, Number};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
+use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint, SketchEntity};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{BuiltModel, Delete, ModelingTransaction};
+use modeling_module::placement::Placement;
+use modeling_module::snap::SnapGeometry;
+use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::registry::NameRegistry;
+use occara::shape::Shape;
+use peers::{
+    bracket_of, create, depth, line, new_part, plain_rectangle, point, sketch_edit, user, Peer,
+    EXTRUDE, FILLET, SKETCH,
+};
+use project::{
+    BranchId, ChangeBuilder, DataId, FolderPath, MergeProposal, MergeSide, ModuleRegistry, Path,
+    ProjectView,
+};
+use serde_json::json;
+use std::sync::Arc;
+use uuid::Uuid;
+
+const LEG: Uuid = Uuid::from_u128(0x501);
+const TOP: Uuid = Uuid::from_u128(0x502);
+const JOINT: Uuid = Uuid::from_u128(0x503);
+
+/// `/Bracket` and `/Table`, an assembly placing it as Leg and as Top, with the branch Tall from
+/// there, open on Main.
+struct Workshop {
+    reg: ModuleRegistry,
+    peer: Peer,
+    table: DataId,
+    tall: BranchId,
+}
+
+impl Workshop {
+    fn new() -> Self {
+        let reg = modules::registry();
+        let mut peer = bracket_of(&reg, plain_rectangle());
+        let table = new_assembly(&mut peer, &reg, "/Table");
+        let part = peer.part;
+        let mut shop = Self {
+            reg,
+            peer,
+            table,
+            tall: BranchId::new(),
+        };
+        for (id, name, x) in [(LEG, "Leg", 0.0), (TOP, "Top", 100.0)] {
+            shop.assemble(AssemblyTransaction::AddInstance(instance(
+                id, part, name, x,
+            )));
+        }
+        let project = &mut shop.peer.project;
+        project.create_branch(shop.tall, "Tall", &shop.reg).unwrap();
+        project.open_branch(BranchId::main());
+        shop
+    }
+
+    fn part(&mut self, args: ModelingTransaction) {
+        self.peer.commit(&self.reg, args);
+    }
+
+    fn assemble(&mut self, args: AssemblyTransaction) {
+        assemble(&mut self.peer, &self.reg, self.table, args);
+    }
+
+    fn on_tall(&mut self, edits: impl FnOnce(&mut Self)) {
+        self.peer.project.open_branch(self.tall);
+        edits(self);
+        self.peer.project.open_branch(BranchId::main());
+    }
+
+    /// Merges Main into Tall, so both start from the same again.
+    fn bring_to_tall(&mut self) {
+        self.on_tall(|shop| {
+            let project = &mut shop.peer.project;
+            project.merge_branch(BranchId::main(), shop.tall);
+        });
+    }
+
+    fn view(&self) -> Arc<ProjectView> {
+        Arc::new(self.peer.project.create_view(&self.reg).unwrap())
+    }
+
+    fn propose(&self) -> MergeProposal {
+        let project = &self.peer.project;
+        project.propose_merge(&self.reg, self.tall).unwrap()
+    }
+
+    fn review(&self) -> Review {
+        let log = self.peer.project.log().len();
+        let review = built(&self.propose(), &self.reg);
+        assert_eq!(
+            self.peer.project.log().len(),
+            log,
+            "a review writes nothing"
+        );
+        review
+    }
+
+    /// The one item of the review.
+    fn only(&self) -> Item {
+        only(&self.review())
+    }
+}
+
+fn built(proposal: &MergeProposal, reg: &ModuleRegistry) -> Review {
+    review_merge(proposal, reg, Some(&Builds::new(&modules::kinds()))).unwrap()
+}
+
+fn only(review: &Review) -> Item {
+    let items: Vec<&Item> = review.items().collect();
+    let [item] = items[..] else {
+        panic!("one item, not {items:#?}");
+    };
+    item.clone()
+}
+
+fn field(item: &Item) -> &Field {
+    let About::Field(field) = &item.about else {
+        panic!("a field, not {item:?}");
+    };
+    field
+}
+
+fn inputs(item: &Item) -> Vec<(&str, Option<MergeSide>)> {
+    let inputs = field(item).inputs.iter();
+    inputs
+        .map(|input| (input.text.as_str(), input.side))
+        .collect()
+}
+
+const BOTH_SIDES: [Option<MergeSide>; 2] = [Some(MergeSide::Into), Some(MergeSide::From)];
+
+fn new_assembly(peer: &mut Peer, reg: &ModuleRegistry, path: &str) -> DataId {
+    let view = peer.project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let path = path.try_into().unwrap();
+    let made = view
+        .create_document::<AssemblyModule>(&mut cb, path)
+        .primary;
+    peer.project.apply_changes(cb, reg).unwrap();
+    made
+}
+
+fn assemble(peer: &mut Peer, reg: &ModuleRegistry, table: DataId, args: AssemblyTransaction) {
+    let view = peer.project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view.open_data_by_id::<AssemblyModule>(table).unwrap();
+    data.apply_persistent(args, &mut cb);
+    peer.project.apply_changes_in(cb, table, reg).unwrap();
+}
+
+fn instance(id: Uuid, source: DataId, name: &str, x: f64) -> Instance {
+    Instance {
+        id,
+        source,
+        target: InstanceTarget::Whole,
+        name: name.into(),
+        number: 1,
+        placement: Placement {
+            translation: [x, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        },
+        grounded: id == LEG,
+        expressions: Default::default(),
+        overrides: ParameterOverrides::new(),
+    }
+}
+
+fn joint(first: SnapGeometry, second: SnapGeometry) -> Joint {
+    Joint {
+        id: JOINT,
+        name: "Joint 1".into(),
+        kind: JointKind::Rigid,
+        first: Some(Box::new(Snap::new(LEG, first, None))),
+        second: Some(Box::new(Snap::new(TOP, second, None))),
+        axis: Default::default(),
+        offset: [0.0; 3],
+        angle_deg: 0.0,
+        flip: false,
+        limits: Default::default(),
+        expressions: Default::default(),
+    }
+}
+
+const fn origin() -> SnapGeometry {
+    SnapGeometry::Origin { axis: WorldAxis::Z }
+}
+
+fn fillet_radius(radius: f64) -> ModelingTransaction {
+    ModelingTransaction::Edit {
+        step_id: FILLET,
+        change: ModelingChange::Fillet(FilletChange::SetRadius(radius)),
+    }
+}
+
+fn delete(id: Uuid, name: &str) -> ModelingTransaction {
+    ModelingTransaction::Delete(Delete {
+        id,
+        name: name.into(),
+    })
+}
+
+fn typed(text: &str) -> ModelingTransaction {
+    ModelingTransaction::SetExpression {
+        step_id: EXTRUDE,
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new(text, Units::default())),
+        settled: None,
+    }
+}
+
+fn rename(from: &str, to: &str) -> ModelingTransaction {
+    ModelingTransaction::RenameParameter {
+        from: from.into(),
+        to: to.into(),
+    }
+}
+
+fn extrude(depth: f64) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: SKETCH,
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+    })
+}
+
+/// The reference to the one of `shapes` centered at `at`.
+fn centered(model: &BuiltModel, shapes: impl Iterator<Item = Shape>, at: [f64; 3]) -> TopoRef {
+    let mut shapes = shapes.filter(|shape| {
+        let center = NameRegistry::fingerprint(shape).centroid;
+        (0..3).all(|i| (center[i] - at[i]).abs() < 1e-6)
+    });
+    let found = shapes.next().expect("the part has one there");
+    model.names.reference(&found, &model.shape).unwrap()
+}
+
+#[test]
+fn a_field_both_branches_set_names_both_inputs_with_units_and_what_the_result_uses() {
+    let mut shop = Workshop::new();
+    shop.part(depth(720.0));
+    shop.on_tall(|shop| shop.part(depth(900.0)));
+    let mut proposal = shop.propose();
+    let review = built(&proposal, &shop.reg);
+
+    assert_eq!(review.left(), 1);
+    assert_eq!(review.groups.len(), 1);
+    assert_eq!(review.groups[0].name, "/Bracket");
+    let item = only(&review);
+    assert!(item.needs_choice());
+    assert_eq!(item.name.as_deref(), Some("Extrude 1"));
+    assert_eq!(
+        item.text,
+        "Both branches changed this. The result uses 900 mm."
+    );
+    assert_eq!(field(&item).label, "Depth");
+    let [into, from] = BOTH_SIDES;
+    assert_eq!(inputs(&item), [("720 mm", into), ("900 mm", from)]);
+    assert_eq!(field(&item).used_input, Some(1));
+    let author = &field(&item).inputs[1].author;
+    assert_eq!(author.user, Some(user(1)));
+    assert_eq!(author.name.as_deref(), Some("Alex"));
+
+    let choice = field(&item).inputs[0].value.clone();
+    let open = field(&item).item.clone();
+    proposal.choose(&shop.reg, &open, Some(choice)).unwrap();
+    let review = built(&proposal, &shop.reg);
+    let item = only(&review);
+    assert_eq!(review.left(), 0);
+    assert_eq!(field(&item).used.as_deref(), Some("720 mm"));
+    assert_eq!(field(&item).used_input, Some(0));
+}
+
+#[test]
+fn the_same_input_on_both_branches_is_no_item_and_an_expression_of_that_value_is() {
+    let mut shop = Workshop::new();
+    shop.part(depth(20.0));
+    shop.on_tall(|shop| shop.part(depth(20.0)));
+    assert_eq!(shop.review(), Review::default());
+
+    let mut shop = Workshop::new();
+    shop.part(typed("w * 2"));
+    shop.on_tall(|shop| shop.part(depth(20.0)));
+    let item = shop.only();
+    let texts: Vec<&str> = inputs(&item).iter().map(|(text, _)| *text).collect();
+    assert_eq!(texts, ["w * 2 = 20 mm", "20 mm"]);
+}
+
+#[test]
+fn an_item_left_open_names_both_branches_and_the_value_now_until_a_choice_settles_it() {
+    let mut shop = Workshop::new();
+    shop.part(depth(720.0));
+    shop.on_tall(|shop| shop.part(depth(900.0)));
+    let proposal = shop.propose();
+    proposal.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.part(depth(760.0));
+
+    let left = |shop: &Workshop| review_left(&shop.peer.project, &shop.reg).unwrap();
+    let item = only(&left(&shop));
+    assert_eq!(
+        item.text,
+        "Both branches changed this: 720 mm on Main, 900 mm on Tall. Main has 760 mm now."
+    );
+    let [into, from] = BOTH_SIDES;
+    assert_eq!(inputs(&item), [("720 mm", into), ("900 mm", from)]);
+    assert_eq!(field(&item).used_input, None);
+
+    let open = field(&item).item.clone();
+    let choice = field(&item).inputs[0].value.clone();
+    let project = &mut shop.peer.project;
+    project.choose(&shop.reg, &open, &choice).unwrap();
+    assert_eq!(left(&shop), Review::default());
+}
+
+#[test]
+fn two_people_who_set_a_field_apart_on_one_branch_leave_an_item_with_their_names() {
+    let reg = modules::registry();
+    let mut alex = bracket_of(&reg, plain_rectangle());
+    let mut robin = alex.fork(2);
+    alex.commit(&reg, depth(720.0));
+    robin.commit(&reg, depth(900.0));
+    peers::sync(&mut [&mut alex, &mut robin], &reg);
+
+    let review = review_left(&alex.project, &reg).unwrap();
+    let item = only(&review);
+    let mut set: Vec<_> = field(&item).inputs.iter().collect();
+    set.sort_by_key(|input| input.text.clone());
+    let set = set.iter().map(|i| (i.author.user, i.text.as_str(), i.side));
+    assert_eq!(
+        set.collect::<Vec<_>>(),
+        [
+            (Some(user(1)), "720 mm", None),
+            (Some(user(2)), "900 mm", None)
+        ]
+    );
+    assert!(item.text.starts_with("Two changes made apart set this: "));
+    assert_eq!(review, review_left(&robin.project, &reg).unwrap());
+}
+
+#[test]
+fn a_change_of_a_deleted_or_undone_step_says_that_it_has_no_effect() {
+    let mut shop = Workshop::new();
+    shop.part(delete(FILLET, "Fillet 2"));
+    shop.on_tall(|shop| shop.part(fillet_radius(2.0)));
+    let item = shop.only();
+    assert_eq!(item.about, About::Deleted);
+    assert_eq!(item.name.as_deref(), Some("Fillet 2"));
+    assert_eq!(
+        item.text,
+        "Fillet 2 was deleted on Main, so this change has no effect."
+    );
+
+    let mut shop = Workshop::new();
+    let shell = Uuid::from_u128(4);
+    let step = create(
+        shell,
+        "Fillet 3",
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::WholeBody,
+        }),
+    );
+    shop.part(step);
+    shop.bring_to_tall();
+    shop.on_tall(|shop| {
+        shop.part(ModelingTransaction::Edit {
+            step_id: shell,
+            change: ModelingChange::Fillet(FilletChange::SetRadius(0.3)),
+        });
+    });
+    let part = shop.peer.part;
+    shop.peer.project.undo_in(part);
+    let item = shop.only();
+    assert_eq!(item.about, About::Undone);
+    assert_eq!(
+        item.text,
+        "Fillet 3 was undone on Main, so this change has no effect."
+    );
+}
+
+#[test]
+fn a_deleted_sketch_stands_for_every_change_drawn_in_it() {
+    let mut shop = Workshop::new();
+    shop.part(delete(SKETCH, "Sketch 1"));
+    shop.on_tall(|shop| {
+        shop.part(sketch_edit(SketchChange::DeletePoint { id: point(3) }));
+        shop.part(sketch_edit(SketchChange::MovePoint {
+            id: point(2),
+            pos: Point2D::new(50.0, 25.0),
+        }));
+    });
+    let item = shop.only();
+    assert_eq!(item.about, About::Deleted);
+    assert_eq!(
+        item.text,
+        "Sketch 1 was deleted on Main, so this change has no effect."
+    );
+}
+
+#[test]
+fn a_curve_drawn_on_a_point_the_other_branch_deleted_says_that_it_is_gone() {
+    let mut shop = Workshop::new();
+    shop.part(sketch_edit(SketchChange::DeletePoint { id: point(0) }));
+    shop.on_tall(|shop| {
+        shop.part(sketch_edit(SketchChange::AddEntity {
+            id: line(9),
+            entity: SketchEntity::Line {
+                start: point(0),
+                end: point(2),
+            },
+        }));
+    });
+    let review = shop.review();
+    let gone = "A curve is gone, since a point it ends on is gone on Main.";
+    assert!(review.items().any(|item| item.text == gone), "{review:#?}");
+}
+
+#[test]
+fn a_constraint_on_a_deleted_point_is_a_lost_anchor() {
+    let mut shop = Workshop::new();
+    shop.part(sketch_edit(SketchChange::DeletePoint { id: point(0) }));
+    shop.on_tall(|shop| {
+        shop.part(sketch_edit(SketchChange::AddConstraint {
+            id: Uuid::from_u128(900),
+            constraint: SketchConstraint::Horizontal { line: line(0) },
+        }));
+    });
+    let review = shop.review();
+    let anchors = review.items().filter(|i| i.about == About::LostAnchor);
+    let anchors: Vec<&Item> = anchors.collect();
+    assert_eq!(anchors.len(), 1, "{review:#?}");
+    assert_eq!(anchors[0].name.as_deref(), Some("Sketch 1"));
+}
+
+#[test]
+fn a_pick_on_a_line_drawn_again_is_repaired_and_one_that_is_gone_is_lost() {
+    let reg = modules::registry();
+    let model = |shop: &Workshop| {
+        let cache = ModelCache::new(modules::kinds());
+        cache.built(&shop.view(), shop.peer.part).unwrap()
+    };
+    for again in [true, false] {
+        let mut shop = Workshop::new();
+        shop.part(delete(FILLET, "Fillet 2"));
+        shop.on_tall(|shop| shop.part(delete(FILLET, "Fillet 2")));
+        let whole = model(&shop);
+        if again {
+            shop.part(sketch_edit(SketchChange::DeleteEntity { id: line(0) }));
+            shop.part(sketch_edit(SketchChange::AddEntity {
+                id: line(9),
+                entity: SketchEntity::Line {
+                    start: point(0),
+                    end: point(1),
+                },
+            }));
+        } else {
+            shop.part(delete(EXTRUDE, "Extrude 1"));
+        }
+        let edges = whole.shape.edges().map(|e| Shape::from_edge(&e));
+        let edge = centered(&whole, edges, [0.0, 0.0, 5.0]);
+        shop.on_tall(|shop| {
+            shop.part(create(
+                Uuid::from_u128(6),
+                "Fillet 1",
+                ModelingOperation::Fillet(Fillet {
+                    radius: 1.0,
+                    target: FilletTarget::Edges(vec![edge]),
+                }),
+            ));
+        });
+        let review = shop.review();
+        let item = only(&review);
+        assert_eq!(item.name.as_deref(), Some("Fillet 1"));
+        if again {
+            assert_eq!(item.about, About::RepairedPick, "{item:?}");
+            assert_eq!(
+                item.text,
+                "A pick was repaired from its position, check it."
+            );
+        } else {
+            assert!(
+                matches!(item.about, About::LostAnchor | About::Error),
+                "{item:?}"
+            );
+        }
+        // Without the models the review lists what the changes alone tell.
+        let quick = review_merge(&shop.propose(), &reg, None).unwrap();
+        assert_eq!(quick, Review::default());
+    }
+}
+
+#[test]
+fn a_joint_whose_part_or_face_the_other_branch_changed_shows_in_the_assembly() {
+    let mut shop = Workshop::new();
+    shop.assemble(AssemblyTransaction::RemoveInstance(TOP));
+    shop.on_tall(|shop| {
+        shop.assemble(AssemblyTransaction::AddJoint(joint(origin(), origin())));
+    });
+    let item = shop.only();
+    assert_eq!(item.about, About::LostAnchor);
+    assert_eq!(item.object, Some(json!({ "joint": JOINT })));
+    assert_eq!(item.name.as_deref(), Some("Joint 1"));
+
+    let mut shop = Workshop::new();
+    let whole = ModelCache::new(modules::kinds())
+        .built(&shop.view(), shop.peer.part)
+        .unwrap();
+    let faces = whole.shape.faces().map(|f| Shape::from_face(&f));
+    let top = centered(&whole, faces, [20.0, 12.5, 10.0]);
+    shop.part(delete(EXTRUDE, "Extrude 1"));
+    shop.part(create(Uuid::from_u128(5), "Extrude 2", extrude(10.0)));
+    shop.part(ModelingTransaction::Reorder(
+        modeling_module::persistent_data::Reorder {
+            id: Uuid::from_u128(5),
+            before: Some(FILLET),
+        },
+    ));
+    shop.on_tall(|shop| {
+        let snap = SnapGeometry::FaceCenter(top);
+        shop.assemble(AssemblyTransaction::AddJoint(joint(snap, origin())));
+    });
+    let review = shop.review();
+    let item = only(&review);
+    assert_eq!(review.groups[0].name, "/Table");
+    assert_eq!(item.about, About::RepairedPick);
+    assert_eq!(item.text, "Snap 1 was found by its position, check it.");
+}
+
+#[test]
+fn a_step_that_fails_only_in_the_result_is_an_item() {
+    let mut shop = Workshop::new();
+    // 3 mm of rounding fit the 10 mm bracket, and the rounding of 1 mm fits one of 3 mm.
+    shop.part(depth(3.0));
+    shop.on_tall(|shop| shop.part(fillet_radius(3.0)));
+    let item = shop.only();
+    assert_eq!(item.about, About::Error, "{item:?}");
+    assert_eq!(item.name.as_deref(), Some("Fillet 2"));
+}
+
+#[test]
+fn a_parameter_both_branches_renamed_tells_the_name_that_holds() {
+    let mut shop = Workshop::new();
+    shop.part(rename("w", "width"));
+    shop.on_tall(|shop| {
+        shop.part(rename("w", "breadth"));
+        shop.part(rename("breadth", "span"));
+    });
+    let item = shop.only();
+    assert_eq!(item.about, About::Renamed);
+    let name = item.name.clone().unwrap();
+    assert!(name == "width" || name == "span", "{name}");
+    let text = format!("Both branches renamed w. The result names it {name}.");
+    assert_eq!(item.text, text);
+
+    let mut shop = Workshop::new();
+    shop.part(rename("w", "width"));
+    shop.on_tall(|shop| shop.part(rename("w", "width")));
+    assert_eq!(shop.review(), Review::default());
+}
+
+#[test]
+fn names_and_folders_that_met_show_with_the_document_they_changed() {
+    let mut shop = Workshop::new();
+    new_part(&mut shop.peer, &shop.reg, "/Pin");
+    shop.on_tall(|shop| {
+        new_part(&mut shop.peer, &shop.reg, "/Pin");
+    });
+    let review = shop.review();
+    let item = only(&review);
+    assert_eq!(item.about, About::Numbered);
+    assert_eq!(
+        item.text,
+        "Two documents are named Pin. This one shows as Pin (2)."
+    );
+    assert_eq!(review.groups[0].name, "/Pin (2)");
+
+    let reg = modules::registry();
+    let mut shop = Workshop::new();
+    let folder = Path::new("/Frames".into()).unwrap();
+    let arrange = |shop: &mut Workshop, change: &dyn Fn(&ProjectView, &mut ChangeBuilder)| {
+        let view = shop.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        change(&view, &mut cb);
+        shop.peer.project.apply_changes(cb, &reg).unwrap();
+    };
+    arrange(&mut shop, &|view, cb| {
+        view.create_folder(cb, folder.clone()).unwrap();
+    });
+    shop.bring_to_tall();
+    arrange(&mut shop, &|view, cb| view.delete_folder(cb, &folder));
+    shop.on_tall(|shop| {
+        let part = shop.peer.part;
+        arrange(shop, &|view, cb| {
+            let document = view.open_document(view.owner_of(part).unwrap()).unwrap();
+            document
+                .move_to_folder(cb, FolderPath::Path(folder.clone()))
+                .unwrap();
+        });
+    });
+    let review = shop.review();
+    let item = only(&review);
+    assert_eq!(item.about, About::Folder);
+    assert_eq!(review.groups[0].name, "/Bracket");
+    assert_eq!(
+        item.text,
+        "Its folder Frames was deleted on the other branch, so it is in the folder above."
+    );
+}
+
+#[test]
+fn assemblies_that_place_each_other_after_the_merge_are_a_loop() {
+    let mut shop = Workshop::new();
+    let room = new_assembly(&mut shop.peer, &shop.reg, "/Room");
+    shop.bring_to_tall();
+    let table = shop.table;
+    let in_room = Uuid::from_u128(0x601);
+    let add = |shop: &mut Workshop, into, source, id| {
+        let add = AssemblyTransaction::AddInstance(instance(id, source, "", 0.0));
+        assemble(&mut shop.peer, &shop.reg, into, add);
+    };
+    add(&mut shop, room, table, in_room);
+    shop.on_tall(|shop| add(shop, table, room, Uuid::from_u128(0x602)));
+    let review = shop.review();
+    assert!(!review.groups.is_empty());
+    assert!(
+        review.items().all(|item| item.about == About::Loop),
+        "{review:#?}"
+    );
+    let names: Vec<&str> = review.items().filter_map(|i| i.name.as_deref()).collect();
+    assert!(names.contains(&"Room"), "{names:?}");
+}
+
+#[test]
+fn fields_of_an_assembly_read_like_its_dialogs() {
+    let mut shop = Workshop::new();
+    shop.assemble(AssemblyTransaction::AddJoint(joint(origin(), origin())));
+    shop.bring_to_tall();
+    let angle = |angle| AssemblyTransaction::EditJoint {
+        id: JOINT,
+        change: JointChange::SetAngle(angle),
+    };
+    let named = |name: &str| AssemblyTransaction::EditInstance {
+        id: TOP,
+        change: InstanceChange::Rename(name.into()),
+    };
+    let across = |text: &str| AssemblyTransaction::EditInstance {
+        id: LEG,
+        change: InstanceChange::SetExpression(
+            AssemblyNumber::PLACEMENT[0],
+            Some(Expression::new(text, Units::default())),
+        ),
+    };
+    for args in [angle(30.0), named("Lid"), across("5")] {
+        shop.assemble(args);
+    }
+    shop.on_tall(|shop| {
+        for args in [angle(45.0), named("Board"), across("7")] {
+            shop.assemble(args);
+        }
+    });
+    let review = shop.review();
+    assert_eq!(review.left(), 3, "{review:#?}");
+    let mut fields: Vec<_> = review
+        .items()
+        .map(|item| (field(item).label.clone(), inputs(item)))
+        .collect();
+    fields.sort();
+    let [into, from] = BOTH_SIDES;
+    let labels: Vec<&str> = fields.iter().map(|(label, _)| label.as_str()).collect();
+    assert_eq!(labels[0], "Angle");
+    assert_eq!(fields[0].1, [("30 deg", into), ("45 deg", from)]);
+    let placed = fields.iter().find(|(_, i)| i[0].0.ends_with("mm")).unwrap();
+    assert_eq!(placed.1, [("5 mm", into), ("7 mm", from)]);
+    let name = fields.iter().find(|(label, _)| label == "Name").unwrap();
+    assert_eq!(name.1, [("Lid", into), ("Board", from)]);
+}
+
+#[test]
+fn a_part_deleted_on_one_branch_is_missing_from_the_assembly_that_places_it() {
+    let mut shop = Workshop::new();
+    let view = shop.view();
+    let mut cb = ChangeBuilder::from(&*view);
+    let bracket = view.owner_of(shop.peer.part).unwrap();
+    view.open_document(bracket).unwrap().delete(&mut cb);
+    shop.peer.project.apply_changes(cb, &shop.reg).unwrap();
+    shop.on_tall(|shop| {
+        shop.part(depth(12.0));
+        let part = shop.peer.part;
+        let add = instance(Uuid::from_u128(0x504), part, "Shelf", 200.0);
+        shop.assemble(AssemblyTransaction::AddInstance(add));
+    });
+    let review = shop.review();
+    let deleted: Vec<&Item> = review
+        .items()
+        .filter(|item| item.about == About::Deleted)
+        .collect();
+    assert_eq!(deleted.len(), 1, "{review:#?}");
+    assert_eq!(
+        deleted[0].text,
+        "Bracket was deleted on Main, so this change has no effect."
+    );
+    let shelf = review
+        .items()
+        .find(|item| item.name.as_deref() == Some("Shelf"));
+    assert_eq!(shelf.map(|item| &item.about), Some(&About::LostAnchor));
+}

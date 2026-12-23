@@ -1,0 +1,24 @@
+[package]
+name = "merge-review"
+description = "What the review of a merge or of a branch lists, grouped by document and worded, without a UI crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+project.workspace = true
+modeling-module.workspace = true
+assembly-module.workspace = true
+model-cache.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+modules.workspace = true
+occara.workspace = true
