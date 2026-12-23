@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 iced.workspace = true
+sketch-text.workspace = true
 
 [build-dependencies]
 i_overlay.workspace = true
