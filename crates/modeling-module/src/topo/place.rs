@@ -1,7 +1,7 @@
 //! Where a picked subshape lay, which a repair of a lost pick holds to.
 
 use super::name::{Fingerprint, GeometryKey, SubshapeKind};
-use super::registry::REPAIR_COS_ANGLE;
+use super::registry::{LiveSubshape, REPAIR_COS_ANGLE};
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Edge, Face, Shape, Vertex};
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ impl Place {
         fingerprint: &Fingerprint,
         faces: impl IntoIterator<Item = &'a Face>,
     ) -> Option<Self> {
-        let (mut min, mut max) = sub.bounding_box()?;
+        let (mut min, mut max) = sub.enclosing_box()?;
         let sides = if let Some(edge) = sub.as_edge() {
             edge_sides(&edge, &fingerprint.geometry, faces)
         } else if let Some(face) = sub.as_face() {
@@ -65,7 +65,17 @@ impl Place {
             max = max.map(|c| c + reach);
             Vec::new()
         };
-        Some(Self { min, max, sides })
+        // Adding zero makes a negative zero positive, which hashes unlike it.
+        let plain = |v: [f64; 3]| v.map(|x| x + 0.0);
+        let sides = sides.into_iter().map(|s| Side {
+            normal: plain(s.normal),
+            inward: plain(s.inward),
+        });
+        Some(Self {
+            min: plain(min),
+            max: plain(max),
+            sides: sides.collect(),
+        })
     }
 
     fn size(&self) -> f64 {
@@ -101,17 +111,46 @@ impl Place {
             && sides.iter().all(|s| found(s, &self.sides))
     }
 
-    /// Whether `sub` is near enough to stand in for the subshape of `old` that lay here.
-    pub(crate) fn is_near(&self, kind: SubshapeKind, old: &Fingerprint, sub: &Fingerprint) -> bool {
+    /// Whether `shape`, measured by `sub`, is near enough to stand in for the subshape of `old`
+    /// that lay here: across from it, or around its middle for a closed one, unlike the next hole.
+    pub(crate) fn is_near(
+        &self,
+        kind: SubshapeKind,
+        old: &Fingerprint,
+        shape: &Shape,
+        sub: &Fingerprint,
+    ) -> bool {
         if kind == SubshapeKind::Vertex {
             return self.holds(&sub.centroid, 0.0);
         }
         let apart = Vector3::from(sub.centroid) - Vector3::from(old.centroid);
-        apart.norm() <= self.size()
+        let beside = match &old.geometry {
+            GeometryKey::Line { direction } => {
+                apart.dot(&Vector3::from(*direction)).abs() <= old.size.max(sub.size) / 2.0
+            }
+            GeometryKey::Plane { normal } => {
+                let off = Vector3::from(*normal) * apart.dot(&Vector3::from(*normal));
+                self.shares_middle(old, off, shape, sub, ON_PLACE * self.size())
+            }
+            _ => !is_closed(shape) || self.holds(&sub.centroid, 0.0),
+        };
+        apart.norm() <= self.size() && beside
+    }
+
+    /// Whether `sub` lies deeper in the material than the line or plane of `old` that lay here.
+    pub(crate) fn is_behind(&self, old: &Fingerprint, sub: &Fingerprint) -> bool {
+        let normals: Vec<[f64; 3]> = match old.geometry {
+            GeometryKey::Plane { normal } => vec![normal],
+            GeometryKey::Line { .. } => self.sides.iter().map(|s| s.normal).collect(),
+            _ => Vec::new(),
+        };
+        let apart = Vector3::from(sub.centroid) - Vector3::from(old.centroid);
+        let slack = ON_PLACE * self.size();
+        (normals.iter()).any(|normal| apart.dot(&Vector3::from(*normal)) < -slack)
     }
 
     /// Whether `shape` lies on the same line, circle or surface as the subshape of `old` that lay
-    /// here, the middle of one within the other.
+    /// here, the middle of one within the other, or is the same corner.
     pub(crate) fn lies_on(&self, old: &Fingerprint, shape: &Shape, sub: &Fingerprint) -> bool {
         let slack = ON_PLACE * self.size();
         let (was, is) = (Point3::from(old.centroid), Point3::from(sub.centroid));
@@ -122,6 +161,7 @@ impl Place {
             Vector3::from(*a).cross(&Vector3::from(*b)).norm() * long <= slack
         };
         match (&old.geometry, &sub.geometry) {
+            (GeometryKey::Point, GeometryKey::Point) => apart.norm() <= slack,
             (GeometryKey::Line { direction: a }, GeometryKey::Line { direction: b }) => {
                 let along = apart.dot(&Vector3::from(*a));
                 straight(a, b, sub.size)
@@ -162,7 +202,7 @@ impl Place {
             (GeometryKey::Plane { normal: a }, GeometryKey::Plane { normal: b }) => {
                 straight(a, b, self.size())
                     && apart.dot(&Vector3::from(*a)).abs() <= slack
-                    && self.shares_middle(old, shape, sub, slack)
+                    && self.shares_middle(old, Vector3::zeros(), shape, sub, slack)
             }
             (
                 GeometryKey::Cylinder { axis: a, radius },
@@ -173,24 +213,104 @@ impl Place {
             ) => {
                 straight(a, b, self.size())
                     && close(*radius, *other)
-                    && self.shares_middle(old, shape, sub, slack)
+                    && self.shares_middle(old, Vector3::zeros(), shape, sub, slack)
             }
             _ => false,
         }
     }
 
+    /// Whether `shape`, moved back by `off`, has its middle within the old subshape or the old middle in it.
     fn shares_middle(
         &self,
         old: &Fingerprint,
+        off: Vector3<f64>,
         shape: &Shape,
         sub: &Fingerprint,
         slack: f64,
     ) -> bool {
-        let [x, y, z] = old.centroid;
-        self.holds(&sub.centroid, slack)
-            || shape
-                .as_face()
-                .is_some_and(|f| f.contains_point(&occara::geom::Point::new(x, y, z)))
+        let middle = Point3::from(old.centroid) + off;
+        self.holds(&(Point3::from(sub.centroid) - off).into(), slack)
+            || shape.as_face().is_some_and(|f| {
+                f.contains_point(&occara::geom::Point::new(middle.x, middle.y, middle.z))
+            })
+    }
+}
+
+/// Whether a curve ends where it starts, or a face has too few corners to lie between sides.
+fn is_closed(shape: &Shape) -> bool {
+    if let Some(edge) = shape.as_edge() {
+        return (edge.endpoints())
+            .is_some_and(|(a, b)| Shape::from_vertex(&a).is_same(&Shape::from_vertex(&b)));
+    }
+    let mut corners: Vec<Shape> = Vec::new();
+    for vertex in shape.vertices().map(|v| Shape::from_vertex(&v)) {
+        if corners.iter().all(|c| !c.is_same(&vertex)) {
+            corners.push(vertex);
+        }
+        if corners.len() > 2 {
+            return false;
+        }
+    }
+    shape.as_face().is_some()
+}
+
+/// Whether two subshapes lie on one line, circle, plane or cylinder.
+pub(super) fn lie_on_one(a: &LiveSubshape, b: &LiveSubshape) -> bool {
+    let apart = Vector3::from(b.fingerprint.centroid) - Vector3::from(a.fingerprint.centroid);
+    let long = |l: &LiveSubshape| {
+        if l.shape.as_face().is_some() {
+            l.fingerprint.size.sqrt()
+        } else {
+            l.fingerprint.size
+        }
+    };
+    let slack = ON_PLACE * (apart.norm() + long(a).max(long(b)));
+    let parallel =
+        |a: &[f64; 3], b: &[f64; 3]| Vector3::from(*a).cross(&Vector3::from(*b)).norm() <= ON_PLACE;
+    let axis = |l: &LiveSubshape| {
+        let axis = match (l.shape.as_edge(), l.shape.as_face()) {
+            (Some(edge), _) => edge.circle_axis(),
+            (_, Some(face)) => face.revolution_axis(),
+            _ => None,
+        };
+        axis.map(|axis| axis.location())
+            .map(|p| Vector3::new(p.x(), p.y(), p.z()))
+    };
+    let around = |along: &[f64; 3], radius: f64, other: f64, sliding: bool| {
+        let Some((a, b)) = axis(a).zip(axis(b)) else {
+            return false;
+        };
+        let apart = b - a;
+        let off = if sliding {
+            apart - Vector3::from(*along) * apart.dot(&Vector3::from(*along))
+        } else {
+            apart
+        };
+        off.norm() <= slack && (radius - other).abs() <= slack
+    };
+    match (&a.fingerprint.geometry, &b.fingerprint.geometry) {
+        (GeometryKey::Line { direction }, GeometryKey::Line { direction: other }) => {
+            let along = Vector3::from(*direction);
+            parallel(direction, other) && (apart - along * apart.dot(&along)).norm() <= slack
+        }
+        (GeometryKey::Plane { normal }, GeometryKey::Plane { normal: other }) => {
+            parallel(normal, other) && apart.dot(&Vector3::from(*normal)).abs() <= slack
+        }
+        (
+            GeometryKey::Circle { axis, radius },
+            GeometryKey::Circle {
+                axis: other,
+                radius: other_radius,
+            },
+        ) => parallel(axis, other) && around(axis, *radius, *other_radius, false),
+        (
+            GeometryKey::Cylinder { axis, radius },
+            GeometryKey::Cylinder {
+                axis: other,
+                radius: other_radius,
+            },
+        ) => parallel(axis, other) && around(axis, *radius, *other_radius, true),
+        _ => false,
     }
 }
 

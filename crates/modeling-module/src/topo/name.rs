@@ -529,7 +529,7 @@ pub enum RefSelector {
     /// Select one fragment by index into the deterministically sorted live list.
     Fragment { index: u32 },
     /// Like `Single`, but once the name is gone only what lies where the pick lay is taken, every
-    /// piece of it, else the one subshape near it that faces alike.
+    /// piece of it, else what lies on the one line or surface near it between the same neighbors.
     Near(Box<Place>),
 }
 
