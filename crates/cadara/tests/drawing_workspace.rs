@@ -14,6 +14,7 @@ use drawing_module::{
     ViewChange,
 };
 use iced::{mouse, touch, Point};
+use modeling_module::expression::Parameter;
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::sketch::{Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
@@ -1428,5 +1429,155 @@ fn deleting_a_part_modeled_inside_an_assembly_names_the_drawing_of_it() {
     assert_eq!(
         question(&mut shell, "deldoc:3"),
         "Delete Two plates? Rib drawing and Two plates drawing use it."
+    );
+}
+
+/// How many pixels of the thumbnail `pixels` are paper, and how many of those are drawn on.
+fn paper(pixels: &[u8]) -> (usize, usize) {
+    let paper = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] == 255);
+    let drawn = paper.clone().filter(|pixel| pixel[0] < 200).count();
+    (paper.count(), drawn)
+}
+
+#[test]
+fn the_thumbnail_of_a_drawing_is_its_sheet_and_follows_what_it_shows() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    let before = shell.tab_thumbnail().expect("the drawing has a thumbnail");
+    let (sheet, drawn) = paper(&before);
+    assert!(sheet > 108 * 76, "an A4 sheet fills the height: {sheet}");
+    // The border alone is some 350 pixels.
+    assert!(drawn > 420, "{drawn}");
+
+    // The extrude of the plate.
+    shell.workspace_msg("opensource:0");
+    shell.settle();
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:30");
+    shell.workspace_msg("accept");
+    shell.msg("tab:1");
+    // Nothing waits here for the new model, only the thumbnail does.
+    let after = shell.tab_thumbnail().expect("it is drawn anew");
+    assert_ne!(before, after);
+
+    add_failing_hole(&mut shell, part);
+    assert_eq!(shell.tab_thumbnail(), None, "the last good one stays");
+}
+
+#[test]
+fn a_drawing_without_lines_has_no_thumbnail() {
+    let _serial = serial();
+    let mut shell = showing("Two plates drawing");
+    assert!(shell.tab_thumbnail().is_some());
+    let assembly = views(&shell)[0].0;
+    delete(&mut shell, assembly);
+    assert_eq!(shell.tab_thumbnail(), None, "its only view shows nothing");
+    shell.msg("home");
+    shell.msg("newemptydrawing");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Drawing"));
+    assert_eq!(shell.tab_thumbnail(), None, "it has no sheet");
+}
+
+/// [`with_inline_part`] and its drawing, with its thumbnail drawn and the assembly on screen.
+fn with_drawn_part() -> (ShellHarness, DataId, DataId) {
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    let drawing = shell.tab_data().unwrap();
+    shell.msg("tab:1");
+    shell.settle();
+    shell.draw_thumbnails();
+    assert!(shell.has_thumbnail(drawing));
+    (shell, part, drawing)
+}
+
+#[test]
+fn a_change_made_in_place_reaches_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, part, drawing) = with_drawn_part();
+    let assembly = shell.tab_data().unwrap();
+    // The Rib is placed after the two plates.
+    shell.workspace_msg("partinplace:2");
+    shell.settle();
+    assert_eq!(shell.tab_data(), Some(part));
+    shell.draw_thumbnails();
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    shell.msg("backtohost");
+    assert_eq!(shell.tab_data(), Some(assembly));
+    shell.msg("home");
+    let drawn = shell.draw_thumbnails();
+    let wanted = [part, assembly, drawing];
+    assert!(wanted.iter().all(|data| drawn.contains(data)), "{drawn:?}");
+}
+
+#[test]
+fn deleting_a_part_in_its_assembly_and_undoing_it_reach_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, _, drawing) = with_drawn_part();
+    shell.workspace_msg("deletepart:0");
+    shell.workspace_msg("confirmdelete");
+    shell.msg("home");
+    shell.draw_thumbnails();
+    assert!(!shell.has_thumbnail(drawing), "the icon of its kind shows");
+    shell.msg("tab:1");
+    shell.settle();
+    shell.command_key("z");
+    shell.msg("home");
+    shell.draw_thumbnails();
+    assert!(shell.has_thumbnail(drawing));
+}
+
+#[test]
+fn deleting_a_part_on_the_projects_page_reaches_the_drawing_of_the_part() {
+    let _serial = serial();
+    let (mut shell, _, drawing) = with_drawn_part();
+    shell.msg("home");
+    shell.draw_thumbnails();
+    shell.msg("delinline:0");
+    shell.msg("confirmdel");
+    shell.draw_thumbnails();
+    assert!(!shell.has_thumbnail(drawing), "the icon of its kind shows");
+}
+
+#[test]
+fn a_parameter_of_an_assembly_reaches_the_drawings_of_the_parts_reading_it() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    let drawing = shell.tab_data().unwrap();
+    let view = shell.project_view().unwrap();
+    let assembly = view.open_document(view.owner_of(part).unwrap()).unwrap();
+    let assembly = assembly.primary();
+    // Leaves the assembly after its parameter changed.
+    let change = |shell: &mut ShellHarness, value: &str| {
+        shell.msg("tab:1");
+        shell.settle();
+        assert_eq!(shell.tab_data(), Some(assembly));
+        shell.draw_thumbnails();
+        let parameter = Parameter::new("deep", value);
+        shell.change_assembly(assembly, AssemblyTransaction::SetParameter(parameter));
+        shell.msg("home");
+        shell.draw_thumbnails()
+    };
+    assert!(!change(&mut shell, "8 mm").contains(&drawing));
+    shell.msg("tab:1");
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let own = Parameter::new("own", "deep * 2");
+        part.apply_persistent(ModelingTransaction::SetParameter(own), cb);
+    });
+    let drawn = change(&mut shell, "9 mm");
+    assert!(
+        drawn.contains(&part) && drawn.contains(&drawing),
+        "{drawn:?}"
     );
 }
