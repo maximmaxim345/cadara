@@ -1134,8 +1134,12 @@ the recovery file of a data without an open tab go through
 **Part workspace** (`crates/part-workspace`).
 `PartWorkspace` is one struct implemented across most files of the crate.
 The Parameters panel and the name completions it shares with the
-Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. It
-owns dialogs, the Design tree, Parts and Parameters panels,
+Assembly workspace live in `crates/workspace-kit/src/parameters.rs`. What
+the formulas take a parameter without a unit as is
+`PersistentData::parameter_reads` in the modeling module, and the panel
+keeps it with its rows until something they show changes.
+`PersistentData::fitting` builds every formula reading a typed row to
+choose the text to store and the line under the field. It owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`tool_fit.rs`) and suggestions (`suggestions.rs`).
 `selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports
