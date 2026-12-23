@@ -1075,6 +1075,14 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Turns the mouse wheel by `lines` where the pointer rests, which zooms there.
+    pub fn scroll(&mut self, lines: f32) {
+        let at = self.cursor();
+        let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: lines };
+        self.pointer(iced::mouse::Event::WheelScrolled { delta }, at);
+        self.settle();
+    }
+
     /// The state of the view, as the last event left it.
     ///
     /// # Panics

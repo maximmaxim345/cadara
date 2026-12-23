@@ -1,5 +1,5 @@
 //! The parts inside placed assemblies in the Assembly workspace: their rows, the pick list, the
-//! selection and Measure, driven without a window.
+//! selection, Measure and hiding one, driven without a window.
 #![cfg(debug_driver)]
 
 use assembly_module::AssemblyModule;
@@ -22,6 +22,17 @@ fn insert(harness: &mut WorkspaceHarness, source: usize, [x, y]: [f64; 2]) {
 /// A Table placing a Gearbox at the origin, another 100 mm along Y and a Bolt between them, seen
 /// from above. A Gearbox places two Bolts of 20 x 20 x 5 mm 40 mm apart along X.
 fn table() -> WorkspaceHarness {
+    let mut harness = empty_table();
+    insert(&mut harness, GEARBOX, [0.0, 0.0]);
+    insert(&mut harness, GEARBOX, [0.0, 100.0]);
+    insert(&mut harness, BOLT, [0.0, 50.0]);
+    harness.msg("view:top");
+    harness.msg("fit");
+    harness
+}
+
+/// The Table with nothing on it, beside the documents of the Bolt and the Gearbox.
+fn empty_table() -> WorkspaceHarness {
     let mut harness = WorkspaceHarness::create(Kinds::default(), ASSEMBLY, "/Table");
     let table = harness.data();
     harness.create_tab(PART, "/Bolt");
@@ -38,11 +49,6 @@ fn table() -> WorkspaceHarness {
     insert(&mut harness, BOLT, [0.0, 0.0]);
     insert(&mut harness, BOLT, [40.0, 0.0]);
     harness.show_tab_of(table);
-    insert(&mut harness, GEARBOX, [0.0, 0.0]);
-    insert(&mut harness, GEARBOX, [0.0, 100.0]);
-    insert(&mut harness, BOLT, [0.0, 50.0]);
-    harness.msg("view:top");
-    harness.msg("fit");
     harness
 }
 
@@ -100,7 +106,7 @@ fn the_pick_list_names_an_inner_part_and_choosing_it_selects_it_and_unfolds_its_
     assert_eq!(selected(&table), (0, vec![path(&table, [1, 1])], 0));
     assert_eq!(
         line(&table, "inside").as_deref(),
-        Some(r#"selected=["Bolt 2 in Gearbox 2"] unfolded=["Gearbox 2"]"#)
+        Some(r#"selected=["Bolt 2 in Gearbox 2"] hidden=[] unfolded=["Gearbox 2"]"#)
     );
 
     table.click_world(INNER);
@@ -144,7 +150,7 @@ fn a_placed_assembly_unfolds_to_rows_whose_parts_select_open_and_say_who_changes
     assert_eq!(
         line(&table, "suggestions"),
         Some(format!(
-            r#"selection=Some("Bolt 2 in Gearbox") detail=Some({blocker:?}) ["Open", "Open Gearbox"]"#
+            r#"selection=Some("Bolt 2 in Gearbox") detail=Some({blocker:?}) ["Open", "Open Gearbox", "Hide"]"#
         ))
     );
     table.key("m");
@@ -152,7 +158,7 @@ fn a_placed_assembly_unfolds_to_rows_whose_parts_select_open_and_say_who_changes
     assert!(!table.has_dialog(), "Move takes no inner part");
 
     table.msg("insidemenu:0/1");
-    for entry in ["Open", "Open Gearbox", "Move", "Ground", "Delete"] {
+    for entry in ["Hide", "Open", "Open Gearbox", "Move", "Ground", "Delete"] {
         assert!(table.ui_text(entry).is_some(), "the menu has {entry}");
     }
     table.msg("escape");
@@ -272,4 +278,159 @@ fn a_press_held_on_an_arrow_of_a_placed_part_drags_it_and_opens_no_pick_list() {
     let placed = (table.view_state().inbox.manipulator).expect("Move shows the arrows");
     let [x, y, _] = placed.placement.translation;
     assert!(x > 5.0 && (y - 50.0).abs() < 1e-6, "{x} {y}");
+}
+
+/// How many solids Export writes, `None` where it refuses.
+fn exported(harness: &mut WorkspaceHarness) -> Option<usize> {
+    let file = std::env::temp_dir().join(format!("cadara-inside-{}.step", Uuid::new_v4()));
+    harness.msg(&format!("export:step:{}", file.display()));
+    let text = std::fs::read_to_string(&file).ok()?;
+    std::fs::remove_file(&file).expect("the export was written");
+    Some(text.matches("MANIFOLD_SOLID_BREP(").count())
+}
+
+fn hidden(harness: &WorkspaceHarness) -> String {
+    let line = line(harness, "inside").expect("an Assembly dumps what is inside");
+    let rest = line.split_once("hidden=").expect("the hidden ones").1;
+    rest.split_once(" unfolded=").expect("the rows").0.into()
+}
+
+#[test]
+fn a_hidden_inner_part_is_out_of_picks_and_exports_of_its_assembly_only() {
+    let mut table = table();
+    assert_eq!(exported(&mut table), Some(5));
+    table.msg("insidehide:1/1");
+    assert_eq!(hidden(&table), r#"["Bolt 2 in Gearbox 2"]"#);
+    assert_eq!(exported(&mut table), Some(4));
+
+    table.click_world(INNER);
+    assert_eq!(selected(&table), (0, vec![], 0), "nothing is left there");
+    table.click_world([40.0, 0.0, 5.0]);
+    assert_eq!(selected(&table).0, 1, "the other Gearbox shows its own");
+    table.msg("escape");
+
+    table.msg("insidehide:1/1");
+    assert_eq!(hidden(&table), "[]");
+    assert_eq!(exported(&mut table), Some(5));
+    table.click_world(INNER);
+    assert_eq!(selected(&table).0, 1);
+}
+
+#[test]
+fn the_bar_shows_a_hidden_inner_part_again() {
+    let mut table = table();
+    table.show_side_panels();
+    table.msg("inside:0/1");
+    let hide = |harness: &WorkspaceHarness| line(harness, "suggestions").unwrap();
+    assert!(hide(&table).ends_with(r#""Hide"]"#), "{}", hide(&table));
+    table.msg("insidehide:0/1");
+    assert!(hide(&table).ends_with(r#""Show"]"#), "{}", hide(&table));
+    assert_eq!(
+        selected(&table).1,
+        [path(&table, [0, 1])],
+        "it stays selected like a hidden part"
+    );
+}
+
+#[test]
+fn an_inner_part_stays_hidden_in_a_reopened_tab_and_through_undo_and_changes_of_its_assembly() {
+    let mut table = table();
+    let shown = table.data();
+    table.msg("insidehide:0/1");
+    let name = r#"["Bolt 2 in Gearbox"]"#;
+    table.reopen();
+    assert_eq!(hidden(&table), name);
+    assert_eq!(exported(&mut table), Some(4));
+
+    table.msg("undo");
+    assert_eq!(hidden(&table), name, "Undo takes back the last insert");
+    assert_eq!(exported(&mut table), Some(3));
+    table.msg("redo");
+
+    let gearbox = {
+        let view = table.view();
+        let data = view.open_data_by_id::<AssemblyModule>(shown).unwrap();
+        data.persistent.instances()[0].source
+    };
+    table.show_tab_of(gearbox);
+    assert_eq!(hidden(&table), "[]", "Gearbox itself shows it");
+    assert_eq!(exported(&mut table), Some(2));
+    insert(&mut table, BOLT, [80.0, 0.0]);
+    table.show_tab_of(shown);
+    assert_eq!(hidden(&table), name);
+    assert_eq!(exported(&mut table), Some(6), "both Gearboxes gained one");
+}
+
+#[test]
+fn hiding_every_inner_part_leaves_nothing_to_export() {
+    let mut table = table();
+    table.msg("parthide:1");
+    table.msg("parthide:2");
+    table.msg("insidehide:0/0");
+    assert_eq!(exported(&mut table), Some(1));
+    table.msg("insidehide:0/1");
+    assert_eq!(exported(&mut table), None);
+}
+
+#[test]
+fn a_hidden_inner_part_takes_part_in_no_interference() {
+    let mut table = table();
+    insert(&mut table, BOLT, [50.0, 0.0]);
+    let overlaps = |table: &mut WorkspaceHarness| {
+        table.msg("interference");
+        for _ in 0..500 {
+            table.wait(10);
+            if line(table, "interference").is_some_and(|l| !l.contains("running=true")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let found = line(table, "interference").expect("the panel is open");
+        table.msg("interference");
+        found
+    };
+    let with = overlaps(&mut table);
+    assert!(with.contains("Gearbox+Bolt 2"), "{with}");
+    table.msg("insidehide:0/1");
+    let without = overlaps(&mut table);
+    assert!(without.contains("overlaps=[]"), "{without}");
+    let parts = |line: &str| line.split_whitespace().next().map(str::to_owned);
+    assert_eq!(parts(&without).as_deref(), Some("parts=4"));
+    table.msg("insidehide:0/0");
+    let gone = overlaps(&mut table);
+    assert_eq!(parts(&gone).as_deref(), Some("parts=3"), "{gone}");
+}
+
+#[test]
+fn undo_leaves_a_view_showing_all_of_a_moved_assembly_but_its_hidden_parts() {
+    let mut table = empty_table();
+    insert(&mut table, BOLT, [0.0, -60.0]);
+    insert(&mut table, BOLT, [0.0, 60.0]);
+    insert(&mut table, GEARBOX, [0.0, 0.0]);
+    table.msg("part:2");
+    table.msg("move");
+    table.msg("value:y=3");
+    table.msg("accept");
+    table.msg("insidehide:2/1");
+    table.msg("escape");
+    table.msg("view:top");
+    table.msg("fit");
+    let beside = table.on_screen([-20.0, 0.0, 5.0]);
+    table.move_to(beside);
+    let far_edge = |table: &WorkspaceHarness| table.on_screen([50.0, 0.0, 5.0]).x;
+    for _ in 0..60 {
+        if far_edge(&table) > 1290.0 {
+            break;
+        }
+        table.scroll(1.0);
+    }
+    assert!(
+        far_edge(&table) > 1290.0,
+        "the hidden Bolt lies out of the view"
+    );
+    let camera = |table: &WorkspaceHarness| format!("{:?}", table.view_state().view.camera);
+    let before = camera(&table);
+    table.msg("undo");
+    table.move_to(beside);
+    assert_eq!(camera(&table), before);
 }

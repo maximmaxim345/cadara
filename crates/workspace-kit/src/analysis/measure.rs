@@ -354,7 +354,7 @@ fn body_source(built: &BuiltModel, pick: &Pick) -> Option<(Shape, Isometry3<f64>
         Pick::Body(body) => Some((built.body(body)?.shape.clone(), Isometry3::identity())),
         Pick::Part(path) => {
             let placed = built.placed_at(path).filter(|p| p.shown)?;
-            let source = placed.occurrence().source.shape.clone();
+            let source = placed.occurrence().shown_source().shape.clone();
             Some((source, placed.placement))
         }
         Pick::Entity(_) | Pick::Point(_) | Pick::Datum(_) => None,

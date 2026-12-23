@@ -150,6 +150,8 @@ pub enum RowMessage {
     Parameters(Uuid),
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
+    /// Hides what these instances down from the assembly place inside a placed one, or shows it.
+    ToggleHiddenInside(Vec<Uuid>),
     Delete(Uuid),
     /// Moves the inline part the instance places into a document of its own.
     OwnDocument(Uuid),
@@ -290,6 +292,7 @@ impl AssemblyWorkspace {
                     | Row::Open(_)
                     | Row::OpenPart(_)
                     | Row::ToggleHidden(_)
+                    | Row::ToggleHiddenInside(_)
                     | Row::SelectInside(_)
                     | Row::ToggleInside(_)
                     | Row::OpenInside(_)
@@ -1283,7 +1286,7 @@ impl AssemblyWorkspace {
                 .model
                 .occurrences
                 .iter()
-                .any(|o| o.shown && crate::export::has_body(&o.source)),
+                .any(crate::export::shows_body),
         );
         let moved: Vec<glam::Vec3> = built
             .model

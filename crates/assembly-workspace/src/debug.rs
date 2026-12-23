@@ -150,6 +150,7 @@ impl AssemblyWorkspace {
             ),
             "inside" => Message::Row(RowMessage::SelectInside(nth_inside(arg)?)),
             "insidefold" => Message::Row(RowMessage::ToggleInside(nth_inside(arg)?)),
+            "insidehide" => Message::Row(RowMessage::ToggleHiddenInside(nth_inside(arg)?)),
             "insideopen" => Message::Row(RowMessage::OpenInside(nth_inside(arg)?)),
             "insidemenu" => Message::OpenMenu(
                 RowTarget::Inside(nth_inside(arg)?),

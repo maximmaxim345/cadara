@@ -202,7 +202,21 @@ impl AssemblyWorkspace {
         cx.commit_user_state(cb);
     }
 
-    /// Hides the instances this user hid when the assembly was last open.
+    /// Shows or hides what the instances of `path` place inside a placed assembly, saved like
+    /// [`Self::toggle_hidden`].
+    pub(crate) fn toggle_hidden_inside(cx: &mut Cx<'_>, path: Vec<Uuid>) {
+        let hidden = !Self::session(&cx.read()).hidden_inside.contains(&path);
+        let data = cx
+            .view
+            .open_data_by_id::<AssemblyModule>(cx.data)
+            .expect("the assembly workspace edits assembly data");
+        let mut cb = project::ChangeBuilder::from(&data);
+        data.apply_session(SessionChange::ToggleHiddenInside(path.clone()), &mut cb);
+        data.apply_persistent_user(UserChange::SetHiddenInside(path, hidden), &mut cb);
+        cx.commit_user_state(cb);
+    }
+
+    /// Hides the instances and the parts inside them this user hid when the assembly was last open.
     pub(crate) fn restore_hidden(cx: &mut Cx<'_>) {
         let read = cx.read();
         let hidden = &Self::session(&read).hidden;
@@ -210,11 +224,18 @@ impl AssemblyWorkspace {
         // Which copies there are takes a build, and the id of one that is gone hides nothing.
         let copies = !assembly.patterns().is_empty();
         let placed = |id| copies || assembly.instance(id).is_some();
-        let changes: Vec<SessionChange> = Self::user(&read)
+        let instances = Self::user(&read)
             .hidden
             .iter()
             .filter(|id| placed(**id) && !hidden.contains(id))
-            .map(|id| SessionChange::ToggleHidden(*id))
+            .map(|id| SessionChange::ToggleHidden(*id));
+        let inside = &Self::session(&read).hidden_inside;
+        let changes: Vec<SessionChange> = Self::user(&read)
+            .hidden_inside
+            .iter()
+            .filter(|path| path.first().is_some_and(|id| placed(*id)) && !inside.contains(*path))
+            .map(|path| SessionChange::ToggleHiddenInside(path.clone()))
+            .chain(instances)
             .collect();
         if !changes.is_empty() {
             Self::commit(cx, |data, cb| {

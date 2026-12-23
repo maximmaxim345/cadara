@@ -490,12 +490,12 @@ fn facing(n: nalgebra::Vector3<f64>) -> &'static str {
     }
 }
 
-/// The corners of the box `around` the part `occurrence` places, where the view shows them.
+/// The corners of the box `around` what the view shows of the part `occurrence` places.
 pub fn box_corners(
     occurrence: &modeling_module::occurrence::Occurrence,
     around: BoxOf,
 ) -> Vec<glam::Vec3> {
-    let Some((min, max)) = around(&occurrence.source.shape) else {
+    let Some((min, max)) = around(&occurrence.shown_source().shape) else {
         return Vec::new();
     };
     (0..8)

@@ -2,6 +2,7 @@
 
 use crate::boundary::Message;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use modeling_module::occurrence::Occurrence;
 use workspace_kit::export::Choices;
 
 #[derive(Debug, Clone)]
@@ -87,14 +88,20 @@ impl AssemblyWorkspace {
         {
             return Some("Show a part first");
         }
-        let modeled = built.is_none_or(|built| {
+        let modeled = built.as_ref().is_none_or(|built| {
             built
                 .model
                 .occurrences
                 .iter()
                 .any(|o| !hidden.contains(&o.id) && has_body(&o.source))
         });
-        (!modeled).then_some("Model a placed part first")
+        if !modeled {
+            return Some("Model a placed part first");
+        }
+        let shown = built.is_none_or(|built| {
+            (built.model.occurrences.iter()).any(|o| hidden.contains(&o.id) || shows_body(o))
+        });
+        (!shown).then_some("Show a part first")
     }
 
     pub(crate) fn export_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
@@ -108,6 +115,12 @@ impl AssemblyWorkspace {
     }
 }
 
-pub fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
+/// Whether `placed` shows a body, itself or in a part it places.
+pub fn shows_body(placed: &Occurrence) -> bool {
+    let source = placed.shown_source();
+    placed.shown && (!source.bodies.is_empty() || source.occurrences.iter().any(shows_body))
+}
+
+fn has_body(built: &modeling_module::persistent_data::BuiltModel) -> bool {
     !built.bodies.is_empty() || built.occurrences.iter().any(|o| has_body(&o.source))
 }

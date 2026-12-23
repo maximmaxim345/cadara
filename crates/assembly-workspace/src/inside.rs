@@ -4,7 +4,7 @@
 use crate::boundary::{Message, RowMessage};
 use crate::panels::{with_tip, RowTarget};
 use crate::patterns::ROW_INDENT;
-use crate::suggestions::tile;
+use crate::suggestions::{hide_tile, tile};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::tool::pattern::PatternField;
 use assembly_module::AssemblyModule;
@@ -252,6 +252,10 @@ impl AssemblyWorkspace {
         let glyph = Kind::placeholder(kind);
         let own = inline_host(cx.view, placed.data).is_some_and(|(host, _)| host == within);
         let target = RowTarget::Inside(path.to_vec());
+        let eye = icara::eye_toggle(
+            Self::session(cx).hidden_inside.contains(path),
+            Some(Message::Row(RowMessage::ToggleHiddenInside(path.to_vec()))),
+        );
         let row = icara::tree_row(
             if own {
                 icara::RowIcon::Icon(glyph)
@@ -260,6 +264,7 @@ impl AssemblyWorkspace {
             },
             icara::NameCell::Label(name_in(cx, within, placed)),
         )
+        .trailing(eye)
         .selected(selected)
         .on_press(Message::Row(RowMessage::SelectInside(path.to_vec())))
         .on_double_click(Message::Row(RowMessage::OpenInside(path.to_vec())))
@@ -271,7 +276,12 @@ impl AssemblyWorkspace {
     pub(crate) fn inside_menu(cx: &ViewCx<'_>, path: &[Uuid]) -> Vec<icara::MenuItem<Message>> {
         use icara::menu_item;
         let within = path[..path.len().saturating_sub(1)].to_vec();
+        let hidden = Self::session(cx).hidden_inside.contains(path);
         let mut items = vec![
+            menu_item(
+                if hidden { "Show" } else { "Hide" },
+                Some(Message::Row(RowMessage::ToggleHiddenInside(path.to_vec()))),
+            ),
             menu_item(
                 "Open",
                 Some(Message::Row(RowMessage::OpenInside(path.to_vec()))),
@@ -288,7 +298,7 @@ impl AssemblyWorkspace {
         items
     }
 
-    /// Open, for the part and for the assembly placing it.
+    /// Open, for the part and for the assembly placing it, and Hide or Show.
     pub(crate) fn inside_suggestions(cx: &ViewCx<'_>, path: &[Uuid]) -> Vec<Suggestion<Message>> {
         let model = Self::shown_model(cx);
         let kind = |path: &[Uuid]| {
@@ -306,6 +316,12 @@ impl AssemblyWorkspace {
         vec![
             open("Open", path),
             open(&format!("Open {}", Self::placing_source(cx, path)), within),
+            hide_tile(
+                Self::session(cx).hidden_inside.contains(path),
+                "Hide",
+                "Show",
+                RowMessage::ToggleHiddenInside(path.to_vec()),
+            ),
         ]
     }
 
@@ -362,7 +378,7 @@ impl AssemblyWorkspace {
         Some(path)
     }
 
-    /// The selection inside placed assemblies and the unfolded rows, and the open pick list.
+    /// The selection inside placed assemblies, what is hidden there and the unfolded rows, and the open pick list.
     #[cfg(debug_driver)]
     pub(crate) fn inside_dump(
         &self,
@@ -373,8 +389,9 @@ impl AssemblyWorkspace {
             paths.map(|path| Self::inside_name(cx, path)).collect()
         };
         let mut lines = vec![format!(
-            "debug dump inside: selected={:?} unfolded={:?}",
+            "debug dump inside: selected={:?} hidden={:?} unfolded={:?}",
             names(&mut state.view.selected_inside.iter()),
+            names(&mut Self::session(cx).hidden_inside.iter()),
             names(&mut self.open_inside.iter()),
         )];
         if let Some(list) = &state.tools.pick_list {

@@ -644,6 +644,7 @@ impl AssemblyWorkspace {
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
+            RowMessage::ToggleHiddenInside(path) => Self::toggle_hidden_inside(cx, path),
             RowMessage::Delete(id) if editable => {
                 if Self::assembly(&cx.read())
                     .joints()

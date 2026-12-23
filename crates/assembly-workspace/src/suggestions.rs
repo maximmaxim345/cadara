@@ -224,7 +224,7 @@ fn parts_suggestions(parts: usize, joinable: bool) -> Vec<Suggestion<Message>> {
 }
 
 /// The tile hiding what shows, or showing it again while `hidden`.
-fn hide_tile(hidden: bool, hide: &str, show: &str, message: RowMessage) -> Suggestion<Message> {
+pub fn hide_tile(hidden: bool, hide: &str, show: &str, message: RowMessage) -> Suggestion<Message> {
     let (label, icon) = if hidden {
         (show, Icon::Eye)
     } else {

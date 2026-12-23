@@ -97,11 +97,11 @@ impl InterferenceTool {
 
 /// The parts of `model` the check takes and the part it checks against, from the parts `chosen` when it opened.
 fn scope(model: &SharedModel, chosen: &[Uuid]) -> (Vec<Occurrence>, Option<Uuid>) {
-    let shown = model.0.occurrences.iter().filter(|o| o.shown).cloned();
+    // An assembly with all its parts hidden shows nothing.
+    let visible = |o: &&Occurrence| o.leaves().iter().any(|leaf| leaf.shown);
+    let shown = model.0.occurrences.iter().filter(visible).cloned();
     match chosen {
-        [one] if model.0.occurrences.iter().any(|o| o.id == *one && o.shown) => {
-            (shown.collect(), Some(*one))
-        }
+        [one] if shown.clone().any(|o| o.id == *one) => (shown.collect(), Some(*one)),
         [] | [_] => (shown.collect(), None),
         many => (shown.filter(|o| many.contains(&o.id)).collect(), None),
     }

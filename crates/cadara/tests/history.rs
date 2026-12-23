@@ -552,6 +552,30 @@ fn a_hidden_instance_stays_hidden_and_out_of_the_export_at_every_point() {
 }
 
 #[test]
+fn a_part_hidden_inside_a_placed_assembly_stays_out_of_the_export_at_every_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(2);
+    shell.msg("newassembly");
+    for x in [0, 200] {
+        shell.workspace_msg("insertsrc:2");
+        shell.workspace_msg(&format!("value:x={x}"));
+        shell.workspace_msg("accept");
+    }
+    shell.settle();
+    assert_eq!(exported(&mut shell), Some(6), "twice the three of Pinned");
+    shell.workspace_msg("insidehide:0/1");
+    assert_eq!(exported(&mut shell), Some(5));
+    shell.msg("history");
+    shell.settle_view();
+    assert_eq!(exported(&mut shell), Some(5));
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert_eq!(exported(&mut shell), Some(2), "before the second insert");
+    shell.msg("present");
+    assert_eq!(exported(&mut shell), Some(5));
+}
+
+#[test]
 fn a_hidden_part_and_step_stay_hidden_at_every_point() {
     let _serial = serial();
     let mut shell = pin_in_hole(0);

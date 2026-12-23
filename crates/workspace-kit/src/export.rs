@@ -140,7 +140,8 @@ pub fn assembly_product(
     })
 }
 
-/// The products `occurrences` place, named as `instances` name them, leaving out `hidden`.
+/// The products `occurrences` place, named as `instances` name them, leaving out `hidden` and
+/// what is hidden inside them.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
@@ -154,7 +155,7 @@ fn placed(
             let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
             let source = instances.iter().find(|i| i.id == id)?.source;
             let name = crate::documents::occurrence_name(view, instances, occurrence);
-            let product = source_product(view, name, source, &occurrence.source)?;
+            let product = source_product(view, name, source, occurrence.shown_source())?;
             let m = occurrence.placement.to_homogeneous();
             Some((
                 std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
@@ -173,11 +174,15 @@ fn source_product(
     built: &modeling_module::persistent_data::BuiltModel,
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
+        let hidden = (built.occurrences.iter())
+            .filter(|occurrence| !occurrence.shown)
+            .map(|occurrence| occurrence.id)
+            .collect();
         let placed = placed(
             view,
             assembly.persistent.instances(),
             &built.occurrences,
-            &std::collections::BTreeSet::new(),
+            &hidden,
         );
         return (!placed.is_empty()).then_some(Product {
             name,
