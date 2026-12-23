@@ -13,6 +13,7 @@ use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
@@ -600,6 +601,7 @@ impl AssemblyWorkspace {
                     s.tools.manipulator_drag = None;
                     s.tools.manipulator_hover = None;
                 }
+                s.inbox.rounding = Rounding::of(UNITS);
                 if s.inbox.manipulator != shown {
                     s.inbox.manipulator = shown;
                 }

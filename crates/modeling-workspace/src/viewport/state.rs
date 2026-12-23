@@ -402,6 +402,8 @@ pub struct Inbox {
     pub fit_if_covered: Option<FitIfCovered>,
     /// Floating panels over the sketch, in fractions of the view's size, which dimension values keep clear of.
     pub panel_covers: Vec<iced::Rectangle>,
+    /// The unit whose round numbers drags and the ground grid use, set by the application.
+    pub rounding: modeling_module::tool::sizes::Rounding,
     /// Height of the application's floating header, 0 until it is measured.
     pub header_height: f32,
     /// Height of the application's left column below the header, 0 until it is measured.

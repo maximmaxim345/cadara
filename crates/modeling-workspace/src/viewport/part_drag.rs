@@ -1,6 +1,7 @@
 //! Dragging an assembly part along the motion its joints leave it.
 
 use glam::Vec3;
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::topo::name::NameTag;
 use nalgebra::Isometry3;
 use uuid::Uuid;
@@ -60,6 +61,8 @@ pub struct PartDrag {
     pub shift: [f64; 3],
     /// The joint handle the drag grabbed, which leaves the part only that handle's motion.
     pub handle: Option<JointHandle>,
+    /// The unit whose round numbers the slide snaps to.
+    pub rounding: Rounding,
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
@@ -125,6 +128,7 @@ impl PartDrag {
             offset,
             shift: [0.0; 3],
             handle: None,
+            rounding: Rounding::default(),
         }
     }
 
@@ -171,8 +175,8 @@ impl PartDrag {
                         let mut total = offset + f64::from(raw_slide);
                         if !fine {
                             let px_per_mm = f64::from(1.0 / per_px);
-                            let floor = length_floor(px_per_mm, self.touch);
-                            let step = length_step(offset, total, floor);
+                            let floor = length_floor(px_per_mm, self.touch, self.rounding);
+                            let step = length_step(offset, total, floor, self.rounding);
                             total = (total / step).round() * step;
                         }
                         let [low, high] = offset_range;
@@ -260,15 +264,18 @@ pub(super) fn grab_part(
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
-    state.tools.part_drag = Some(PartDrag::new(
-        instance,
-        motion,
-        grab,
-        &state.view.camera,
-        bounds,
-        cursor,
-        touch,
-    ));
+    state.tools.part_drag = Some(PartDrag {
+        rounding: state.inbox.rounding,
+        ..PartDrag::new(
+            instance,
+            motion,
+            grab,
+            &state.view.camera,
+            bounds,
+            cursor,
+            touch,
+        )
+    });
     // The press belongs to the part, so its release neither picks nor pans.
     state.view.press_position = None;
     state.view.dragging = false;

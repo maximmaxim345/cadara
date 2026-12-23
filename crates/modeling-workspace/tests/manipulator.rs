@@ -3,6 +3,7 @@ use common::shown;
 use glam::Vec3;
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::manipulator::{
     handles, Drag, Handle, Manipulator, Moved, PlaneAxes,
@@ -67,6 +68,30 @@ fn at(x: f64) -> Placement {
         translation: [x, 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
+}
+
+#[test]
+fn arrow_drags_move_by_twentieths_of_an_inch_in_a_document_in_inches() {
+    let camera = camera(StandardView::Iso);
+    let start = at(0.0);
+    let from = along(&camera, Vec3::ZERO, Vec3::X, 40.0);
+    let mut drag = Drag::new(
+        Handle::Arrow(0),
+        &on_axes(start, None),
+        &camera,
+        bounds(),
+        from,
+    );
+    drag.rounding = Rounding::Inches;
+    let to = along(&camera, Vec3::ZERO, Vec3::X, 140.0);
+    let moved = drag
+        .update(&camera, bounds(), to, false, Uuid::nil(), None)
+        .expect("the view answers the drag");
+    let steps = moved.placement.translation[0] / (0.05 * 25.4);
+    assert!(
+        steps.round() != 0.0 && (steps - steps.round()).abs() < 1e-9,
+        "{steps}"
+    );
 }
 
 #[test]
