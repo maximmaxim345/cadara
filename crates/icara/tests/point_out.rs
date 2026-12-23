@@ -5,7 +5,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
-use iced::widget::{button, column, container, row, space, text};
+use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{window, Element, Event, Font, Pixels, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
@@ -78,6 +78,27 @@ fn a_button_beside_another_in_its_frame_is_found_alone() {
     let tool = button(text("Rect")).width(40).height(40);
     let frame = row![tool, button(text("v")).width(14).height(40)];
     assert_eq!(found(frame.into(), "Rect"), bounds(0.0, 0.0, 40.0, 40.0));
+}
+
+#[test]
+fn a_control_scrolls_into_view_past_a_text_that_scrolls_itself() {
+    let card = container(scrollable(text("Press Slot")).height(20)).id(NO_CONTROL);
+    let tool = |label| button(text(label)).width(300).height(40);
+    let strip = icara::side_scroll::side_scroll(row![tool("Line"), tool("Rect"), tool("Slot")]);
+    let slot = found(column![card, strip].into(), "Slot").expect("the tool");
+    assert!(
+        slot.x >= 0.0 && slot.x + slot.width <= WINDOW.width,
+        "{slot:?}"
+    );
+}
+
+#[test]
+fn a_link_in_the_header_of_a_panel_is_found_alone() {
+    let link = Some(("+ Parameter", Some(Pointed::Pressed), ""));
+    let panel = icara::collapsible_panel("Parameters", false, Pointed::Pressed, link, "None");
+    let panel = container(panel).width(200);
+    let link = found(panel.into(), "+ Parameter").expect("the link");
+    assert!(link.x >= 60.0 && link.width <= 110.0, "{link:?}");
 }
 
 #[test]

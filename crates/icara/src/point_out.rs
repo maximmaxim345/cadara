@@ -12,8 +12,10 @@ use std::collections::BTreeSet;
 /// Space between the control and the ring around it.
 const GAP: f32 = 3.0;
 const LINE: f32 = 2.5;
-/// A box this much larger than its label both ways is the control, not a line of its content.
+/// A box this much wider than its label is the control, not a line of its content.
 const PADDING: f32 = 6.0;
+/// The same for its height, which a link in a panel's header has the least of.
+const PADDING_HIGH: f32 = 3.0;
 /// A box taller than its label by more than this holds more than the control.
 const TALLEST: f32 = 64.0;
 /// The most a button is wider than its content.
@@ -129,7 +131,7 @@ impl<'w> Find<'w> {
     fn control(&self, label: Rectangle) -> Rectangle {
         let boxes = || self.boxes.iter().rev().copied();
         let wider = |around: &Rectangle| around.width >= label.width + PADDING;
-        let taller = PADDING..=TALLEST;
+        let taller = PADDING_HIGH..=TALLEST;
         let found = boxes()
             .position(|around| wider(&around) && taller.contains(&(around.height - label.height)))
             // The label of a dialog's button is as tall as the button.
@@ -238,6 +240,8 @@ impl Operation for Find<'_> {
 struct Reveal {
     hit: Hit,
     met: usize,
+    /// The content comes next that [`Find`] passes by, whose scrolls it didn't count.
+    skips: bool,
 }
 
 impl Reveal {
@@ -267,7 +271,13 @@ fn brought(offset: f32, room: f32, low: f32, high: f32) -> f32 {
 
 impl Operation for Reveal {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
+        if !std::mem::take(&mut self.skips) {
+            operate(self);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, _bounds: Rectangle) {
+        self.skips = id == Some(&NO_CONTROL);
     }
 
     fn scrollable(
@@ -457,6 +467,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
                     run(&mut Reveal {
                         hit: hidden,
                         met: 0,
+                        skips: false,
                     });
                     hit = Find::on(&mut run, &self.wanted);
                     shell.request_redraw();
