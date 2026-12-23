@@ -5,7 +5,6 @@
 //! viewport of its own, and keeps its own workspace and viewport, the draft and camera with
 //! them, untouched until History ends.
 
-mod local_time;
 mod timeline;
 
 use crate::layout::{Page, SizeClass};
@@ -13,7 +12,6 @@ use crate::{home, App, Message};
 use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
-use local_time::Local;
 use model_cache::ModelCache;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -25,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 use workspace_kit::kinds::WorkspaceState;
+use workspace_kit::local_time::Local;
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Which per user state an earlier point shows, open point 7 of the spec.
