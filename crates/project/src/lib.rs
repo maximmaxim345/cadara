@@ -459,6 +459,8 @@ pub struct Project {
     session_data: HashMap<DataId, ErasedSessionData>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
     attachments: AttachmentStore,
+    /// The held attachments no entry of the log adds.
+    unlogged: BTreeSet<AttachmentId>,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
     /// Made by [`Project::read_only_at`].
@@ -488,6 +490,7 @@ impl Default for Project {
             shared_data: HashMap::default(),
             session_data: HashMap::default(),
             attachments: AttachmentStore::default(),
+            unlogged: BTreeSet::new(),
             uuid: uuid::Uuid::new_v4(),
             read_only_copy: false,
             history: std::sync::Mutex::default(),
@@ -722,6 +725,7 @@ impl Project {
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
+            unlogged: self.unlogged.clone(),
             uuid: self.uuid,
             read_only_copy: false,
             history: std::sync::Mutex::default(),
@@ -815,9 +819,32 @@ impl Project {
         ids
     }
 
-    /// The attachments this replica holds.
+    /// The attachments of the log this replica holds, without those of [`Project::hold_attachment`].
     pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
-        self.attachments.iter().map(|(id, a)| (*id, a))
+        self.attachments
+            .iter()
+            .filter(|(id, _)| !self.unlogged.contains(id))
+            .map(|(id, a)| (*id, a))
+    }
+
+    /// Lets the views of this replica read `bytes` before a change adds them, such as a file an unfinished step uses.
+    ///
+    /// Nothing is logged, so they are neither saved nor shared until [`ChangeBuilder::add_attachment`] adds them.
+    pub fn hold_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
+        let id = AttachmentId::of(&bytes);
+        if !self.attachments.contains_key(&id) {
+            if !self.attachment_ids().contains(&id) {
+                self.unlogged.insert(id);
+            }
+            Arc::make_mut(&mut self.attachments).insert(id, Arc::new(Attachment::new(bytes)));
+        }
+        id
+    }
+
+    /// Whether `id` is only held, so a change that starts to use it has to add it.
+    #[must_use]
+    pub fn is_unlogged(&self, id: AttachmentId) -> bool {
+        self.unlogged.contains(&id)
     }
 
     /// Stores the bytes of an attachment the log adds without logging anything.
@@ -1249,6 +1276,13 @@ impl Project {
         }
         self.heads.insert(entry.key());
         self.lamport_clock = self.lamport_clock.max(entry.lamport.saturating_add(1));
+        if let LogPayload::Changes(changes) = &entry.payload {
+            for change in changes {
+                if let Change::AddAttachment(id) = change {
+                    self.unlogged.remove(id);
+                }
+            }
+        }
         self.log.push(entry);
     }
 
