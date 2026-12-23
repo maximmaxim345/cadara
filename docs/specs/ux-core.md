@@ -558,14 +558,16 @@ constraints) have their own checks.
   also for a tool opened by hand, judged per region by a point inside
   it: a region inside an outward copy's closed loop of an outline and
   outside that outline is filled when it lies inside an even number of
-  the other closed loops of the curves without offset copies, any other
+  the other closed loops of the curves without such copies, any other
   region when those curves fill it, and never one inside an inward
   copy's closed loop of an outline. An outline is a closed loop of
   sources those curves fill just inside. So outward offsets of an
   outline add every ring to the plate, an inward one leaves only its
   wall, holes stay holes wherever they lie, an offset of a hole changes
-  nothing, and copies that close no loop add and remove nothing. A sketch whose drawn curves close
-  nothing picks every filled region.
+  nothing. Copies of an open chain bound regions like any other curve, so
+  a bent sheet drawn as a chain, its offset and a line across each end
+  extrudes whole. A sketch whose drawn curves close nothing picks every
+  filled region.
 - A constraint or dimension shows only when it takes freedom, as today.
 - No candidate is specific to one drawn shape. A rectangle gets what its
   four lines get.

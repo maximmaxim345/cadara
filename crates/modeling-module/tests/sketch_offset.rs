@@ -653,3 +653,40 @@ fn bolt_holes_in_an_outward_flange_stay_open_and_their_islands_fill() {
     offset(&mut sketch, [11, 12, 13, 14].map(id).to_vec(), 3.0);
     assert_extrudes(&sketch, &[(-1.5, 0.5), (5.0, 3.0), (11.5, 3.0)]);
 }
+
+/// The profile of a bent sheet: a chain of two lines, its offset copy 3 mm beside it and a line
+/// across each end.
+fn bent_sheet() -> Sketch {
+    let mut sketch = Sketch::default();
+    add_point(&mut sketch, 1, 0.0, 0.0);
+    add_point(&mut sketch, 2, 40.0, 0.0);
+    add_point(&mut sketch, 3, 40.0, 30.0);
+    add_line(&mut sketch, 11, 1, 2);
+    add_line(&mut sketch, 12, 2, 3);
+    offset(&mut sketch, vec![id(11), id(12)], 3.0);
+    for (line, end) in [(20, 1), (21, 3)] {
+        sketch.apply_change(SketchChange::AddEntity {
+            id: id(line),
+            entity: SketchEntity::Line {
+                start: id(end),
+                end: copy_id(id(OFFSET), id(end), 1),
+            },
+        });
+    }
+    sketch
+}
+
+#[test]
+fn an_open_chain_closed_through_its_copies_extrudes() {
+    let mut sketch = bent_sheet();
+    assert_extrudes(&sketch, &[(20.0, 1.5)]);
+    add_circle(&mut sketch, 30, (20.0, 1.5), 0.5);
+    assert_extrudes(&sketch, &[(10.0, 1.5)]);
+}
+
+#[test]
+fn an_offset_of_three_sides_of_a_plate_leaves_the_whole_plate_to_extrude() {
+    let mut sketch = rectangle(true);
+    offset(&mut sketch, [11, 12, 13].map(id).to_vec(), 1.0);
+    assert_extrudes(&sketch, &[(5.0, 0.5), (5.0, 3.0)]);
+}
