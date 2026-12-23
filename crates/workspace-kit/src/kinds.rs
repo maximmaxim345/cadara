@@ -790,6 +790,6 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|tool| tool.map(wrap))
             .collect(),
-        notice: panels.notice,
+        notice: panels.notice.map(|notice| notice.map(wrap)),
     }
 }

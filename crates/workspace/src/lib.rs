@@ -19,7 +19,7 @@ mod panels;
 pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHORT};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
 pub use layout::{Column, DialogPlace, Layout};
-pub use panels::{Dialog, History, Panels, Suggestion, SuggestionBar};
+pub use panels::{Dialog, History, Notice, Panels, Suggestion, SuggestionBar};
 
 use iced::keyboard::{Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};

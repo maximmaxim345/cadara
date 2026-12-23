@@ -1150,7 +1150,10 @@ impl WorkspaceHarness {
     /// The notice the workspace shows at the bottom of the page.
     #[must_use]
     pub fn notice(&self) -> Option<String> {
-        self.workspace.panels(self.show()).notice
+        self.workspace
+            .panels(self.show())
+            .notice
+            .map(|notice| notice.text)
     }
 
     #[must_use]

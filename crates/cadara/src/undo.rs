@@ -5,6 +5,34 @@ use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace_kit::history::notice_time;
+use workspace_kit::kinds::WorkspaceMessage;
+
+/// A notice at the bottom of a page, whose `buttons` go below `text` where both don't fit beside
+/// each other. A `shielded` one keeps presses from what lies under it.
+pub fn notice_panel(
+    text: String,
+    buttons: impl IntoIterator<Item = iced::Element<'static, Message>>,
+    shielded: bool,
+) -> iced::Element<'static, Message> {
+    let text = iced::widget::text(text)
+        .size(icara::theme::TEXT_BODY)
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph);
+    let line = iced::widget::row![text]
+        .extend(buttons)
+        .spacing(12)
+        .align_y(iced::Alignment::Center)
+        .wrap()
+        .vertical_spacing(6)
+        .align_x(iced::alignment::Horizontal::Right);
+    let notice = iced::widget::container(line)
+        .style(icara::theme::panel_style)
+        .padding([6, 12]);
+    if shielded {
+        icara::shield(notice)
+    } else {
+        notice.into()
+    }
+}
 
 impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
@@ -73,28 +101,20 @@ impl App {
     /// presses from what lies under it.
     pub(crate) fn notice(
         &self,
-        notice: Option<String>,
+        notice: Option<workspace::Notice<WorkspaceMessage>>,
         shielded: bool,
     ) -> Option<iced::Element<'_, Message>> {
         let text = self
             .shell_notice
             .as_ref()
             .filter(|(_, _, tab)| *tab == self.tab().map(|tab| tab.data))
-            .map(|(text, _, _)| text.clone())
+            .map(|(text, _, _)| text.clone().into())
             .or(notice)
-            .map(|text| {
-                let text = iced::widget::container(
-                    iced::widget::text(text)
-                        .size(icara::theme::TEXT_BODY)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-                if shielded {
-                    icara::shield(text)
-                } else {
-                    text.into()
-                }
+            .map(|workspace::Notice { text, button }| {
+                let button = button.map(|(label, message)| {
+                    icara::pill_button(label, Some(Message::Workspace(message))).into()
+                });
+                notice_panel(text, button, shielded)
             });
         match (text, self.busy_notice(shielded)) {
             (Some(text), Some(building)) => Some(
