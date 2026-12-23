@@ -8,6 +8,12 @@ use occara::geom::{self, Direction, Point};
 use occara::shape::{Edge, Face, Shape, ShapeHistory, Vertex};
 use uuid::Uuid;
 
+/// The share of a freeform body's volume the kernel may be off by, ten times the most measured on lofts.
+const VOLUME_ERROR: f64 = 1e-3;
+
+/// The share of its area a face may lose or gain when a cut rebuilds it, ten times the most measured on lofts.
+const AREA_ERROR: f64 = 1e-2;
+
 fn coordinates(point: &Point) -> [f64; 3] {
     [point.x(), point.y(), point.z()]
 }
@@ -79,8 +85,8 @@ impl WalkState<'_> {
     }
 
     /// Records what the previewed `step` added to and removed from `before`
-    /// when it recorded neither itself. Records nothing when the volumes don't
-    /// add up, so the view tints the step's faces instead.
+    /// when it recorded neither itself. Records nothing when that doesn't add up,
+    /// so the view tints the step's faces instead.
     pub(super) fn preview_diff(&mut self, step: Uuid, before: &Shape) {
         if self.preview_step != Some(step)
             || self.handle_drag
@@ -91,13 +97,22 @@ impl WalkState<'_> {
         {
             return;
         }
-        let Some((removed, added)) = before.differences(&self.body) else {
+        let Some((mut removed, mut added)) = before.differences(&self.body) else {
             return;
         };
         let (gone, new) = (removed.volume(), added.volume());
-        let mismatch = (before.volume() - gone + new - self.body.volume()).abs();
+        let whole = before.volume();
+        let mismatch = (whole - gone + new - self.body.volume()).abs();
         if mismatch > 1e-3f64.mul_add(gone + new, 1e-9) {
-            return;
+            // The volume of a freeform body can be off by more than a small rounding holds,
+            // so there the faces the step made tell whether the cuts are complete.
+            let cuts = [removed, added];
+            if mismatch > VOLUME_ERROR * whole
+                || !self.body.new_faces_bound(before, &cuts, AREA_ERROR)
+            {
+                return;
+            }
+            [removed, added] = cuts;
         }
         for (shape, volume, into) in [
             (removed, gone, &mut self.preview.removed),
