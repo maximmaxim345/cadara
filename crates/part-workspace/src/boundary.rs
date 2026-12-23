@@ -531,6 +531,7 @@ impl Workspace for PartWorkspace {
         if Self::draft(&cx.read()).is_some_and(|d| d.preview) {
             Self::arm_preview_guard(cx);
         }
+        self.enter_parameters(cx);
         // The part's own tab and editing it in place show one draft: a dialog the other view
         // changed takes its numbers, expressions and picks from the draft again.
         let left = self.left_draft.take();
@@ -561,6 +562,7 @@ impl Workspace for PartWorkspace {
         self.forget_hovered_rows();
         self.end_typing(cx);
         self.left_draft = Self::draft(&cx.read()).map(|d| d.item.clone());
+        self.leave_parameters(cx);
         Self::disarm_preview_guard(cx);
         Self::hover_named(&cx.read(), None);
         // In place the camera belongs to the assembly, which keeps its own.

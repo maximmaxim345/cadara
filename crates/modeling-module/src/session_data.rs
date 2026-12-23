@@ -1,3 +1,5 @@
+use crate::expression::Parameter;
+use crate::parameters::Parameters;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::draft::Drafted;
 use module::DataSection;
@@ -511,6 +513,9 @@ pub struct FilletDraft {
     pub preview_from: Option<usize>,
 }
 
+/// The own parameters of a part and those of the assembly around it.
+pub type ReadParameters = (Parameters, Vec<Parameter>);
+
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionData {
@@ -533,6 +538,9 @@ pub struct SessionData {
     /// The step the open draft edits, once it was deleted under the dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_deleted: Option<DeletedStep>,
+    /// The parameters the open draft read when its tab went to the background or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_parameters: Option<ReadParameters>,
     /// Whether a handle is being dragged, which leaves the slow body difference out of the draft's preview.
     pub handle_drag: bool,
     /// The sketch pattern dialog open over the draft's sketch, which ends with the draft.
@@ -697,6 +705,8 @@ pub enum SessionChange {
     TakeName(String),
     /// The step the open draft edits once it was deleted, `None` when it is back.
     SetDraftDeleted(Option<DeletedStep>),
+    /// The parameters the open draft read when its tab went to the background or closed.
+    SetDraftParameters(ReadParameters),
     /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
     ReplaceParameter {
         from: String,
@@ -744,6 +754,7 @@ impl DataSection for SessionData {
                 self.draft = Some(draft);
                 self.draft_notice = None;
                 self.draft_deleted = None;
+                self.draft_parameters = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
@@ -794,6 +805,7 @@ impl DataSection for SessionData {
                 }
             }
             SessionChange::SetDraftDeleted(deleted) => self.draft_deleted = deleted,
+            SessionChange::SetDraftParameters(read) => self.draft_parameters = Some(read),
             SessionChange::ReplaceParameter { from, to } => self.replace_parameter(&from, &to),
             SessionChange::SetDraftPreview(preview) => {
                 if let Some(draft) = &mut self.draft {
@@ -809,6 +821,7 @@ impl DataSection for SessionData {
                 self.draft = None;
                 self.draft_notice = None;
                 self.draft_deleted = None;
+                self.draft_parameters = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
@@ -834,6 +847,7 @@ impl DataSection for SessionData {
             SessionChange::RenameDraft(_) => "Rename step dialog",
             SessionChange::TakeName(_) => "Take the step's name",
             SessionChange::SetDraftDeleted(_) => "Note the deleted step",
+            SessionChange::SetDraftParameters(_) => "Note the parameters of the step dialog",
             SessionChange::ReplaceParameter { .. } => "Rename parameter in step dialog",
             SessionChange::SetDraftPreview(_) => "Toggle step preview",
             SessionChange::SetHandleDrag(_) => "Drag handle",

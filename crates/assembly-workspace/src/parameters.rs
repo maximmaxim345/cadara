@@ -304,6 +304,29 @@ impl AssemblyWorkspace {
         !replaced.is_empty()
     }
 
+    /// Has a dialog left open by a tab that closed or went to the background follow from the
+    /// parameters it read there.
+    pub(crate) fn enter_parameters(&mut self, cx: &Cx<'_>) {
+        if cx.read_only {
+            return;
+        }
+        if let Some(seen) = &Self::session(&cx.read()).draft_parameters {
+            self.params.seen.clone_from(seen);
+        }
+    }
+
+    /// Keeps the parameters the open dialog read for the tab that shows it next.
+    pub(crate) fn leave_parameters(&self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        // Without parameters there is nothing to keep.
+        let kept = Self::session(&read).draft_parameters.clone();
+        let changed = kept.unwrap_or_default() != self.params.seen;
+        if !cx.read_only && Self::draft(&read).is_some() && changed {
+            let seen = self.params.seen.clone();
+            Self::commit_session(cx, SessionChange::SetDraftParameters(seen));
+        }
+    }
+
     /// Puts `to` in place of parameter `from` in `item`.
     pub(crate) fn replace_in_item(cx: &ViewCx<'_>, item: &mut DraftItem, from: &str, to: &str) {
         let overrides = Self::item_override_reads(cx, item, from);

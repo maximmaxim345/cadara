@@ -4,6 +4,7 @@ use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
+use modeling_module::parameters::Parameters;
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,9 @@ pub struct AssemblySession {
     /// The item the open draft edits as the assembly last held it, once it was deleted under the dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_deleted: Option<DraftItem>,
+    /// The parameters the open draft read when its tab went to the background or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_parameters: Option<Parameters>,
     /// The instance or joint a part drag in the view changes, as the drag leaves it so far.
     pub drag: Option<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
@@ -296,6 +300,8 @@ pub enum SessionChange {
     NoteDraft(Option<String>),
     /// The item the open draft edits once it was deleted, `None` when it is back.
     SetDraftDeleted(Option<DraftItem>),
+    /// The parameters the open draft read when its tab went to the background or closed.
+    SetDraftParameters(Parameters),
     CloseDraft,
     ToggleHidden(Uuid),
     /// Shows the item a part drag changes as dragged, `None` when the drag ends.
@@ -319,6 +325,7 @@ impl DataSection for AssemblySession {
                 self.draft = Some(draft);
                 self.draft_notice = None;
                 self.draft_deleted = None;
+                self.draft_parameters = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -347,10 +354,12 @@ impl DataSection for AssemblySession {
             }
             SessionChange::NoteDraft(notice) => self.draft_notice = notice,
             SessionChange::SetDraftDeleted(deleted) => self.draft_deleted = deleted,
+            SessionChange::SetDraftParameters(read) => self.draft_parameters = Some(read),
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
                 self.draft_deleted = None;
+                self.draft_parameters = None;
             }
             SessionChange::ToggleHidden(id) => {
                 if !self.hidden.remove(&id) {
@@ -384,6 +393,7 @@ impl DataSection for AssemblySession {
             SessionChange::SetDraftPreview(_) => "Toggle preview",
             SessionChange::NoteDraft(_) => "Note in dialog",
             SessionChange::SetDraftDeleted(_) => "Note the deleted item",
+            SessionChange::SetDraftParameters(_) => "Note the parameters of the dialog",
             SessionChange::CloseDraft => "Close dialog",
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",

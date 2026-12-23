@@ -1449,6 +1449,7 @@ impl Workspace for AssemblyWorkspace {
         if Self::draft(&cx.read()).is_some_and(|d| d.draft.preview) {
             Self::arm_preview_guard(cx);
         }
+        self.enter_parameters(cx);
     }
 
     fn point_changed(&mut self, cx: &mut Cx<'_>) {
@@ -1480,6 +1481,7 @@ impl Workspace for AssemblyWorkspace {
         self.params.typing = None;
         self.apply_typed_numbers(cx);
         self.stop_animation(cx);
+        self.leave_parameters(cx);
         cx.shared.preview_guards.disarm(cx.path, cx.data);
         Self::save_view(cx);
         self.hovered_joint = None;

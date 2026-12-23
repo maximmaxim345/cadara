@@ -10,9 +10,8 @@ use crate::parts_panel::PanelMessage;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::session_data::SessionChange;
+use modeling_module::session_data::{ReadParameters, SessionChange};
 use modeling_module::ModelingModule;
 use project::{DataId, ProjectView};
 use uuid::Uuid;
@@ -33,9 +32,6 @@ pub struct ParamsUi {
     /// The own parameters and those of the assembly around the part, as the dialogs last read them.
     seen: ReadParameters,
 }
-
-/// The own parameters of a part and those of the assembly around it.
-pub type ReadParameters = (Parameters, Vec<Parameter>);
 
 impl PartWorkspace {
     pub(crate) fn update_parameters(
@@ -167,6 +163,29 @@ impl PartWorkspace {
             }
         }
         !replaced.is_empty()
+    }
+
+    /// Has a dialog left open by a tab that closed or went to the background follow from the
+    /// parameters it read there.
+    pub(crate) fn enter_parameters(&mut self, cx: &Cx<'_>) {
+        if cx.read_only {
+            return;
+        }
+        if let Some(seen) = &Self::session(&cx.read()).draft_parameters {
+            self.params.seen.clone_from(seen);
+        }
+    }
+
+    /// Keeps the parameters the open dialog read for the tab that shows it next.
+    pub(crate) fn leave_parameters(&self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        // Without parameters there is nothing to keep.
+        let kept = Self::session(&read).draft_parameters.clone();
+        let changed = kept.unwrap_or_default() != self.params.seen;
+        if !cx.read_only && Self::draft(&read).is_some() && changed {
+            let seen = self.params.seen.clone();
+            Self::commit_session(cx, SessionChange::SetDraftParameters(seen));
+        }
     }
 
     /// The own parameters of the part `data` in `view` and those of the assembly around it.
