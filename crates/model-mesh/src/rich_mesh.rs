@@ -425,6 +425,11 @@ impl Derive for RichMesh {
     }
 }
 
+/// A copy of `list`, whose items hold no room to grow in their own lists as those read from JSON do.
+fn without_room<T: Clone>(list: &[T]) -> Vec<T> {
+    list.to_vec()
+}
+
 impl RichMesh {
     /// Reads what [`Derive::to_bytes`] wrote, `None` when the bytes are not such a mesh.
     #[must_use]
@@ -471,9 +476,9 @@ impl RichMesh {
             mesh,
             bodies: bytemuck::pod_collect_to_vec(bodies),
             normals: bytemuck::pod_collect_to_vec(normals),
-            faces: sent.faces,
-            edges: sent.edges,
-            unnamed_edges: sent.unnamed_edges,
+            faces: without_room(&sent.faces),
+            edges: without_room(&sent.edges),
+            unnamed_edges: without_room(&sent.unnamed_edges),
             unnamed: sent.unnamed,
             errors: sent.errors,
             warnings: sent.warnings,
