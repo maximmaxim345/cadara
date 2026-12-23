@@ -31,6 +31,8 @@ pub struct DebugDriver {
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
     pub skip_ticks: u32,
+    /// The shot of a window the next redraw takes, with its path.
+    pub shot: Option<(iced::window::Id, String, shots::Info)>,
 }
 
 impl DebugDriver {
@@ -49,6 +51,7 @@ impl DebugDriver {
             wait_frames: None,
             landing: false,
             skip_ticks: 0,
+            shot: None,
         })
     }
 
@@ -239,16 +242,18 @@ impl UiInjector {
 /// Wraps the application root and replays queued synthetic events into it
 /// with the injector's cursor, so the debug driver can click real widgets.
 /// Each replayed event then goes to every `listeners` entry with its capture
-/// status, like the runtime hands events to subscriptions.
+/// status, like the runtime hands events to subscriptions. The next redraw sends `on_redraw`.
 pub fn inject<'a, Message: 'a>(
     content: impl Into<iced::Element<'a, Message>>,
     injector: UiInjector,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
+    on_redraw: Option<Message>,
 ) -> iced::Element<'a, Message> {
     iced::Element::new(Inject {
         content: content.into(),
         injector,
         listeners,
+        on_redraw,
     })
 }
 
@@ -256,6 +261,7 @@ struct Inject<'a, Message> {
     content: iced::Element<'a, Message>,
     injector: UiInjector,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
+    on_redraw: Option<Message>,
 }
 
 impl<Message> Inject<'_, Message> {
@@ -379,6 +385,14 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
+        if matches!(
+            event,
+            iced::Event::Window(iced::window::Event::RedrawRequested(_))
+        ) {
+            if let Some(message) = self.on_redraw.take() {
+                shell.publish(message);
+            }
+        }
         let queued = std::mem::take(&mut *self.injector.queue.lock().unwrap());
         if queued.is_empty() {
             return;

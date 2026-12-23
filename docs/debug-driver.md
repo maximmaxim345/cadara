@@ -177,6 +177,7 @@ read the PNG to inspect the UI state.
 
 ## General
 
+`shot` captures the window once it drew again after its line.
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
 no measured body computes, no interference check runs, the tab draws no stand-in for a background

@@ -230,6 +230,10 @@ enum Message {
     Undo,
     Redo,
     #[cfg(debug_driver)]
+    DebugShot(iced::window::Id, String, shots::Info),
+    #[cfg(debug_driver)]
+    DebugTakeShot,
+    #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
 
@@ -482,6 +486,23 @@ impl App {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
             #[cfg(debug_driver)]
+            Message::DebugShot(window, path, info) => {
+                if let Some(debug) = &mut self.debug {
+                    debug.shot = Some((window, path, info));
+                }
+            }
+            // A text area shows its text only until the next layout. iced hands over a shot asked for
+            // while it redraws right after that frame.
+            #[cfg(debug_driver)]
+            Message::DebugTakeShot => {
+                let shot = self.debug.as_mut().and_then(|debug| debug.shot.take());
+                if let Some((window, path, info)) = shot {
+                    return iced::window::screenshot(window).map(move |shot| {
+                        Message::DebugWriteShot(shot, path.clone(), info.clone())
+                    });
+                }
+            }
+            #[cfg(debug_driver)]
             Message::DebugWriteShot(shot, path, info) => {
                 debug_driver::write_screenshot(&shot, &path, info);
             }
@@ -506,6 +527,7 @@ impl App {
                     tabs::event_message,
                     workspaces::event,
                 ],
+                debug.shot.is_some().then_some(Message::DebugTakeShot),
             );
         }
         content

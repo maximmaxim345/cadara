@@ -463,10 +463,8 @@ impl App {
                     let path = path.to_string();
                     let info = self.debug_shot_info();
                     return iced::window::latest()
-                        .and_then(iced::window::screenshot)
-                        .map(move |shot| {
-                            Message::DebugWriteShot(shot, path.clone(), info.clone())
-                        });
+                        .and_then(iced::Task::done)
+                        .map(move |id| Message::DebugShot(id, path.clone(), info.clone()));
                 }
             }
             Some("resize") => {
