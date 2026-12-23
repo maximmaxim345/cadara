@@ -917,7 +917,8 @@ The dialog:
   with free ones like it, else on `Linear`.
 - Accepting a new joint that puts a part in such a hole selects the part,
   and its third tile reads `Fill 7 holes`. One click makes the pattern
-  without a dialog, as one undo step.
+  without a dialog, as one undo step. A new joint on a copy selects the part
+  joined to it, never the copy.
 - Moving the joint to another of the holes fills the one it left. Once
   the joint is deleted, on no hole or failed, the pattern places no copies
   and says why. A part with one hole left keeps its pattern without
