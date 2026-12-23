@@ -347,11 +347,14 @@ Rules:
 
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
-  the name selects the value, so typing replaces it.
+  the name selects the value, so typing replaces it. Tab and Shift+Tab in the
+  value go back to the name.
 - F2 opens the selected row with the name selected. Selecting a step or body
   of a Part, or a part or joint of an Assembly, takes the selection from the
   parameter, and the other way around.
-- A new row's fields read Name and Value.
+- A new row's fields read Name and Value. Enter or a press outside closes it
+  while both are empty. A value without a name stays, and the row says "Enter
+  a name."
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they
   disagree or take a count).
