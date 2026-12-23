@@ -7,9 +7,11 @@ use modeling_module::expression::{Expression, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint, X_AXIS, Y_AXIS,
+    DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPlane, SketchPoint, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sketch_scale::first_dimension_scale;
 use modeling_module::operation::sketch_text::{
     SketchFont, SketchText, TextAlign, TextChange, TextPlace,
 };
@@ -821,4 +823,23 @@ fn a_letter_across_a_slot_of_the_picked_area_bridges_it() {
     let expected = (60.0 * 20.0 - 50.0 * 2.0 + stem * 2.0) * 2.0;
     let volume = build(&pd).shape.volume();
     assert!((volume - expected).abs() < 1e-6, "{volume} {expected}");
+}
+
+#[test]
+fn a_first_length_scales_the_height_with_the_line() {
+    let sketch = sketch_of(text("AB"), (0.0, 0.0), (20.0, 0.0));
+    let width = SketchConstraint::Distance {
+        a: id(1),
+        b: id(2),
+        value: 60.0,
+        axis: DistanceAxis::Aligned,
+    };
+    let (factor, changes) = first_dimension_scale(&sketch, &width).expect("nothing holds a size");
+    let mut after = sketch.clone();
+    for change in changes {
+        after.apply_change(change);
+    }
+    assert!((factor - 3.0).abs() < 1e-12);
+    let height = |sketch: &Sketch| sketch.text(TEXT).expect("the text stays").height;
+    assert!((height(&after) - 3.0 * height(&sketch)).abs() < 1e-9);
 }

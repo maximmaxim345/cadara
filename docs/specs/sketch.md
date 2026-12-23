@@ -501,7 +501,8 @@ What they see: every curve of the sketch grows or shrinks by the same
 factor about the sketch origin, so the new dimension holds its value and
 the shape stays as drawn. Points on the origin or the X and Y axes stay on
 them, and the value of the new dimension sits where it was placed, scaled
-with the sketch. No notice shows.
+with the sketch. The height of a text grows along, unless a formula holds it.
+No notice shows.
 
 When it scales, all of these hold:
 - The new dimension is a length: a distance, a point to line distance, a
@@ -525,7 +526,7 @@ When it scales, all of these hold:
 Otherwise the typed value solves as above, keeping the nearest shape.
 
 What is stored: nothing new. The scale is the moved points and changed
-circle radii, in the same undo step as the dimension, so one Undo takes
+circle radii and text heights, in the same undo step as the dimension, so one Undo takes
 both back.
 
 Camera: like after every typed value (above), the view zooms out when the
