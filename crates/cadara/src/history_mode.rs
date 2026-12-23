@@ -1442,6 +1442,14 @@ impl App {
     }
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+impl App {
+    pub(crate) fn selected_change(&self) -> Option<String> {
+        let history = self.shown_history()?;
+        Some(history.points[history.selected].words.label.clone())
+    }
+}
+
 /// Whether `message` only means something while the tab is in History.
 const fn message_needs_history(message: &HistoryMessage) -> bool {
     !matches!(message, HistoryMessage::Open)

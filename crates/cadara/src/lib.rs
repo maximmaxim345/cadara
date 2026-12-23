@@ -42,6 +42,9 @@ mod toolbar;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+#[doc(hidden)]
+pub mod web_harness;
 #[cfg(target_arch = "wasm32")]
 mod worker;
 pub mod workspaces;
@@ -573,7 +576,10 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 /// # Panics
 ///
 /// Panics if `iced::application::run` fails.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-harness")),
+    wasm_bindgen::prelude::wasm_bindgen(start)
+)]
 pub fn run_cadara() {
     #[cfg(target_arch = "wasm32")]
     {
