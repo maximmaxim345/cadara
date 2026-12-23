@@ -34,6 +34,28 @@ pub enum RestoreError {
     Damaged(#[from] serde_json::Error),
 }
 
+/// What a change did to the step, joint or part that names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemChange {
+    Added,
+    Edited,
+}
+
+/// What a change did, as the tip of Undo names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeName {
+    /// What it did in words, or alone the name of the step, joint or part it did something to.
+    pub name: String,
+    /// What it did to the item `name` is alone, `None` where `name` says it.
+    pub item: Option<ItemChange>,
+}
+
+impl From<String> for ChangeName {
+    fn from(name: String) -> Self {
+        Self { name, item: None }
+    }
+}
+
 /// The numbers a change of the data set, each with its unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NumbersSet {
@@ -119,12 +141,14 @@ pub trait Workspace {
         false
     }
     /// What `changes`, the changes of one entry of the log, did to the data, as the tip of Undo
-    /// names it, `None` where the workspace has no name for them.
+    /// names it, `None` where the workspace has no name for them. A step, joint or part goes by
+    /// its name in the view of `cx`, else by that in the first of `others` holding it.
     fn change_name(
         &self,
         _cx: &ViewContext<'_, Self::Shared>,
+        _others: &[&ProjectView],
         _changes: &[project::Change],
-    ) -> Option<String> {
+    ) -> Option<ChangeName> {
         None
     }
     /// The numbers that differ between the data in the view right `before` a change and in the one

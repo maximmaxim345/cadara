@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use workspace::{
-    Context, Embedding, History, NumbersSet, Panels, Request, RestoreError, ViewContext, Workspace,
+    ChangeName, Context, Embedding, History, NumbersSet, Panels, Request, RestoreError,
+    ViewContext, Workspace,
 };
 
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
@@ -410,7 +411,12 @@ trait Dispatch {
     fn close_menu(&mut self) -> bool;
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
-    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
+    fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName>;
     fn numbers_set(
         &self,
         before: &ProjectView,
@@ -509,8 +515,13 @@ impl<W: KindWorkspace> Dispatch for W {
             .is_some_and(|message| Workspace::reads_only(self, message))
     }
 
-    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
-        Workspace::change_name(self, &show.context(), changes)
+    fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
+        Workspace::change_name(self, &show.context(), others, changes)
     }
 
     fn numbers_set(
@@ -580,8 +591,13 @@ impl WorkspaceState {
 
     /// What `changes`, one entry of the log, did to the data `show` shows, as Undo names it.
     #[must_use]
-    pub fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
-        self.workspace.change_name(show, changes)
+    pub fn change_name(
+        &self,
+        show: Show<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
+        self.workspace.change_name(show, others, changes)
     }
 
     /// The numbers that differ in `data` between the views right `before` and `after` a change.

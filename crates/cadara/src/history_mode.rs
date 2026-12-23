@@ -560,7 +560,9 @@ impl App {
         let others = std::cell::RefCell::new(HashMap::new());
         points(&self.project, &self.reg, data, &|changed, changes| {
             if changed == data {
-                return workspace.change_name(show, changes);
+                return workspace
+                    .change_name(show, &[], changes)
+                    .map(|change| change.name);
             }
             let mut others = others.borrow_mut();
             let other = others.entry(changed).or_insert_with(|| {
@@ -573,7 +575,9 @@ impl App {
                 shared: &**self.shared.get(&other.kind().module())?,
                 ..show
             };
-            other.change_name(shown, changes)
+            other
+                .change_name(shown, &[], changes)
+                .map(|change| change.name)
         })
     }
 
