@@ -1441,7 +1441,6 @@ impl ShellHarness {
     /// Panics when no tab is on screen or `path` is empty.
     pub fn drag_view(&mut self, path: &[iced::Point]) {
         use iced::mouse::{Button, Event};
-        let bounds = iced::Rectangle::with_size(self.app.window);
         let (at, end) = (path[0], path[path.len() - 1]);
         let moves = path[1..].iter().map(|to| {
             let moved = Event::CursorMoved { position: *to };
@@ -1453,22 +1452,39 @@ impl ShellHarness {
         ];
         let release = (Event::ButtonReleased(Button::Left), end);
         for (event, cursor) in events.into_iter().chain(moves).chain([release]) {
-            let changed = self
-                .app
-                .tab()
-                .expect("a tab is on screen")
-                .viewport
-                .update_at(
-                    &iced::Event::Mouse(event),
-                    bounds,
-                    iced::mouse::Cursor::Available(cursor),
-                    iced::time::Instant::now(),
-                );
-            if changed {
-                self.run(crate::Message::ViewportChanged);
-            }
+            self.view_event(&iced::Event::Mouse(event), cursor);
         }
         self.frame();
+    }
+
+    /// Hands the view of the tab on screen `event` with the pointer at `cursor`, then runs what
+    /// the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_event(&mut self, event: &iced::Event, cursor: iced::Point) {
+        let bounds = iced::Rectangle::with_size(self.app.window);
+        let tab = self.app.tab().expect("a tab is on screen");
+        let changed = tab.viewport.update_at(
+            event,
+            bounds,
+            iced::mouse::Cursor::Available(cursor),
+            iced::time::Instant::now(),
+        );
+        if changed {
+            self.run(crate::Message::ViewportChanged);
+        }
+    }
+
+    /// Why the workspace on screen greys Undo and Redo, `None` where it gives no reason.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn undo_tips(&self) -> [Option<&'static str>; 2] {
+        let (workspace, show) = self.app.shown_workspace().expect("a tab is on screen");
+        let history = workspace.history(show);
+        [history.undo_tip, history.redo_tip]
     }
 
     /// Pinches the view of the tab on screen by `magnification` on the touchpad, as macOS reports it.
