@@ -159,22 +159,27 @@ impl PartWorkspace {
         task
     }
 
-    /// Says that a deleted line took the texts standing on it along.
-    pub(crate) fn notify_deleted_texts(&mut self, sketch: &Sketch, picks: &[SketchPick]) {
-        let gone = |id: &Uuid| picks.contains(&SketchPick::Entity(*id));
-        let names: Vec<String> = sketch
+    /// Says which texts a delete of `picks` took along with the curves they stand on, from the sketch `before` and `after` it.
+    pub(crate) fn notify_deleted_texts(
+        &mut self,
+        before: &Sketch,
+        after: &Sketch,
+        picks: &[SketchPick],
+    ) {
+        let taken: Vec<(Uuid, Uuid)> = before
             .entities
             .iter()
-            .filter(|(id, entity)| {
-                matches!(entity, SketchEntity::Text(text) if gone(&text.on)) && !gone(id)
+            .filter_map(|(id, _)| Some((*id, before.text(*id)?.on)))
+            .filter(|(id, _)| {
+                after.text(*id).is_none()
+                    && !picks.contains(&SketchPick::Entity(*id))
+                    && before.pattern_copy(*id).is_none()
             })
-            .map(|(id, _)| text_name(sketch, *id))
             .collect();
-        let straight = sketch.entities.iter().all(|(id, entity)| {
-            !gone(id)
-                || matches!(entity, SketchEntity::Line { .. })
-                || sketch.texts_on(*id).next().is_none()
-        });
+        let straight = taken
+            .iter()
+            .all(|(_, on)| matches!(before.entity(*on), Some(SketchEntity::Line { .. })));
+        let names: Vec<String> = taken.iter().map(|(id, _)| text_name(before, *id)).collect();
         if let Some((last, rest)) = names.split_last() {
             let names = if rest.is_empty() {
                 last.clone()

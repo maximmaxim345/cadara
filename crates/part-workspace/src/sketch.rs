@@ -659,7 +659,6 @@ impl PartWorkspace {
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
         self.notify_deleted_polygon(&sketch, &picks);
-        self.notify_deleted_texts(&sketch, &picks);
         let mut fillets = Self::fillet_deletes(&sketch, &mut picks);
         let glyph = self
             .selected_constraint
@@ -688,6 +687,7 @@ impl PartWorkspace {
             deleted.apply_change(change.clone());
         }
         if deleted != sketch {
+            self.notify_deleted_texts(&sketch, &deleted, &picks);
             Self::edit_sketch(cx, step_id, changes);
         }
     }

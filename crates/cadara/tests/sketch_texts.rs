@@ -541,3 +541,64 @@ fn a_click_on_an_arc_writes_along_it() {
     let left = self::sketch(&part);
     assert!(left.text(id).is_none() && left.entity(written.on).is_some());
 }
+
+/// An oval around (12, 9) with `content` on its offset copy inside, in Select. Returns points of the oval and of the copy.
+fn text_on_a_copy(part: &mut WorkspaceHarness, content: &str) -> [(f64, f64); 2] {
+    part.msg("tool:ellipse");
+    for at in [(12.0, 9.0), (52.0, 9.0), (12.0, 34.0)] {
+        click(part, at);
+    }
+    part.msg("spattern:offset");
+    click(part, (12.0, 34.0));
+    part.msg("value:distance=-12");
+    accept(part);
+    part.msg("tool:text");
+    click(part, (12.0, 22.0));
+    part.msg(&format!("text:{content}"));
+    accept(part);
+    part.msg("tool:select");
+    part.take_notices();
+    // Neither lies under the letters, which stand at the end of the oval.
+    [(12.0, 34.0), (12.0, -4.0)]
+}
+
+#[test]
+fn deleting_a_curve_names_the_text_on_its_copy() {
+    let mut part = start();
+    let [source, _] = text_on_a_copy(&mut part, "SHOP");
+    click(&mut part, source);
+    part.ui_key("Delete");
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Deleted Text 1 with the curve below. Undo brings both back.")
+    );
+    assert!(sketch(&part).entities.is_empty());
+    part.msg("undo");
+    assert_eq!(text(&part).1.content, "SHOP");
+}
+
+#[test]
+fn a_copy_that_stays_keeps_its_text_and_says_whose_it_is() {
+    let mut part = start();
+    let [_, copy] = text_on_a_copy(&mut part, "SHOP");
+    let before = sketch(&part);
+    click(&mut part, copy);
+    part.ui_key("Delete");
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Copies belong to Offset 1. Edit or delete the pattern.")
+    );
+    assert_eq!(sketch(&part), before);
+}
+
+#[test]
+fn deleting_an_offset_names_the_text_on_its_copy() {
+    let mut part = start();
+    text_on_a_copy(&mut part, "SHOP");
+    part.msg("selpat:0");
+    part.ui_key("Delete");
+    assert_eq!(
+        part.notice().as_deref(),
+        Some("Deleted Text 1 with the curve below. Undo brings both back.")
+    );
+}

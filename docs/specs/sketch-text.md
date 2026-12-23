@@ -70,7 +70,9 @@ Along an arc or a spline:
   past the ends of an open spline and on round a closed one.
 - Dragging a letter drags the curve. Deleting the text leaves a curve that is
   no line, deleting the curve deletes the text. So does deleting the Mirror or
-  Offset that made the curve.
+  Offset that made the curve, or the curve it copies. Each says "Deleted Text 1
+  with the curve below. Undo brings both back." Delete on a copy changes
+  nothing and says whose copy it is.
 
 Afterwards:
 
