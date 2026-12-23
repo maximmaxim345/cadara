@@ -1,6 +1,7 @@
 [default.extend-identifiers]
 BRepBuilderAPI_DifferentsPointAndParameter = "BRepBuilderAPI_DifferentsPointAndParameter"
 BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoints"
+Reparametrize = "Reparametrize"
 flate2 = "flate2"
 
 [default.extend-words]

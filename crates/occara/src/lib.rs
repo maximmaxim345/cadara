@@ -6,6 +6,7 @@
 // lint is not applicable here.
 #![allow(clippy::non_send_fields_in_send_ty)]
 
+pub mod closed_loft;
 mod error;
 mod ffi;
 

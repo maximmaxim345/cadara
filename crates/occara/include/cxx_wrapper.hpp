@@ -1,4 +1,5 @@
 #pragma once
+#include "closed_loft.hpp"
 #include "failure.hpp"
 #include "geom.hpp"
 #include "pipe_shell.hpp"
@@ -540,6 +541,9 @@ inline bool Shape_self_intersects(const Shape& s) {
             return true;
         }
     }
+    if (analyzer.HasFaulty()) {
+        throw StdFail_NotDone("BOPAlgo_ArgumentAnalyzer stopped before it could tell");
+    }
     return false;
 }
 
@@ -797,6 +801,18 @@ inline std::unique_ptr<PipeShell> Face_coil(const Face& f, const geom::Axis& axi
 
 inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, const Wire& spine) {
     return std::make_unique<PipeShell>(PipeShell::loft(sections, spine));
+}
+
+inline std::unique_ptr<ClosedLoft> ClosedLoft_through(const ShapeList& sections) {
+    return std::make_unique<ClosedLoft>(ClosedLoft::through(sections));
+}
+
+inline std::unique_ptr<Shape> ClosedLoft_shape(const ClosedLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<ShapeList> ClosedLoft_generated(const ClosedLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline uint8_t PipeShell_status(const PipeShell& p) {

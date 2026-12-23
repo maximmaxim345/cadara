@@ -262,6 +262,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type PipeShell;
         #[namespace = "occara::shape"]
+        type ClosedLoft;
+        #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
         type MappedMesh;
@@ -417,6 +419,12 @@ pub mod ffi {
         ) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
         fn PipeShell_loft(sections: &ShapeList, spine: &Wire) -> Result<UniquePtr<PipeShell>>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_through(sections: &ShapeList) -> Result<UniquePtr<ClosedLoft>>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_shape(loft: &ClosedLoft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn ClosedLoft_generated(loft: &ClosedLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn PipeShell_status(pipe: &PipeShell) -> u8;
         #[namespace = "occara::shape"]

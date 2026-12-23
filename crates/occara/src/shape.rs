@@ -367,7 +367,13 @@ impl Shape {
     /// Whether faces or edges of the shape cross each other, `false` when the kernel cannot tell.
     #[must_use]
     pub fn self_intersects(&self) -> bool {
-        logged(ffi::Shape_self_intersects(&self.0)).unwrap_or(false)
+        self.crosses_itself().unwrap_or(false)
+    }
+
+    /// Whether faces or edges of the shape cross each other, `None` when the kernel cannot tell.
+    #[must_use]
+    pub fn crosses_itself(&self) -> Option<bool> {
+        logged(ffi::Shape_self_intersects(&self.0))
     }
 
     /// Whether the shape and `other` meet in a point or a curve, `false` when the kernel cannot tell.
