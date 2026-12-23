@@ -183,6 +183,11 @@ impl CommentSession {
         self.filter == ThreadFilter::All || thread.has_words_of(me)
     }
 
+    /// Lists the threads of everyone, as before `Mine`.
+    pub const fn show_all(&mut self) {
+        self.filter = ThreadFilter::All;
+    }
+
     fn content(&mut self, data: DataId, field: Field, start: &str) -> &mut TextAreaContent {
         self.texts
             .entry((data, field))

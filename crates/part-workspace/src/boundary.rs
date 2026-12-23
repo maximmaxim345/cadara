@@ -408,6 +408,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
     ) -> PartSession {
         PartSession::new(library, guards.clone())
     }
+
+    fn show_all_comments(shared: &mut PartSession) {
+        shared.comments.show_all();
+    }
 }
 
 impl Workspace for PartWorkspace {

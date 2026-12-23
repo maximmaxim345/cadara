@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub enum Request {
     /// Opens `data` of `document` in its own tab, or shows that tab when it is open.
     OpenTab { document: DocumentId, data: DataId },
+    /// Opens the tab of this data, or shows it, with the comments of everyone listed.
+    OpenComments(DataId),
     /// Shows a failed file operation in the shell's error banner.
     FileError(String),
     /// Renders the missing thumbnails of the project.

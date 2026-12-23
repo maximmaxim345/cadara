@@ -147,6 +147,8 @@ pub enum RowMessage {
     Place(DataId),
     /// Opens an inline part in its tab.
     OpenPart(DataId),
+    /// Opens a part or an assembly in its tab with all its comments.
+    OpenComments(DataId),
     PartOwnDocument(DataId),
     /// Asks before deleting an inline part with its instances and joints.
     DeletePart(DataId),
@@ -265,6 +267,7 @@ impl AssemblyWorkspace {
                 Row::Select(_)
                     | Row::Open(_)
                     | Row::OpenPart(_)
+                    | Row::OpenComments(_)
                     | Row::ToggleHidden(_)
                     | Row::SelectJoint(_)
                     | Row::EndJointSelection
@@ -1286,6 +1289,10 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
             preview_guards: guards.clone(),
             ..Shared::default()
         }
+    }
+
+    fn show_all_comments(shared: &mut Shared) {
+        shared.comments.show_all();
     }
 }
 

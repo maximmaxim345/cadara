@@ -205,7 +205,7 @@ impl AssemblyWorkspace {
         workspace_kit::comments::count_mark(
             count,
             &Self::source_name(cx, source),
-            Message::Row(RowMessage::OpenPart(source)),
+            Message::Row(RowMessage::OpenComments(source)),
         )
     }
 
@@ -639,6 +639,7 @@ impl AssemblyWorkspace {
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
             RowMessage::OpenPart(part) => Self::open_source(cx, part),
+            RowMessage::OpenComments(data) => cx.request(workspace::Request::OpenComments(data)),
             RowMessage::PartOwnDocument(part) if editable => Self::move_to_own_document(cx, part),
             RowMessage::DeletePart(part) if editable => {
                 self.confirm_delete = Some(RowTarget::Part(part));
