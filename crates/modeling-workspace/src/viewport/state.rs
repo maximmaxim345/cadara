@@ -1249,6 +1249,8 @@ pub enum PickMode {
     /// Only edges are pickable, face hits are ignored.
     Edges,
     Faces,
+    /// Edges, and flat faces where no edge is near.
+    Rim,
     /// Faces, and shown datum planes where the model leaves them free.
     FacesOrDatums,
     /// Regions of visible sketches.

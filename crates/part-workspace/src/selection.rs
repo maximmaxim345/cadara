@@ -62,6 +62,8 @@ pub enum PickField {
     Target,
     /// The bodies a Combine merges into its target.
     Tools,
+    /// The flat face a lid lies on, or one of its edges.
+    Rim,
 }
 
 impl PickField {
@@ -83,6 +85,7 @@ impl PickField {
             Self::Axis => PickMode::Axis,
             Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
             Self::Centers => PickMode::Points,
+            Self::Rim => PickMode::Rim,
         }
     }
 
@@ -91,7 +94,7 @@ impl PickField {
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
+            LidError, MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -113,6 +116,9 @@ impl PickField {
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
             ) => Self::OpenFaces,
+            WalkError::Lid(
+                LidError::MissingRim | LidError::NotRim | LidError::Broken | LidError::Blocked,
+            ) => Self::Rim,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
                 | ExtentError::MissingEndDatum
@@ -242,7 +248,10 @@ impl PickField {
 
     /// Whether one pick fills the field and ends picking into it.
     pub(crate) const fn takes_one(self) -> bool {
-        matches!(self, Self::EndFace | Self::MoveBody | Self::Target)
+        matches!(
+            self,
+            Self::EndFace | Self::MoveBody | Self::Target | Self::Rim
+        )
     }
 
     /// Whether the field picks whole bodies, by a face or their Parts row.
@@ -289,6 +298,7 @@ impl PickField {
             Self::MoveBody => "Body",
             Self::Target => "Target",
             Self::Tools => "Tools",
+            Self::Rim => "Rim",
         }
     }
 
@@ -315,6 +325,7 @@ impl PickField {
             Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face of the body to move",
             Self::Target => "Pick a face or body row",
+            Self::Rim => "Pick a flat rim",
         }
     }
 
@@ -360,6 +371,7 @@ impl PickField {
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
+            Self::Rim => "Pick the flat rim around an opening.",
         }
     }
 
@@ -377,6 +389,7 @@ impl PickField {
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Lid(_) => Some(Self::Rim),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -422,6 +435,7 @@ impl PickField {
             }
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -514,6 +528,7 @@ impl PickField {
                 count(edges.len(), "edge", "edges")
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::Rim, ModelingOperation::Lid(l)) => l.rim.as_ref().map(|_| "1 rim".into()),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -547,6 +562,7 @@ impl PickField {
                 c.target = ChamferTarget::Edges(vec![]);
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -670,6 +686,10 @@ impl PickField {
                     .view
                     .selected
                     .extend(s.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
+            }
+            (Self::Rim, ModelingOperation::Lid(l)) => {
+                let picks = l.rim.iter().map(|rim| to_pick(rim, rim.name.kind));
+                state.view.selected.extend(picks);
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
@@ -867,6 +887,7 @@ impl PickField {
             PickMode::Edges => p.kind == SubshapeKind::Edge,
             PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
+            PickMode::Rim => p.kind == SubshapeKind::Edge || p.planar,
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
             _ => false,
         });
@@ -1076,6 +1097,12 @@ impl PickField {
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
                 s.faces = refs(state, SubshapeKind::Face, &s.faces);
+            }
+            (Self::Rim, ModelingOperation::Lid(l)) => {
+                let current = l.rim.as_ref().map(|rim| &rim.name);
+                if let Some(pick) = read_newest_pick(state, current) {
+                    l.rim = Some(pick.reference());
+                }
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 // A pick on another body than the current one replaces it.

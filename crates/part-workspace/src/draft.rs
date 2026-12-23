@@ -8,7 +8,8 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, sketch::SketchPlane, ModelingOperation, Operation,
+    extrude::RegionSelection, hole::Hole, lid::Lid, sketch::SketchPlane, ModelingOperation,
+    Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, SessionChange};
@@ -265,6 +266,11 @@ impl PartWorkspace {
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
+            ModelingOperation::Lid(lid) => {
+                if let Some(last) = &cx.shared.last_sizes.lid {
+                    lid.clone_from(last);
+                }
+            }
             ModelingOperation::Hole(hole) => {
                 if let Some(size) = cx.shared.last_sizes.hole {
                     *hole = Hole::new(size);
@@ -428,15 +434,23 @@ pub struct LastSizes {
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    /// The last lid without its rim.
+    pub(crate) lid: Option<Lid>,
 }
 
 impl LastSizes {
-    pub(crate) const fn remember(&mut self, operation: &ModelingOperation) {
+    pub(crate) fn remember(&mut self, operation: &ModelingOperation) {
         match operation {
             ModelingOperation::Hole(hole) => self.hole = Some(hole.diameter()),
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Lid(lid) => {
+                self.lid = Some(Lid {
+                    rim: None,
+                    ..lid.clone()
+                });
+            }
             _ => {}
         }
     }

@@ -31,6 +31,7 @@ mod hole;
 mod overlaps;
 pub use drill::edge_line;
 mod import;
+mod lid;
 mod loft;
 mod move_body;
 mod naming;
@@ -899,6 +900,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Lid(l) => self.apply_lid(step.id, l),
         }
         if let Some(name) = step
             .operation

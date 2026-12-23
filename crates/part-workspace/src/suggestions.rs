@@ -427,7 +427,11 @@ impl PartWorkspace {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
-                Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
+                if Self::rim_picked(cx, state) {
+                    Some(Candidate::Tool(StepKind::Lid, "Lid"))
+                } else {
+                    Some(Candidate::Tool(StepKind::Shell, "Shell, face open"))
+                },
                 Some(Candidate::Measure),
             ],
             (n, 0) if faces.iter().all(|f| f.planar) => vec![
@@ -663,6 +667,22 @@ impl PartWorkspace {
                 model.names.live_of(&Shape::from_edge(edge)) == Some((&pick.name, pick.fingerprint))
             })
             .is_some_and(|edge| edge.circle_radius().is_some())
+    }
+
+    /// Whether the first selected pick is a face around openings that cover most of its outline.
+    fn rim_picked(cx: &ViewCx<'_>, state: &ModelingViewportState) -> bool {
+        let (Some(model), Some(pick)) = (Self::shown_model(cx), state.view.selected.first()) else {
+            return false;
+        };
+        let face = model.shape.faces().find(|face| {
+            model.names.live_of(&Shape::from_face(face)) == Some((&pick.name, pick.fingerprint))
+        });
+        face.filter(occara::shape::Face::has_holes)
+            .and_then(|face| {
+                let outline = face.outer_wire()?.face().ok()?;
+                Some(face.area()? < outline.area()? / 2.0)
+            })
+            .unwrap_or_default()
     }
 
     /// `Some` when `kind` on the sketch selection, with `extra` picked after it, takes freedom.

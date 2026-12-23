@@ -49,6 +49,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Fillet => "Fillet takes edges or faces",
         StepKind::Chamfer => "Chamfer takes edges or faces",
         StepKind::Shell => "Shell takes faces",
+        StepKind::Lid => "Lid takes the flat rim around an opening",
         StepKind::Pattern => "Pattern takes faces, edges or a body",
         StepKind::Move => "Move takes a face of a body",
         StepKind::Combine => "Combine takes faces or rows of bodies",
@@ -194,6 +195,7 @@ impl PartWorkspace {
             StepKind::Fillet
             | StepKind::Chamfer
             | StepKind::Shell
+            | StepKind::Lid
             | StepKind::Hole
             | StepKind::Pattern
             | StepKind::Move

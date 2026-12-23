@@ -142,6 +142,25 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Face of a lid. The parents are the rim it lies on and, for a face along an edge, the face beside that edge.
+    Lid { part: LidPart },
+}
+
+/// The faces of a lid its names tell apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LidPart {
+    Top,
+    /// The plate's side along an edge of the rim.
+    Side,
+    /// The face lying on the rim.
+    Underside,
+    /// The lip's side facing the body.
+    LipOutside,
+    /// The lip's side facing the middle of the opening.
+    LipInside,
+    LipEnd,
+    /// The plate's lower face within a lip.
+    Ceiling,
 }
 
 /// The sections of a drilled hole its face names tell apart.

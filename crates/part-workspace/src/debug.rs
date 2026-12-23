@@ -829,6 +829,7 @@ impl PartWorkspace {
                 "hole" => StepKind::Hole,
                 "datum" => StepKind::Datum,
                 "shell" => StepKind::Shell,
+                "lid" => StepKind::Lid,
                 "revolve" => StepKind::Revolve,
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
@@ -880,6 +881,12 @@ impl PartWorkspace {
                 "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
                 _ => return None,
             })),
+            "gap" => {
+                let (_, _, gap) = crate::dialogs::GAPS
+                    .into_iter()
+                    .find(|(_, name, _)| *name == arg)?;
+                Message::Draft(DraftMessage::SetGap(gap))
+            }
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "flip" if self.analysis.section_shown() => {
@@ -1136,6 +1143,7 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "rim" => PickField::Rim,
                     _ => return None,
                 };
                 if head == "field" {

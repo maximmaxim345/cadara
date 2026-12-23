@@ -16,6 +16,12 @@ use crate::operation::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// The gaps every step with a Gap offers by name, in mm, for printed parts that press together,
+/// slide and fall into place.
+pub const TIGHT_GAP: f64 = 0.1;
+pub const SLIDING_GAP: f64 = 0.2;
+pub const LOOSE_GAP: f64 = 0.4;
+
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Number {
@@ -66,6 +72,12 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How far a lid's lip reaches into the opening.
+    LipHeight,
+    /// How thick a lid's lip is.
+    LipThickness,
+    /// How far a lid's lip stays from the edge of the opening.
+    Gap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +128,9 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::LipHeight => "Lip height",
+            Self::LipThickness => "Lip thickness",
+            Self::Gap => "Gap",
         }
     }
 
@@ -166,7 +181,10 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::LipHeight
+            | Self::LipThickness
+            | Self::Gap => Unit::Millimeter,
         }
     }
 
@@ -181,6 +199,12 @@ impl Number {
             ModelingOperation::Fillet(_) => &[Self::Radius],
             ModelingOperation::Chamfer(_) => &[Self::Distance],
             ModelingOperation::Shell(_) => &[Self::Thickness],
+            ModelingOperation::Lid(_) => &[
+                Self::Thickness,
+                Self::LipHeight,
+                Self::LipThickness,
+                Self::Gap,
+            ],
             ModelingOperation::Hole(h) => Self::of_hole(h),
             ModelingOperation::Revolve(Revolve {
                 extent: RevolveExtent::TwoSides { .. },
@@ -288,6 +312,10 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => Some(c.diameter),
             (Self::Revolutions, ModelingOperation::Coil(c)) => Some(c.revolutions),
             (Self::SectionSize, ModelingOperation::Coil(c)) => Some(c.section_size),
+            (Self::Thickness, ModelingOperation::Lid(l)) => Some(l.thickness),
+            (Self::LipHeight, ModelingOperation::Lid(l)) => Some(l.lip_height),
+            (Self::LipThickness, ModelingOperation::Lid(l)) => Some(l.lip_thickness),
+            (Self::Gap, ModelingOperation::Lid(l)) => Some(l.gap),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -361,6 +389,10 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => c.diameter = value,
             (Self::Revolutions, ModelingOperation::Coil(c)) => c.revolutions = value,
             (Self::SectionSize, ModelingOperation::Coil(c)) => c.section_size = value,
+            (Self::Thickness, ModelingOperation::Lid(l)) => l.thickness = value,
+            (Self::LipHeight, ModelingOperation::Lid(l)) => l.lip_height = value,
+            (Self::LipThickness, ModelingOperation::Lid(l)) => l.lip_thickness = value,
+            (Self::Gap, ModelingOperation::Lid(l)) => l.gap = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -594,7 +626,11 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => value > 1e-12,
+            | Self::SectionSize
+            | Self::LipHeight
+            | Self::LipThickness => value > 1e-12,
+            // The kernel takes a gap of less than 1e-4 for none.
+            Self::Gap => value == 0.0 || value >= 1e-3,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -649,7 +685,10 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SectionSize
+            | Self::LipHeight
+            | Self::LipThickness => "Enter a length above 0, like 2 or 0.5 mm.",
+            Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."

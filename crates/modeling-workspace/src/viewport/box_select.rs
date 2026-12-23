@@ -113,6 +113,7 @@ impl BoxMode {
             PickMode::Off
             | PickMode::Plane
             | PickMode::Axis
+            | PickMode::Rim
             | PickMode::Snaps
             | PickMode::Measure
             | PickMode::Calibrate => None,

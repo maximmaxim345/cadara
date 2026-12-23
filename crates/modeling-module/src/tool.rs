@@ -199,6 +199,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Lid(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;

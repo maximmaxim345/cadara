@@ -73,6 +73,21 @@ pub(super) fn model_hit(
             let edges = face_edges(mesh, &hit)?;
             Some(ModelHit::FaceEdges(hit.name, edges))
         }),
+        PickMode::Rim => near_edges(
+            mesh,
+            camera,
+            position,
+            bounds,
+            clip,
+            state.edge_pick_radius(),
+        )
+        .into_iter()
+        .next()
+        .map(|edge| edge.hit)
+        .or_else(|| {
+            face_hit(mesh, &screen_ray(camera, position, bounds), clip).filter(|hit| hit.planar)
+        })
+        .map(ModelHit::Pick),
         // Only faces compete, and off the model a circular edge stands for its curved face.
         PickMode::Faces | PickMode::FacesOrDatums => match topo() {
             Some(edge) if edge.kind == SubshapeKind::Edge => {

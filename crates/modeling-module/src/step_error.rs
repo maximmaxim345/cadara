@@ -58,6 +58,8 @@ pub enum WalkError {
     #[error(transparent)]
     Shell(#[from] ShellError),
     #[error(transparent)]
+    Lid(#[from] LidError),
+    #[error(transparent)]
     Hole(#[from] HoleError),
     #[error(transparent)]
     Pattern(#[from] PatternError),
@@ -663,4 +665,25 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+}
+
+/// Why a rim could not get a lid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum LidError {
+    #[error("Lid needs a body. Make a body first.")]
+    NoBody,
+    #[error("The picked rim is no longer in the model. Pick it again.")]
+    MissingRim,
+    #[error("Pick the flat rim around an opening.")]
+    NotRim,
+    #[error("This rim has a gap. Pick one that runs all the way around.")]
+    Broken,
+    #[error("Something stands above this rim, so a lid can't lie on it.")]
+    Blocked,
+    #[error("The opening is too narrow for this lip. Make the lip thinner.")]
+    TooNarrow,
+    #[error("Something in the box is in the way of the lip. Make it shorter or thinner.")]
+    InTheWay,
+    #[error("The app can't build a lid on this rim. Try another gap or lip thickness.")]
+    Kernel,
 }

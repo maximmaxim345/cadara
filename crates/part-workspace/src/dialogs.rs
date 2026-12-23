@@ -5,7 +5,7 @@ use icara::caption;
 use workspace::Read;
 
 use crate::design_panel::StepMessage;
-use crate::numbers::{Field, Number};
+use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
 use crate::params::{
     CoilSizeKind, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
@@ -13,6 +13,7 @@ use crate::params::{
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use modeling_module::number::{LOOSE_GAP, SLIDING_GAP, TIGHT_GAP};
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
@@ -32,6 +33,13 @@ use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
 use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// The gaps a dialog with a Gap offers, with the names the debug driver takes them by, in mm.
+pub const GAPS: [(&str, &str, f64); 3] = [
+    ("Tight", "tight", TIGHT_GAP),
+    ("Sliding", "sliding", SLIDING_GAP),
+    ("Loose", "loose", LOOSE_GAP),
+];
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
@@ -326,6 +334,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
             modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
+            modeling_module::operation::ModelingOperation::Lid(_) => "Lid",
             modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
             modeling_module::operation::ModelingOperation::Sweep(_) => "Sweep",
             modeling_module::operation::ModelingOperation::Loft(_) => "Loft",
@@ -460,6 +469,11 @@ impl PartWorkspace {
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Lid(_) => {
+                panel = panel.push(self.pick_field(cx, PickField::Rim, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(Self::gap_row(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
@@ -955,6 +969,21 @@ impl PartWorkspace {
         fields.into()
     }
 
+    /// The gaps to pick from under the Gap field.
+    fn gap_row(cx: &ViewCx<'_>, operation: &ModelingOperation) -> iced::Element<'static, Message> {
+        let unit = Self::units(cx).suffix(Unit::Millimeter);
+        let presets = GAPS.map(|(name, _, gap)| {
+            let value = Self::value_text(cx, Unit::Millimeter, gap);
+            icara::segment_button(
+                format!("{name} {value} {unit}"),
+                Number::Gap.get(operation) == Some(gap),
+                Some(Message::Draft(DraftMessage::SetGap(gap))),
+            )
+            .into()
+        });
+        iced::widget::row(presets).into()
+    }
+
     /// The field of one number of the drafted operation.
     fn step_number_field<'a>(
         &'a self,
@@ -1036,6 +1065,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
+            ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),

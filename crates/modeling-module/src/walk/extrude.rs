@@ -177,6 +177,20 @@ impl WalkState<'_> {
         );
     }
 
+    /// The name of the face among `faces` that meets `face` at `edge`.
+    pub(super) fn name_beside(
+        &self,
+        faces: &[Face],
+        face: &Shape,
+        edge: &Shape,
+    ) -> Option<TopoName> {
+        faces
+            .iter()
+            .find(|f| !Shape::from_face(f).is_same(face) && face_has_edge(f, edge))
+            .and_then(|f| self.names.name_of(&Shape::from_face(f)))
+            .cloned()
+    }
+
     /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
     /// by their neighbor faces.
     fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
@@ -204,12 +218,8 @@ impl WalkState<'_> {
         let edges: Vec<(TopoName, Edge)> = face
             .edges()
             .map(|edge| {
-                let sub = Shape::from_edge(&edge);
-                let neighbor = faces
-                    .iter()
-                    .find(|f| !Shape::from_face(f).is_same(&face_sub) && face_has_edge(f, &sub))
-                    .and_then(|f| self.names.name_of(&Shape::from_face(f)))
-                    .cloned()
+                let neighbor = self
+                    .name_beside(&faces, &face_sub, &Shape::from_edge(&edge))
                     .unwrap_or_else(|| source.clone());
                 (neighbor, edge)
             })

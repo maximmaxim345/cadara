@@ -12,7 +12,7 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
+    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError, LidError,
     PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
@@ -72,6 +72,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -160,6 +161,11 @@ impl ModelingOperation {
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
+            Self::Lid(lid) => {
+                if let Some(rim) = &lid.rim {
+                    topo_refs(rim, &mut refs);
+                }
+            }
             Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Combine(c) => refs
@@ -211,6 +217,7 @@ impl ModelingOperation {
             Self::Fillet(_) => FilletError::MissingTarget.into(),
             Self::Chamfer(_) => ChamferError::MissingTarget.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
+            Self::Lid(_) => LidError::MissingRim.into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
                 ProfileError::MissingFace.into()
             }
@@ -303,6 +310,7 @@ impl ModelingOperation {
                 }
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
+            Self::Lid(lid) => refs.extend(&mut lid.rim),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);
@@ -342,6 +350,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Lid(_) => Some(ExtrudeMode::NewBody),
             _ => None,
         }
     }
