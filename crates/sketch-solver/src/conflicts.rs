@@ -4,6 +4,7 @@ use std::cell::Cell;
 
 use nalgebra::DVector;
 
+use crate::curve::{Contact, CurveHandle};
 use crate::rank::Triangular;
 use crate::solve::{identity, SolveStatus, TOLERANCE};
 use crate::system::{OffsetCurve, PointDef, PointHandle, ScalarDef, ScalarHandle, System};
@@ -203,7 +204,28 @@ impl System {
                     self.point_slots(b, out);
                 }
             }
+            PointDef::OnCurve { curve, contact, .. } => {
+                self.curve_slots(curve, out);
+                match contact {
+                    Contact::Nearest(p) | Contact::Around { center: p, .. } => {
+                        self.point_slots(p, out);
+                    }
+                    Contact::AlongLine { line: (a, b), .. } => {
+                        self.point_slots(a, out);
+                        self.point_slots(b, out);
+                    }
+                    Contact::Beside { other, .. } => self.curve_slots(other, out),
+                }
+            }
         }
+    }
+
+    fn curve_slots(&self, curve: CurveHandle, out: &mut Vec<usize>) {
+        let def = self.curve_def(curve);
+        for p in &def.points {
+            self.point_slots(*p, out);
+        }
+        out.extend(def.scalars.iter().map(|s| self.scalar_slot(*s)));
     }
 
     pub(crate) fn scalar_slot(&self, s: ScalarHandle) -> usize {
@@ -358,7 +380,7 @@ impl Part<'_> {
         if free.is_empty() || sys.constraints.is_empty() {
             return Some(false);
         }
-        let rows = sys.jacobian_rows(&free);
+        let rows = sys.holding_rows(&free);
         Some(Triangular::new(free.len(), &rows, RANK_TOLERANCE).rank() < rows.len())
     }
 
@@ -376,9 +398,12 @@ impl Part<'_> {
             if free.is_empty() || sys.constraints.is_empty() {
                 return None;
             }
+            let holding = sys.holding();
+            let mut held = holding.iter();
+            owners.retain(|_| held.next().copied().unwrap_or(true));
             let m = owners.len();
             let mut columns = vec![Vec::new(); free.len()];
-            for (row, entries) in sys.jacobian_rows(&free).into_iter().enumerate() {
+            for (row, entries) in sys.holding_rows(&free).into_iter().enumerate() {
                 for (col, value) in entries {
                     columns[col].push((row, value));
                 }

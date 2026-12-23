@@ -11,6 +11,19 @@ pub struct Ellipse {
     pub minor: ScalarHandle,
 }
 
+/// What a curve touches, see [`Constraint::Touch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touched {
+    /// The infinite line through two points.
+    Line(PointHandle, PointHandle),
+    Circle {
+        center: PointHandle,
+        radius: ScalarHandle,
+    },
+    /// Another curve, at its own contact.
+    Contact(PointHandle, PointHandle),
+}
+
 /// One geometric constraint between variables of a [`System`].
 ///
 /// Every variant contributes residual equations that are zero exactly when
@@ -105,6 +118,13 @@ pub enum Constraint {
         b: PointHandle,
         point: PointHandle,
         ellipse: Ellipse,
+    },
+    /// The curve touches `other` at `contact`, both points of [`System::add_contact`], and runs along it there.
+    ///
+    /// Along the curve the contact is found where the two run side by side, so touching is all there is to hold. Where it ends or bends back before that, the direction is held too.
+    Touch {
+        contact: (PointHandle, PointHandle),
+        other: Touched,
     },
     /// q is the mirror of p across line ab (two equations).
     Symmetric {
@@ -230,8 +250,37 @@ impl Constraint {
                 vec![a, b, point, ellipse.center, ellipse.major],
                 vec![ellipse.minor],
             ),
+            Self::Touch { contact, other } => {
+                let (points, scalars) = match other {
+                    Touched::Line(a, b) | Touched::Contact(a, b) => (vec![a, b], vec![]),
+                    Touched::Circle { center, radius } => (vec![center], vec![radius]),
+                };
+                ([vec![contact.0, contact.1], points].concat(), scalars)
+            }
             Self::Symmetric { p, q, a, b } => (vec![p, q, a, b], vec![]),
             Self::Drag { p, .. } => (vec![p], vec![]),
+        }
+    }
+
+    /// Which of the equations hold something at the current values. The direction of a [`Constraint::Touch`] does at the end of a curve and where no place runs along the other, elsewhere the contact is chosen by it.
+    pub(crate) fn holding(&self, sys: &System, out: &mut Vec<bool>) {
+        /// The sine of the angle up to which two run along each other.
+        const ALONG: f64 = 1e-9;
+        let first = out.len();
+        let mut rows = Vec::new();
+        self.residuals(sys, &mut rows);
+        out.resize(first + rows.len(), true);
+        if let Self::Touch { contact, other } = *self {
+            let is_end = |pair| sys.touch(pair).is_some_and(|touch| touch.is_end);
+            let ends = [
+                is_end(contact),
+                matches!(other, Touched::Contact(a, b) if is_end((a, b))),
+            ];
+            let is_across = rows[1].abs() > ALONG;
+            out[first + 1] = is_across || ends[0] || ends[1];
+            if let Some(together) = out.get_mut(first + 2) {
+                *together = is_across || (ends[0] && ends[1]);
+            }
         }
     }
 
@@ -264,7 +313,7 @@ impl Constraint {
             Self::ScalarValue(s, value) => out.push(sys.scalar(s) - value),
             Self::EqualScalar(r1, r2) => out.push(sys.scalar(r1) - sys.scalar(r2)),
             Self::PointOnLine { point, a, b } => {
-                let (a, b, p) = (sys.point(a), sys.point(b), sys.point(point));
+                let ((a, b), p) = (sys.pair((a, b)), sys.point(point));
                 let ab = d(a, b);
                 out.push(cross(ab, d(a, p)) / len(ab).max(1e-12));
             }
@@ -274,13 +323,13 @@ impl Constraint {
                 out.push(cross(ab, d(a, p)) / len(ab).max(1e-12) - value);
             }
             Self::Parallel { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
+                let ((a, to_a), (b, to_b)) = (sys.pair(a), sys.pair(b));
+                let (da, db) = (d(a, to_a), d(b, to_b));
                 out.push(cross(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
             }
             Self::Perpendicular { a, b } => {
-                let da = d(sys.point(a.0), sys.point(a.1));
-                let db = d(sys.point(b.0), sys.point(b.1));
+                let ((a, to_a), (b, to_b)) = (sys.pair(a), sys.pair(b));
+                let (da, db) = (d(a, to_a), d(b, to_b));
                 out.push(dot(da, db) / (len(da).max(1e-12) * len(db).max(1e-12)));
             }
             Self::Angle { a, b, radians } => {
@@ -348,6 +397,42 @@ impl Constraint {
                 let outward = (q.0 * ratio, q.1 / ratio);
                 let line = axes.local(d(sys.point(a), sys.point(b)));
                 out.push(dot(line, outward) / (len(line).max(1e-12) * len(outward).max(1e-12)));
+            }
+            Self::Touch { contact, other } => {
+                let (at, ahead) = sys.pair(contact);
+                let way = d(at, ahead);
+                let sine = |v: Vec2, turn: f64| {
+                    // A curve that stands still at the contact has no direction there, so it runs along nothing.
+                    if len(way) < 0.5 {
+                        1.0
+                    } else {
+                        turn / (len(way) * len(v).max(1e-12))
+                    }
+                };
+                match other {
+                    Touched::Line(a, b) => {
+                        let (a, b) = (sys.point(a), sys.point(b));
+                        let ab = d(a, b);
+                        out.push(cross(ab, d(a, at)) / len(ab).max(1e-12));
+                        out.push(sine(ab, cross(way, ab)));
+                    }
+                    Touched::Circle { center, radius } => {
+                        let spoke = d(sys.point(center), at);
+                        out.push(len(spoke) - sys.scalar(radius));
+                        out.push(sine(spoke, dot(way, spoke)));
+                    }
+                    Touched::Contact(a, b) => {
+                        let (b, ahead) = sys.pair((a, b));
+                        let (gap, along) = (d(at, b), d(b, ahead));
+                        out.push(cross(way, gap) / len(way).max(1e-12));
+                        out.push(if len(along) < 0.5 {
+                            1.0
+                        } else {
+                            sine(along, cross(way, along))
+                        });
+                        out.push(dot(way, gap) / len(way).max(1e-12));
+                    }
+                }
             }
             Self::Symmetric { p, q, a, b } => {
                 let (p, q, a, b) = (sys.point(p), sys.point(q), sys.point(a), sys.point(b));

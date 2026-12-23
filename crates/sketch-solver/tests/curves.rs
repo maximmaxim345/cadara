@@ -1,0 +1,167 @@
+//! Points held on a curve of free shape and lines, circles and other curves that touch one.
+
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
+use sketch_solver::{Constraint, Contact, Curve, PlacedCurve, SolveStatus, System, Touched};
+use std::sync::Arc;
+
+type Vec2 = (f64, f64);
+
+/// The parabola y = x² / 4 moved to its first point, from 6 left of it to 6 right.
+#[derive(Debug)]
+struct Bowl;
+
+struct Placed(Vec2);
+
+impl Curve for Bowl {
+    fn placed(&self, points: &[Vec2], _: &[f64]) -> Option<Box<dyn PlacedCurve>> {
+        Some(Box::new(Placed(points[0])))
+    }
+}
+
+impl PlacedCurve for Placed {
+    fn end(&self) -> f64 {
+        12.0
+    }
+
+    fn is_closed(&self) -> bool {
+        false
+    }
+
+    fn at(&self, param: f64) -> [Vec2; 3] {
+        let x = param - 6.0;
+        let at = (self.0 .0 + x, self.0 .1 + x * x / 4.0);
+        [at, (1.0, x / 2.0), (0.0, 0.5)]
+    }
+
+    fn nearest(&self, p: Vec2) -> f64 {
+        let gap = |param: f64| {
+            let [at, ..] = self.at(param);
+            (at.0 - p.0).hypot(at.1 - p.1)
+        };
+        let mut best = (0..=1200)
+            .map(|i| f64::from(i) / 100.0)
+            .min_by(|a, b| gap(*a).total_cmp(&gap(*b)))
+            .expect("not empty");
+        for _ in 0..20 {
+            let [at, first, second] = self.at(best);
+            let off = (at.0 - p.0, at.1 - p.1);
+            let slope = off.0 * first.0 + off.1 * first.1;
+            let turn = first.0 * first.0 + first.1 * first.1 + off.1 * second.1;
+            best = (best - slope / turn).clamp(0.0, 12.0);
+        }
+        best
+    }
+}
+
+fn settle(sys: &mut System) {
+    assert_eq!(sys.solve().status, SolveStatus::Converged);
+}
+
+#[test]
+fn a_point_settles_on_the_curve() {
+    let mut sys = System::new();
+    let bottom = sys.add_fixed_point(1.0, 2.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let point = sys.add_point(3.0, 5.0);
+    let (a, b) = sys.add_contact(bowl, Contact::Nearest(point));
+    sys.constrain(Constraint::PointOnLine { point, a, b });
+    settle(&mut sys);
+    let (x, y) = sys.point(point);
+    assert!((y - 2.0 - (x - 1.0).powi(2) / 4.0).abs() < 1e-8);
+}
+
+#[test]
+fn a_curve_moves_to_a_fixed_point() {
+    let mut sys = System::new();
+    let bottom = sys.add_point(0.0, 0.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let point = sys.add_fixed_point(2.0, 4.0);
+    let (a, b) = sys.add_contact(bowl, Contact::Nearest(point));
+    sys.constrain(Constraint::PointOnLine { point, a, b });
+    settle(&mut sys);
+    let (x, y) = sys.point(bottom);
+    assert!((4.0 - y - (2.0 - x).powi(2) / 4.0).abs() < 1e-8);
+}
+
+#[test]
+fn a_line_touches_the_curve() {
+    let mut sys = System::new();
+    let bottom = sys.add_fixed_point(0.0, 0.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let a = sys.add_fixed_point(1.0, -2.0);
+    let b = sys.add_point(6.0, 3.0);
+    let contact = sys.touching_line(bowl, a, b);
+    let (point, _) = sys.add_contact(bowl, contact);
+    sys.constrain(Constraint::PointOnLine { point, a, b });
+    settle(&mut sys);
+    let (a, b) = (sys.point(a), sys.point(b));
+    // y = m x + c touches y = x² / 4 where c = -m².
+    let m = (b.1 - a.1) / (b.0 - a.0);
+    let c = m.mul_add(-a.0, a.1);
+    assert!(m.mul_add(m, c).abs() < 1e-8, "{m} {c}");
+}
+
+#[test]
+fn a_circle_touches_the_curve() {
+    let mut sys = System::new();
+    let bottom = sys.add_fixed_point(0.0, 0.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let center = sys.add_fixed_point(0.0, -3.0);
+    let radius = sys.add_scalar(2.0);
+    let contact = sys.touching_circle(bowl, center, radius);
+    let (point, _) = sys.add_contact(bowl, contact);
+    sys.constrain(Constraint::PointAtRadius {
+        center,
+        point,
+        radius,
+    });
+    settle(&mut sys);
+    assert!((sys.scalar(radius) - 3.0).abs() < 1e-8);
+}
+
+/// The bowl runs no steeper than 3, so an upright line has nowhere to touch it.
+#[test]
+fn a_line_steeper_than_an_open_curve_touches_nowhere() {
+    let mut sys = System::new();
+    let bottom = sys.add_fixed_point(0.0, 0.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let a = sys.add_point(4.0, -2.0);
+    let b = sys.add_point(4.0, 3.0);
+    let touching = sys.touching_line(bowl, a, b);
+    let contact = sys.add_contact(bowl, touching);
+    let other = Touched::Line(a, b);
+    sys.constrain(Constraint::Touch { contact, other });
+    let mut free = sys.clone();
+    sys.constrain(Constraint::Vertical(a, b));
+    assert_eq!(sys.solve().status, SolveStatus::Inconsistent);
+
+    settle(&mut free);
+    let (a, b) = (free.point(a), free.point(b));
+    let slope = (b.1 - a.1) / (b.0 - a.0);
+    assert!(slope.abs() < 3.0 + 1e-6, "{slope}");
+    let x = 2.0 * slope;
+    let off = slope.mul_add(x - a.0, a.1) - x * x / 4.0;
+    assert!(off.abs() < 1e-7, "{off}");
+}
+
+/// Coordinates near the largest number there is give no number for an angle, which must not keep the search going.
+#[test]
+fn a_line_out_of_all_bounds_ends_the_search() {
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut sys = System::new();
+        let bottom = sys.add_fixed_point(0.0, 0.0);
+        let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+        let a = sys.add_point(-1e308, -1e308);
+        let b = sys.add_point(1e308, 1e307);
+        let touching = sys.touching_line(bowl, a, b);
+        let contact = sys.add_contact(bowl, touching);
+        let other = Touched::Line(a, b);
+        sys.constrain(Constraint::Touch { contact, other });
+        done.send(sys.solve().status)
+    });
+    let status = ended.recv_timeout(std::time::Duration::from_secs(10));
+    assert_eq!(status, Ok(SolveStatus::Inconsistent));
+}

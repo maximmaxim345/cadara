@@ -237,7 +237,7 @@ impl System {
         if sys.constraints.is_empty() {
             return ConstraintState::UnderConstrained { dof: free.len() };
         }
-        let rows = sys.jacobian_rows(&free);
+        let rows = sys.holding_rows(&free);
         let residual_count = rows.len();
         let rank = Triangular::new(free.len(), &rows, SINGULAR).rank();
         let dof = free.len() - rank;
@@ -266,7 +266,7 @@ impl System {
                 })
                 .collect()
         } else {
-            let rows = sys.jacobian_rows(&free);
+            let rows = sys.holding_rows(&free);
             Triangular::new(free.len(), &rows, SINGULAR).null_space()
         };
         for (col, &slot) in free.iter().enumerate() {
@@ -368,6 +368,23 @@ impl System {
         sys.constraints
             .retain(|c| !matches!(c, crate::Constraint::Drag { .. }));
         sys
+    }
+
+    /// Whether each equation holds something at the current values, see [`crate::Constraint::Touch`].
+    pub(crate) fn holding(&self) -> Vec<bool> {
+        let mut out = Vec::new();
+        for c in &self.constraints {
+            c.holding(self, &mut out);
+        }
+        out
+    }
+
+    /// The Jacobian rows of the equations that hold something at the current values.
+    pub(crate) fn holding_rows(&mut self, free: &[usize]) -> Vec<Vec<(usize, f64)>> {
+        let holding = self.holding();
+        let rows = self.jacobian_rows(free).into_iter().zip(holding);
+        rows.filter_map(|(row, holds)| holds.then_some(row))
+            .collect()
     }
 
     pub(crate) fn free_slots(&self) -> Vec<usize> {
