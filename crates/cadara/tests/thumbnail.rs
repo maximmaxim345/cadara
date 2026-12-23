@@ -79,6 +79,19 @@ fn each_triangle_draws_in_its_own_color() {
 fn a_near_black_material_stays_light_enough_to_tell_its_faces_apart() {
     let [r, g, b] = material_base([0, 0, 0]);
     assert!(r > 50.0 && g > 50.0 && b > 50.0);
+    let red = material_base([204, 34, 17]);
+    let off = |(shown, own): (f32, f32)| (shown - own).abs();
+    let off = red.into_iter().zip([204.0, 34.0, 17.0]).map(off);
+    assert!(off.fold(0.0, f32::max) < 3.0, "a lit red face: {red:?}");
     let white = material_base([255, 255, 255]);
     assert!(white.iter().all(|c| (250.0..=255.0).contains(c)));
+}
+
+#[test]
+fn a_little_lighter_material_never_shows_darker_or_much_lighter() {
+    let shown = |gray: u8| material_base([gray; 3])[0];
+    for gray in 0..255 {
+        let step = shown(gray + 1) - shown(gray);
+        assert!((0.0..1.5).contains(&step), "{gray}: {step}");
+    }
 }

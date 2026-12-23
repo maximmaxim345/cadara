@@ -174,13 +174,16 @@ fn material_color(color: vec4<f32>, roughness: f32, n: vec3<f32>, world: vec3<f3
     let half_cos = max(dot(n, normalize(light + toward)), 0.0);
     let spread = half_cos * half_cos * (alpha * alpha - 1.0) + 1.0;
     let gloss = min(0.08 * alpha * alpha / (spread * spread), 0.7) * max(dot(n, light), 0.0);
-    let f0 = mix(vec3<f32>(0.04), base, metalness);
+    // A rough face without metal mirrors less, else the white studio washes out a strong color.
+    let f0 = mix(vec3<f32>(0.04 * (1.0 - roughness)), base, metalness);
     let fresnel = f0 + (1.0 - f0) * pow(max(1.0 - facing, 0.0), 5.0) * (1.0 - roughness) * 0.6;
     let lit = base * (1.0 - metalness) * pow(diffuse, 2.2) + fresnel * (studio + gloss);
     let shown = encoded_color(lit);
     // A near black body keeps enough light to tell its faces, its dark edges and its tints apart.
+    // A material with a bright channel needs none, which would only pale it.
     let brightness = dot(shown, vec3<f32>(0.2126, 0.7152, 0.0722));
-    return shown + sqrt(brightness * brightness + 0.06) - brightness;
+    let dark = 1.0 - smoothstep(0.2, 0.9, max(color.r, max(color.g, color.b)));
+    return shown + dark * (sqrt(brightness * brightness + 0.06) - brightness);
 }
 
 @fragment

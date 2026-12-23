@@ -266,7 +266,9 @@ nothing is selected, once the part has a body.
   roughness as well as the rasterizer can. A body without a material keeps
   today's blue gray. A near black material draws a little lighter than it
   is, so the faces, the ink edges and the tints of such a body stay
-  readable.
+  readable. That fades out as the brightest channel of the color rises to
+  90 %, and a rough material without metal mirrors less of the white studio,
+  so a face turned to the light shows close to its swatch.
 - The ray traced view draws the same materials. There the preview finish of
   the View menu is the look of the bodies without one.
 - Hover, selection and preview tints draw over it as today. On a body whose

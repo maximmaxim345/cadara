@@ -785,6 +785,25 @@ fn the_modeling_view_draws_each_body_in_its_material_and_the_others_as_before() 
 }
 
 #[test]
+fn a_strong_color_is_not_washed_out_in_the_modeling_view() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    let part = Arc::new(fixture::plate().build());
+    let mut scene = top_view(fixture::shown(&part), 20.0);
+    scene.appearance.ray_traced = false;
+    // #CC2211, matte.
+    let mut red = material([0.604, 0.016, 0.0056]);
+    red.look.specular_roughness = 0.5;
+    scene.scene.materials = Arc::from([Some(red)]);
+    gpu.prepare(&scene);
+    let shown = patch_rgb(&gpu.pixels(&scene), 142).map(|sum| sum / (24 * 24));
+    // What the sRGB target of these tests makes of 140 and 60.
+    assert!(shown[0] > 195, "{shown:?}");
+    assert!(shown[1] < 133 && shown[2] < 133, "{shown:?}");
+}
+
+#[test]
 fn a_black_body_stays_apart_from_its_ink_edges_in_the_modeling_view() {
     let Some(mut gpu) = Gpu::rasterizer() else {
         return;
