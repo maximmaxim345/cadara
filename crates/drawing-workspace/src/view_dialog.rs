@@ -3,6 +3,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, List, Steps};
+use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{note, scale_name, view_name};
 use crate::place::{clear_place, inside, Taken};
@@ -512,17 +513,10 @@ impl DrawingWorkspace {
         changes
     }
 
-    /// Width and height on paper of `view` of `drawing`, [`UNKNOWN`] until its model is built.
-    pub(crate) fn size_of(&self, drawing: &Drawing, view: &View) -> [f64; 2] {
-        (Self::subject(drawing, view).zip(drawing.scale_of(view.id)))
-            .and_then(|(subject, scale)| self.lines.size_of(subject, scale))
-            .unwrap_or(UNKNOWN)
-    }
-
-    /// [`Self::size_of`] for a view whose lines nobody asked for yet.
+    /// [`Lines::size_on_paper`](crate::lines::Lines::size_on_paper) for a view whose lines nobody asked for yet.
     fn estimate(&self, cx: &ViewCx<'_>, drawing: &Drawing, view: &View) -> [f64; 2] {
         let known = || {
-            let (subject, scale) = Self::subject(drawing, view).zip(drawing.scale_of(view.id))?;
+            let (subject, scale) = subject(drawing, view).zip(drawing.scale_of(view.id))?;
             if let Some(size) = self.lines.size_of(subject, scale) {
                 return Some(size);
             }
@@ -533,16 +527,6 @@ impl DrawingWorkspace {
             Some([width, height].map(|side| side * scale.factor()))
         };
         known().unwrap_or(UNKNOWN)
-    }
-
-    /// What the lines of `view` of `drawing` are of.
-    pub(crate) fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
-        let (source, seen) = drawing.seen(view.id)?;
-        Some(Subject {
-            source,
-            seen,
-            smooth: view.smooth,
-        })
     }
 
     /// Where a new view of `source` lies on `sheet` until it is dragged.
@@ -564,7 +548,7 @@ impl DrawingWorkspace {
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
-        let size_of = |view: &View| self.size_of(drawing, view);
+        let size_of = |view: &View| self.lines.size_on_paper(drawing, view);
         let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
             .filter_map(|(id, at)| {
                 let size = size_of(drawing.view(id)?.1);

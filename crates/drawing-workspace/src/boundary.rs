@@ -2,13 +2,13 @@
 //! the drawing.
 
 use crate::dialog::{Dialog, List};
+use crate::layout::wanted;
 use crate::lines::Trouble;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::sheet_view::{Sheet, SheetPlugin, SheetRequest, SheetState};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
-    ViewChange,
+    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -168,58 +168,12 @@ impl DrawingWorkspace {
         self.commit(cx, DrawingTransaction::EditView { id, change });
     }
 
-    fn views_on_screen(&self, drawing: &Drawing) -> Vec<View> {
-        (self.sheet_of(drawing)).map_or_else(Vec::new, |sheet| sheet.views().to_vec())
-    }
-
-    /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, drawing: &Drawing, shown: &[View]) -> Sheet {
-        let Some(sheet) = self.sheet_of(drawing) else {
-            self.troubles.clear();
-            return Sheet::default();
-        };
-        let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
-        let (id, size) = (sheet.id, sheet.size());
-        let mut views: Vec<PlacedView> = Vec::new();
-        self.troubles.clear();
-        for (view, (_, at)) in shown.iter().zip(places) {
-            let scale = drawing.scale_of(view.id).unwrap_or(sheet.scale);
-            let Some(subject) = Self::subject(drawing, view) else {
-                continue;
-            };
-            let size = self.size_of(drawing, view);
-            let rail = match view.shows {
-                Shows::Model { .. } => None,
-                Shows::Side { of, side, .. } => {
-                    views.iter().find(|view| view.id == of).map(|parent| {
-                        let (axis, way) = side.toward(drawing.angle());
-                        let beside = f64::midpoint(parent.size[axis], size[axis]);
-                        Rail {
-                            of,
-                            axis,
-                            way,
-                            least: way.mul_add(beside, parent.at[axis]),
-                        }
-                    })
-                }
-            };
-            let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
-            self.troubles.push((view.id, drawn.trouble));
-            views.push(PlacedView {
-                id: view.id,
-                at,
-                size,
-                rail,
-                picture: Shown(drawn.picture),
-                failed: drawn.trouble.is_some(),
-            });
-        }
-        self.lines.keep_shown();
-        Sheet {
-            id: Some(id),
-            size,
-            views,
-        }
+    /// The sheet of `drawing` on screen.
+    fn placed(&mut self, drawing: &Drawing) -> Sheet {
+        let laid_out = (self.sheet_of(drawing)).map(|sheet| self.lines.lay_out(drawing, sheet));
+        let (sheet, troubles) = laid_out.unwrap_or_default();
+        self.troubles = troubles;
+        sheet
     }
 
     /// What is wrong with the view `id` of the sheet on screen.
@@ -253,17 +207,13 @@ impl DrawingWorkspace {
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
         let mut drawing = self.preview(&read);
-        let mut shown = self.views_on_screen(&drawing);
-        let wanted: Vec<_> = (shown.iter())
-            .filter_map(|view| Some((view.id, Self::subject(&drawing, view)?)))
-            .collect();
+        let wanted = (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet));
         self.lines.catch_up(&self.cache, cx.view, &wanted);
         // A new view is placed by its size, which may have come just now.
         if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {
             drawing = self.preview(&read);
-            shown = self.views_on_screen(&drawing);
         }
-        let sheet = self.placed(&drawing, &shown);
+        let sheet = self.placed(&drawing);
         let edited = self.dialog.as_ref().and_then(Dialog::view);
         let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
         let layout = cx.layout;

@@ -15,6 +15,7 @@ mod boundary;
 mod debug;
 mod dialog;
 mod failure;
+mod layout;
 pub mod lines;
 mod panels;
 pub mod place;
@@ -44,8 +45,8 @@ pub struct DrawingWorkspace {
     data: DataId,
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
-    /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
-    troubles: Vec<(Uuid, Option<lines::Trouble>)>,
+    /// What is wrong with the views of the sheet on screen.
+    troubles: layout::Troubles,
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
     dialog: Option<dialog::Dialog>,
