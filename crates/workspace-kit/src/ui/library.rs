@@ -616,6 +616,15 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
         return Err(RenameCollectionError::Exists);
     }
     storage::fs::store().rename(&old, &new)?;
+    follow_collection(root, from, to)?;
+    Ok(())
+}
+
+/// Takes the icon, description and recents of the collection `from` along to its new name `to`.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn follow_collection(root: &Path, from: &str, to: &str) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     if let Some(meta) = state.collections.remove(from) {
         state.collections.insert(to.to_string(), meta);
@@ -630,8 +639,7 @@ pub fn rename_collection(root: &Path, from: &str, to: &str) -> Result<(), Rename
         .recent_documents
         .iter_mut()
         .for_each(|r| moved(&mut r.path));
-    save_state(root, &state)?;
-    Ok(())
+    save_state(root, &state)
 }
 
 /// Moves the folder of a collection with its projects to the Trash, or
