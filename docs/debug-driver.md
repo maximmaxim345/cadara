@@ -706,10 +706,11 @@ writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, and `msg importproject:<path>` imports a `.cadara` archive
 without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
-imports a STEP file as a new document in the shown project and folder,
-like `Import STEP…`, and opens it once it is read, which `shot` and `dump` wait
+imports a STEP or STL file as a new document in the shown project and folder,
+like `Import STEP or STL…`, and opens it once it is read, which `shot` and `dump` wait
 for. A file with several parts opens its import dialog instead: `msg stepimport:assembly` and
-`msg stepimport:part` choose what it becomes, `msg stepimport:accept` presses Import and
+`msg stepimport:part` choose what it becomes, and an STL file one whose unit
+`msg stepimport:unit=mm` (`cm`, `m`, `in`) presses. `msg stepimport:accept` presses Import and
 `msg stepimport:cancel` Cancel. `msg stepimport:open` opens the dialog of the oldest file that waits
 in a notice. `msg replaceassembly:<path>` reads the file at `path` as the new file of the imported
 Assembly on screen, like `Replace file…` in its title menu. Its dialog takes the same `accept` and

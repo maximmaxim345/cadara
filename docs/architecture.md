@@ -30,8 +30,8 @@ CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
 `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
-`crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+the import tests of `crates/model-io/tests/` also run as
+`#[wasm_bindgen_test]` on the web.
 
 | Crate | Owns |
 |---|---|
@@ -1316,9 +1316,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
   with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs` and the documents a STEP file
+  `crates/model-io/src/mesh_export.rs`, the STL reader in
+  `crates/modeling-module/src/operation/import/stl.rs`, where the walk of a
+  Part reads it too, and the documents a STEP or STL file
   imports as in `crates/model-io/src/step_import.rs` (`add_document` for one
-  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about,
+  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about like
+  about the unit of an STL file,
   `add_step` and `add_instance` for a file imported into an open document,
   which its workspace asks for with `Request::ImportFile`). `replace_file.rs`
   compares a new file with an imported Assembly and records

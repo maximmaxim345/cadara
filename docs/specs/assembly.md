@@ -71,7 +71,7 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
 5. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
    10 mm gap) for later ones, so parts never start inside each other.
-6. `From file…` under the list imports a STEP file and places it in one step
+6. `From file…` under the list imports a STEP or STL file and places it in one step
    (`attachments-and-step-import.md`, Part 3).
 
 Path B, drag and drop:

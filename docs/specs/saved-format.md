@@ -115,6 +115,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - Modeling 5: a new file for an Import step (`Import::names` with the
     attachment it refers to, `ImportChange::ReplaceFile`). Older args and
     drafts read unchanged.
+  - Modeling 6: STL files (`Import::format`, left out of a STEP file). Older
+    args and drafts read unchanged.
   - Assembly 4: a new file for an imported Assembly (`ReplaceFile`,
     `InstanceChange::SetOrigin`). Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always

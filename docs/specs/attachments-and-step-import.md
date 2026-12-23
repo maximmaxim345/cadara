@@ -2,8 +2,8 @@
 
 Goal: projects can hold binary files (attachments), and a STEP file imports
 as a Part whose bodies work with every later step, or as an Assembly with a
-Part for each part of the file. Reference images
-build on attachments too.
+Part for each part of the file. An STL file imports as a solid (Part 6).
+Reference images build on attachments too.
 
 ## Before this spec
 
@@ -202,6 +202,8 @@ pub struct Import {
     pub part: Option<FilePart>,
     /// The names of its faces, edges and vertices once the file was replaced (Part 4).
     pub names: Option<project::AttachmentId>,
+    /// STEP, or STL with its unit (Part 6).
+    pub format: FileFormat,
 }
 
 /// A part of a file, found by its name.
@@ -280,7 +282,7 @@ with the file name, its size and the part it takes.
 - `apply_import` reads the attachment, decodes it, and adds each solid as a
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
-  the project, it is not a readable STEP file, it holds no solids, its parts
+  the project, it is not a readable STEP or STL file, it holds no solids, its parts
   all lie in other files, which the error names, or it lacks the step's part.
   Free
   shells and faces are left out with a `StepWarning`.
@@ -319,8 +321,9 @@ NameTag::Imported { body: u32, index: u32 }
 
 ### UI
 
-- Project page: `Import STEP…` in the Project card under `Export project…`,
-  and in the page and folder context menus. A file picker (`.step`, `.stp`), natively through
+- Project page: `Import STEP or STL…` in the Project card under `Export project…`,
+  and `Import STEP or STL here…` in the page and folder context menus. A file
+  picker (`.step`, `.stp`, `.stl`), natively through
   `rfd`, in the browser through `ui::upload::pick`.
 - The file is read before the project changes, natively on a thread and on
   the web in the project's Web Worker (`Replica::read`), so the app stays
@@ -628,9 +631,91 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
 - Left out: writing in a web worker and a progress indicator. Colors and
   other STEP options are left out on the desktop too.
 
+## Part 6: STL files
+
+An STL file holds triangles and neither a unit nor names. It comes in as a
+solid, so later steps cut, join and measure it like any other body.
+
+### Dialog
+
+Once read, a dialog asks for the unit, on the project page and in an open
+document:
+
+```
+┌ Import plate.stl ──────────────────────────┐
+│ Unit  [ mm | cm | m | in ]                 │
+│ Size 80 x 40 x 12 mm                       │
+│ 54 faces. Round areas stay many small flat │
+│ ones.                                      │
+│ Makes one Part with 1 body.                │
+│                    [ Cancel ] [ Import ]   │
+└────────────────────────────────────────────┘
+```
+
+- It opens on `mm`, and the size follows the unit pressed.
+- The step keeps the unit (`FileFormat::Stl`), and its dialog shows "Unit:
+  Inches" below the file. The unit can't be changed later.
+- `Replace file…` takes an STL file in place of an STL file in the same unit.
+  An STL file in place of a STEP file counts as `mm`. An imported Assembly
+  takes no STL file: "Pick a STEP file, an STL file holds no assembly."
+- In an open Part the last line says "Adds 1 body to this Part."
+- What the file holds tells an STL file from a STEP file, not its name.
+- Debug driver: `msg stepimport:unit=mm`, `cm`, `m` or `in` presses a unit.
+
+### Reading
+
+`modeling-module/src/operation/import/stl.rs` reads text and binary files, and
+`stl/mesh.rs` and `stl/faces.rs` find the bodies and faces:
+
+- Everything is found in the numbers of the file and only the result is scaled,
+  so a file holds the same bodies and faces in every unit.
+- How far the numbers round is two steps of a 32 bit number in a binary file, and
+  in text two steps of its last digit, or of a 32 bit number where the text holds
+  only such numbers. A part far from the origin has fewer digits for its details.
+- Corners at the same place become one. Where that leaves gaps, a corner
+  becomes the nearest one before it in the file that is no farther than the
+  numbers round, or 1e-5 of the size of the mesh where that is more.
+- Every edge must join two triangles. Else the file is refused, "The mesh is
+  not closed, so it is no solid: 3 of its edges do not join two triangles.
+  Repair it in the program it comes from."
+- The triangles at an edge must face the same side of the surface. Else: "The
+  mesh is no solid: at 3 of its edges the triangles face different ways. Repair
+  it in the program it comes from."
+- Where bodies meet, more than two triangles lie at an edge. Those that the rest
+  of the mesh connects join. Of the others, those join that bound the same body
+  going around the edge. So bodies that touch or overlap each stay one of their
+  own.
+- A surface that runs along the same edge twice is refused where the kernel has no
+  solid for it, for example a ring whose ends share an edge: "The mesh is no
+  solid: it touches itself along an edge. Leave a gap there or join the parts,
+  then export it again."
+- Each closed surface is a body or a cavity. One that lies in a body, with a wall
+  all around it, is a cavity of that body. One that lies in a cavity is a body
+  again, also when it fills the cavity. The triangles of each are turned to fit,
+  so it doesn't matter which way they face. A file can't tell a cavity from a body
+  wholly inside a solid one for sure, so such a body comes in as a cavity.
+- One that lies in a body and touches it stays a body, unless it faces the other
+  way and only an edge or a corner of it touches.
+- Where a file holds each triangle once per side, the body comes in once.
+- A closed surface on average thinner than the numbers round is left out: crumbs,
+  and two sheets on each other. The dialog says "Surfaces too thin for a body are
+  left out." When nothing else is left: "The mesh is thinner than its numbers are
+  exact, so it is no solid. Export it closer to the origin or with more digits."
+- A number too large for a binary file makes the file unreadable.
+- Triangles of one plane become one face, and corners on a straight edge
+  between two faces go, so a flat side is one face to sketch on. Round areas
+  stay a flat face per triangle or strip, since nothing in the file says
+  what they were. A face so narrow that fewer than three corners would stay keeps
+  all of them.
+- At most 20,000 triangles, since every one may become a face and later steps
+  slow down with them: a ball of 19,320 triangles reads in 0.3 s and a hole
+  through it takes 1.9 s (debug build).
+- The names of faces work as in Part 2, and the reading is a function of the
+  file alone, so faces keep their names on every platform.
+
 ## Out of scope
 
 - Fetching missing blobs from a peer.
 - Finding by how much a file with another origin moved.
-- Direct edits (delete face, defeaturing), colors, IGES, STL and other
-  formats.
+- Direct edits (delete face, defeaturing), colors, IGES and other formats.
+- Round faces from the triangles of an STL file.
