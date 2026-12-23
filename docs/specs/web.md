@@ -1,11 +1,12 @@
 # The web app
 
 Scope: what is particular to CADara running in a browser: the page and its
-canvas, the safe area, the on-screen keyboard, tools the web lacks, leaving
-the page, browsers that can't run it, the loading line and the one file
-build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
-the keyboard bridge is in `ux-core.md` section 6.3 and what leaving the
-page writes in `saved-format.md` section 10.
+canvas, the safe area, the on-screen keyboard, leaving the page, browsers
+that can't run it, the loading line and the one file build. Builds in the
+browser run in a Web Worker (`background-rebuild.md`), an Interference check
+runs in one of its own (`interference.md`), the keyboard bridge is in
+`ux-core.md` section 6.3 and what leaving the page writes in
+`saved-format.md` section 10.
 
 ## Page and canvas
 
@@ -29,11 +30,6 @@ page writes in `saved-format.md` section 10.
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
-
-## Tools the web lacks
-
-The Interference tool of an Assembly is greyed with the tip "Interference
-runs only in the desktop app" (`interference.md`).
 
 ## Leaving the page
 

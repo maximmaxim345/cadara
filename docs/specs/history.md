@@ -312,7 +312,7 @@ proposal: where the text below depends on one, it names the open point.
   timeline's top row holds `Tools`, which opens the tool gallery
   (`ux-core.md` section 5.3) with only the tools History allows (open
   point 2).
-- Interference in an Assembly: open point 8.
+- Interference: open point 8.
 - Everything that writes the project is greyed, with the tip "Viewing
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
