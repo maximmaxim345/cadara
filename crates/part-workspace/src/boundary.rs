@@ -275,10 +275,34 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// The document page's layers of the part on screen.
-    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+    /// What stands at places of the model in the view, under every panel.
+    fn annotations<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
+
+        vec![
+            stack(self.annotation_overlays(cx))
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            container(Self::chain_end_mark(cx)).into(),
+            stack(Self::section_number_marks(cx))
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            container(
+                self.analysis
+                    .measure_overlay(cx.viewport, Self::units(cx))
+                    .map(|overlay| overlay.map(Message::Analysis)),
+            )
+            .into(),
+            container(workspace_kit::box_select::overlay(cx.viewport)).into(),
+        ]
+    }
+
+    /// The document page's layers of the part on screen.
+    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+        use iced::widget::container;
 
         let bar = self.suggestion_bar(cx);
         let section = || {
@@ -333,20 +357,7 @@ impl PartWorkspace {
             self.draw_size_overlay(cx),
         ];
         Panels {
-            annotations: vec![
-                stack(self.annotation_overlays(cx))
-                    .width(Fill)
-                    .height(Fill)
-                    .into(),
-                container(Self::chain_end_mark(cx)).into(),
-                container(
-                    self.analysis
-                        .measure_overlay(cx.viewport, Self::units(cx))
-                        .map(|overlay| overlay.map(Message::Analysis)),
-                )
-                .into(),
-                container(workspace_kit::box_select::overlay(cx.viewport)).into(),
-            ],
+            annotations: self.annotations(cx),
             empty_state: None,
             side: [
                 Some(self.design_panel(cx)),

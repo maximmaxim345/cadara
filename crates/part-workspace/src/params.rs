@@ -138,6 +138,8 @@ pub enum DraftMessage {
     ToggleKeepTools,
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
+    /// The Closed checkbox of the Loft dialog.
+    ToggleLoftClosed,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
     /// Puts the plane into the Second plane field of a Midway datum.
@@ -365,6 +367,11 @@ impl PartWorkspace {
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.chain = !s.chain;
+                }
+            }),
+            DraftMessage::ToggleLoftClosed => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Loft(l) = op {
+                    l.closed = !l.closed;
                 }
             }),
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {

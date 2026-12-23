@@ -242,3 +242,90 @@ fn the_pick_list_offers_a_point_over_a_region() {
     assert_eq!(loft.points.len(), 1);
     assert_eq!(loft.sections, [loft.points[0].sketch]);
 }
+
+#[test]
+fn a_closed_loft_waits_for_a_third_section() {
+    let mut part = loft_over_a_point(&[(20.0, 12.0)]);
+    sketch_at(&mut part, 50, |part| {
+        part.msg("tool:rect");
+        part.click_sketch(15.0, 7.0);
+        part.click_sketch(25.0, 17.0);
+    });
+    open_loft(&mut part);
+    part.click_world(IN_THE_BASE);
+    part.click_world(IN_THE_SQUARE);
+    let before = steps(&part);
+    part.msg("closed");
+    assert!(drafted(&part).closed);
+    part.msg("accept");
+    assert!(drafted(&part).closed, "the dialog waits");
+    part.msg("undo");
+    assert!(!drafted(&part).closed);
+    part.msg("accept");
+    assert_eq!(steps(&part), before + 1);
+}
+
+#[test]
+fn a_closed_loft_numbers_its_sections_in_the_order_they_were_picked() {
+    let mut part = loft_over_a_point(&[(20.0, 12.0)]);
+    sketch_at(&mut part, 50, |part| {
+        part.msg("tool:rect");
+        part.click_sketch(15.0, 7.0);
+        part.click_sketch(25.0, 17.0);
+    });
+    open_loft(&mut part);
+    part.click_world(IN_THE_SQUARE);
+    part.click_world(IN_THE_BASE);
+    let numbered = |part: &WorkspaceHarness| {
+        part.dump()
+            .into_iter()
+            .find(|line| line.starts_with("debug dump sections:"))
+    };
+    assert_eq!(numbered(&part), None);
+    part.msg("closed");
+    let [square, base] = [[20.0, 12.0, 50.0], [20.0, 12.5, 0.0]].map(|at| part.on_screen(at));
+    let line = numbered(&part).expect("a closed loft numbers its sections");
+    let spots: Vec<iced::Point> = line
+        .split('(')
+        .skip(1)
+        .map(|spot| {
+            let (x, rest) = spot.split_once(", ").unwrap();
+            let y = rest.split(')').next().unwrap();
+            iced::Point::new(x.parse().unwrap(), y.parse().unwrap())
+        })
+        .collect();
+    assert!(line.contains(" 1=(") && line.contains(" 2=("), "{line}");
+    assert!(spots[0].distance(square) < 5.0, "{line}, not {square}");
+    assert!(spots[1].distance(base) < 5.0, "{line}, not {base}");
+}
+
+#[test]
+fn an_accepted_closed_loft_shows_its_numbers_when_edited() {
+    let mut part = WorkspaceHarness::part();
+    for (plane, x) in [("xz", 20.0), ("yz", 20.0), ("xz", -20.0)] {
+        part.msg("add:sketch");
+        part.msg(&format!("plane:{plane}"));
+        part.msg("tool:circle");
+        part.click_sketch(x, 0.0);
+        part.click_sketch(x + 5.0, 0.0);
+        part.msg("finish");
+    }
+    open_loft(&mut part);
+    for at in [[21.0, 0.0, 2.0], [0.0, 21.0, 2.0], [-21.0, 0.0, 2.0]] {
+        part.click_world(at);
+    }
+    part.msg("closed");
+    let all_numbered = |part: &WorkspaceHarness| {
+        let line = dumped(part, "debug dump sections:");
+        assert!(
+            [" 1=(", " 2=(", " 3=("].iter().all(|n| line.contains(n)),
+            "{line}"
+        );
+    };
+    all_numbered(&part);
+    part.msg("accept");
+    let no_dialog = part.dump();
+    assert!(!no_dialog.iter().any(|l| l.contains("dump sections:")));
+    part.msg(&format!("edit:{}", steps(&part) - 1));
+    all_numbered(&part);
+}

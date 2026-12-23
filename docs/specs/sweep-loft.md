@@ -2,8 +2,8 @@
 
 Scope: the options Fusion's Sweep and Loft have beyond a plain sweep and
 loft: twist, taper and orientation of a sweep, a sweep along a path with a
-guide rail, a loft along a centerline and a loft to a point. What the user does and sees,
-what is stored, and what is left for later.
+guide rail, a loft along a centerline, a loft to a point and a closed loft.
+What the user does and sees, what is stored, and what is left for later.
 
 Builds on: the Sweep and Loft steps, the Sweep path and its `Chain
 selection` checkbox (sweep-path.md), step numbers with expressions and the
@@ -147,7 +147,31 @@ keep their `SweepSide` names from the profile edge and the path curve.
   millionth of a millimeter before it, as curves of a sketch join over such a
   gap too. A point in the plane of its region says that the loft has no
   volume.
-- Below Sections, an optional Centerline field: a click on a sketch curve
+- Below Sections, a `Closed` checkbox, off for a new loft (Fusion's Closed).
+  Checked, the loft runs on from the last section to the first and makes a
+  ring without end faces, as smooth where it closes as at every other
+  section. The sections are picked in their order around the ring, whichever
+  comes first. While it is checked, each picked section shows its place in
+  that order as a number in the view.
+- A closed loft takes three sections or more. With fewer it builds nothing, the
+  status block says "Pick at least three sections for a closed loft, a region
+  per sketch in their order around the ring." and Accept waits. With a point it
+  says "A loft that ends at a point can't close. Take the point out, or clear
+  Closed." A ring that crosses itself, as one whose sections were picked out of
+  order does, says "The closed loft comes out broken. Pick the sections in
+  their order around the ring, or use sections that are more alike." Sections
+  that all lie on one plane say that the loft has no volume. When the kernel
+  can't tell whether the ring crosses itself, it is refused too, with "Whether
+  the closed loft crosses itself could not be told. Move a section a little,
+  or use sections that are more alike."
+- With a centerline a closed loft needs a closed one, else it says "A closed
+  loft needs a closed centerline. Pick one, leave it out, or clear Closed."
+  Along a closed centerline a loft closes on its own, so there the checkbox
+  changes nothing.
+- A closed loft passes through its sections and is free between them. Three
+  circles make a rounded triangle, not a round ring. A torus needs a circle
+  as its centerline, or many sections: 12 are 0.02 % off its volume.
+- Below it, an optional Centerline field: a click on a sketch curve
   picks its tangent chain, like Sweep's Path. Empty, the loft builds as
   before. With a centerline the transitions between the sections follow it
   (Fusion's Centerline guide type) while the sections stay where they are
@@ -176,6 +200,9 @@ a region drawn into that sketch later leave the loft alone, and a deleted
 Point says "The sketch point of a section was deleted. Pick the sections
 again."
 
+And it gains `closed: bool`, changed by `LoftChange::SetClosed`, which reads
+as false when missing and is left out while false.
+
 ### How it builds
 
 A point goes to the kernel as a vertex (`ThruSections::AddVertex`, or a
@@ -194,6 +221,23 @@ a second cone. So how far the centerline runs on past the point is measured
 first, along it from the place nearest to the point. Within the millionth of a
 millimeter the kernel gets the point level with the end of the centerline, since
 from 1e-7 mm on its solid is broken or sound by how it rounds.
+
+The kernel's own closed loft (`ThruSections` with the first section added
+again at the end) meets itself at an angle, 60 degrees for three circles
+around a ring and 28 for four. So `ClosedLoft` in occara builds the sides
+itself: per edge of the matched sections one surface, whose poles follow
+the closed cubic curve through the poles of the sections, which bends evenly
+at every section. The kernel then sews the sides into a solid. It matches the
+sections by where they lie, which joins the inside of one to the outside of
+the next when a ring turns by more than a right angle between them, so the
+sections are matched as a straight stack, each turned back like a frame carried
+from one to the next. That also holds for two sections that follow each other
+on one plane. Around a ring that leaves its plane the frame comes back turned,
+and every section takes its share of that turn, so no part of the ring twists
+more than the others.
+
+The sides are named after the fragments of the first section, as in the same
+loft without `Closed` where all sections have as many corners.
 
 With a centerline the loft builds with `BRepOffsetAPI_MakePipeShell` along
 it, one section per sketch in loft order, instead of
@@ -221,5 +265,4 @@ every side face.
 - Profile scaling Stretch for a guide rail sweep (OCCT's pipe shell scales
   uniformly only).
 - Fusion's Distance (sweep along part of the path).
-- Loft end conditions (tangency or curvature to an adjacent face) and a
-  closed loft.
+- Loft end conditions (tangency or curvature to an adjacent face).

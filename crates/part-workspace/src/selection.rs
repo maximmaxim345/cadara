@@ -142,7 +142,10 @@ impl PickField {
                 | ProfileError::MissingRegion(ProfileFeature::Loft)
                 | ProfileError::MissingLoftPoint
                 | ProfileError::LoftPointBetween
-                | ProfileError::LoftPointsOnly,
+                | ProfileError::LoftPointsOnly
+                | ProfileError::LoftClosedPoint
+                | ProfileError::LoftClosedBroken
+                | ProfileError::LoftClosedUnchecked,
             )
             | WalkError::InputFailed {
                 missing: ProfileError::MissingSketch(ProfileFeature::Loft),
@@ -157,7 +160,8 @@ impl PickField {
                 ProfileError::MissingCenterline
                 | ProfileError::CenterlineWire
                 | ProfileError::LoftPointRegions
-                | ProfileError::LoftPastPoint,
+                | ProfileError::LoftPastPoint
+                | ProfileError::LoftClosedCenterlineOpen,
             )
             | WalkError::InputFailed {
                 missing: ProfileError::MissingCenterline,
@@ -352,6 +356,9 @@ impl PickField {
             Self::Path => "Pick the path to sweep along.",
             Self::GuideRail => "Pick the guide rail.",
             Self::Centerline => "Pick a centerline for the loft to follow.",
+            Self::Sections if matches!(operation, ModelingOperation::Loft(l) if l.closes_too_few()) => {
+                "Pick at least three sections for a closed loft, a region per sketch in their order around the ring."
+            }
             Self::Sections => {
                 "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
             },

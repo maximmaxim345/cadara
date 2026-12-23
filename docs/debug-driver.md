@@ -219,7 +219,8 @@ rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
-numbers: Depth="6"`). The counts in the `debug dump:` line are the view's own picks
+numbers: Depth="6"`). While a Loft is Closed it gives the number each section
+shows and where it lies in the window (`debug dump sections: 1=(620, 410)`). The counts in the `debug dump:` line are the view's own picks
 (`selected` faces and edges, `picked_regions`, `picked_curves`), which a
 dialog may hold elsewhere.
 
@@ -604,7 +605,8 @@ and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
 toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
-`msg chain` toggles Chain selection under the Sweep dialog's Path field.
+`msg chain` toggles Chain selection under the Sweep dialog's Path field,
+`msg closed` the Closed checkbox of the Loft dialog.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
 region, sketch curve or plane the pick mode takes lies under it (`press`,

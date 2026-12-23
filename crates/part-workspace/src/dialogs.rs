@@ -520,6 +520,9 @@ impl PartWorkspace {
             }
             ModelingOperation::Loft(loft) => {
                 panel = panel.push(self.pick_field(cx, PickField::Sections, &step.operation));
+                panel = panel.push(icara::checkbox("Closed", loft.closed, |_| {
+                    Message::Draft(DraftMessage::ToggleLoftClosed)
+                }));
                 panel = panel.push(self.pick_field(cx, PickField::Centerline, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
@@ -1035,7 +1038,9 @@ impl PartWorkspace {
                     None
                 }
             }
-            ModelingOperation::Loft(l) if l.sections.len() < 2 || l.region_count() == 0 => {
+            ModelingOperation::Loft(l)
+                if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
+            {
                 Some(PickField::Sections)
             }
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),

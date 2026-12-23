@@ -29,6 +29,7 @@ mod parts_panel;
 mod pattern_boxes;
 mod pick_list;
 mod reference_images;
+mod section_numbers;
 mod selection;
 mod selection_handle;
 mod sketch;
