@@ -861,6 +861,12 @@ impl PartWorkspace {
                 "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
                 _ => return None,
             })),
+            "gap" => {
+                let (_, _, gap) = crate::dialogs::GAPS
+                    .into_iter()
+                    .find(|(_, name, _)| *name == arg)?;
+                Message::Draft(DraftMessage::SetGap(gap))
+            }
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "flip" if self.analysis.section_shown() => {

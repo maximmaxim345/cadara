@@ -602,7 +602,8 @@ origin plane.
 `msg psource:<features|bodies>` what it copies (and picks into that field),
 and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
-toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
+toggles its Keep tools, `msg gap:<tight|sliding|loose>` picks one of its
+gaps for a Cut (`msg value:gap=<mm>` types one), and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)

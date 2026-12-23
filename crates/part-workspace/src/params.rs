@@ -136,6 +136,8 @@ pub enum DraftMessage {
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
     ToggleKeepTools,
+    /// Puts a plain Gap in mm into the drafted Combine, in place of an expression.
+    SetGap(f64),
     /// The Chain selection checkbox of the Sweep dialog's Path field.
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
@@ -362,6 +364,7 @@ impl PartWorkspace {
                     c.keep_tools = !c.keep_tools;
                 }
             }),
+            DraftMessage::SetGap(gap) => self.set_gap(cx, *gap),
             DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.chain = !s.chain;
@@ -623,6 +626,20 @@ impl PartWorkspace {
         if let Some(operation) = Self::tool(&cx.read()).with_number(number, value) {
             self.edit_draft_in(cx, Some(batch), |op| *op = operation);
         }
+    }
+
+    fn set_gap(&mut self, cx: &mut Cx<'_>, gap: f64) {
+        let Some(draft) = Self::draft(&cx.read()) else {
+            return;
+        };
+        let (id, input) = (draft.item.id, Input::Number(Number::Gap));
+        if Number::Gap.get(&draft.item.operation) == Some(gap) {
+            self.type_draft_expression(cx, None, id, input, None);
+        } else {
+            self.edit_draft(cx, |op| Number::Gap.set(op, gap));
+            Self::set_step_expression(cx, id, input, None);
+        }
+        self.load_numbers();
     }
 
     /// Writes a dragged handle's value into the draft as one undo step per drag, opening the draft a selection handle drags.

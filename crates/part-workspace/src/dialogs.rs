@@ -5,7 +5,7 @@ use icara::caption;
 use workspace::Read;
 
 use crate::design_panel::StepMessage;
-use crate::numbers::{Field, Number};
+use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
 use crate::params::{
     CoilSizeKind, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
@@ -13,9 +13,11 @@ use crate::params::{
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use modeling_module::body::PartId;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
+    combine::{Combine, CombineMode},
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
@@ -27,11 +29,18 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
 use modeling_workspace::viewport::state::ModelingViewportState;
+
+/// The gaps the Combine dialog offers, with the names the debug driver takes them by, in mm.
+pub const GAPS: [(&str, &str, f64); 3] = [
+    ("Tight", "tight", 0.1),
+    ("Sliding", "sliding", 0.2),
+    ("Loose", "loose", 0.4),
+];
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
@@ -140,11 +149,7 @@ impl PartWorkspace {
             ));
         }
         for error in errors {
-            let line = match self.failed_input(cx, &error.error, step) {
-                Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
-                    .action("Pick again", repair),
-                None => icara::StatusLine::error(error.to_string()),
-            };
+            let line = self.error_line(cx, step, error);
             let named = step.named_edge(&error.error).cloned();
             lines.push(match named {
                 Some(name) => {
@@ -212,6 +217,27 @@ impl PartWorkspace {
             .into_iter()
             .map(|n| icara::StatusLine::info(n.message.clone()))
             .collect()
+    }
+
+    /// The line of `error`, led by the input that failed or the tool that can't grow.
+    fn error_line(
+        &self,
+        cx: &ViewCx<'_>,
+        step: &Step,
+        error: &StepError,
+    ) -> icara::StatusLine<'static, Message> {
+        let Some((label, repair)) = self.failed_input(cx, &error.error, step) else {
+            return icara::StatusLine::error(error.to_string());
+        };
+        let ungrown = match &error.error {
+            WalkError::Combine(error) => error.ungrown(),
+            _ => None,
+        };
+        let label = ungrown.map_or_else(
+            || label.to_owned(),
+            |tool| Self::part_title(cx, &PartId::Body(tool.clone())),
+        );
+        icara::StatusLine::error(format!("{label}: {error}")).action("Pick again", repair)
     }
 
     /// The status lines of the dialog of `step`: its errors, warnings, number hints and info lines.
@@ -384,7 +410,6 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
             }
             ModelingOperation::Combine(combine) => {
-                use modeling_module::operation::combine::CombineMode;
                 let mode = |label, mode| {
                     icara::segment_button(
                         label,
@@ -405,6 +430,7 @@ impl PartWorkspace {
                 panel = panel.push(icara::checkbox("Keep tools", combine.keep_tools, |_| {
                     Message::Draft(DraftMessage::ToggleKeepTools)
                 }));
+                panel = panel.push(self.gap_rows(cx, &step.operation, combine));
             }
             ModelingOperation::Import(import) => {
                 let size = cx
@@ -953,6 +979,34 @@ impl PartWorkspace {
             });
         }
         fields.into()
+    }
+
+    /// The Gap field of a Combine and the gaps to pick from, greyed under the modes that read no gap.
+    fn gap_rows<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        combine: &Combine,
+    ) -> iced::Element<'a, Message> {
+        let cuts = combine.mode == CombineMode::Cut;
+        let field = if cuts {
+            self.step_number_field(cx, operation, Number::Gap)
+        } else {
+            icara::value_field::<Message>(Number::Gap.label(), "Only for Cut", "").into()
+        };
+        let unit = Self::units(cx).suffix(Unit::Millimeter);
+        let presets = GAPS.map(|(name, _, gap)| {
+            let value = Self::value_text(cx, Unit::Millimeter, gap);
+            icara::segment_button(
+                format!("{name} {value} {unit}"),
+                cuts && Number::Gap.get(operation) == Some(gap),
+                cuts.then_some(Message::Draft(DraftMessage::SetGap(gap))),
+            )
+            .into()
+        });
+        iced::widget::column![field, iced::widget::row(presets)]
+            .spacing(3)
+            .into()
     }
 
     /// The field of one number of the drafted operation.

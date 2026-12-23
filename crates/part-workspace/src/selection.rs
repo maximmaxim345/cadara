@@ -211,7 +211,10 @@ impl PickField {
                 CombineError::MissingTool
                 | CombineError::RemovesTarget
                 | CombineError::NothingLeft
-                | CombineError::NoCommonPart,
+                | CombineError::NoCommonPart
+                | CombineError::GapTooLarge { .. }
+                | CombineError::GapHollow { .. }
+                | CombineError::GapKernel { .. },
             ) => Self::Tools,
             _ => return None,
         })
