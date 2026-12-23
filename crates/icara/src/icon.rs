@@ -415,6 +415,28 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
     )
 }
 
+/// Borderless button in a row showing `count` beside a small line icon.
+pub fn count_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    count: usize,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let ink = crate::theme::INK;
+    let count = iced::widget::text(count.to_string())
+        .size(crate::theme::TEXT_SMALL)
+        .color(ink);
+    crate::hit_area(
+        crate::button(
+            iced::widget::row![icon(glyph, 14.0, ink), count]
+                .spacing(2)
+                .align_y(iced::Alignment::Center),
+        )
+        .style(|_theme, _status| crate::button::Style::default())
+        .padding(0)
+        .on_press_maybe(on_press),
+    )
+}
+
 /// Borderless button showing a line icon, pressed in while `active`.
 pub fn icon_toggle<'a, Message: Clone + 'a>(
     glyph: Icon,
