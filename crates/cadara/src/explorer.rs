@@ -25,6 +25,8 @@ pub enum ExplorerMessage {
     Select(Item),
     /// Opens a document or toggles a folder.
     Activate(Item),
+    /// Opens the tab of a document or an inline part with all its comments.
+    OpenComments(project::DataId),
     ToggleFolder(DocPath),
     /// Shows or hides the inline parts under an assembly.
     ToggleParts(project::DocumentId),
@@ -269,6 +271,7 @@ impl App {
                     self.open_data(&path, document, data);
                 }
             }
+            E::OpenComments(data) => self.open_comments(&path, data),
             E::ToggleParts(document) => {
                 let key = (path, document);
                 if !self.home.open_assemblies.remove(&key) {
@@ -811,6 +814,7 @@ impl App {
             path,
             view,
             edited: &edited,
+            comments: annotations::open_counts(view),
             now,
         };
         if self.home.filter.is_empty() {
@@ -897,6 +901,8 @@ struct Tree<'a> {
     path: &'a Path,
     view: &'a project::ProjectView,
     edited: &'a std::collections::HashMap<project::DocumentId, u64>,
+    /// The open comments on each data.
+    comments: std::collections::HashMap<project::DataId, usize>,
     now: u64,
 }
 
@@ -1071,6 +1077,29 @@ impl Tree<'_> {
         }
     }
 
+    /// How many open comments the document holds, those on its inline `parts` too. A press opens
+    /// the tab that shows them, its own first.
+    fn comments_mark(
+        &self,
+        document: project::DocumentId,
+        name: &str,
+        parts: &[InlinePart],
+    ) -> Option<iced::Element<'static, Message>> {
+        let count = |data| self.comments.get(&data).copied().unwrap_or_default();
+        let primary = self.view.open_document(document)?.primary();
+        let own = count(primary);
+        let parts: Vec<_> = parts.iter().filter(|part| count(part.data) > 0).collect();
+        let on_parts: usize = parts.iter().map(|part| count(part.data)).sum();
+        let (on, open) = match parts.as_slice() {
+            [] => (name.to_string(), primary),
+            _ if own > 0 => (format!("{name} and its parts"), primary),
+            [part] => (format!("{} in {name}", part.name), part.data),
+            [first, ..] => (format!("the parts of {name}"), first.data),
+        };
+        let open = explorer(ExplorerMessage::OpenComments(open));
+        workspace_kit::comments::count_mark(own + on_parts, &on, open)
+    }
+
     /// The row of an inline part, indented under its assembly or listed by a search.
     fn part_row(
         &self,
@@ -1083,7 +1112,14 @@ impl Tree<'_> {
         let kept = crate::workspaces::kinds().has_draft(self.view, part.data);
         let name = iced::widget::row![icara::icon(PART.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
             .push(kept_mark(kept))
-            .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
+            .push(beside_count(
+                self.name_or_editor(&item, part.name.clone(), icara::theme::INK),
+                workspace_kit::comments::count_mark(
+                    self.comments.get(&part.data).copied().unwrap_or_default(),
+                    &part.name,
+                    explorer(ExplorerMessage::OpenComments(part.data)),
+                ),
+            ))
             .spacing(8)
             .align_y(iced::Alignment::Center);
         let row = icara::file_row(icara::FileRow {
@@ -1246,12 +1282,17 @@ impl Tree<'_> {
             .view
             .open_document(id)
             .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
+        let parts = self.inline_parts(id);
+        let commented = self.comments_mark(id, name, &parts);
         let name = name.to_string();
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
                     .push(kept_mark(kept))
-                    .push(self.name_or_editor(&item, name, icara::theme::INK))
+                    .push(beside_count(
+                        self.name_or_editor(&item, name, icara::theme::INK),
+                        commented,
+                    ))
                     .spacing(8)
                     .align_y(iced::Alignment::Center)
                     .into()
@@ -1264,7 +1305,7 @@ impl Tree<'_> {
                 .into(),
         };
         let preview = self.app.document_preview(id, 64.0, 40.0);
-        let lead = if listed || self.inline_parts(id).is_empty() {
+        let lead = if listed || parts.is_empty() {
             icara::RowLead::Document(preview)
         } else {
             icara::RowLead::Expandable {
@@ -1335,6 +1376,23 @@ const KIND_GLYPH_SIZE: f32 = 16.0;
 /// The pencil before the name of a document that keeps an open draft.
 pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
     kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+}
+
+/// `name` in what `count` leaves of a row, so a long name never pushes the count out.
+fn beside_count<'a>(
+    name: iced::Element<'a, Message>,
+    count: Option<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    let Some(count) = count else {
+        return name;
+    };
+    iced::widget::row![
+        iced::widget::container(name).width(iced::Length::Fill),
+        count
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 /// `+ New document`, opening the menu of document kinds below it.
