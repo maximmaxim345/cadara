@@ -1,6 +1,6 @@
 //! Node outputs computed away from the thread computing the graph, while the node's last output stands in.
 
-use crate::NodeOutput;
+use crate::{NodeError, NodeOutput};
 use std::any::Any;
 use std::fmt;
 use std::panic::AssertUnwindSafe;
@@ -21,6 +21,9 @@ pub trait Spawn: Send + Sync + fmt::Debug {
 /// last output. With no last output, no cache or no spawner, `work` runs
 /// right where the graph computes. The requested output of a compute keeps
 /// no last output, so a node computed as one always runs `work` there.
+///
+/// Work that can fail returns a [`Result`], see "Nodes that can fail" of [`crate::node`]. A
+/// node whose last work failed keeps failing while newer work runs.
 ///
 /// ```
 /// use computegraph::{node, Background, ComputeGraph};
@@ -48,7 +51,7 @@ impl<T: Send + 'static> Background<T> {
 
     #[doc(hidden)]
     #[must_use]
-    pub fn into_job(self, wrap: fn(T) -> NodeOutput) -> Job {
+    pub fn into_job(self, wrap: fn(T) -> Result<NodeOutput, NodeError>) -> Job {
         Job(Mutex::new(Box::new(move || wrap((self.work)()))))
     }
 }
@@ -59,11 +62,13 @@ impl<T> fmt::Debug for Background<T> {
     }
 }
 
+type JobResult = Result<NodeOutput, NodeError>;
+
 /// The work of a [`Background`] output, giving the node's output.
-pub struct Job(Mutex<Box<dyn FnOnce() -> NodeOutput + Send>>);
+pub struct Job(Mutex<Box<dyn FnOnce() -> JobResult + Send>>);
 
 impl Job {
-    pub(crate) fn run(self) -> NodeOutput {
+    pub(crate) fn run(self) -> JobResult {
         (self.0.into_inner().unwrap_or_else(PoisonError::into_inner))()
     }
 }
@@ -74,7 +79,7 @@ impl fmt::Debug for Job {
     }
 }
 
-type Landed = Arc<Mutex<Option<Result<NodeOutput, Box<dyn Any + Send>>>>>;
+type Landed = Arc<Mutex<Option<Result<JobResult, Box<dyn Any + Send>>>>>;
 
 /// The background work of one node: the job under way and the newest one waiting for it.
 #[derive(Debug, Default)]
@@ -93,11 +98,11 @@ impl Runs {
         }
     }
 
-    /// The output of the job that landed, starting the waiting job.
+    /// The result of the job that landed, starting the waiting job.
     ///
     /// # Panics
     /// Resumes the panic of a job that panicked, on the thread computing the graph.
-    pub fn take_landed(&mut self, spawner: &dyn Spawn) -> Option<NodeOutput> {
+    pub fn take_landed(&mut self, spawner: &dyn Spawn) -> Option<JobResult> {
         let landed = self
             .running
             .as_ref()?

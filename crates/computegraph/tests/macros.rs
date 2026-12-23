@@ -46,7 +46,7 @@ fn test_macro_node() {
 
     assert_eq!(<Node1 as NodeFactory>::inputs(), vec![]);
     assert_eq!(<Node1 as NodeFactory>::outputs(), vec![]);
-    let res = ExecutableNode::run(&Node1 {}, &[]);
+    let res = ExecutableNode::run(&Node1 {}, &[]).unwrap();
     assert_eq!(res.len(), 0);
 
     assert_eq!(<Node2 as NodeFactory>::inputs(), vec![]);
@@ -69,7 +69,7 @@ fn test_macro_node() {
             ("world", TypeId::of::<String>())
         ]
     );
-    let res = ExecutableNode::run(&Node4 {}, &[]);
+    let res = ExecutableNode::run(&Node4 {}, &[]).unwrap();
     assert_eq!(res.len(), 2);
     assert_eq!(res[0].as_any().downcast_ref::<String>().unwrap(), "hello");
     assert_eq!(res[1].as_any().downcast_ref::<String>().unwrap(), "world");
@@ -85,7 +85,8 @@ fn test_macro_node() {
     let res = ExecutableNode::run(
         &Node6 {},
         &[&("hi".to_string()) as &dyn Any, &(3_usize) as &dyn Any],
-    );
+    )
+    .unwrap();
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].as_any().downcast_ref::<String>().unwrap(), "hihihi");
 
@@ -103,7 +104,8 @@ fn test_macro_node() {
     let res = ExecutableNode::run(
         &Node6 {},
         &[&("hi".to_string()) as &dyn Any, &3_usize as &dyn Any],
-    );
+    )
+    .unwrap();
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].as_any().downcast_ref::<String>().unwrap(), "hihihi");
 }

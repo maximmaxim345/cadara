@@ -285,12 +285,43 @@ pub use background::{Background, Job, Spawn};
 /// # graph.connect(two.output(), repeat.input_count()).unwrap();
 /// assert_eq!(graph.compute(repeat.output()).unwrap(), ['a', 'a']);
 /// ```
+///
+/// ### Nodes that can fail
+///
+/// Put a `?` after the `->` if `run` returns a [`Result`] whose error fails the node. The ports
+/// then have the types of its `Ok` value. Computing any output that needs a failed node returns
+/// [`ComputeError::NodeFailed`] with the error, and the nodes behind the failed one don't run.
+/// The names and the `!` follow the `?`, as in `#[node(Node -> ?result)]`. The work of a
+/// [`Background`] can fail the same way, with [`Background<Result<T, E>>`](Background).
+///
+/// Without the `?` a `Result` is a value like any other, which the nodes behind it read.
+///
+/// ```rust
+/// # use computegraph::{node, ComputeError, ComputeGraph};
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Parse(&'static str);
+///
+/// #[node(Parse -> ?)]
+/// fn run(&self) -> Result<u32, std::num::ParseIntError> {
+///     self.0.parse()
+/// }
+///
+/// let mut graph = ComputeGraph::new();
+/// let number = graph.add_node(Parse("42"), "number".to_string()).unwrap();
+/// let word = graph.add_node(Parse("many"), "word".to_string()).unwrap();
+///
+/// assert_eq!(graph.compute(number.output()).unwrap(), 42);
+/// let error = graph.compute(word.output()).unwrap_err();
+/// assert!(matches!(error, ComputeError::NodeFailed { .. }));
+/// assert_eq!(error.to_string(), "Node word failed: invalid digit found in string");
+/// ```
 pub use computegraph_macros::node;
 
 use dyn_clone::DynClone;
 use std::{
     any::{Any, TypeId},
     collections::{BTreeMap, HashMap, VecDeque},
+    error::Error,
     fmt,
     hash::Hash,
     sync::Arc,
@@ -322,6 +353,33 @@ pub enum ComputeError {
     CycleDetected,
     #[error("Output type mismatch when computing node {node:?}")]
     OutputTypeMismatch { node: NodeHandle },
+    #[error("Node {node} failed: {error}")]
+    NodeFailed { node: NodeHandle, error: NodeError },
+}
+
+/// Why a node failed, see [`ExecutableNode::run`].
+///
+/// Clones share the error, since a [`ComputationCache`] keeps the failure of a node like an output.
+#[derive(Debug, Clone)]
+pub struct NodeError(Arc<dyn Error + Send + Sync>);
+
+impl NodeError {
+    #[must_use]
+    pub fn new(error: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
+        Self(error.into().into())
+    }
+
+    /// The error the node returned, `None` if it is no `E`.
+    #[must_use]
+    pub fn downcast_ref<E: Error + 'static>(&self) -> Option<&E> {
+        self.0.downcast_ref()
+    }
+}
+
+impl fmt::Display for NodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 /// Errors that can occur when connecting nodes with [`ComputeGraph::connect`].
@@ -813,11 +871,12 @@ struct NodeCacheEntry {
     /// This allows for comparing the current node with a previously cached version
     /// to determine if recomputation is necessary.
     node: Box<dyn ExecutableNode>,
-    /// A vector of `ComputedValue` instances, each representing an output of the node.
+    /// A vector of `ComputedValue` instances, each representing an output of the node, or why
+    /// the node failed.
     ///
     /// The order of `ComputedValue` instances in this vector corresponds to the order
     /// of outputs defined by the node.
-    outputs: Vec<ComputedValue>,
+    result: Result<Vec<ComputedValue>, NodeError>,
     /// The generations of the connected inputs and cached fallbacks the node last ran with.
     inputs: Vec<u64>,
     /// The work of a [`Background`] output under way.
@@ -851,6 +910,9 @@ fn fallback_generation<K: Hash + Eq>(
 /// A cache will be only reused if:
 /// - The node is the same (checked with [`PartialEq`])
 /// - All inputs are comparable and the same (also checked with [`PartialEq`])
+///
+/// The same holds for the failure of a node: it fails again without running until it or an input
+/// changes.
 ///
 /// ## Note
 ///
@@ -1025,67 +1087,81 @@ impl<T: NodeFactory + Clone + 'static> From<T> for DynamicNode {
     }
 }
 
-/// Checks `output_values` against the ports of `node` and keeps them as its
-/// outputs, giving each changed one a new generation.
-fn store_outputs(
+/// Gives each output its own new generation.
+fn with_generations(outputs: Vec<NodeOutput>, generation: &mut u64) -> Vec<ComputedValue> {
+    outputs
+        .into_iter()
+        .map(|value| {
+            *generation += 1;
+            ComputedValue {
+                value,
+                generation: *generation,
+            }
+        })
+        .collect()
+}
+
+/// Keeps `result` as the last one of `node`, checking outputs against the ports of the node and
+/// giving each changed one a new generation.
+fn store_result(
     computed_results: &mut HashMap<NodeHandle, NodeCacheEntry>,
     generation: &mut u64,
     node: &GraphNode,
     node_changed: bool,
     inputs: Vec<u64>,
-    output_values: Vec<NodeOutput>,
+    result: Result<Vec<NodeOutput>, NodeError>,
 ) -> Result<(), ComputeError> {
     // Validate output types
-    if output_values
-        .iter()
-        .zip(node.outputs.iter())
-        .any(|(result, output)| result.type_id() != output.1)
-        // Check if the length is the same, .zip() stops at the shortest iterator
-        || output_values.len() != node.outputs.len()
-    {
+    if result.as_ref().is_ok_and(|outputs| {
+        outputs
+            .iter()
+            .zip(node.outputs.iter())
+            .any(|(result, output)| result.type_id() != output.1)
+            // Check if the length is the same, .zip() stops at the shortest iterator
+            || outputs.len() != node.outputs.len()
+    }) {
         return Err(ComputeError::OutputTypeMismatch {
             node: node.handle.clone(),
         });
     }
 
     // Store the results of the node, indexed by (node handle, output name)
-    if let Some(a) = computed_results.get_mut(&node.handle) {
-        if node_changed {
-            a.node = node.node.clone();
-        }
-        for (cache, output) in a.outputs.iter_mut().zip(output_values) {
-            let changed = match (&cache.value, &output) {
-                (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
-                (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
-                    !any1.as_ref().partial_eq(any2.as_ref())
-                }
-                (_, _) => panic!("This should not happen. Node changed its output type???"),
-            };
-            if changed {
-                *generation += 1;
-                cache.generation = *generation;
-            }
-            cache.value = output;
-        }
-        a.inputs = inputs;
-    } else {
-        computed_results
-            .entry(node.handle.clone())
-            .insert_entry(NodeCacheEntry {
+    let Some(entry) = computed_results.get_mut(&node.handle) else {
+        computed_results.insert(
+            node.handle.clone(),
+            NodeCacheEntry {
                 node: node.node.clone(),
-                outputs: output_values
-                    .into_iter()
-                    .map(|output| {
-                        *generation += 1;
-                        ComputedValue {
-                            value: output,
-                            generation: *generation,
-                        }
-                    })
-                    .collect(),
+                result: result.map(|outputs| with_generations(outputs, generation)),
                 inputs,
                 runs: background::Runs::default(),
-            });
+            },
+        );
+        return Ok(());
+    };
+    if node_changed {
+        entry.node = node.node.clone();
+    }
+    entry.inputs = inputs;
+    match (&mut entry.result, result) {
+        (Ok(last), Ok(outputs)) => {
+            for (cache, output) in last.iter_mut().zip(outputs) {
+                let changed = match (&cache.value, &output) {
+                    (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
+                    (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
+                        !any1.as_ref().partial_eq(any2.as_ref())
+                    }
+                    (_, _) => panic!("This should not happen. Node changed its output type???"),
+                };
+                if changed {
+                    *generation += 1;
+                    cache.generation = *generation;
+                }
+                cache.value = output;
+            }
+        }
+        (last, result) => {
+            *last = result.map(|outputs| with_generations(outputs, generation));
+        }
     }
     Ok(())
 }
@@ -1340,6 +1416,7 @@ impl ComputeGraph {
     /// - The node is not found.
     /// - An input port of the node ar a dependency of the node are not connected.
     /// - A cycle is detected in the graph.
+    /// - A node that is needed fails.
     /// - A error occurs during computation (e.g. type returned by the node does not match the expected type).
     pub fn compute_untyped(
         &self,
@@ -1371,6 +1448,7 @@ impl ComputeGraph {
     /// - The node is not found.
     /// - An input port of the node ar a dependency of the node are not connected.
     /// - A cycle is detected in the graph.
+    /// - A node that is needed fails.
     /// - A error occurs during computation (e.g. type returned by the node does not match the expected type).
     #[expect(clippy::too_many_lines)]
     #[expect(clippy::missing_panics_doc, reason = "should not happen")]
@@ -1511,6 +1589,48 @@ impl ComputeGraph {
             (&mut HashMap::new(), None, &mut 0)
         };
 
+        if let Some(cache) = &mut cache {
+            // Discard all cached values of nodes that are no longer in the graph.
+            computed_results.retain(|node, _cache| self.nodes.iter().any(|n| n.handle == *node));
+            if let Some(context) = options.context {
+                cache.fallback_cache.retain(|t, _cache| {
+                    context
+                        .fallback_values
+                        .iter()
+                        .any(|(fb_type, fb)| fb_type == t && matches!(fb, Fallback::Value(_)))
+                });
+                cache.generated_fallback_cache.retain(|(_node, t), _cache| {
+                    context
+                        .fallback_values
+                        .iter()
+                        .any(|(fb_type, fb)| fb_type == t && matches!(fb, Fallback::Generator(_)))
+                });
+            } else {
+                cache.fallback_cache.clear();
+                cache.generated_fallback_cache.clear();
+            }
+        }
+
+        // Take the landed work of every node first, as a failing node ends the execution early.
+        if let Some(spawner) = spawner {
+            for &node_index in &execution_order {
+                let node = &self.nodes[node_index];
+                let landed = computed_results.get_mut(&node.handle).and_then(|entry| {
+                    Some((entry.runs.take_landed(spawner)?, entry.inputs.clone()))
+                });
+                if let Some((landed, inputs)) = landed {
+                    store_result(
+                        computed_results,
+                        generation,
+                        node,
+                        false,
+                        inputs,
+                        landed.map(|output| vec![output]),
+                    )?;
+                }
+            }
+        }
+
         // Execute the nodes in that order
         for node_index in execution_order {
             let current_node = &self.nodes[node_index];
@@ -1530,24 +1650,6 @@ impl ComputeGraph {
             let mut recompute_required = node_changed
                 || cache.is_none()
                 || !computed_results.contains_key(&current_node.handle);
-
-            if let Some(spawner) = spawner {
-                if let Some((landed, inputs)) = computed_results
-                    .get_mut(&current_node.handle)
-                    .and_then(|entry| {
-                        Some((entry.runs.take_landed(spawner)?, entry.inputs.clone()))
-                    })
-                {
-                    store_outputs(
-                        computed_results,
-                        generation,
-                        current_node,
-                        false,
-                        inputs,
-                        vec![landed],
-                    )?;
-                }
-            }
 
             let mut input_values = vec![];
             let mut input_generations = vec![];
@@ -1652,7 +1754,7 @@ impl ComputeGraph {
                 // Get the computed result of the providing node
                 let cached_output = &computed_results
                     .get(&providing_node.handle)
-                    .and_then(|e| e.outputs.get(providing_output_index))
+                    .and_then(|e| e.result.as_ref().ok()?.get(providing_output_index))
                     .expect("Result should be computed by an earlier node");
                 input_generations.push(cached_output.generation);
                 input_values.push(InputValue::Borrowed(cached_output.value.as_any()));
@@ -1667,54 +1769,49 @@ impl ComputeGraph {
             if recompute_required {
                 // Execute the node and store the result
                 let input: Vec<_> = input_values.iter().map(InputValue::as_any).collect();
-                let mut output_values = current_node.node.run(&input);
-                if let [NodeOutput::Background(_)] = output_values.as_slice() {
-                    let Some(NodeOutput::Background(job)) = output_values.pop() else {
-                        unreachable!("matched above");
-                    };
-                    match (spawner, computed_results.get_mut(&current_node.handle)) {
-                        (Some(spawner), Some(entry)) => {
-                            entry.node = current_node.node.clone();
-                            entry.inputs = input_generations;
-                            entry.runs.request(job, spawner);
-                            continue;
+                let result = match current_node.node.run(&input) {
+                    Ok(mut outputs) if matches!(outputs[..], [NodeOutput::Background(_)]) => {
+                        let Some(NodeOutput::Background(job)) = outputs.pop() else {
+                            unreachable!("matched above");
+                        };
+                        match (spawner, computed_results.get_mut(&current_node.handle)) {
+                            (Some(spawner), Some(entry)) => {
+                                entry.node = current_node.node.clone();
+                                entry.inputs.clone_from(&input_generations);
+                                entry.runs.request(job, spawner);
+                                None
+                            }
+                            _ => Some(job.run().map(|output| vec![output])),
                         }
-                        (None, Some(entry)) => entry.runs = background::Runs::default(),
-                        (_, None) => {}
                     }
-                    output_values.push(job.run());
+                    result => Some(result),
+                };
+                if let Some(result) = result {
+                    if let Some(entry) = computed_results.get_mut(&current_node.handle) {
+                        // Work still under way is older than this result.
+                        entry.runs = background::Runs::default();
+                    }
+                    store_result(
+                        computed_results,
+                        generation,
+                        current_node,
+                        node_changed,
+                        input_generations,
+                        result,
+                    )?;
                 }
-
-                store_outputs(
-                    computed_results,
-                    generation,
-                    current_node,
-                    node_changed,
-                    input_generations,
-                    output_values,
-                )?;
             }
-        }
 
-        if let Some(cache) = cache {
-            // Discard all cached values of nodes that are no longer in the graph.
-            computed_results.retain(|node, _cache| self.nodes.iter().any(|n| n.handle == *node));
-            if let Some(context) = options.context {
-                cache.fallback_cache.retain(|t, _cache| {
-                    context
-                        .fallback_values
-                        .iter()
-                        .any(|(fb_type, fb)| fb_type == t && matches!(fb, Fallback::Value(_)))
-                });
-                cache.generated_fallback_cache.retain(|(_node, t), _cache| {
-                    context
-                        .fallback_values
-                        .iter()
-                        .any(|(fb_type, fb)| fb_type == t && matches!(fb, Fallback::Generator(_)))
-                });
-            } else {
-                cache.fallback_cache.clear();
-                cache.generated_fallback_cache.clear();
+            let last = computed_results.get(&current_node.handle);
+            if let Some(Err(error)) = last.map(|entry| &entry.result) {
+                let error = ComputeError::NodeFailed {
+                    node: current_node.handle.clone(),
+                    error: error.clone(),
+                };
+                if node_index == output_node_index {
+                    computed_results.remove(&current_node.handle);
+                }
+                return Err(error);
             }
         }
 
@@ -1736,7 +1833,8 @@ impl ComputeGraph {
                 .remove_entry(&output.node)
                 .expect("Should be computed by now")
                 .1
-                .outputs
+                .result
+                .expect("a failed node returned its error")
                 .swap_remove(result_index)
                 .value
                 .into_send_sync())
@@ -1762,6 +1860,7 @@ impl ComputeGraph {
     /// - The node has the incorrect output type
     /// - An input port of the node or a dependency of the node are not connected.
     /// - A cycle is detected in the graph.
+    /// - A node that is needed fails.
     pub fn compute<T: 'static>(&self, output: OutputPort<T>) -> Result<T, ComputeError> {
         let res = self.compute_untyped(output.port.clone())?;
         let res = res
@@ -1799,6 +1898,7 @@ impl ComputeGraph {
     /// - An input port of the node or a dependency of the node is not connected, and
     ///   no value is provided via the context.
     /// - A cycle is detected in the graph.
+    /// - A node that is needed fails.
     pub fn compute_with<T: 'static>(
         &self,
         output: OutputPort<T>,
@@ -2151,8 +2251,12 @@ pub trait ExecutableNode: fmt::Debug + DynClone + SendSyncPartialEqAny {
     /// # Returns
     ///
     /// A vector of boxed dynamic values representing the output data.
-    // TODO: add error handling
-    fn run(&self, input: &[&dyn Any]) -> Vec<NodeOutput>;
+    ///
+    /// # Errors
+    ///
+    /// Returns why the node failed. Computing any output that needs the node then fails with
+    /// [`ComputeError::NodeFailed`].
+    fn run(&self, input: &[&dyn Any]) -> Result<Vec<NodeOutput>, NodeError>;
 }
 
 dyn_clone::clone_trait_object!(ExecutableNode);
