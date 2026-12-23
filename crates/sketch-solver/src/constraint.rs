@@ -3,6 +3,14 @@
 use crate::math;
 use crate::system::{PointHandle, ScalarHandle, System};
 
+/// An ellipse around `center` with one axis ending at `major` and `minor` as the radius of the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ellipse {
+    pub center: PointHandle,
+    pub major: PointHandle,
+    pub minor: ScalarHandle,
+}
+
 /// One geometric constraint between variables of a [`System`].
 ///
 /// Every variant contributes residual equations that are zero exactly when
@@ -80,6 +88,24 @@ pub enum Constraint {
         r2: ScalarHandle,
         internal: bool,
     },
+    /// The point lies on the ellipse, measured along the ray from its center.
+    PointOnEllipse {
+        point: PointHandle,
+        ellipse: Ellipse,
+    },
+    /// The infinite line ab touches the ellipse.
+    TangentLineEllipse {
+        a: PointHandle,
+        b: PointHandle,
+        ellipse: Ellipse,
+    },
+    /// The line ab runs along the ellipse where `point` lies on it.
+    AlongEllipse {
+        a: PointHandle,
+        b: PointHandle,
+        point: PointHandle,
+        ellipse: Ellipse,
+    },
     /// q is the mirror of p across line ab (two equations).
     Symmetric {
         p: PointHandle,
@@ -102,6 +128,32 @@ pub enum Constraint {
 }
 
 type Vec2 = (f64, f64);
+
+/// The numbers of an [`Ellipse`] in a system.
+struct Axes {
+    center: Vec2,
+    /// Unit vector to the end of the first axis.
+    along: Vec2,
+    radii: Vec2,
+}
+
+impl Axes {
+    fn of(sys: &System, ellipse: Ellipse) -> Self {
+        let center = sys.point(ellipse.center);
+        let axis = d(center, sys.point(ellipse.major));
+        let radius = len(axis).max(1e-12);
+        Self {
+            center,
+            along: (axis.0 / radius, axis.1 / radius),
+            radii: (radius, sys.scalar(ellipse.minor).abs().max(1e-12)),
+        }
+    }
+
+    /// `v` measured along both axes.
+    fn local(&self, v: Vec2) -> Vec2 {
+        (dot(self.along, v), cross(self.along, v))
+    }
+}
 
 /// `d(u, v) = v - u`
 fn d(u: Vec2, v: Vec2) -> Vec2 {
@@ -161,11 +213,29 @@ impl Constraint {
                 radius,
             } => (vec![a, b, center], vec![radius]),
             Self::TangentCircles { c1, r1, c2, r2, .. } => (vec![c1, c2], vec![r1, r2]),
+            Self::PointOnEllipse { point, ellipse } => (
+                vec![point, ellipse.center, ellipse.major],
+                vec![ellipse.minor],
+            ),
+            Self::TangentLineEllipse { a, b, ellipse } => (
+                vec![a, b, ellipse.center, ellipse.major],
+                vec![ellipse.minor],
+            ),
+            Self::AlongEllipse {
+                a,
+                b,
+                point,
+                ellipse,
+            } => (
+                vec![a, b, point, ellipse.center, ellipse.major],
+                vec![ellipse.minor],
+            ),
             Self::Symmetric { p, q, a, b } => (vec![p, q, a, b], vec![]),
             Self::Drag { p, .. } => (vec![p], vec![]),
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
         match *self {
             Self::Coincident(p, q) => {
@@ -244,6 +314,40 @@ impl Constraint {
                 let (r1, r2) = (sys.scalar(r1), sys.scalar(r2));
                 let target = if internal { (r1 - r2).abs() } else { r1 + r2 };
                 out.push(dist - target);
+            }
+            Self::PointOnEllipse { point, ellipse } => {
+                let axes = Axes::of(sys, ellipse);
+                let q = axes.local(d(axes.center, sys.point(point)));
+                let share = len((q.0 / axes.radii.0, q.1 / axes.radii.1));
+                // The center itself has no ray, the shorter radius is the least it is off.
+                out.push(if share < 1e-12 {
+                    -axes.radii.0.min(axes.radii.1)
+                } else {
+                    len(q) - len(q) / share
+                });
+            }
+            Self::TangentLineEllipse { a, b, ellipse } => {
+                let axes = Axes::of(sys, ellipse);
+                let (a, b) = (sys.point(a), sys.point(b));
+                let ab = d(a, b);
+                let length = len(ab).max(1e-12);
+                let along = axes.local((ab.0 / length, ab.1 / length));
+                // How far the ellipse reaches across the line.
+                let reach = len((axes.radii.0 * along.1, axes.radii.1 * along.0));
+                out.push(cross(ab, d(a, axes.center)).abs() / length - reach);
+            }
+            Self::AlongEllipse {
+                a,
+                b,
+                point,
+                ellipse,
+            } => {
+                let axes = Axes::of(sys, ellipse);
+                let q = axes.local(d(axes.center, sys.point(point)));
+                let ratio = axes.radii.1 / axes.radii.0;
+                let outward = (q.0 * ratio, q.1 / ratio);
+                let line = axes.local(d(sys.point(a), sys.point(b)));
+                out.push(dot(line, outward) / (len(line).max(1e-12) * len(outward).max(1e-12)));
             }
             Self::Symmetric { p, q, a, b } => {
                 let (p, q, a, b) = (sys.point(p), sys.point(q), sys.point(a), sys.point(b));

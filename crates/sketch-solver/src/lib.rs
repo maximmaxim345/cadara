@@ -43,6 +43,6 @@ pub mod transform;
 use math::mul_add;
 
 pub use conflicts::Swap;
-pub use constraint::Constraint;
+pub use constraint::{Constraint, Ellipse};
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};
