@@ -998,6 +998,25 @@ inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
     return e.ends(out.data());
 }
 
+inline std::unique_ptr<Edge> Edge_part(const Edge& e, double from, double to) {
+    Edge part;
+    if (!e.part(from, to, part)) {
+        return nullptr;
+    }
+    return std::make_unique<Edge>(part);
+}
+
+inline rust::Vec<double> Edge_crossings(
+    const Edge& e,
+    const geom::Point& origin,
+    const geom::Direction& normal) {
+    rust::Vec<double> lengths;
+    for (double length : e.crossings(origin, normal)) {
+        lengths.push_back(length);
+    }
+    return lengths;
+}
+
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
     Vertex first, last;
     e.endpoints(first, last);

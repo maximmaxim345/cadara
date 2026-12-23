@@ -26,7 +26,10 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <ChFi3d.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
+#include <GeomAPI_IntCS.hxx>
+#include <Geom_Plane.hxx>
 #include <GProp_GProps.hxx>
 #include <Extrema_ExtCC.hxx>
 #include <Extrema_POnCurv.hxx>
@@ -1111,6 +1114,89 @@ bool Edge::ends(double *out) const {
     std::copy(values, values + 7, out);
   }
   return true;
+}
+
+bool Edge::part(double from, double to, Edge &out) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  double first, last;
+  Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+  if (curve.IsNull()) {
+    return false;
+  }
+  if (const auto trimmed = Handle(Geom_TrimmedCurve)::DownCast(curve)) {
+    curve = trimmed->BasisCurve();
+  }
+  const GeomAdaptor_Curve adaptor(curve);
+  const double length = GCPnts_AbscissaPoint::Length(adaptor, first, last);
+  const double near = Precision::Confusion();
+  if (to - from <= near || to - from > length + near ||
+      ((from < -near || to > length + near) && !curve->IsPeriodic())) {
+    return false;
+  }
+  TopoDS_Vertex ends[2];
+  TopExp::Vertices(edge, ends[0], ends[1]);
+  TopoDS_Vertex vertices[2];
+  double parameters[2];
+  const double at[2] = {from, to};
+  for (int i = 0; i < 2; ++i) {
+    if (std::abs(at[i]) <= near) {
+      parameters[i] = first;
+      vertices[i] = ends[0];
+    } else if (std::abs(at[i] - length) <= near) {
+      parameters[i] = last;
+      vertices[i] = ends[1];
+    } else {
+      const GCPnts_AbscissaPoint point(adaptor, at[i], first);
+      if (!point.IsDone()) {
+        return false;
+      }
+      parameters[i] = point.Parameter();
+    }
+    if (vertices[i].IsNull()) {
+      vertices[i] = BRepBuilderAPI_MakeVertex(curve->Value(parameters[i]));
+    }
+  }
+  // Each vertex once per edge, or the stretch counts as closed.
+  BRepBuilderAPI_MakeEdge maker(curve, TopoDS::Vertex(vertices[0].Oriented(TopAbs_FORWARD)),
+                                TopoDS::Vertex(vertices[1].Oriented(TopAbs_REVERSED)),
+                                parameters[0], parameters[1]);
+  if (!maker.IsDone()) {
+    return false;
+  }
+  out.edge = TopoDS::Edge(maker.Edge().Oriented(edge.Orientation()));
+  return true;
+}
+
+std::vector<double> Edge::crossings(const geom::Point &origin,
+                                    const geom::Direction &normal) const {
+  std::vector<double> lengths;
+  double first, last;
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return lengths;
+  }
+  const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+  if (curve.IsNull()) {
+    return lengths;
+  }
+  const Handle(Geom_TrimmedCurve) trimmed = new Geom_TrimmedCurve(curve, first, last);
+  GeomAPI_IntCS crossing(trimmed, new Geom_Plane(origin.point, normal.direction));
+  if (!crossing.IsDone()) {
+    return lengths;
+  }
+  const GeomAdaptor_Curve adaptor(curve, first, last);
+  for (int i = 1; i <= crossing.NbPoints(); ++i) {
+    double u, v, w;
+    crossing.Parameters(i, u, v, w);
+    if (w > first && w < last) {
+      lengths.push_back(GCPnts_AbscissaPoint::Length(adaptor, first, w));
+    } else {
+      lengths.push_back(w <= first ? 0.0 : GCPnts_AbscissaPoint::Length(adaptor, first, last));
+    }
+  }
+  std::sort(lengths.begin(), lengths.end());
+  return lengths;
 }
 
 // EdgeIterator
