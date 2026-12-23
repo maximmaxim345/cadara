@@ -2,6 +2,7 @@
 
 use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
 use modeling_module::oval::OvalPart;
 use std::f64::consts::TAU;
@@ -114,6 +115,23 @@ pub fn entity_strokes(
         },
         |text| text_outlines(sketch, id, text, overrides).unwrap_or_default(),
     )
+}
+
+/// `sketch` as a drag moves it when it holds a copy made of cubic pieces, which has no points of its own to follow. `None` when nothing is dragged.
+#[must_use]
+pub fn moved_copies(
+    sketch: &Sketch,
+    positions: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+) -> Option<Sketch> {
+    let still = positions.is_empty() && radii.is_empty();
+    let copied = |(_, entity): &(_, SketchEntity)| matches!(entity, SketchEntity::Curve(curve) if !curve.projected);
+    if still || !sketch.entities.iter().any(copied) {
+        return None;
+    }
+    let mut moved = sketch.clone();
+    move_to(&mut moved, positions, radii);
+    Some(moved)
 }
 
 /// The outlines of the letters of `text`, `None` without a line to stand on.

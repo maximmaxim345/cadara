@@ -254,6 +254,7 @@ baselines! {
     settled_sketch: "settled-sketch",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    sketch_offset_curves: "sketch-offset-curves",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",

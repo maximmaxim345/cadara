@@ -3,7 +3,9 @@
 use super::sketch::{
     oval_start_id, projection_points, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN,
 };
-use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
+use super::sketch_offset::{
+    free_ends, offset_plan, offset_sides, turned_source, FreeEnds, OffsetPlan,
+};
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
 use crate::free_curve::{Cubic, FixedCurve};
@@ -404,7 +406,7 @@ impl SketchPattern {
             .collect();
     }
 
-    /// Whether the pattern may copy `id`: a curve, drawn or resolved from a projected edge, that is no copy and none of its references. An offset takes lines, circles and arcs only.
+    /// Whether the pattern may copy `id`: a curve, drawn or resolved from a projected edge, that is no copy and none of its references. An offset takes no text.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
         let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
@@ -420,14 +422,8 @@ impl SketchPattern {
                 | SketchEntity::Text(_)
                 | SketchEntity::Ellipse { .. }
                 | SketchEntity::EllipticalArc { .. }
-        ) && !(matches!(
-            entity,
-            SketchEntity::Spline { .. }
-                | SketchEntity::Curve(_)
-                | SketchEntity::Text(_)
-                | SketchEntity::Ellipse { .. }
-                | SketchEntity::EllipticalArc { .. }
-        ) && matches!(self.kind, PatternKind::Offset { .. }))
+        ) && !(matches!(entity, SketchEntity::Text(_))
+            && matches!(self.kind, PatternKind::Offset { .. }))
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
     }
@@ -561,7 +557,7 @@ impl SketchPattern {
         self.sources != before
     }
 
-    /// Points of the sources, each once. An offset copies no centers.
+    /// Points of the sources, each once. An offset copies only the ends of its sources.
     #[must_use]
     pub fn source_points(&self, sketch: &Sketch) -> Vec<Uuid> {
         let mut points: Vec<Uuid> = Vec::new();
@@ -580,7 +576,11 @@ impl SketchPattern {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } if offset => {
                 vec![*start, *end]
             }
-            _ if offset => vec![],
+            entity if offset => free_ends(entity)
+                .and_then(FreeEnds::points)
+                .into_iter()
+                .flatten()
+                .collect(),
             entity => entity.points(),
         };
         let projected = sketch.projected_points();
@@ -956,15 +956,25 @@ impl Sketch {
                     };
                     let entity = projected.copy_points(*source, entity);
                     let id = copy_id(*pattern_id, *source, index);
-                    let entity = if let Some((plan, _)) = &offset {
-                        offset_entity(&entity, plan, &copy(*source))
-                    } else {
-                        let place = |p| self.pattern_place(&pattern.kind, index, p);
-                        let copied = copied_entity(&entity, &pattern.kind, &copy(*source), place);
-                        let Some(copied) = copied else {
-                            continue;
-                        };
-                        copied
+                    let entity = match &offset {
+                        Some((plan, placed)) if free_ends(&entity).is_some() => {
+                            let Some(copied) =
+                                offset_curve(self, &entity, plan, placed, &copy(*source))
+                            else {
+                                continue;
+                            };
+                            copied
+                        }
+                        Some((plan, _)) => offset_entity(&entity, plan, &copy(*source)),
+                        None => {
+                            let place = |p| self.pattern_place(&pattern.kind, index, p);
+                            let copied =
+                                copied_entity(&entity, &pattern.kind, &copy(*source), place);
+                            let Some(copied) = copied else {
+                                continue;
+                            };
+                            copied
+                        }
                     };
                     if let Some(&at) = entity_at.get(&id) {
                         self.entities[at].1 = entity;
@@ -1086,7 +1096,19 @@ impl Sketch {
             })
     }
 
+    /// The source and how far to its left it is moved when curve `id` is the offset copy of a spline, ellipse or projected curve.
+    pub(super) fn offset_of(&self, id: Uuid) -> Option<(Uuid, f64)> {
+        let copy = self.pattern_copy(id)?;
+        let plan = self.pattern(copy.pattern)?.offset_plan(self)?;
+        let moved = plan.free.iter().find(|(source, _)| *source == copy.source);
+        moved.copied()
+    }
+
     fn offset_span_of(&self, id: Uuid, source: Uuid) -> Option<(Point2D, Point2D)> {
+        let plan = self.pattern(id)?.offset_plan(self)?;
+        if let Some((moved, [from, to])) = plan.free_copy(self, source) {
+            return Some(moved.across(f64::midpoint(from, to)));
+        }
         let copy = self.entity(copy_id(id, source, 1))?;
         let pos = |id: Uuid| self.point_position(id);
         match (self.entity(source)?, copy) {
@@ -1300,6 +1322,28 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
         | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => source.clone(),
     }
+}
+
+/// The offset copy of the spline, ellipse or projected curve `source`, a curve of cubic pieces between the ends `placed` holds. `None` for a source without a shape.
+fn offset_curve(
+    sketch: &Sketch,
+    source: &SketchEntity,
+    plan: &OffsetPlan,
+    placed: &HashMap<Uuid, Point2D>,
+    copy: &PatternCopy,
+) -> Option<SketchEntity> {
+    let (moved, [from, to]) = plan.free_copy(sketch, copy.source)?;
+    let mut pieces = moved.pieces(from, to);
+    let ends = free_ends(source)?.points();
+    if let Some([start, end]) = ends {
+        pieces.first_mut()?.control[0] = *placed.get(&start)?;
+        pieces.last_mut()?.control[3] = *placed.get(&end)?;
+    }
+    Some(SketchEntity::Curve(Box::new(FixedCurve {
+        ends: ends.map(|ends| ends.map(|id| copy_id(copy.pattern, id, copy.index))),
+        pieces,
+        projected: false,
+    })))
 }
 
 /// The lines the texts among `ids` stand on.

@@ -837,6 +837,32 @@ fn cut_numbers(
 ) -> Vec<Order> {
     /// More cuts than two curves have in a sketch whose regions show.
     const PLACES: u32 = 11;
+    // An offset copy counts by its source, as its own pieces come and go with its distance.
+    let source = sketch
+        .pattern_copy(entity)
+        .filter(|copy| {
+            sketch
+                .pattern(copy.pattern)
+                .is_some_and(|p| matches!(p.kind, PatternKind::Offset { .. }))
+        })
+        .and_then(|copy| {
+            Some((
+                copy.source,
+                entity_geom(sketch, &sketch.entity(copy.source)?)?,
+            ))
+        });
+    if let Some((source, own)) = source {
+        let params: Vec<f64> = params
+            .iter()
+            .map(|p| geom.point_at(*p))
+            .map(|p| match &own {
+                EntityGeom::Spline(chain) => chain.nearest(p).0,
+                EntityGeom::Ellipse(part) => part.nearest(p).0,
+                EntityGeom::Line { .. } | EntityGeom::Arc { .. } => 0.0,
+            })
+            .collect();
+        return cut_numbers(sketch, source, &own, &params, ways);
+    }
     let through = sketch.spline_points(entity).unwrap_or_default();
     let copies = sketch.pattern_copies();
     // What a cut lies behind. A copy counts by the points of its source, as their curves share their names in a picked pattern.

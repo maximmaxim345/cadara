@@ -604,7 +604,7 @@ fn copies_of_a_projected_curve_are_moved_curves() {
 }
 
 #[test]
-fn an_offset_takes_no_projected_curve() {
+fn an_offset_takes_a_projected_curve() {
     let mut pd = wavy_body(&WAVE);
     project(&mut pd, 50, is_curved);
     let offset = SketchPattern {
@@ -614,7 +614,7 @@ fn an_offset_takes_no_projected_curve() {
             right: Vec::new(),
         },
     };
-    assert!(!offset.can_copy(walked(&build(&pd)), id(50)));
+    assert!(offset.can_copy(walked(&build(&pd)), id(50)));
 }
 
 #[test]

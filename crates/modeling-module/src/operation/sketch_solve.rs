@@ -4,7 +4,7 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
-use crate::operation::sketch_curves::add_curve;
+use crate::operation::sketch_curves::{add_curve, add_moved_curve};
 use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
@@ -122,7 +122,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     // Corners come before each pattern copying them, and once more after for polygons centered on the last one's copies.
     translate_pattern_points(sketch, &mut sys, &mut points);
     translate_polygon_corners(sketch, &mut sys, &mut points);
-    translate_offset_points(sketch, &mut sys, &mut points);
+    translate_offset_points(sketch, &mut sys, &mut points, &scalars, false);
     let pos_of = |id: &Uuid| sketch.point_position(*id);
     for (id, entity) in sketch
         .entities
@@ -194,6 +194,8 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         }
     }
 
+    // Those on ellipses need the radii the loop above added.
+    translate_offset_points(sketch, &mut sys, &mut points, &scalars, true);
     translate_pattern_scalars(sketch, &mut sys, &mut scalars);
     tie_polygon_circles(sketch, &points, &scalars, &mut sys);
     // Copies of a pattern whose references have no position yet hold still.
@@ -439,18 +441,20 @@ fn translate_pattern_points(
     }
 }
 
-/// Adds the copy points of every offset, after the polygon corners its sources may end on.
+/// Adds the copy points of every offset, after the polygon corners its sources may end on: with `free` those on a copied spline, ellipse or projected curve, else the others.
 fn translate_offset_points(
     sketch: &Sketch,
     sys: &mut System,
     points: &mut HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    free: bool,
 ) {
     for (pattern_id, pattern) in &sketch.patterns {
         let Some(plan) = pattern.offset_plan(sketch) else {
             continue;
         };
-        for (source, def) in &plan.points {
-            if let Some(handle) = offset_handle(sys, points, *def) {
+        for (source, def) in plan.points.iter().filter(|(_, def)| def.is_free() == free) {
+            if let Some(handle) = offset_handle(sketch, sys, points, scalars, *def) {
                 points.insert(copy_id(*pattern_id, *source, 1), handle);
             }
         }
@@ -539,12 +543,14 @@ fn tie_polygon_circles(
 
 /// The computed point of an offset copy, `None` while a point it reads has no handle.
 fn offset_handle(
+    sketch: &Sketch,
     sys: &mut System,
     points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
     def: OffsetPoint,
 ) -> Option<PointHandle> {
     let handle = |id: Uuid| points.get(&id).copied();
-    let curve = |c: OffsetCurve| {
+    let mut curve = |c: OffsetCurve| {
         Some(match c {
             OffsetCurve::Line { a, b, distance } => sketch_solver::OffsetCurve::Line {
                 a: handle(a)?,
@@ -559,6 +565,14 @@ fn offset_handle(
                 center: handle(center)?,
                 through: handle(through)?,
                 delta,
+            },
+            OffsetCurve::Free {
+                curve,
+                distance,
+                end,
+            } => sketch_solver::OffsetCurve::Free {
+                curve: add_moved_curve(sketch, points, scalars, (curve, distance), sys)?,
+                end,
             },
         })
     };
@@ -577,7 +591,18 @@ fn offset_handle(
             near,
             first,
             second,
-        } => sys.add_corner_point(handle(near)?, curve(first)?, curve(second)?),
+        } => {
+            let (first, second) = (curve(first)?, curve(second)?);
+            sys.add_corner_point(handle(near)?, first, second)
+        }
+        OffsetPoint::End {
+            curve,
+            distance,
+            end,
+        } => {
+            let moved = add_moved_curve(sketch, points, scalars, (curve, distance), sys)?;
+            sys.add_contact(moved, Contact::End(end)).0
+        }
     })
 }
 
@@ -1185,14 +1210,19 @@ fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
 
 /// Writes a solve's positions and radii into the sketch at once, placing the pattern copies from them.
 pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
+    move_to(sketch, &solved.positions, &solved.radii);
+}
+
+/// Writes point positions and radii into the sketch at once, placing the pattern copies from them.
+pub fn move_to(sketch: &mut Sketch, positions: &[(Uuid, Point2D)], radii: &[(Uuid, f64)]) {
     let mut copies: HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
         .map(|(id, _)| id)
         .collect();
     copies.extend(sketch.turned_corners());
-    let positions: HashMap<Uuid, Point2D> = solved.positions.iter().copied().collect();
-    let radii: HashMap<Uuid, f64> = solved.radii.iter().copied().collect();
+    let positions: HashMap<Uuid, Point2D> = positions.iter().copied().collect();
+    let radii: HashMap<Uuid, f64> = radii.iter().copied().collect();
     for (id, point) in &mut sketch.points {
         if let Some(pos) = positions.get(id).filter(|_| !copies.contains(id)) {
             point.pos = *pos;

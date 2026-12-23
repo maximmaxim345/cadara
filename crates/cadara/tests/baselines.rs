@@ -469,6 +469,11 @@ fn sketch_offsets_build_as_recorded() {
 }
 
 #[test]
+fn sketch_offset_curves_build_as_recorded() {
+    check("sketch-offset-curves");
+}
+
+#[test]
 fn sketch_fillet_project_builds_as_recorded() {
     check("sketch-fillets");
 }

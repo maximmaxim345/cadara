@@ -7,14 +7,15 @@ use iced::time::Instant;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
 };
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_spline::{arm_changes, held_by_arms};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::constrain::{evaluate, Fit};
 use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::sketch_mode::{
-    delete_changes, edit_refusal, snap, spline_point_changes, tool_click, tool_hover, SketchPick,
-    Snap, ToolState,
+    delete_changes, edit_refusal, entity_strokes, moved_copies, snap, spline_point_changes,
+    tool_click, tool_hover, SketchPick, Snap, ToolState,
 };
 use modeling_workspace::viewport::spline_arms::{arms_of, ArmEnd};
 use uuid::Uuid;
@@ -641,4 +642,39 @@ fn a_spline_takes_a_point_on_it_and_a_tangent_anywhere() {
     for tool in [SketchTool::Trim, SketchTool::Extend] {
         assert_eq!(edit_refusal(tool, &sketch, on), None);
     }
+}
+
+#[test]
+fn an_offset_copy_follows_its_source_while_a_point_is_dragged() {
+    let sketch = wave();
+    let (id, through, _) = spline(&sketch);
+    let pattern = Uuid::from_u128(77);
+    let kind = PatternKind::Offset {
+        distance: 2.0,
+        right: vec![],
+    };
+    let sources = vec![id];
+    let set = SketchChange::SetPattern {
+        id: pattern,
+        pattern: SketchPattern { sources, kind },
+    };
+    let sketch = apply(&sketch, vec![set]);
+    assert!(
+        moved_copies(&sketch, &[], &[]).is_none(),
+        "nothing is dragged"
+    );
+
+    let drawn = |sketch: &Sketch| entity_strokes(sketch, copy_id(pattern, id, 1), &[], &[]);
+    let to = Point2D::new(44.0, 33.0);
+    let dragged = [(through[3], to)];
+    let shown = moved_copies(&sketch, &dragged, &[]).expect("the copy has no points of its own");
+    let after = apply(
+        &sketch,
+        vec![SketchChange::MovePoint {
+            id: through[3],
+            pos: to,
+        }],
+    );
+    assert_ne!(drawn(&shown), drawn(&sketch));
+    assert_eq!(drawn(&shown), drawn(&after));
 }

@@ -227,16 +227,33 @@ impl OvalPart {
             position(entity.major)?,
             entity.minor,
         )?;
-        let Some([start, end]) = entity.ends else {
-            let start = position(oval_start_id(entity.major));
+        let ends = match entity.ends {
+            Some([start, end]) => Some([position(start)?, position(end)?]),
+            None => None,
+        };
+        let whole = Self::between(oval, ends)?;
+        if ends.is_some() {
+            return Some(whole);
+        }
+        let start = position(oval_start_id(entity.major));
+        Some(Self {
+            start: start.map_or(0.0, |start| oval.toward(start)),
+            ..whole
+        })
+    }
+
+    /// The part of `oval` between the rays through `ends`, all of it without any. `None` for one without length.
+    #[must_use]
+    pub(crate) fn between(oval: Oval, ends: Option<[Point2D; 2]>) -> Option<Self> {
+        let Some([start, end]) = ends else {
             return Some(Self {
                 oval,
-                start: start.map_or(0.0, |start| oval.toward(start)),
+                start: 0.0,
                 sweep: TAU,
             });
         };
-        let start = oval.toward(position(start)?);
-        let sweep = (oval.toward(position(end)?) - start).rem_euclid(TAU);
+        let start = oval.toward(start);
+        let sweep = (oval.toward(end) - start).rem_euclid(TAU);
         (sweep > 1e-9).then_some(Self { oval, start, sweep })
     }
 

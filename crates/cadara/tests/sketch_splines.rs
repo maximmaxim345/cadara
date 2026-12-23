@@ -347,25 +347,51 @@ fn a_dragged_point_snaps_onto_a_spline_and_stays_there() {
 }
 
 #[test]
-fn tools_that_take_no_spline_say_so_at_the_bottom() {
-    for (tool, says) in [
-        (
-            "spattern:offset",
-            "Offset takes lines, arcs and circles. Spline 1",
-        ),
-        ("sfillet", "A corner with a spline can't be rounded here."),
-    ] {
-        let mut part = start();
-        spline(&mut part, &WAVE);
-        enter(&mut part);
-        let at = on_curve(&part);
-        part.take_notices();
-        part.msg(tool);
-        click(&mut part, at);
-        let notice = part.notice().unwrap_or_default();
-        assert!(notice.starts_with(says), "{tool}: {notice}");
-        assert_eq!(splines(&part), [(4, false)], "{tool}");
+fn a_fillet_at_a_spline_says_why_not_at_the_bottom() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    let at = on_curve(&part);
+    part.take_notices();
+    part.msg("sfillet");
+    click(&mut part, at);
+    let notice = part.notice().unwrap_or_default();
+    let says = "A corner with a spline can't be rounded here.";
+    assert!(notice.starts_with(says), "{notice}");
+    assert_eq!(splines(&part), [(4, false)]);
+}
+
+#[test]
+fn offset_copies_a_clicked_spline() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    let at = on_curve(&part);
+    part.msg("tool:select");
+    part.msg("spattern:offset");
+    click(&mut part, at);
+    part.msg("value:distance=2");
+    let dump = line_of(&part, "debug dump patterns:");
+    assert!(
+        dump.contains("Offset 1 sources=1 copies=1 ") && dump.contains("blocker=None"),
+        "{dump}"
+    );
+    part.msg("accept");
+    let after = sketch(&part);
+    let copy = after.entities.iter().find_map(|(_, e)| match e {
+        SketchEntity::Curve(_) => Chain::of(&after, e),
+        _ => None,
+    });
+    let (copy, own) = (copy.expect("the copy is there"), chain(&part));
+    for i in 0..=50 {
+        let p = copy.at(copy.end() * f64::from(i) / 50.0);
+        assert!((own.nearest(p).1 - 2.0).abs() < 1e-4, "{p:?}");
     }
+    // Far past the bends of the wave, each of which is tighter than this.
+    part.msg("editpat:0");
+    part.msg("value:distance=40");
+    let dump = line_of(&part, "debug dump patterns:");
+    assert!(dump.contains("The distance is too large"), "{dump}");
 }
 
 #[test]

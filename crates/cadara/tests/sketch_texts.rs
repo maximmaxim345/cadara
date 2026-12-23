@@ -320,7 +320,7 @@ fn tools_that_take_no_letter_say_so_at_the_bottom() {
         ),
         (
             "spattern:offset",
-            "Offset takes lines, arcs and circles. Text 1",
+            "Offset can't follow letters. Text 1 is left out.",
         ),
     ] {
         let mut part = start();

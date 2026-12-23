@@ -136,6 +136,11 @@ impl Cubic {
         self.weighted([6.0 * s, 6.0 * (t - 2.0 * s), 6.0 * (s - 2.0 * t), 6.0 * t])
     }
 
+    /// The third derivative, the same all along the piece.
+    pub(crate) fn third(&self) -> Point2D {
+        self.weighted([-6.0, 18.0, -18.0, 6.0])
+    }
+
     fn weighted(&self, w: [f64; 4]) -> Point2D {
         let c = &self.control;
         Point2D::new(

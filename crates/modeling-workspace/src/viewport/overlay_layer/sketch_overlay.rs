@@ -1,6 +1,6 @@
 use iced::wgpu::{self, util::DeviceExt};
 use modeling_module::operation::sketch::{
-    Point2D, ResolvedFrame, Sketch, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_freedom::Slide;
 use modeling_module::oval::OvalPart;
@@ -15,7 +15,7 @@ use crate::viewport::{
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     point_drag::PointDrag,
     ruler,
-    sketch_mode::{entity_strokes, PreviewLine},
+    sketch_mode::{entity_strokes, moved_copies, PreviewLine},
     spline_arms::{shown_arms, ArmEnd},
     state::ModelingViewportState,
 };
@@ -229,13 +229,19 @@ fn overlay_line_list(
         .tool_state
         .drawing
         .filter(|_| !state.tools.tool_state.preview.is_empty());
-    for (id, _) in &active.sketch.entities {
+    let moved = moved_copies(
+        &active.sketch,
+        &state.tools.drag_preview,
+        &state.tools.drag_radii,
+    );
+    for (id, entity) in &active.sketch.entities {
         // The preview draws the spline with the point the next click adds.
         if extended == Some(*id) {
             continue;
         }
+        let copied = matches!(entity, SketchEntity::Curve(_));
         let polylines = entity_strokes(
-            &active.sketch,
+            moved.as_ref().filter(|_| copied).unwrap_or(&active.sketch),
             *id,
             &state.tools.drag_preview,
             &state.tools.drag_radii,
