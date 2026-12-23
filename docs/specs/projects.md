@@ -300,7 +300,8 @@ is for, written on its page and shown on its card.
   project…`, keeps its place under the pointer and acts too, with the text
   saved before.
 - What is typed is also saved when the window closes, when Ctrl/Cmd+F moves
-  to the header search and when the page changes without a press. A name
+  to the header search, when the page changes without a press and when the
+  keyboard opens another field, such as `+ Add tag`. A name
   being typed for an item that does not exist yet is dropped then. In the
   browser a page that hides saves the text and leaves the field open, and
   Esc then goes back to the text saved last.

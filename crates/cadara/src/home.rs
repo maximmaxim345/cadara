@@ -413,7 +413,9 @@ impl App {
         }
     }
 
+    /// Opens the field of `draft`, keeping what is typed in the field it takes the place of.
     pub(crate) fn start_draft(&mut self, draft: Draft) -> iced::Task<Message> {
+        self.submit_typed_text();
         self.home.draft = Some(draft);
         icara::system_keyboard::focus(DRAFT_ID).chain(iced::widget::operation::select_all(DRAFT_ID))
     }
