@@ -337,8 +337,10 @@ Replaces the always-visible text input.
   - `Rename` (F2 when the title has focus)
   - `Duplicate` (`duplicate.md`)
   - `Description...` opens an inline multi-line field under the name
-  - `Units: Millimeters ▸` submenu (mm, cm, m, in). Phase 2, shown greyed in
-    phase 1 with tooltip "Coming soon"
+  - In a Part `Length: Millimeters ▸` (mm, cm, m, in) and `Angle: Degrees ▸`,
+    the units of this document. Undo takes a switch back
+  - In a Part `New documents use ▸` with the length unit a new document
+    starts in below it, `Millimeters` (Starting unit below)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open, and `Back to present` in its place while
     the tab is in History, where the title box's small line reads "Read
@@ -346,6 +348,16 @@ Replaces the always-visible text input.
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)
+- Starting unit: `New documents use` is a setting of the app, for every
+  project, kept with the other settings (`saved-format.md` section 9). It
+  starts at millimeters.
+  - A new Part and a Part made from a STEP file start in it. Undo takes the
+    new document back in one step.
+  - It never changes a document that exists, and switching a document's own
+    unit never changes it. A duplicate keeps the unit of its original.
+  - Angles always start in degrees.
+  - An Assembly has no unit of its own yet and stays in millimeters, so its
+    menu leaves the entry out. A part modeled in it starts in millimeters.
 - `Rename`: the text becomes an editable field in place, text selected. Enter
   or click away commits (undoable), Esc reverts. The tab label updates live.
 - Double-click on the title is a shortcut for `Rename` (Finder and Fusion

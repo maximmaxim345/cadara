@@ -1114,7 +1114,8 @@ timeline. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
-detail, icon, how a tab opens it and its `Shared` state), implemented in
+detail, icon, how a tab opens it, its `Shared` state and what a new document
+records to start in a length unit, `start_in`), implemented in
 `crates/part-workspace/src/boundary.rs` and
 `crates/assembly-workspace/src/boundary.rs`. `Kind::of_workspace` turns
 it into a `Kind` (`PART`, `ASSEMBLY` in `crates/cadara/src/workspaces.rs`),
