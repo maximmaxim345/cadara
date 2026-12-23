@@ -205,13 +205,11 @@ impl WalkState<'_> {
             }
         }
         // Copies of projected geometry get their positions once the projections resolve.
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
+        out.place_derived(sketch);
         if solve && !out.constraints.is_empty() {
             let solved = crate::operation::sketch_solve::solve_typed(&out);
             if solved.status == sketch_solver::SolveStatus::Converged {
-                crate::operation::sketch_solve::apply_solution(&mut out, &solved);
+                crate::operation::sketch_solve::apply_solution_from(&mut out, &solved, sketch);
             } else if sketch.has_projections() {
                 self.fail(step, SketchError::ProjectionsUnsolved);
             } else {

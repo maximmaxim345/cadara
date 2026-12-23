@@ -57,6 +57,7 @@ fn box_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

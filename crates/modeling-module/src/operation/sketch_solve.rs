@@ -6,8 +6,11 @@ use super::sketch::{
 };
 use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
-use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
-use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
+use crate::operation::sketch_pattern::{
+    copy_id, linear_instance, row_counts, PatternKind, SketchPattern,
+};
+use crate::operation::sketch_placement::{Derived, Group};
+use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart, SketchPolygon};
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
@@ -93,10 +96,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         points.insert(*id, handle);
     }
 
-    // Corners come before each pattern copying them, and once more after for polygons centered on the last one's copies.
-    translate_pattern_points(sketch, &mut sys, &mut points);
-    translate_polygon_corners(sketch, &mut sys, &mut points);
-    translate_offset_points(sketch, &mut sys, &mut points);
+    let held = translate_derived_points(sketch, &mut sys, &mut points);
     let pos_of = |id: &Uuid| sketch.point_position(*id);
     for (id, entity) in sketch
         .entities
@@ -105,7 +105,10 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     {
         match entity {
             SketchEntity::Circle { center, radius } => {
-                let scalar = if *center == projected_point_ids(*id)[2] || fixed_radii.contains(id) {
+                let fixed = *center == projected_point_ids(*id)[2]
+                    || fixed_radii.contains(id)
+                    || held.contains(id);
+                let scalar = if fixed {
                     sys.add_fixed_scalar(*radius)
                 } else {
                     sys.add_scalar(*radius)
@@ -143,7 +146,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     }
 
     translate_pattern_scalars(sketch, &mut sys, &mut scalars);
-    tie_polygon_circles(sketch, &points, &scalars, &mut sys);
+    tie_polygon_circles(sketch, &points, &scalars, &held, &mut sys);
     // Copies of a pattern whose references have no position yet hold still.
     for (id, p) in &sketch.points {
         points
@@ -263,111 +266,164 @@ fn touch_holders(sketch: &Sketch) -> Vec<(Uuid, Sketch, Vec<Uuid>)> {
         .collect()
 }
 
-/// Adds the copy points of every pattern as points computed from their sources.
-fn translate_pattern_points(
+/// Adds the points of every polygon and pattern in the order the sketch places them. Gives the
+/// circles of the polygons that hold still.
+fn translate_derived_points(
     sketch: &Sketch,
     sys: &mut System,
     points: &mut HashMap<Uuid, PointHandle>,
-) {
-    for (pattern_id, pattern) in &sketch.patterns {
-        // A polygon centered on an earlier pattern's copy gets its corners once that copy has a handle.
+) -> HashSet<Uuid> {
+    let mut held = HashSet::new();
+    if !sketch.settles {
+        // Corners come before each pattern copying them, and once more after for polygons centered on the last one's copies.
+        for (id, pattern) in &sketch.patterns {
+            translate_polygon_corners(sketch, sys, points);
+            translate_pattern_points(sketch, *id, pattern, sys, points);
+        }
         translate_polygon_corners(sketch, sys, points);
-        let sources = pattern.source_points(sketch);
-        let copy = |source: Uuid, index: u32| copy_id(*pattern_id, source, index);
-        match &pattern.kind {
-            PatternKind::Linear { first, second } => {
-                let Some(along) = line_handles(sketch, points, first.direction) else {
-                    continue;
-                };
-                let across = match second {
-                    Some(row) => match line_handles(sketch, points, row.direction) {
-                        Some(handles) => Some((handles, row.spacing)),
-                        None => continue,
-                    },
-                    None => None,
-                };
-                let (columns, rows) = row_counts(first, second.as_ref());
-                for i in 0..columns {
-                    for j in 0..rows {
-                        for source in &sources {
-                            let Some(&base) = points.get(source) else {
-                                continue;
-                            };
-                            let handle = match (j, across) {
-                                (0, _) if i == 0 => continue,
-                                (0, _) => sys.add_translated_point(
-                                    base,
-                                    along,
-                                    f64::from(i) * first.spacing,
-                                ),
-                                (_, Some((line, spacing))) => {
-                                    let row_start = if i == 0 {
-                                        base
-                                    } else {
-                                        points[&copy(*source, i)]
-                                    };
-                                    sys.add_translated_point(
-                                        row_start,
-                                        line,
-                                        f64::from(j) * spacing,
-                                    )
-                                }
-                                (_, None) => continue,
-                            };
-                            points.insert(copy(*source, linear_instance(i, j)), handle);
-                        }
+        for (id, pattern) in &sketch.patterns {
+            translate_offset_points(sketch, *id, pattern, sys, points);
+        }
+        return held;
+    }
+    let add =
+        |derived: Derived, sys: &mut System, points: &mut HashMap<Uuid, PointHandle>| match derived
+        {
+            Derived::Polygon(id) => {
+                if let Some(polygon) = sketch.polygon(id) {
+                    translate_corners(id, *polygon, sys, points);
+                }
+            }
+            Derived::Pattern(id) => {
+                if let Some(pattern) = sketch.pattern(id) {
+                    translate_pattern_points(sketch, id, pattern, sys, points);
+                    translate_offset_points(sketch, id, pattern, sys, points);
+                }
+            }
+        };
+    for group in sketch.placement_order().groups() {
+        match group {
+            Group::One(derived) => add(*derived, sys, points),
+            Group::Woven { items, passes } => {
+                for _ in 0..*passes {
+                    for derived in items {
+                        add(*derived, sys, points);
                     }
                 }
             }
-            PatternKind::Circular {
-                center,
-                count,
-                angle,
-                spread,
-            } => {
-                let Some(&center) = points.get(center) else {
-                    continue;
-                };
-                let step = PatternKind::circular_step(*count, *angle, *spread);
-                for index in pattern.kind.instances() {
+            // Placing it would move what it is placed from, so it holds still.
+            Group::Circle { items, .. } => {
+                for id in items.iter().flat_map(|item| sketch.points_made_by(*item)) {
+                    if let Some(at) = sketch.point_position(id) {
+                        points.insert(id, sys.add_fixed_point(at.x, at.y));
+                    }
+                }
+                held.extend(items.iter().filter_map(|item| match item {
+                    Derived::Polygon(id) => Some(polygon_part(*id, PolygonPart::Circle)),
+                    Derived::Pattern(_) => None,
+                }));
+            }
+        }
+    }
+    held
+}
+
+/// Adds the copy points of a pattern as points computed from their sources.
+fn translate_pattern_points(
+    sketch: &Sketch,
+    pattern_id: Uuid,
+    pattern: &SketchPattern,
+    sys: &mut System,
+    points: &mut HashMap<Uuid, PointHandle>,
+) {
+    let sources = pattern.source_points(sketch);
+    let copy = |source: Uuid, index: u32| copy_id(pattern_id, source, index);
+    match &pattern.kind {
+        PatternKind::Linear { first, second } => {
+            let Some(along) = line_handles(sketch, points, first.direction) else {
+                return;
+            };
+            let across = match second {
+                Some(row) => match line_handles(sketch, points, row.direction) {
+                    Some(handles) => Some((handles, row.spacing)),
+                    None => return,
+                },
+                None => None,
+            };
+            let (columns, rows) = row_counts(first, second.as_ref());
+            for i in 0..columns {
+                for j in 0..rows {
                     for source in &sources {
-                        if let Some(&base) = points.get(source) {
-                            let handle =
-                                sys.add_rotated_point(base, center, f64::from(index) * step);
-                            points.insert(copy(*source, index), handle);
-                        }
+                        let Some(&base) = points.get(source) else {
+                            continue;
+                        };
+                        let handle = match (j, across) {
+                            (0, _) if i == 0 => continue,
+                            (0, _) => {
+                                sys.add_translated_point(base, along, f64::from(i) * first.spacing)
+                            }
+                            (_, Some((line, spacing))) => {
+                                let row_start = if i == 0 {
+                                    base
+                                } else {
+                                    points[&copy(*source, i)]
+                                };
+                                sys.add_translated_point(row_start, line, f64::from(j) * spacing)
+                            }
+                            (_, None) => continue,
+                        };
+                        points.insert(copy(*source, linear_instance(i, j)), handle);
                     }
                 }
             }
-            PatternKind::Mirror { axis } => {
-                let Some(axis) = line_handles(sketch, points, *axis) else {
-                    continue;
-                };
+        }
+        PatternKind::Circular {
+            center,
+            count,
+            angle,
+            spread,
+        } => {
+            let Some(&center) = points.get(center) else {
+                return;
+            };
+            let step = PatternKind::circular_step(*count, *angle, *spread);
+            for index in pattern.kind.instances() {
                 for source in &sources {
                     if let Some(&base) = points.get(source) {
-                        points.insert(copy(*source, 1), sys.add_mirrored_point(base, axis));
+                        let handle = sys.add_rotated_point(base, center, f64::from(index) * step);
+                        points.insert(copy(*source, index), handle);
                     }
                 }
             }
-            PatternKind::Offset { .. } => {}
         }
+        PatternKind::Mirror { axis } => {
+            let Some(axis) = line_handles(sketch, points, *axis) else {
+                return;
+            };
+            for source in &sources {
+                if let Some(&base) = points.get(source) {
+                    points.insert(copy(*source, 1), sys.add_mirrored_point(base, axis));
+                }
+            }
+        }
+        PatternKind::Offset { .. } => {}
     }
 }
 
-/// Adds the copy points of every offset, after the polygon corners its sources may end on.
+/// Adds the copy points of an offset, after the polygon corners its sources may end on.
 fn translate_offset_points(
     sketch: &Sketch,
+    pattern_id: Uuid,
+    pattern: &SketchPattern,
     sys: &mut System,
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
-    for (pattern_id, pattern) in &sketch.patterns {
-        let Some(plan) = pattern.offset_plan(sketch) else {
-            continue;
-        };
-        for (source, def) in &plan.points {
-            if let Some(handle) = offset_handle(sys, points, *def) {
-                points.insert(copy_id(*pattern_id, *source, 1), handle);
-            }
+    let Some(plan) = pattern.offset_plan(sketch) else {
+        return;
+    };
+    for (source, def) in &plan.points {
+        if let Some(handle) = offset_handle(sys, points, *def) {
+            points.insert(copy_id(pattern_id, *source, 1), handle);
         }
     }
 }
@@ -379,17 +435,26 @@ fn translate_polygon_corners(
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
     for (id, polygon) in &sketch.polygons {
-        let first = polygon_part(*id, PolygonPart::Corner(0));
-        if points.contains_key(&polygon_part(*id, PolygonPart::Corner(1))) {
-            continue;
+        if !points.contains_key(&polygon_part(*id, PolygonPart::Corner(1))) {
+            translate_corners(*id, *polygon, sys, points);
         }
-        let (Some(&center), Some(&base)) = (points.get(&polygon.center), points.get(&first)) else {
-            continue;
-        };
-        for k in 1..polygon.sides {
-            let handle = sys.add_rotated_point(base, center, f64::from(k) * polygon.step());
-            points.insert(polygon_part(*id, PolygonPart::Corner(k)), handle);
-        }
+    }
+}
+
+/// Adds the corners after the first of polygon `id`, once its center and first corner have a place.
+fn translate_corners(
+    id: Uuid,
+    polygon: SketchPolygon,
+    sys: &mut System,
+    points: &mut HashMap<Uuid, PointHandle>,
+) {
+    let first = polygon_part(id, PolygonPart::Corner(0));
+    let (Some(&center), Some(&base)) = (points.get(&polygon.center), points.get(&first)) else {
+        return;
+    };
+    for k in 1..polygon.sides {
+        let handle = sys.add_rotated_point(base, center, f64::from(k) * polygon.step());
+        points.insert(polygon_part(id, PolygonPart::Corner(k)), handle);
     }
 }
 
@@ -415,14 +480,19 @@ fn translate_pattern_scalars(
     }
 }
 
-/// Ties each polygon's circle to its corners: through corner 0, or touching side 0.
+/// Ties each polygon's circle to its corners: through corner 0, or touching side 0. Those that hold
+/// still, `held`, lie where their center was before it moved.
 fn tie_polygon_circles(
     sketch: &Sketch,
     points: &HashMap<Uuid, PointHandle>,
     scalars: &HashMap<Uuid, ScalarHandle>,
+    held: &HashSet<Uuid>,
     sys: &mut System,
 ) {
     for (id, polygon) in &sketch.polygons {
+        if held.contains(&polygon_part(*id, PolygonPart::Circle)) {
+            continue;
+        }
         let corner = |k| {
             points
                 .get(&polygon_part(*id, PolygonPart::Corner(k)))
@@ -927,6 +997,13 @@ fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
 
 /// Writes a solve's positions and radii into the sketch at once, placing the pattern copies from them.
 pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
+    let before = sketch.clone();
+    apply_solution_from(sketch, solved, &before);
+}
+
+/// Like [`apply_solution`], for the sketch the walk or a drag shows of `stored`, from where what is
+/// placed from itself is placed.
+pub fn apply_solution_from(sketch: &mut Sketch, solved: &SolvedSketch, stored: &Sketch) {
     let mut copies: HashSet<Uuid> = sketch
         .pattern_copies()
         .into_iter()
@@ -945,9 +1022,7 @@ pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
             *radius = *solved;
         }
     }
-    sketch.place_polygons();
-    let patterns: Vec<Uuid> = sketch.patterns.iter().map(|(id, _)| *id).collect();
-    sketch.place_copies(&patterns);
+    sketch.place_derived(stored);
 }
 
 fn plain(sketch: &Sketch) -> SolvedSketch {
@@ -1739,7 +1814,7 @@ fn solve_pulls(
     let mut solved = solve_pulled(&upstream(sketch, point), pulls, guides, held, frozen)?;
     let mut at = sketch.clone();
     for level in carried(sketch, point).iter().skip(1) {
-        apply_solution(
+        apply_solution_from(
             &mut at,
             &SolvedSketch {
                 status: SolveStatus::Converged,
@@ -1747,6 +1822,7 @@ fn solve_pulls(
                 positions: solved.positions.clone(),
                 radii: solved.radii.clone(),
             },
+            sketch,
         );
         for group in &level.groups {
             let directions = carried_directions(sketch, group);

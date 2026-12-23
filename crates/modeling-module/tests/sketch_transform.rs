@@ -476,10 +476,7 @@ fn a_mirror_copy_follows_its_moved_source() {
         rectangle(),
         [SketchChange::SetPattern {
             id: mirror,
-            pattern: SketchPattern {
-                sources: SIDES.to_vec(),
-                kind: PatternKind::Mirror { axis: X_AXIS },
-            },
+            pattern: SketchPattern::new(SIDES.to_vec(), PatternKind::Mirror { axis: X_AXIS }),
         }],
     );
 
@@ -616,10 +613,7 @@ fn projected_edges_copies_and_the_axes_take_no_move() {
             line(40, start, end),
             SketchChange::SetPattern {
                 id: mirror,
-                pattern: SketchPattern {
-                    sources: vec![id(11)],
-                    kind: PatternKind::Mirror { axis: X_AXIS },
-                },
+                pattern: SketchPattern::new(vec![id(11)], PatternKind::Mirror { axis: X_AXIS }),
             },
         ],
     );
@@ -847,9 +841,9 @@ fn a_line_without_length_copies_like_any_other() {
 }
 
 const fn row(sources: Vec<Uuid>, spacing: f64) -> SketchPattern {
-    SketchPattern {
+    SketchPattern::new(
         sources,
-        kind: PatternKind::Linear {
+        PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count: 2,
@@ -857,7 +851,7 @@ const fn row(sources: Vec<Uuid>, spacing: f64) -> SketchPattern {
             },
             second: None,
         },
-    }
+    )
 }
 
 const fn pattern(pattern: SketchPattern) -> SketchChange {
@@ -891,10 +885,7 @@ fn arc_on_a_copy(kind: PatternKind, center: (f64, f64), end: (f64, f64)) -> Sket
             point(1, 0.0, 10.0),
             point(2, 30.0, 10.0),
             line(11, id(1), id(2)),
-            pattern(SketchPattern {
-                sources: vec![id(11)],
-                kind,
-            }),
+            pattern(SketchPattern::new(vec![id(11)], kind)),
             point(5, center.0, center.1),
             point(6, end.0, end.1),
             arc(31, id(5), patterned(id(2)), id(6)),
@@ -1228,15 +1219,15 @@ fn a_pattern_about_a_copied_corner_goes_on_about_the_new_copy() {
             },
             SketchChange::SetPattern {
                 id: around,
-                pattern: SketchPattern {
-                    sources: vec![id(13)],
-                    kind: PatternKind::Circular {
+                pattern: SketchPattern::new(
+                    vec![id(13)],
+                    PatternKind::Circular {
                         center: patterned(CORNER),
                         count: 4,
                         angle: std::f64::consts::TAU,
                         spread: AngleSpread::Total,
                     },
-                },
+                ),
             },
         ],
     );

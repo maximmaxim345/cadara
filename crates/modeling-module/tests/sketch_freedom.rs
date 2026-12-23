@@ -241,9 +241,9 @@ fn a_pattern_copy_slides_with_its_source() {
     sketch.constraints = vec![(id(21), length(1, 2, 5.0))];
     sketch.apply_change(SketchChange::SetPattern {
         id: id(100),
-        pattern: SketchPattern {
-            sources: vec![id(11)],
-            kind: PatternKind::Linear {
+        pattern: SketchPattern::new(
+            vec![id(11)],
+            PatternKind::Linear {
                 first: PatternRow {
                     direction: X_AXIS,
                     count: 2,
@@ -251,7 +251,7 @@ fn a_pattern_copy_slides_with_its_source() {
                 },
                 second: None,
             },
-        },
+        ),
     });
     let copy = copy_id(id(100), id(2), 1);
     let freedom = sketch_freedom(&sketch);

@@ -61,9 +61,9 @@ fn slot_lines() -> Vec<Uuid> {
 }
 
 fn linear(count: u32) -> SketchPattern {
-    SketchPattern {
-        sources: slot_lines(),
-        kind: PatternKind::Linear {
+    SketchPattern::new(
+        slot_lines(),
+        PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count,
@@ -71,7 +71,7 @@ fn linear(count: u32) -> SketchPattern {
             },
             second: None,
         },
-    }
+    )
 }
 
 /// A 100 x 40 plate with one slot whose lines are 31 to 34, patterned `count` times along X.
@@ -170,9 +170,9 @@ fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
     assert_eq!(sketch.shape_owning(id(11)), None);
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN + 1),
-        pattern: SketchPattern {
-            sources: slot_lines(),
-            kind: PatternKind::Linear {
+        pattern: SketchPattern::new(
+            slot_lines(),
+            PatternKind::Linear {
                 first: PatternRow {
                     direction: Y_AXIS,
                     count: 2,
@@ -180,7 +180,7 @@ fn a_source_opens_its_pattern_only_while_no_other_pattern_copies_it() {
                 },
                 second: None,
             },
-        },
+        ),
     });
     assert_eq!(sketch.shape_owning(id(31)), None);
     assert_eq!(sketch.shape_owning(copy), pattern);
@@ -214,10 +214,7 @@ fn dimension_on_a_mirror_copy_drives_the_source() {
     );
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: slot_lines(),
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(slot_lines(), PatternKind::Mirror { axis: Y_AXIS }),
     });
     let copy = copy_id(id(PATTERN), id(21), 1);
     sketch.apply_change(SketchChange::AddConstraint {
@@ -260,10 +257,7 @@ fn mirrored_arc_runs_the_other_way() {
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: vec![id(10)],
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(vec![id(10)], PatternKind::Mirror { axis: Y_AXIS }),
     });
     assert_eq!(build_profile(id(SKETCH), &sketch).regions.len(), 1);
 }
@@ -417,15 +411,15 @@ fn total_spread_ends_on_the_angle_and_a_full_turn_stops_one_step_short() {
         });
         sketch.apply_change(SketchChange::SetPattern {
             id: id(PATTERN),
-            pattern: SketchPattern {
-                sources: vec![id(10)],
-                kind: PatternKind::Circular {
+            pattern: SketchPattern::new(
+                vec![id(10)],
+                PatternKind::Circular {
                     center: ORIGIN,
                     count,
                     angle: degrees.to_radians(),
                     spread: AngleSpread::Total,
                 },
-            },
+            ),
         });
         let first = sketch
             .point_position(copy_id(id(PATTERN), id(1), 1))
@@ -483,10 +477,7 @@ fn copies_of_a_curve_drawn_on_a_removed_copy_go_too() {
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(601),
-        pattern: SketchPattern {
-            sources: vec![id(600)],
-            kind: PatternKind::Mirror { axis: X_AXIS },
-        },
+        pattern: SketchPattern::new(vec![id(600)], PatternKind::Mirror { axis: X_AXIS }),
     });
     sketch.apply_change(SketchChange::DeletePattern { id: id(PATTERN) });
     assert!(sketch.patterns.is_empty());
@@ -559,10 +550,7 @@ fn toggle_at(pattern: &mut SketchPattern, sketch: &Sketch, p: Point2D) -> bool {
 }
 
 fn mirror_of(sources: Vec<Uuid>) -> SketchPattern {
-    SketchPattern {
-        sources,
-        kind: PatternKind::Mirror { axis: Y_AXIS },
-    }
+    SketchPattern::new(sources, PatternKind::Mirror { axis: Y_AXIS })
 }
 
 #[test]
@@ -666,15 +654,15 @@ fn click_stored(pattern: &mut SketchPattern, sketch: &mut Sketch, p: Point2D) {
 #[test]
 fn a_click_on_a_piece_a_copy_cuts_off_drops_the_whole_half() {
     let mut sketch = split_rectangle(-5.0);
-    let mut pattern = SketchPattern {
-        sources: Vec::new(),
-        kind: PatternKind::Circular {
+    let mut pattern = SketchPattern::new(
+        Vec::new(),
+        PatternKind::Circular {
             center: ORIGIN,
             count: 2,
             angle: 90f64.to_radians(),
             spread: AngleSpread::Total,
         },
-    };
+    );
     click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 5.0));
     // The copies of the bottom and the middle line cut this corner off the middle line.
     click_stored(&mut pattern, &mut sketch, Point2D::new(-3.0, 7.0));
@@ -693,10 +681,10 @@ fn rectangle_under_another_copy(other: SketchEntity, points: &[(u128, Point2D)])
     );
     sketch.apply_change(SketchChange::SetPattern {
         id: id(PATTERN),
-        pattern: SketchPattern {
-            sources: (11..15).map(id).collect(),
-            kind: PatternKind::Mirror { axis: X_AXIS },
-        },
+        pattern: SketchPattern::new(
+            (11..15).map(id).collect(),
+            PatternKind::Mirror { axis: X_AXIS },
+        ),
     });
     for (point, pos) in points {
         sketch.apply_change(SketchChange::AddPoint {

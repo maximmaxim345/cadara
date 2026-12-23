@@ -369,6 +369,23 @@ pub const OFFSET_TOO_LARGE: &str =
     "An offset turns a curve around or shrinks it to nothing, check its distance.";
 
 impl SketchPattern {
+    /// A new pattern, as opposed to one read from a project.
+    #[must_use]
+    pub const fn new(sources: Vec<Uuid>, kind: PatternKind) -> Self {
+        Self { sources, kind }
+    }
+
+    /// The ids of the copies of `sources` in every instance of this pattern, `id`.
+    pub(crate) fn copies_of(&self, id: Uuid, sources: &[Uuid]) -> Vec<Uuid> {
+        let instances = self.kind.instances().into_iter();
+        let copies = |index| {
+            sources
+                .iter()
+                .map(move |source| copy_id(id, *source, index))
+        };
+        instances.flat_map(copies).collect()
+    }
+
     /// How an offset places its copies, `None` for other patterns.
     pub(crate) fn offset_plan(&self, sketch: &Sketch) -> Option<OffsetPlan> {
         match &self.kind {
@@ -595,11 +612,15 @@ impl SketchPattern {
         points
     }
 
-    /// The point a center pick on `picked` takes: `picked` unless it is a source point or a copy, else another point on its spot that is neither.
+    /// The point a center pick on `picked` takes for this pattern, `pattern`: `picked` unless it is a source point, a copy or follows the pattern's copies, else another point on its spot that is and does not.
     #[must_use]
-    pub fn center_pick(&self, sketch: &Sketch, picked: Uuid) -> Option<Uuid> {
+    pub fn center_pick(&self, sketch: &Sketch, pattern: Uuid, picked: Uuid) -> Option<Uuid> {
         let owned = self.source_points(sketch);
-        let free = |id: &Uuid| !owned.contains(id) && sketch.pattern_copy(*id).is_none();
+        let free = |id: &Uuid| {
+            !owned.contains(id)
+                && sketch.pattern_copy(*id).is_none()
+                && !sketch.follows_copies_of(*id, pattern)
+        };
         if free(&picked) {
             return Some(picked);
         }
@@ -784,9 +805,13 @@ impl Sketch {
         Some(Point2D::new(placed.0, placed.1))
     }
 
-    /// Brings the stored copies in line with the patterns, given the copies stored before the last change.
-    pub(crate) fn reconcile_patterns(&mut self, before: &HashSet<Uuid>) {
+    /// Brings the stored copies in line with the patterns, given the copies stored before the last
+    /// change and, in one that settles, the whole sketch.
+    pub(crate) fn reconcile_patterns(&mut self, before: &HashSet<Uuid>, sketch: Option<&Self>) {
         if before.is_empty() && self.patterns.is_empty() {
+            if let Some(sketch) = sketch {
+                self.place_changed(sketch);
+            }
             return;
         }
         let mut gone: HashSet<Uuid> = HashSet::new();
@@ -841,8 +866,12 @@ impl Sketch {
                 break;
             }
         }
-        let ids: Vec<Uuid> = self.patterns.iter().map(|(id, _)| *id).collect();
-        self.place_copies(&ids);
+        if let Some(sketch) = sketch {
+            self.place_changed(sketch);
+        } else {
+            let ids: Vec<Uuid> = self.patterns.iter().map(|(id, _)| *id).collect();
+            self.place_copies(&ids);
+        }
         let copies = self.pattern_copies();
         let construction: Vec<Uuid> = copies
             .iter()

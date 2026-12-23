@@ -369,6 +369,12 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
+    /// Copies of copies, and polygons on copies, follow every change. Off in sketches saved before
+    /// it, where a [`SketchChange::MovePoint`] or [`SketchChange::SetCircleRadius`] leaves them
+    /// behind until a change that adds, deletes or sets a curve, its construction, a polygon or a
+    /// pattern, and in those without any (`docs/specs/sketch-patterns.md` section 1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settles: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -784,6 +790,9 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Lets the copies of copies, and polygons on copies, follow every change from now on
+    /// ([`Sketch::settles`]).
+    SettleCopies,
 }
 
 impl Eq for SketchChange {}
@@ -913,6 +922,7 @@ impl Hash for SketchChange {
                 id.hash(state);
                 constraint.hash(state);
             }
+            Self::SettleCopies => 26u8.hash(state),
         }
     }
 }
@@ -1175,9 +1185,7 @@ impl Sketch {
             );
             *entity = resolved.clone();
         }
-        out.place_polygons();
-        let patterns: Vec<Uuid> = out.patterns.iter().map(|(id, _)| *id).collect();
-        out.place_copies(&patterns);
+        out.place_derived(self);
         out
     }
 
@@ -1389,7 +1397,10 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::SetPolygon { .. }
                 | SketchChange::DeletePolygon { .. }
                 | SketchChange::BreakPolygon { .. }
+                | SketchChange::SettleCopies
         );
+        let settles = self.settles || matches!(change, SketchChange::SettleCopies);
+        let before = (structural && settles).then(|| self.clone());
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
                 .into_iter()
@@ -1571,19 +1582,18 @@ impl crate::operation::Operation for Sketch {
             }
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::SettleCopies => self.settles = true,
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
-        } else if moved.is_some() && !self.polygons.is_empty() {
-            self.place_polygons();
         }
         if trimmed {
             self.reconcile_fillets();
         }
         if structural {
-            self.reconcile_patterns(&copies);
-        } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
-            self.place_copies_from(id);
+            self.reconcile_patterns(&copies, before.as_ref());
+        } else if let Some(id) = moved {
+            self.place_derived_from(id);
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -1650,6 +1660,7 @@ impl SketchChange {
                 CornerShape::Chamfer(_) => "Chamfer",
             },
             Self::DeleteFillet { .. } => "Del fillet",
+            Self::SettleCopies => "Place copies",
         }
     }
 }

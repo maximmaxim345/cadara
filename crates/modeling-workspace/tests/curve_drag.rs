@@ -495,12 +495,12 @@ fn projected_and_copied_curves_never_drag() {
     let pattern = Uuid::from_u128(50);
     patterned.apply_change(SketchChange::SetPattern {
         id: pattern,
-        pattern: SketchPattern {
-            sources: vec![source],
-            kind: PatternKind::Mirror {
+        pattern: SketchPattern::new(
+            vec![source],
+            PatternKind::Mirror {
                 axis: modeling_module::operation::sketch::X_AXIS,
             },
-        },
+        ),
     });
     assert!(CurveDrag::new(
         &patterned,

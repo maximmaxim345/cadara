@@ -59,6 +59,7 @@ fn plate() -> BuiltModel {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [

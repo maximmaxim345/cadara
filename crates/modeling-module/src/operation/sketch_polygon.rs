@@ -194,52 +194,61 @@ impl Sketch {
 
     /// Places the corners and circles of every polygon from its center and corner 0, adding missing parts.
     pub(crate) fn place_polygons(&mut self) {
-        for (id, polygon) in self.polygons.clone() {
-            let first = polygon_part(id, PolygonPart::Corner(0));
-            let (Some(center), Some(corner)) = (
-                self.point_position(polygon.center),
-                self.point_position(first),
-            ) else {
-                continue;
-            };
-            for k in 1..polygon.sides {
-                let turned = sketch_solver::transform::rotated(
-                    (corner.x, corner.y),
-                    (center.x, center.y),
-                    f64::from(k) * polygon.step(),
-                );
-                let pos = Point2D::new(turned.0, turned.1);
-                let corner_id = polygon_part(id, PolygonPart::Corner(k));
-                match self.points.iter_mut().find(|(i, _)| *i == corner_id) {
-                    Some((_, stored)) => {
-                        stored.pos = pos;
-                        stored.fixed = false;
-                    }
-                    None => self
-                        .points
-                        .push((corner_id, SketchPoint { pos, fixed: false })),
+        let polygons: Vec<Uuid> = self.polygons.iter().map(|(id, _)| *id).collect();
+        for id in polygons {
+            self.place_polygon(id);
+        }
+    }
+
+    /// Places the corners and the circle of polygon `id` from its center and corner 0, adding missing parts.
+    pub(crate) fn place_polygon(&mut self, id: Uuid) {
+        let Some(polygon) = self.polygon(id).copied() else {
+            return;
+        };
+        let first = polygon_part(id, PolygonPart::Corner(0));
+        let (Some(center), Some(corner)) = (
+            self.point_position(polygon.center),
+            self.point_position(first),
+        ) else {
+            return;
+        };
+        for k in 1..polygon.sides {
+            let turned = sketch_solver::transform::rotated(
+                (corner.x, corner.y),
+                (center.x, center.y),
+                f64::from(k) * polygon.step(),
+            );
+            let pos = Point2D::new(turned.0, turned.1);
+            let corner_id = polygon_part(id, PolygonPart::Corner(k));
+            match self.points.iter_mut().find(|(i, _)| *i == corner_id) {
+                Some((_, stored)) => {
+                    stored.pos = pos;
+                    stored.fixed = false;
                 }
+                None => self
+                    .points
+                    .push((corner_id, SketchPoint { pos, fixed: false })),
             }
-            for k in 0..polygon.sides {
-                let side_id = polygon_part(id, PolygonPart::Side(k));
-                let side = SketchPolygon::side(id, polygon.sides, k);
-                match self.entities.iter_mut().find(|(i, _)| *i == side_id) {
-                    Some((_, stored)) => *stored = side,
-                    None => self.entities.push((side_id, side)),
-                }
+        }
+        for k in 0..polygon.sides {
+            let side_id = polygon_part(id, PolygonPart::Side(k));
+            let side = SketchPolygon::side(id, polygon.sides, k);
+            match self.entities.iter_mut().find(|(i, _)| *i == side_id) {
+                Some((_, stored)) => *stored = side,
+                None => self.entities.push((side_id, side)),
             }
-            let circle_id = polygon_part(id, PolygonPart::Circle);
-            let circle = SketchEntity::Circle {
-                center: polygon.center,
-                radius: polygon.circle_radius(center.distance(corner)),
-            };
-            match self.entities.iter_mut().find(|(i, _)| *i == circle_id) {
-                Some((_, stored)) => *stored = circle,
-                None => self.entities.push((circle_id, circle)),
-            }
-            if !self.construction.contains(&circle_id) {
-                self.construction.push(circle_id);
-            }
+        }
+        let circle_id = polygon_part(id, PolygonPart::Circle);
+        let circle = SketchEntity::Circle {
+            center: polygon.center,
+            radius: polygon.circle_radius(center.distance(corner)),
+        };
+        match self.entities.iter_mut().find(|(i, _)| *i == circle_id) {
+            Some((_, stored)) => *stored = circle,
+            None => self.entities.push((circle_id, circle)),
+        }
+        if !self.construction.contains(&circle_id) {
+            self.construction.push(circle_id);
         }
     }
 
@@ -258,7 +267,7 @@ impl Sketch {
             .map(|(i, _)| i)
             .collect();
         self.remove_polygon_geometry(&dead);
-        self.place_polygons();
+        self.place_polygons_first();
     }
 
     /// Adds or replaces polygon `id`, removing the parts a smaller side count no longer generates. A side count outside `MIN_SIDES..=MAX_SIDES` changes nothing.

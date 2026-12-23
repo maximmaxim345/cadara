@@ -329,10 +329,7 @@ impl PartWorkspace {
         let Some(at) = slot(kind) else {
             return;
         };
-        let mut pattern = SketchPattern {
-            sources: Vec::new(),
-            kind: layouts[at].clone(),
-        };
+        let mut pattern = SketchPattern::new(Vec::new(), layouts[at].clone());
         let mut picks: Vec<Uuid> = cx
             .viewport
             .state
@@ -648,10 +645,16 @@ impl PartWorkspace {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
             let mut added = false;
+            let mut follows = false;
             Self::change_pattern(cx, |edit| {
                 let mut pattern = edit.pattern.clone();
                 toggled = pattern.toggle_region(&sketch, &profile, &boundary)
                     && !branches(&sketch, &pattern);
+                follows = pattern
+                    .sources
+                    .iter()
+                    .any(|c| offsets_itself(&sketch, edit, *c));
+                toggled &= !follows;
                 if toggled {
                     added = pattern.sources.len() > edit.pattern.sources.len();
                     edit.pattern = pattern;
@@ -668,7 +671,10 @@ impl PartWorkspace {
                     }
                 }
             }
-            if !toggled {
+            if follows {
+                self.notify(follows_refusal(field));
+                self.blink_prompt();
+            } else if !toggled {
                 if let Some(reason) = Self::pattern_draft(&cx.read())
                     .filter(|edit| {
                         edit.pattern
@@ -700,11 +706,15 @@ impl PartWorkspace {
         let mut filled = false;
         for pick in picks {
             let pick = match Self::pattern_draft(&cx.read())
-                .map(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
+                .map(|edit| taken_pick(&sketch, edit, field, pick))
             {
                 Some(Ok(pick)) => pick,
                 refused => {
-                    if !boxed {
+                    // A box says so too, since the curve looks like any other.
+                    let itself = matches!(pick, SketchPick::Entity(id)
+                        if Self::pattern_draft(&cx.read())
+                            .is_some_and(|edit| field == PatternField::Curves && offsets_itself(&sketch, edit, id)));
+                    if !boxed || itself {
                         if let Some(Err(Some(reason))) = refused {
                             self.notify(reason);
                         }
@@ -719,7 +729,7 @@ impl PartWorkspace {
                     if matches!(edit.pattern.kind, PatternKind::Offset { .. }) =>
                 {
                     if !boxed {
-                        taken = toggle_chain(&sketch, &mut edit.pattern, id);
+                        taken = toggle_chain(&sketch, edit, id);
                     } else if !edit.pattern.sources.contains(&id) {
                         edit.pattern.sources.push(id);
                         if branches(&sketch, &edit.pattern) {
@@ -779,13 +789,13 @@ impl PartWorkspace {
         else {
             return;
         };
-        let mut pattern = SketchPattern {
-            sources: Vec::new(),
-            kind: PatternKind::Offset {
+        let mut pattern = SketchPattern::new(
+            Vec::new(),
+            PatternKind::Offset {
                 distance: OFFSET_DISTANCE,
                 right: Vec::new(),
             },
-        };
+        );
         let selected = cx
             .viewport
             .state
@@ -1432,15 +1442,32 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
     }
 }
 
-/// Adds the chain of curve `id` to an offset, or drops it once the offset holds all of it. `false` when the pick changes nothing.
-fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool {
+/// Whether `edit` is an offset and curve `id`, not yet one of its curves, moves with its copies. The
+/// copy of a corner lies on the offsets of both curves there, so it would be placed from itself.
+fn offsets_itself(sketch: &Sketch, edit: &PatternDraft, id: Uuid) -> bool {
+    matches!(edit.pattern.kind, PatternKind::Offset { .. })
+        && !edit.pattern.sources.contains(&id)
+        && sketch.follows_copies_of(id, edit.id)
+}
+
+/// Why `field` takes no pick that moves with the pattern's own copies.
+fn follows_refusal(field: PatternField) -> String {
+    format!(
+        "{} can't move with the copies this pattern makes.",
+        field.label()
+    )
+}
+
+/// Adds the chain of curve `id` to an offset, without curves that move with its copies, or drops it once the offset holds all of it. `false` when the pick changes nothing.
+fn toggle_chain(sketch: &Sketch, edit: &mut PatternDraft, id: Uuid) -> bool {
     let chain: Vec<Uuid> = match sketch.entity(id) {
         Some(SketchEntity::Circle { .. }) => vec![id],
         _ => sketch.connected_chain(id),
     }
     .into_iter()
-    .filter(|c| pattern.can_copy(sketch, *c))
+    .filter(|c| edit.pattern.can_copy(sketch, *c) && !offsets_itself(sketch, edit, *c))
     .collect();
+    let pattern = &mut edit.pattern;
     let before = pattern.sources.clone();
     if pattern.sources.contains(&id) {
         pattern.sources.retain(|s| !chain.contains(s));
@@ -1533,26 +1560,37 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
 }
 
-/// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
-/// A refused line of the right kind carries the reason to show.
+/// What a click fills `field` of the dialog `edit` with: curves to copy, or a line or point outside the pattern.
+/// A refused line or point of the right kind carries the reason to show.
 fn taken_pick(
     sketch: &Sketch,
-    pattern: &SketchPattern,
+    edit: &PatternDraft,
     field: PatternField,
     pick: SketchPick,
 ) -> Result<SketchPick, Option<String>> {
+    let pattern = &edit.pattern;
+    let follows = |target| {
+        let follows = sketch.follows_copies_of(target, edit.id);
+        follows.then(|| follows_refusal(field))
+    };
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
             if let Some(reason) = curve_refusal(sketch, pattern, target) {
                 return Err(Some(reason));
             }
+            if offsets_itself(sketch, edit, target) {
+                return Err(Some(follows_refusal(field)));
+            }
             pattern.can_copy(sketch, target)
         }
         (PatternField::Center, SketchPick::Point(target)) => {
             return pattern
-                .center_pick(sketch, target)
+                .center_pick(sketch, edit.id, target)
                 .map(SketchPick::Point)
-                .ok_or(None);
+                .ok_or_else(|| {
+                    let copy = sketch.pattern_copy(target).is_some();
+                    follows(target).filter(|_| !copy)
+                });
         }
         (
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,
@@ -1567,6 +1605,9 @@ fn taken_pick(
             }
             if sketch.pattern_copy(target).is_some() {
                 return Err(Some(format!("{} can't be a pattern copy.", field.label())));
+            }
+            if let Some(reason) = follows(target) {
+                return Err(Some(reason));
             }
             true
         }

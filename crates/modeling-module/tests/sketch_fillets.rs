@@ -634,9 +634,9 @@ fn a_pattern_and_an_offset_of_the_fillet_keep_their_sources_through_an_edit() {
         .map(Uuid::from_u128)
         .chain(fillet.corners.iter().map(|c| c.curve))
         .collect();
-    let linear = SketchPattern {
-        sources: chain.clone(),
-        kind: PatternKind::Linear {
+    let linear = SketchPattern::new(
+        chain.clone(),
+        PatternKind::Linear {
             first: PatternRow {
                 direction: Uuid::from_u128(11),
                 count: 2,
@@ -644,14 +644,14 @@ fn a_pattern_and_an_offset_of_the_fillet_keep_their_sources_through_an_edit() {
             },
             second: None,
         },
-    };
-    let mut offset = SketchPattern {
-        sources: chain.clone(),
-        kind: PatternKind::Offset {
+    );
+    let mut offset = SketchPattern::new(
+        chain.clone(),
+        PatternKind::Offset {
             distance: 2.0,
             right: Vec::new(),
         },
-    };
+    );
     offset.resolve_offset_sides(&sketch, None);
     for (n, pattern) in [(201u128, linear), (202, offset)] {
         sketch.apply_change(SketchChange::SetPattern {

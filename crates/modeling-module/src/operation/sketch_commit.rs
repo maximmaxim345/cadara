@@ -87,7 +87,8 @@ pub fn solve_edit(
     changes: Vec<SketchChange>,
     keep_shape: bool,
 ) -> Result<Vec<SketchChange>, EditError> {
-    let mut sketch = sketch.clone();
+    let stored = sketch;
+    let mut sketch = stored.clone();
     let typed = changes.iter().any(|c| match c {
         SketchChange::SetConstraintValue { .. } => true,
         SketchChange::AddConstraint { constraint, .. } => constraint_value(constraint).is_some(),
@@ -110,6 +111,7 @@ pub fn solve_edit(
     for change in &changes {
         sketch.apply_change(change.clone());
     }
+    let asked = changes.clone();
     let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
     let solving = shown(&sketch);
     let moves = if typed {
@@ -122,6 +124,15 @@ pub fn solve_edit(
     } else {
         converged_moves(&solving)
     };
+    for change in &moves {
+        sketch.apply_change(change.clone());
+    }
+    // Solved again with the copies that would stay behind following, from before what was asked, so
+    // it does not move what is placed from itself where it does not reach it.
+    if let Some(settling) = sketch.settling_change(Some(stored)) {
+        let changes = std::iter::once(settling).chain(asked).collect();
+        return solve_edit(stored, walked, changes, keep_shape);
+    }
     if keep_shape {
         let mut solved = solving;
         for change in &moves {
