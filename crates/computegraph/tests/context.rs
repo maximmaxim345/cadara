@@ -99,7 +99,7 @@ fn test_context_fallback() -> Result<()> {
     let addition = graph.add_node(TestNodeAddition::new(), "addition".to_string())?;
 
     let mut ctx = ComputationContext::new();
-    ctx.set_fallback_generator(|_name| 2_usize);
+    ctx.set_fallback_generator(|_name| (2_usize, ()));
     ctx.set_fallback(5_usize);
     ctx.set_fallback(10_usize);
 
@@ -143,7 +143,7 @@ fn test_context_fallback_generator() -> Result<()> {
 
     let mut ctx = ComputationContext::new();
     ctx.set_fallback(5_usize);
-    ctx.set_fallback_generator(|_name| 10_usize);
+    ctx.set_fallback_generator(|_name| (10_usize, ()));
 
     assert_eq!(
         graph.compute_with(

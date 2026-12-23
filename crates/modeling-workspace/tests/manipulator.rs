@@ -259,7 +259,7 @@ fn a_press_on_a_handle_neither_pans_nor_picks() {
     project.apply_changes(cb, &registry).unwrap();
     let view = std::sync::Arc::new(project.create_view(&registry).unwrap());
     let (tracked, _recorder) = project::TrackedProjectView::new(view);
-    let project_state = ProjectState::Valid(tracked, 1);
+    let project_state = ProjectState::new(tracked);
     let mesh = std::sync::Arc::new(modeling_workspace::viewport::scene_nodes::rich_mesh(
         &modeling_module::persistent_data::PersistentData::default().build(),
     ));

@@ -556,7 +556,10 @@ struct InputPortValue {
     value: Box<dyn SendSyncAny>,
 }
 
-struct FallbackGenerator(Box<dyn Fn(&str) -> FallbackValue>);
+/// Generates a value for the node of a name, and the key standing for the value in comparisons.
+type GenerateFallback = dyn Fn(&str) -> (Box<dyn SendSyncAny>, Box<dyn CacheableFallback>);
+
+struct FallbackGenerator(Box<GenerateFallback>);
 
 impl fmt::Debug for FallbackGenerator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -694,28 +697,30 @@ impl ComputationContext {
         ));
     }
 
-    /// Provide a dynamically generated comparable fallback value to all unconnected [`InputPort`]s with the type 'T'.
+    /// Provide a dynamically generated fallback value to all unconnected [`InputPort`]s with the type 'T'.
     ///
     /// This fallback will only be used if a [`InputPort`] required for the computation
     /// was unconnected, but required.
     /// The generator will be called with the name of the node, to allow for different
     /// fallback values for different nodes.
-    /// To detect changes, a copy of the generated value will be made and held in the [`ComputationCache`].
-    /// That copy will only be used for comparisons.
+    /// The value comes with a key that stands for it in comparisons: the node runs again once
+    /// its key differs from a copy of the last one, held in the [`ComputationCache`]. So the value
+    /// itself needs neither [`PartialEq`] nor [`Clone`]. A comparable value can be its own key.
     ///
     /// # Arguments
     ///
-    /// * `generator`: A function that takes the node name and returns the fallback value to use for all unconnected [`InputPort`]s of the given type.
-    pub fn set_fallback_generator<T: SendSyncAny + PartialEq + Clone>(
+    /// * `generator`: A function that takes the node name and returns the fallback value to use for all unconnected [`InputPort`]s of the given type, with its key.
+    pub fn set_fallback_generator<T: SendSyncAny, K: SendSyncAny + PartialEq + Clone>(
         &mut self,
-        generator: impl Fn(&str) -> T + 'static,
+        generator: impl Fn(&str) -> (T, K) + 'static,
     ) {
         let type_id = TypeId::of::<T>();
         self.fallback_values.retain(|v| v.0 != type_id);
         self.fallback_values.push((
             TypeId::of::<T>(),
             Fallback::Generator(FallbackGenerator(Box::new(move |s| {
-                FallbackValue::Cacheable(Box::new(generator(s)))
+                let (value, key) = generator(s);
+                (Box::new(value), Box::new(key))
             }))),
         ));
     }
@@ -1464,13 +1469,13 @@ impl ComputeGraph {
         }
         enum InputValue<'a> {
             Borrowed(&'a dyn Any),
-            Generated(FallbackValue),
+            Generated(Box<dyn SendSyncAny>),
         }
         impl InputValue<'_> {
             fn as_any(&self) -> &dyn Any {
                 match self {
                     Self::Borrowed(v) => *v,
-                    Self::Generated(v) => v.as_any(),
+                    Self::Generated(v) => v.as_ref().as_any(),
                 }
             }
         }
@@ -1703,19 +1708,16 @@ impl ComputeGraph {
                                 }
                                 Fallback::Generator(gen) => {
                                     let handle = current_node.handle.clone();
-                                    let generated_value = (gen.0)(&handle.node_name);
-                                    match (&generated_value, &mut cache) {
-                                        (FallbackValue::Cacheable(value), Some(cache)) => {
-                                            input_generations.push(fallback_generation(
-                                                cache.generated_fallback_cache,
-                                                (handle, input.1),
-                                                value.as_ref(),
-                                                generation,
-                                            ));
-                                        }
-                                        _ => recompute_required = true,
+                                    let (value, key) = (gen.0)(&handle.node_name);
+                                    if let Some(cache) = &mut cache {
+                                        input_generations.push(fallback_generation(
+                                            cache.generated_fallback_cache,
+                                            (handle, input.1),
+                                            key.as_ref(),
+                                            generation,
+                                        ));
                                     }
-                                    InputValue::Generated(generated_value)
+                                    InputValue::Generated(value)
                                 }
                             };
                             input_values.push(value);

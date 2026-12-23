@@ -664,7 +664,7 @@ fn test_fallback_generator_caching() -> Result<()> {
     let mut context = ComputationContext::new();
     context.set_fallback_generator(|node_name| {
         let num: usize = node_name.strip_prefix("op").unwrap().parse().unwrap();
-        num
+        (num, num)
     });
 
     assert_eq!(
@@ -699,7 +699,7 @@ fn test_fallback_generator_caching() -> Result<()> {
     );
 
     // Change the generator
-    context.set_fallback_generator(|_node_name| 3_usize);
+    context.set_fallback_generator(|_node_name| (3_usize, 3_usize));
     assert_eq!(
         graph.compute_with(
             op5.output(),
@@ -780,7 +780,7 @@ fn test_fallback_generator_caching() -> Result<()> {
     assert_eq!(get_op_log_set(), [].into_iter().collect(),);
 
     // And re-add it (with the same generator as last time)
-    context.set_fallback_generator(|_node_name| 3_usize);
+    context.set_fallback_generator(|_node_name| (3_usize, 3_usize));
 
     assert_eq!(
         graph.compute_with(
@@ -910,4 +910,39 @@ fn a_changed_fallback_reruns_every_node_reading_it() {
     };
     assert_eq!(compute(1), "1 1");
     assert_eq!(compute(2), "2 2");
+}
+
+#[test]
+fn a_generated_fallback_is_compared_by_its_key() {
+    /// Neither comparable nor cloneable.
+    struct Text(&'static str);
+
+    #[derive(Debug, Clone, PartialEq)]
+    struct Read;
+    #[node(Read)]
+    fn run(&self, text: &Text) -> usize {
+        text.0.len()
+    }
+
+    let mut graph = ComputeGraph::new();
+    let read = graph.add_node(Read, "read".to_string()).unwrap();
+    let show = graph
+        .add_node(TestNodeNumToString::new(), "show".to_string())
+        .unwrap();
+    graph.connect(read.output(), show.input()).unwrap();
+
+    let mut cache = ComputationCache::new();
+    let mut compute = |text: &'static str, version: u64| {
+        let mut context = ComputationContext::new();
+        context.set_fallback_generator(move |_| (Text(text), version));
+        let options = ComputationOptions {
+            context: Some(&context),
+        };
+        graph
+            .compute_with(show.output(), &options, Some(&mut cache))
+            .unwrap()
+    };
+    assert_eq!(compute("one", 1), "3");
+    assert_eq!(compute("three", 1), "3", "the key is the same");
+    assert_eq!(compute("three", 2), "5");
 }

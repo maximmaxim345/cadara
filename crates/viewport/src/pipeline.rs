@@ -575,36 +575,21 @@ fn validate_plugin(
     }
 }
 
-/// State of the whole project, wrapper around [`ProjectView`] with caching support.
+/// State of the whole project as a node reads it, wrapper around [`TrackedProjectView`].
 ///
-/// While it implements clone, do not use a cloned [`ProjectView`]. This will panic.
-pub enum ProjectState {
-    Valid(TrackedProjectView, u64),
-    Cloned(u64),
-}
+/// What a node reads through it decides when the node runs again. A copy kept for a later run
+/// would read an old project, so it can't be cloned:
+///
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<viewport::ProjectState>();
+/// ```
+pub struct ProjectState(TrackedProjectView);
 
 impl ProjectState {
-    const fn new(pvo: TrackedProjectView, version: u64) -> Self {
-        Self::Valid(pvo, version)
-    }
-}
-
-impl Clone for ProjectState {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Cloned(version) | Self::Valid(_, version) => Self::Cloned(*version),
-        }
-    }
-}
-
-impl PartialEq for ProjectState {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                Self::Valid(_, self_version) | Self::Cloned(self_version),
-                Self::Valid(_, other_version) | Self::Cloned(other_version),
-            ) => self_version == other_version,
-        }
+    #[must_use]
+    pub const fn new(view: TrackedProjectView) -> Self {
+        Self(view)
     }
 }
 
@@ -612,12 +597,7 @@ impl std::ops::Deref for ProjectState {
     type Target = TrackedProjectView;
 
     fn deref(&self) -> &Self::Target {
-        if let Self::Valid(view, _) = self {
-            view
-        } else {
-            // TODO: this could just be a compile time check if we don't implement Clone
-            panic!("A cloned ProjectState must never be used for anything else but comparisons")
-        }
+        &self.0
     }
 }
 
@@ -664,7 +644,7 @@ fn initialize_access_tracking(
         let version = cache_metadata
             .get(node_name)
             .map_or(project_view_version, |e| e.1);
-        ProjectState::new(tracked_view, version)
+        (ProjectState::new(tracked_view), version)
     });
     access_recorders
 }
