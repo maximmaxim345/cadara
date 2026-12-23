@@ -1,7 +1,7 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::flexible::PlacedWith;
+use crate::flexible::{Flexible, PlacedWith};
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
@@ -83,10 +83,13 @@ pub struct BuiltAssembly {
     /// Instances whose source fails only with the values they set, each with the step that does.
     pub override_failures: Vec<(Uuid, Uuid)>,
     /// The joints that hold in their document but not at the positions of a flexible instance,
-    /// each with the instances from that one down to the assembly holding the joint.
+    /// each with the instances from that one down to the assembly holding the joint. Also the
+    /// motion links that don't hold there, or only with a joint off its position.
     pub position_failures: Vec<(Vec<Uuid>, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
     pub link_errors: Vec<(Uuid, LinkError)>,
+    /// The motion links that hold only with a joint off the position it has for a flexible instance.
+    pub displacing: Vec<Uuid>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// Instances and joints with an expression that does not evaluate, which keep their stored value.
@@ -227,6 +230,7 @@ pub struct WrittenAssembly {
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     link_errors: Vec<(Uuid, LinkError)>,
+    displacing: Vec<Uuid>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
@@ -258,6 +262,7 @@ impl BuiltAssembly {
             position_failures: self.position_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             link_errors: self.link_errors.clone(),
+            displacing: self.displacing.clone(),
             joint_warnings: self.joint_warnings.clone(),
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
@@ -286,6 +291,7 @@ impl WrittenAssembly {
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
             link_errors: self.link_errors,
+            displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
@@ -320,6 +326,29 @@ impl Assembly {
         session: Option<ShownSession<'_>>,
         sources: &dyn Sources,
     ) -> BuiltAssembly {
+        self.build_standing(session, Vec::new(), sources)
+    }
+
+    /// Like [`Self::build_shown`] as an instance with `flexible` places it, see [`Self::flexed`].
+    /// The joints keep the values it gives them where a loop or a motion link leaves them there,
+    /// those that apply first before the others, and joints without one follow.
+    #[must_use]
+    pub fn build_flexed(
+        &self,
+        flexible: &Flexible,
+        session: Option<ShownSession<'_>>,
+        sources: &dyn Sources,
+    ) -> BuiltAssembly {
+        let positions = flexible.effective(self).numbers().collect();
+        (self.flexed(flexible)).build_standing(session, positions, sources)
+    }
+
+    fn build_standing(
+        &self,
+        session: Option<ShownSession<'_>>,
+        positions: Vec<(Uuid, Number)>,
+        sources: &dyn Sources,
+    ) -> BuiltAssembly {
         let mut items = Items::of(self);
         if let Some(draft) = session.and_then(|s| s.draft) {
             draft.splice_into(&mut items);
@@ -335,7 +364,10 @@ impl Assembly {
             };
             splice(&mut items.joints, &played, |j| j.id);
         }
-        let mut state = BuildState::default();
+        let mut state = BuildState {
+            positions,
+            ..BuildState::default()
+        };
         for instance in &items.instances {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
@@ -561,14 +593,18 @@ fn override_failure(
         .map(|e| e.step)
 }
 
-/// The joints of the flexible `instance`'s assembly, and of flexible ones farther down, that hold
-/// in its document but not in `inner`, see [`BuiltAssembly::position_failures`].
+/// The joints and motion links of the flexible `instance`'s assembly, and of flexible ones farther
+/// down, that hold in its document but not in `inner`, see [`BuiltAssembly::position_failures`].
 fn position_failures(
     instance: &Instance,
     inner: &BuiltAssembly,
     sources: &dyn Sources,
 ) -> Vec<(Vec<Uuid>, Uuid)> {
-    if inner.joint_errors.is_empty() && inner.position_failures.is_empty() {
+    if inner.joint_errors.is_empty()
+        && inner.link_errors.is_empty()
+        && inner.displacing.is_empty()
+        && inner.position_failures.is_empty()
+    {
         return Vec::new();
     }
     let Some(own) = sources.assembly(instance.source, PlacedWith::NOTHING) else {
@@ -577,10 +613,15 @@ fn position_failures(
     let here = (inner.joint_errors.iter())
         .filter(|(joint, _)| own.joint_errors.iter().all(|(failed, _)| failed != joint))
         .map(|(joint, _)| (vec![instance.id], *joint));
+    let links = (inner.link_errors.iter())
+        .filter(|(link, _)| own.link_errors.iter().all(|(failed, _)| failed != link))
+        .map(|(link, _)| link)
+        .chain(&inner.displacing)
+        .map(|link| (vec![instance.id], *link));
     let farther = (inner.position_failures.iter())
         .filter(|failure| !own.position_failures.contains(failure))
         .map(|(path, joint)| ([&[instance.id], &path[..]].concat(), *joint));
-    here.chain(farther).collect()
+    here.chain(links).chain(farther).collect()
 }
 
 #[derive(Clone, Default)]
@@ -589,6 +630,8 @@ pub(crate) struct BuildState {
     together: bool,
     /// The joints whose values the open dialog sets, in an assembly solved together.
     edited: Vec<Edited>,
+    /// The numbers of joints a flexible instance gives values of its own.
+    positions: Vec<(Uuid, Number)>,
     /// The stored placements, in an assembly solved together.
     placements: HashMap<Uuid, Isometry3<f64>>,
     /// Placed instances in list order, as the joints find them.
@@ -609,6 +652,7 @@ pub(crate) struct BuildState {
     /// The motion links applied so far.
     motion_links: Vec<AppliedLink>,
     link_errors: Vec<(Uuid, LinkError)>,
+    displacing: Vec<Uuid>,
     /// The motion links that did not hold, as places in `link_errors`, whose cause isn't found yet.
     loose: Vec<(usize, LoopParts)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
@@ -634,6 +678,7 @@ struct LoopParts {
     joined: HashMap<Uuid, Uuid>,
     placements: HashMap<Uuid, Isometry3<f64>>,
     edited: Vec<Edited>,
+    positions: Vec<(Uuid, Number)>,
 }
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
@@ -662,6 +707,7 @@ impl LoopParts {
         Before {
             placements: &self.placements,
             edited: &self.edited,
+            positions: &self.positions,
         }
     }
 
@@ -674,6 +720,7 @@ impl LoopParts {
             && self.joined == other.joined
             && self.placements == other.placements
             && self.edited == other.edited
+            && self.positions == other.positions
             && self.stands == other.stands
     }
 
@@ -1001,13 +1048,28 @@ impl BuildState {
                 Failure::of_link,
             ));
         };
+        let stood = self.at_positions();
         self.go(&goes.places);
         for (joint, angle) in goes.angles {
             let applied = self.applied.iter_mut().find(|j| j.id == joint);
             applied.expect("a link turns applied joints").counted_deg = Some(angle);
         }
+        let stand = self.at_positions();
+        if stood.iter().any(|position| !stand.contains(position)) {
+            self.displacing.push(link.id);
+        }
         self.motion_links.extend(parts.links.pop());
         Ok(())
+    }
+
+    /// The positions a flexible instance gives joints that they stand at.
+    fn at_positions(&self) -> Vec<(Uuid, Number)> {
+        let bodies = Bodies::of(self.jointed());
+        let stands = |(joint, number): &(Uuid, Number)| {
+            let applied = self.applied.iter().find(|applied| applied.id == *joint);
+            applied.is_some_and(|applied| bodies.number_as_stored(applied, *number))
+        };
+        self.positions.iter().copied().filter(stands).collect()
     }
 
     /// The groups of the parts of `closing` with their joints and it as the last.
@@ -1039,6 +1101,7 @@ impl BuildState {
                 .map(|(part, at)| (*part, *at))
                 .collect(),
             edited: self.edited.clone(),
+            positions: self.positions.clone(),
         };
         for (applied, moves) in self.applied.iter().zip(&self.moves) {
             if within(applied.parts()[0]) {
@@ -1130,6 +1193,7 @@ impl BuildState {
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
             link_errors: self.link_errors,
+            displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves,

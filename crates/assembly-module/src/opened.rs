@@ -15,7 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 /// The id by which the assembly placing the flexible `instance` knows the part or joint `inner` of it.
-fn id_inside(instance: Uuid, inner: Uuid) -> Uuid {
+pub fn id_inside(instance: Uuid, inner: Uuid) -> Uuid {
     Uuid::new_v5(&instance, inner.as_bytes())
 }
 

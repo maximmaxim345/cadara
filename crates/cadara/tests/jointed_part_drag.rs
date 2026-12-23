@@ -888,13 +888,18 @@ fn turns(harness: &WorkspaceHarness, index: usize) -> Vec<f64> {
 
 /// The angle at which the first joint of the second instance stands.
 fn crank_stands(harness: &WorkspaceHarness) -> f64 {
+    stands_inside(harness, 0)
+}
+
+/// The angle the joint `index` of the flexible instance stands at.
+fn stands_inside(harness: &WorkspaceHarness, index: usize) -> f64 {
     let cache = ModelCache::new(modules::kinds());
     let shown = cache.shown(harness.view(), harness.data()).unwrap();
     let built = shown.output::<assembly_module::build::BuiltAssembly>();
     let id = assembly(harness).instances()[1].id;
-    let crank = assembly_inside(harness, 1).joints()[0].id;
+    let joint = assembly_inside(harness, 1).joints()[index].id;
     let built = built.unwrap();
-    let stands = built.inside(id).unwrap().stands(crank);
+    let stands = built.inside(id).unwrap().stands(joint);
     stands.unwrap().angle_deg
 }
 
@@ -923,13 +928,18 @@ fn the_angle_a_joint_has_stored_can_be_typed_where_its_loop_no_longer_closes() {
     let rocker = assembly_inside(&harness, 1).joints()[2].id;
     turn_alone(&mut harness, 1, Vec::new(), rocker, -80.0);
     let stands = crank_stands(&harness);
-    assert!((stands - 90.0).abs() > 0.1, "the crank stands at {stands}");
+    assert!((stands - 90.0).abs() < 1e-6, "the crank stands at {stands}");
+    let stands = stands_inside(&harness, 2);
+    assert!((stands + 80.0).abs() > 0.1, "the rocker stands at {stands}");
 
     harness.msg("partpositions:1");
-    harness.msg("position:Revolute_1=90");
+    harness.msg("position:Revolute_3=-80");
     harness.msg("accept");
-    let stands = crank_stands(&harness);
-    assert!((stands - 90.0).abs() < 1e-6, "the crank stands at {stands}");
+    let stands = stands_inside(&harness, 2);
+    assert!(
+        (stands + 80.0).abs() < 1e-6,
+        "the rocker stands at {stands}"
+    );
 }
 
 #[test]

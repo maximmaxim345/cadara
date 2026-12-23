@@ -4,6 +4,7 @@ use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointChange, Snap};
 use crate::number::{Number, Numbered};
+use crate::opened::id_inside;
 use modeling_module::expression::ParameterOverrides;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
@@ -104,19 +105,26 @@ impl PlacedValue {
         }
     }
 
-    /// Without the values `joint` leaves no motion for or already has.
-    #[allow(clippy::float_cmp, reason = "equal values build the same")]
-    fn changing(&self, joint: &Joint) -> Self {
-        let mut changing = self.clone();
+    /// Without the values `joint` leaves no motion for.
+    fn moving(&self, joint: &Joint) -> Self {
+        let mut moving = self.clone();
         for number in Number::JOINT {
+            if !joint.frees(number) {
+                moving.set(number, None);
+            }
+        }
+        moving
+    }
+
+    /// Whether `joint` has another value itself.
+    #[allow(clippy::float_cmp, reason = "equal values build the same")]
+    fn changes(&self, joint: &Joint) -> bool {
+        Number::JOINT.into_iter().any(|number| {
             let own = (joint.expressions.get(number).is_none())
                 .then(|| joint.value(number))
                 .flatten();
-            if !joint.frees(number) || (own.is_some() && own == self.get(number)) {
-                changing.set(number, None);
-            }
-        }
-        changing
+            self.get(number).is_some_and(|value| own != Some(value))
+        })
     }
 
     const fn is_empty(&self) -> bool {
@@ -183,23 +191,43 @@ impl Flexible {
             .collect()
     }
 
-    /// The values that change how `assembly` builds, the same for all that build the same. One
-    /// for a joint that is gone or no longer moves that way changes nothing.
+    /// The values that change how `assembly` builds, the same for all that build the same, none
+    /// when all are what its joints have. One for a joint that is gone or no longer moves that way
+    /// changes nothing.
     #[must_use]
     pub fn effective(&self, assembly: &Assembly) -> Self {
+        let mut changes = false;
         let values = self.values.iter().filter_map(|value| {
-            let changing = match value.path.first() {
-                None => value.changing(assembly.joint(value.joint)?),
-                Some(inner) => {
-                    assembly.instance(*inner)?.flexible.as_ref()?;
-                    value.clone()
-                }
+            let moving = if let Some(inner) = value.path.first() {
+                assembly.instance(*inner)?.flexible.as_ref()?;
+                changes = true;
+                value.clone()
+            } else {
+                let joint = assembly.joint(value.joint)?;
+                let moving = value.moving(joint);
+                changes |= moving.changes(joint);
+                moving
             };
-            (!changing.is_empty()).then_some(changing)
+            (!moving.is_empty()).then_some(moving)
         });
-        Self {
-            values: values.collect(),
+        let values = values.collect();
+        if changes {
+            Self { values }
+        } else {
+            Self::default()
         }
+    }
+
+    /// The numbers that have a value, with the joints as the placed assembly knows them, see
+    /// [`id_inside`].
+    pub(crate) fn numbers(&self) -> impl Iterator<Item = (Uuid, Number)> + '_ {
+        self.values.iter().flat_map(|value| {
+            let joint = (value.path.iter().rev())
+                .fold(value.joint, |inner, instance| id_inside(*instance, inner));
+            let set = Number::JOINT.into_iter();
+            set.filter(|number| value.get(*number).is_some())
+                .map(move |number| (joint, number))
+        })
     }
 }
 

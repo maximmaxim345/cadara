@@ -236,6 +236,8 @@ pub(crate) struct Before<'a> {
     pub placements: &'a HashMap<Uuid, Isometry3<f64>>,
     /// The joints whose values the open dialog sets.
     pub edited: &'a [Edited],
+    /// The numbers of joints a flexible instance gives values of its own.
+    pub positions: &'a [(Uuid, Number)],
 }
 
 /// A joint whose values the open dialog sets.
@@ -443,9 +445,19 @@ impl<'a> Bodies<'a> {
 
     /// Whether the built parts leave `joint` at its stored angle and offset.
     pub fn stands_as_stored(&self, joint: &AppliedJoint) -> bool {
-        let value = self.value(joint);
-        (value.angle_deg - joint.angle_deg).abs() < STORED
-            && (value.offset - joint.offset).abs() < STORED
+        [Number::Angle, Number::Offset]
+            .into_iter()
+            .all(|number| self.number_as_stored(joint, number))
+    }
+
+    /// Whether the built parts leave this `number` of `joint` as stored.
+    pub fn number_as_stored(&self, joint: &AppliedJoint, number: Number) -> bool {
+        let stored = JointValue {
+            joint: joint.id,
+            angle_deg: joint.angle_deg,
+            offset: joint.offset,
+        };
+        (self.value(joint).get(number) - stored.get(number)).abs() < STORED
     }
 
     /// The angle and offset at which `joint` stands, those it does not leave free as stored.
@@ -563,7 +575,7 @@ impl<'a> Bodies<'a> {
     /// Where the parts that move go so that the loops of the applied joint `index`, which closes
     /// one, close within all limits, `None` when they don't. The edited joint keeps its values if
     /// the others can follow, else it gets as near as they let it, and so do numbers with an
-    /// expression. Starts beside where the parts stand have as many values in all as `tried`.
+    /// expression and those a flexible instance gives a value. Starts beside where the parts stand have as many values in all as `tried`.
     pub fn closed(&self, index: usize, before: Before<'_>, tried: usize) -> Option<Closed> {
         let of = self.loops.iter().find(|l| l.closings.contains(&index))?;
         self.closed_loops(of, before, tried)
@@ -622,32 +634,9 @@ impl<'a> Bodies<'a> {
     }
 
     /// As [`Self::closed`] for all of the loops `of`, each motion link holding too.
-    #[allow(clippy::float_cmp, reason = "a value that did not change is the same")]
     pub fn closed_loops(&self, of: &Loop, before: Before<'_>, tried: usize) -> Option<Closed> {
         let loops = self.mechanism(of, &|_, _| false);
         let beside = BESIDE.min(tried / loops.moving.len().max(1));
-        let edit = |moving: &Moving| {
-            let joint = self.parts.applied[moving.joint].id;
-            before.edited.iter().find(|edited| edited.joint == joint)
-        };
-        let changed = |moving: &Moving| {
-            let number = if moving.turns {
-                Number::Angle
-            } else {
-                Number::Offset
-            };
-            edit(moving).is_some_and(|edited| {
-                (edited.before).is_none_or(|stood| stood.get(number) != moving.stored)
-            })
-        };
-        // A thread between the turn and the slide of one joint leaves the edit one of them.
-        let threaded =
-            |joint: usize| (loops.moving.iter()).any(|m| m.joint == joint && m.tied && changed(m));
-        let edited = |moving: &Moving| {
-            let own = moving.places && edit(moving).is_some();
-            own && (!moving.tied || changed(moving) || !threaded(moving.joint))
-        };
-        let bound = |moving: &Moving| moving.places && self.bound(moving.joint, moving.turns);
         let given: Vec<f64> = (loops.moving.iter())
             .map(|moving| {
                 let [low, high] = moving.range();
@@ -662,10 +651,10 @@ impl<'a> Bodies<'a> {
         } else {
             vec![loops.values.clone()]
         };
-        let holding = |holds: &dyn Fn(&Moving) -> bool| {
-            let unknowns = (loops.unknowns.iter().zip(&loops.moving))
-                .map(|(unknown, moving)| {
-                    let held = holds(moving);
+        let holding = |holds: &[bool]| {
+            let unknowns = (loops.unknowns.iter().zip(&loops.moving).zip(holds))
+                .map(|((unknown, moving), held)| {
+                    let held = *held;
                     let range = if held {
                         [f64::NEG_INFINITY, f64::INFINITY]
                     } else {
@@ -686,16 +675,10 @@ impl<'a> Bodies<'a> {
             )
             .tied(loops.ties.clone())
         };
-        let any = |holds: &dyn Fn(&Moving) -> bool| loops.moving.iter().any(holds);
-        let both = |moving: &Moving| edited(moving) || bound(moving);
-        let mut held = Vec::new();
-        if any(&bound) {
-            held.push(holding(&both));
-        }
-        if any(&edited) {
-            held.push(holding(&edited));
-        }
-        let free = holding(&|_| false);
+        let held: Vec<Mechanism> = (self.kept(&loops.moving, before).iter())
+            .map(|kept| holding(kept))
+            .collect();
+        let free = holding(&vec![false; loops.moving.len()]);
         for start in starts {
             let ways = loops.ways(&start, &given);
             if let Some(values) = free.closed(&start, &held, &ways, beside) {
@@ -716,6 +699,57 @@ impl<'a> Bodies<'a> {
             }
         }
         None
+    }
+
+    /// Which of the values `moving` to keep, the choice to try first in front: all that are given,
+    /// then without those of expressions, then without the last of a flexible instance's positions.
+    fn kept(&self, moving: &[Moving], before: Before<'_>) -> Vec<Vec<bool>> {
+        let edited: Vec<bool> = (moving.iter())
+            .map(|m| self.keeps_edit(m, moving, before))
+            .collect();
+        let bound: Vec<bool> = (moving.iter())
+            .map(|m| m.places && self.bound(m.joint, m.turns))
+            .collect();
+        let mut positions: Vec<usize> = (0..moving.len())
+            .filter(|index| {
+                let moving = &moving[*index];
+                let number = (self.parts.applied[moving.joint].id, moving.number());
+                moving.places && before.positions.contains(&number)
+            })
+            .collect();
+        positions.sort_by_key(|index| moving[*index].joint);
+        let with = |positions: &[usize]| -> Vec<bool> {
+            let edited = edited.iter().enumerate();
+            edited
+                .map(|(index, edited)| *edited || positions.contains(&index))
+                .collect()
+        };
+        let mut kept = Vec::new();
+        if bound.contains(&true) {
+            let all = with(&positions).into_iter().zip(&bound);
+            kept.push(all.map(|(kept, bound)| kept || *bound).collect());
+        }
+        kept.extend((1..=positions.len()).rev().map(|n| with(&positions[..n])));
+        if edited.contains(&true) {
+            kept.push(edited);
+        }
+        kept
+    }
+
+    /// Whether `value`, one of `moving`, is what the open dialog sets. A thread between the turn
+    /// and the slide of one joint leaves the edit one of them.
+    #[allow(clippy::float_cmp, reason = "a value that did not change is the same")]
+    fn keeps_edit(&self, value: &Moving, moving: &[Moving], before: Before<'_>) -> bool {
+        let joint = self.parts.applied[value.joint].id;
+        let edited = before.edited.iter().find(|edited| edited.joint == joint);
+        let Some(edited) = edited.filter(|_| value.places) else {
+            return false;
+        };
+        let changed = |value: &Moving| {
+            (edited.before).is_none_or(|stood| stood.get(value.number()) != value.stored)
+        };
+        let mut own = moving.iter().filter(|m| m.joint == value.joint);
+        !value.tied || changed(value) || !own.any(|m| m.tied && changed(m))
     }
 
     /// Where the joints of `loops` stood `before`, those the build moves at the numbers `given`.
@@ -1067,6 +1101,14 @@ impl Moving {
             kept: false,
             tied: false,
             snapped: None,
+        }
+    }
+
+    const fn number(&self) -> Number {
+        if self.turns {
+            Number::Angle
+        } else {
+            Number::Offset
         }
     }
 

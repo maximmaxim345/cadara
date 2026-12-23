@@ -2,6 +2,7 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::flexible::Flexible;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
@@ -829,4 +830,63 @@ fn a_fine_thread_turns_exactly_in_a_large_assembly() {
     let built = f.build_editing(SECOND, to);
     assert_built(&built);
     assert_stand(&built, &[(FIRST, Angle, 432.0), (SECOND, Offset, 8000.6)]);
+}
+
+/// The build of an instance of `f` whose joints have `values`.
+fn placed(f: &Fixture, values: &[(u128, Number, f64)]) -> BuiltAssembly {
+    let mut flexible = Flexible::default();
+    for (joint, number, value) in values {
+        flexible.set(&[], id(*joint), *number, Some(*value));
+    }
+    f.assembly.build_flexed(&flexible, None, &f.sources)
+}
+
+#[test]
+fn a_position_set_before_the_link_holds_and_the_linked_joint_follows() {
+    let f = gears().link(link((FIRST, Angle, 1.0), (SECOND, Angle, 1.0)));
+    let both = [(FIRST, Angle, 90.0), (SECOND, Angle, 90.0)];
+    for one in both {
+        let built = placed(&f, &[one]);
+        assert_built(&built);
+        assert!(built.displacing.is_empty());
+        assert_stand(&built, &both);
+    }
+}
+
+#[test]
+fn of_two_positions_that_fight_a_link_the_first_joint_keeps_its_own() {
+    let f = gears().link(link((FIRST, Angle, 1.0), (SECOND, Angle, 1.0)));
+    for (first, second) in [(90.0, 30.0), (0.0, 30.0)] {
+        let given = [(SECOND, Angle, second), (FIRST, Angle, first)];
+        let built = placed(&f, &given);
+        assert_built(&built);
+        assert_stand(&built, &[(FIRST, Angle, first), (SECOND, Angle, first)]);
+        assert_eq!(built.displacing, [id(LINK)]);
+    }
+}
+
+#[test]
+fn a_position_set_before_a_loop_closes_holds() {
+    let closed = four_bar();
+    let crank = closed.build().stands(id(FIRST)).unwrap().get(Angle);
+    let built = placed(&closed, &[(FIRST, Angle, crank + 20.0)]);
+    assert_built(&built);
+    assert_stand(&built, &[(FIRST, Angle, crank + 20.0)]);
+}
+
+#[test]
+fn a_screw_keeps_its_angle_while_a_later_link_moves_its_offset() {
+    let f = Fixture::new(&[GROUND, ONE]).join(FIRST, (SCREW, Z), [ONE, GROUND], 20.0);
+    let f = f.link(link((FIRST, Angle, 360.0), (FIRST, Offset, 2.0)));
+    let turned = [(FIRST, Angle, 90.0), (FIRST, Offset, 0.5)];
+    for one in turned {
+        let built = placed(&f, &[one]);
+        assert_built(&built);
+        assert_stand(&built, &turned);
+        assert!(built.displacing.is_empty(), "{one:?} holds");
+    }
+    let built = placed(&f, &[(FIRST, Angle, 90.0), (FIRST, Offset, 3.0)]);
+    assert_built(&built);
+    assert_stand(&built, &turned);
+    assert_eq!(built.displacing, [id(LINK)]);
 }

@@ -40,13 +40,17 @@ impl Kind for AssemblyKind {
         }
         let persistent = assembly.persistent();
         let flexed = cx.with.flexible.map(|flexible| persistent.flexed(flexible));
-        let persistent = flexed.as_deref().unwrap_or(persistent);
         let assembly = cx.cache.with_sources_started(
             cx.view.untracked(),
             cx.data,
-            persistent,
+            flexed.as_deref().unwrap_or(persistent),
             cx.hosted_part(),
-            || persistent.build_shown(session, cx.inputs),
+            || {
+                cx.with.flexible.map_or_else(
+                    || persistent.build_shown(session, cx.inputs),
+                    |flexible| persistent.build_flexed(flexible, session, cx.inputs),
+                )
+            },
         );
         Ok(shown_of(assembly))
     }
