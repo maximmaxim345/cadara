@@ -195,6 +195,20 @@ pub fn last_kind() -> Kind {
     LAST_KIND.with(Cell::get)
 }
 
+thread_local! {
+    static TOUCHING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a finger is on the window, as [`crate::touch_hover()`] records it.
+#[must_use]
+pub fn touching() -> bool {
+    TOUCHING.with(Cell::get)
+}
+
+pub(crate) fn note_touching(touching: bool) {
+    TOUCHING.with(|now| now.set(touching));
+}
+
 /// `text` saying tap for click when the last pointer event came from a finger.
 #[must_use]
 pub fn tap_word(text: &str) -> std::borrow::Cow<'_, str> {

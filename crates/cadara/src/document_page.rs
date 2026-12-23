@@ -25,7 +25,7 @@ const BACK_WIDTH: f32 = 96.0;
 /// Most width of the panel button and the document switcher at the bottom left.
 pub const FLOATING_LEFT: f32 = 264.0;
 /// Gap between a dialog's chip and its popover or note.
-const CHIP_GAP: f32 = 6.0;
+pub const CHIP_GAP: f32 = 6.0;
 
 /// Gap between the suggestion bar and the row of floating buttons under it.
 const FLOATING_GAP: f32 = 8.0;
@@ -718,9 +718,13 @@ impl App {
                 .min(crate::DIALOG_WIDTH),
             2.0f32.mul_add(-CHIP_GAP, bar_top - at.y - FLOATING_HEIGHT),
         );
-        let chip = column![measured_dialog(shield(chip), key, false, resized)]
-            .push(below.map(shield))
-            .spacing(CHIP_GAP);
+        let under_chip = |size: iced::Size| Message::Sheet(SheetMessage::UnderChip(size.height));
+        let below = iced::widget::sensor(container(below.map(shield)))
+            .key(key)
+            .on_show(under_chip)
+            .on_resize(under_chip);
+        let chip =
+            column![measured_dialog(shield(chip), key, false, resized), below].spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
             top: at.y,
             left: at.x,

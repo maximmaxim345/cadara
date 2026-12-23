@@ -901,11 +901,20 @@ show no size yet, and the line shows no angle yet.
   panel covers it. Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
 - A finger's tap leaves no cursor to follow, so the next corner may land
-  anywhere around the first point. Until a finger draws the shape or a size
-  is typed, the sizes sit with their names in a row on the left end of the
-  suggestion bar (`Length 0 mm`, `Width 0 mm` `Height 0 mm`), on its right
-  end while the first point lies within 100 px of the left one, and a tap
-  on one types into it.
+  anywhere around the first point. Until a finger draws the shape, the sizes
+  sit with their names in a row (`Length 0 mm`, `Width 0 mm` `Height 0 mm`)
+  and a tap on one types into it. The row stays until the shape is placed or
+  canceled, also while the last size is typed, so a tap on the next size
+  never draws a corner, and a tap beside the row still does.
+- The row sits on the left end of the suggestion bar, on its right end while
+  the first point lies within 100 px of the left one, and on Phone at the
+  left under the sketch's chip while the point is close to both or level
+  with them, as where the system keyboard leaves a low view. Under the chip
+  it goes below the chip's note or its open popover, and a popover that
+  leaves no room hides it until it closes. The first point and the window
+  choose the place (`PartWorkspace::parked_row`), so typing never moves it.
+  It moves only when the window or what shows under the chip changes, as
+  when the keyboard opens or closes, and never while a finger is down.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value

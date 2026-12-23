@@ -143,6 +143,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
                     }
                     touch::Event::FingerMoved { .. } => {}
                 }
+                crate::pointer::note_touching(!state.fingers.is_empty());
                 cursor
             }
             Event::Mouse(_) => {

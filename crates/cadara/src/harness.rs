@@ -320,6 +320,7 @@ impl WorkspaceHarness {
             toolbar: 0.0,
             sheet_collapsed: false,
             sheet_full: false,
+            under_chip: 0.0,
             safe_area: iced::Padding::ZERO,
             history: false,
         }
@@ -1708,8 +1709,26 @@ impl ShellHarness {
     /// Draws the window without input until a frame sends no message, whether it gets there within
     /// 50 frames.
     pub fn comes_to_rest(&mut self) -> bool {
+        self.draw_to_rest(iced_runtime::user_interface::Cache::default())
+            .is_some()
+    }
+
+    /// Runs `msg NAME` between two waits as in [`Self::comes_to_rest`] in the same window, where
+    /// the dialog on screen does not count as opened anew.
+    pub fn msg_at_rest(&mut self, name: &str) -> bool {
+        let Some(cache) = self.draw_to_rest(iced_runtime::user_interface::Cache::default()) else {
+            return false;
+        };
+        self.msg(name);
+        self.draw_to_rest(cache).is_some()
+    }
+
+    /// Draws the window kept in `cache` until a frame sends no message, `None` after 50 frames.
+    fn draw_to_rest(
+        &mut self,
+        mut cache: iced_runtime::user_interface::Cache,
+    ) -> Option<iced_runtime::user_interface::Cache> {
         let mut renderer = headless_renderer();
-        let mut cache = iced_runtime::user_interface::Cache::default();
         for _ in 0..50 {
             let mut messages = Vec::new();
             let mut ui = iced_runtime::UserInterface::build(
@@ -1728,13 +1747,13 @@ impl ShellHarness {
             );
             cache = ui.into_cache();
             if messages.is_empty() {
-                return true;
+                return Some(cache);
             }
             for message in messages {
                 self.run(message);
             }
         }
-        false
+        None
     }
 
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
@@ -1761,6 +1780,16 @@ impl ShellHarness {
         self.event(&iced::Event::Window(iced::window::Event::Resized(
             iced::Size::new(width, height),
         )));
+    }
+
+    /// Sends the finger event `event`, as to keep a finger down, then draws a frame.
+    pub fn finger(&mut self, event: iced::touch::Event) {
+        use iced::touch::Event;
+        let (Event::FingerPressed { position, .. }
+        | Event::FingerMoved { position, .. }
+        | Event::FingerLifted { position, .. }
+        | Event::FingerLost { position, .. }) = event;
+        self.input_at(position, &[iced::Event::Touch(event)]);
     }
 
     /// Runs `msg density:on` or `msg density:off`.
@@ -1930,10 +1959,52 @@ impl ShellHarness {
         self.press_at(self.text_center(label), iced::mouse::Button::Right, 1);
     }
 
-    /// Presses and releases `button` at the window point `at` `times` times in one go, runs the
-    /// messages it sends and what their tasks send at once, then draws a frame.
+    /// Clicks the window point `at` with the right button, as to open its menu.
+    pub fn right_click_at(&mut self, at: iced::Point) {
+        self.press_at(at, iced::mouse::Button::Right, 1);
+    }
+
+    /// Taps the window point `at` with a finger like [`Self::click_at`] clicks it.
+    pub fn tap_at(&mut self, at: iced::Point) {
+        self.finger_at(at, None);
+    }
+
+    /// Holds a finger on the window point `at` for a long press, as to open its menu.
+    pub fn hold_at(&mut self, at: iced::Point) {
+        let held = iced::time::Instant::now() + 2 * icara::pointer::LONG_PRESS;
+        let held = iced::window::Event::RedrawRequested(held);
+        self.finger_at(at, Some(iced::Event::Window(held)));
+    }
+
+    /// Presses a finger at `at` and lifts it again after `held`.
+    fn finger_at(&mut self, at: iced::Point, held: Option<iced::Event>) {
+        use iced::touch::Event;
+        let (id, position) = (iced::touch::Finger(1), at);
+        let mut events = vec![iced::Event::Touch(Event::FingerPressed { id, position })];
+        events.extend(held);
+        events.push(iced::Event::Touch(Event::FingerLifted { id, position }));
+        self.input_at(at, &events);
+    }
+
+    /// Presses and releases `button` at the window point `at` `times` times in one go.
     fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button, times: usize) {
         use iced::mouse::Event;
+        let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
+            .chain(
+                std::iter::repeat_n(
+                    [Event::ButtonPressed(button), Event::ButtonReleased(button)],
+                    times,
+                )
+                .flatten(),
+            )
+            .map(iced::Event::Mouse)
+            .collect();
+        self.input_at(at, &events);
+    }
+
+    /// Sends the window `events` with the cursor at `at`, runs the messages they send and what
+    /// their tasks send at once, then draws a frame.
+    fn input_at(&mut self, at: iced::Point, events: &[iced::Event]) {
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
         {
@@ -1943,18 +2014,8 @@ impl ShellHarness {
                 iced_runtime::user_interface::Cache::default(),
                 &mut renderer,
             );
-            let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
-                .chain(
-                    std::iter::repeat_n(
-                        [Event::ButtonPressed(button), Event::ButtonReleased(button)],
-                        times,
-                    )
-                    .flatten(),
-                )
-                .map(iced::Event::Mouse)
-                .collect();
             let _ = ui.update(
-                &events,
+                events,
                 iced::mouse::Cursor::Available(at),
                 &mut renderer,
                 &mut iced::advanced::clipboard::Null,

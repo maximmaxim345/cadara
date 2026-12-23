@@ -17,8 +17,10 @@ const ROW_GAP_PX: f32 = 2.0;
 /// How far from its first point the next corner of a small shape lands, which the sizes parked
 /// for a finger keep clear of.
 const NEXT_CORNER_PX: f32 = 100.0;
-/// Gap between the parked sizes and the suggestion bar.
+/// Gap between the parked sizes and the suggestion bar or the sketch's chip.
 const PARKED_GAP_PX: f32 = 8.0;
+/// How close above or below the parked sizes a first point still counts as level with them.
+const LEVEL_PX: f32 = 12.0;
 /// Width of the field typing into a value of the joined pill.
 const JOINED_FIELD_WIDTH: f32 = 56.0;
 
@@ -42,6 +44,31 @@ pub struct DrawSize {
     target: usize,
     /// What is typed into the target, while typing.
     text: Option<String>,
+    /// The sizes wait parked for a finger, set while no finger is on the window.
+    waiting: bool,
+    /// Where they sit, `None` while an open popover leaves no room for them.
+    row: Option<ParkedRow>,
+}
+
+/// The places of the parked sizes, in the order they are tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParkedPlace {
+    /// The left end of the suggestion bar.
+    Left,
+    /// Its right end.
+    Right,
+    /// Under the sketch's chip and what shows below it.
+    UnderChip,
+}
+
+/// Where the parked sizes sit and what that was chosen for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ParkedRow {
+    first: Point2D,
+    view: iced::Size,
+    under_chip: f32,
+    place: ParkedPlace,
+    at: iced::Point,
 }
 
 fn focus_field() -> iced::Task<Message> {
@@ -250,6 +277,15 @@ impl PartWorkspace {
         if placed || Self::live_sizes(cx).is_empty() {
             self.draw_size = DrawSize::default();
         }
+        if !icara::pointer::touching() {
+            let sizes = Self::live_sizes(cx);
+            self.draw_size.waiting = !sizes.is_empty() && self.parked(cx, &sizes);
+            self.draw_size.row = self
+                .draw_size
+                .waiting
+                .then(|| self.parked_row(cx, &sizes))
+                .flatten();
+        }
     }
 
     /// Where the view shows the sketch point `at`.
@@ -321,24 +357,31 @@ impl PartWorkspace {
             -icara::density::height(icara::VALUE_BOX_HEIGHT) / 2.0,
         );
         let width = crate::dimension::drawn_pill_width(&label);
-        (self.pill(index, size.name, label, target), offset, width)
+        (
+            self.pill(index, size.name, label, target, None),
+            offset,
+            width,
+        )
     }
 
-    /// The pill of size `index` called `name`, reading `label`.
+    /// The pill of size `index` called `name`, reading `label`, `width` wide or as wide as that.
     fn pill<'a>(
         &self,
         index: usize,
         name: &'static str,
         label: String,
         target: bool,
+        width: Option<f32>,
     ) -> iced::Element<'a, Message> {
         let ready = target && self.draw_size.text.is_none();
         let text_size = icara::theme::TEXT_BODY;
-        let pill = icara::button(
-            iced::widget::text(label)
-                .size(text_size)
-                .wrapping(iced::widget::text::Wrapping::None),
-        )
+        let label = iced::widget::text(label)
+            .size(text_size)
+            .wrapping(iced::widget::text::Wrapping::None);
+        let pill = icara::button(match width {
+            Some(width) => iced::widget::container(label).center_x(width - 20.0),
+            None => iced::widget::container(label),
+        })
         .padding([
             icara::density::padding(4.0, icara::density::line(text_size)),
             10.0,
@@ -389,8 +432,8 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| f64::from(s.view.camera.world_per_pixel(bounds.height.max(1.0))))?;
-        let layers = if Self::parked(cx, &sizes) {
-            vec![self.parked_size_layer(cx, &sizes)?]
+        let layers = if self.parked(cx, &sizes) {
+            self.parked_size_layers(cx, &sizes)
         } else if dimension_layout::joined(&sizes, world_per_px) {
             self.joined_size_layer(cx, &sizes, world_per_px)
                 .into_iter()
@@ -407,83 +450,187 @@ impl PartWorkspace {
     }
 
     /// Whether a finger placed the first point and lifted, so no shape follows it yet and a value
-    /// beside that point would lie where the next corner goes.
-    fn parked(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> bool {
+    /// beside that point would lie where the next corner goes. Typing a parked size changes nothing.
+    fn parked(&self, cx: &ViewCx<'_>, sizes: &[LiveSize]) -> bool {
         let drawing = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.tools.touch_lift.is_some());
+        let held = Self::held_sizes(cx);
         icara::pointer::last_kind() == icara::pointer::Kind::Touch
             && !drawing
-            && sizes
-                .iter()
-                .all(|size| size.measure.is_none() || size.value <= 1e-9)
+            && sizes.iter().enumerate().all(|(i, size)| {
+                size.measure.is_none()
+                    || size.value <= 1e-9
+                    || (self.draw_size.waiting && held.get(i).is_some_and(Option::is_some))
+            })
     }
 
-    /// The sizes in a row on the left end of the suggestion bar, on its right end while the next
-    /// corner may land there.
-    fn parked_size_layer<'a>(
+    /// The width of each parked size, the same while it is typed into as while it waits, so
+    /// typing into one never moves the next.
+    fn parked_widths(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<f32> {
+        sizes
+            .iter()
+            .map(|size| Self::size_editor(cx, size, "00").2)
+            .collect()
+    }
+
+    /// The places the row of parked sizes fits, in the order they are tried. Where the sketch
+    /// shows no chip these are the ends of the suggestion bar.
+    fn parked_places(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<(ParkedPlace, iced::Rectangle)> {
+        let bounds = cx.viewport.bounds();
+        let layout = Self::dialog_layout(cx);
+        let margin = workspace_kit::view_frame::FLOAT_MARGIN;
+        let bar = workspace_kit::view_frame::suggestion_bar_cover(
+            cx.viewport,
+            &layout,
+            Some(cx.shared.dialog_height),
+        );
+        let in_view = |part: iced::Rectangle| iced::Rectangle {
+            x: part.x * bounds.width,
+            y: part.y * bounds.height,
+            width: part.width * bounds.width,
+            height: part.height * bounds.height,
+        };
+        let bar = in_view(bar);
+        let size = iced::Size::new(
+            Self::parked_widths(cx, sizes)
+                .iter()
+                .fold(-ROW_GAP_PX, |sum, width| sum + width + ROW_GAP_PX),
+            icara::density::height(icara::VALUE_BOX_HEIGHT),
+        );
+        let row_at = |x: f32, y: f32| iced::Rectangle::new(iced::Point::new(x, y), size);
+        let on_bar = bar.y - size.height - PARKED_GAP_PX;
+        let right_edge = (bar.x + bar.width).min(bounds.width - margin);
+        let ends = [
+            (ParkedPlace::Left, row_at(bar.x.max(margin), on_bar)),
+            (ParkedPlace::Right, row_at(right_edge - size.width, on_bar)),
+        ];
+        let Some(chip) = layout.chip else {
+            return ends.into();
+        };
+        let taken = layout.safe_area.top + chip.y + cx.shared.dialog_height + cx.layout.under_chip;
+        let below = row_at(layout.safe_area.left + chip.x, taken + PARKED_GAP_PX);
+        // Between the floating buttons the bar leaves the space beside it free.
+        let beside =
+            layout.bar_between && below.x + below.width <= (bounds.width - layout.bar.width) / 2.0;
+        let end = if beside {
+            bounds.height - layout.safe_area.bottom - layout.bottom
+        } else {
+            bar.y
+        };
+        let covers = workspace_kit::view_frame::covers(cx.viewport, &layout, 0.0);
+        let free = |row: &iced::Rectangle| {
+            row.y >= taken && !covers.iter().any(|cover| row.intersects(&in_view(*cover)))
+        };
+        let mut places: Vec<_> = ends.into_iter().filter(|(_, row)| free(row)).collect();
+        if below.y + below.height <= end {
+            places.push((ParkedPlace::UnderChip, below));
+        }
+        // A window too low for every place keeps the row, a popover covering them all hides it.
+        if places.is_empty() && cx.layout.under_chip <= 0.0 {
+            places.push(ends[0]);
+        }
+        places
+    }
+
+    /// Where the parked sizes sit, kept while the first point, the window and what shows under
+    /// the sketch's chip stay the same.
+    fn parked_row(&self, cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Option<ParkedRow> {
+        let first = sizes.first()?.origin;
+        let point = Self::sketch_to_screen(cx, first)?;
+        let view = cx.viewport.bounds().size();
+        let under_chip = cx.layout.under_chip;
+        let chipped = cx.layout.chip.is_some();
+        // A shape grows sideways from its first point while its width is typed.
+        let clearance = |row: &iced::Rectangle| {
+            let level = point.y > row.y - LEVEL_PX && point.y < row.y + row.height + LEVEL_PX;
+            if chipped && level {
+                0.0
+            } else {
+                row.distance(point)
+            }
+        };
+        let places = Self::parked_places(cx, sizes);
+        let kept = self
+            .draw_size
+            .row
+            .filter(|row| (row.first, row.view, row.under_chip) == (first, view, under_chip))
+            .and_then(|row| places.iter().find(|(place, _)| *place == row.place));
+        let clear = |(_, row): &&(ParkedPlace, iced::Rectangle)| clearance(row) >= NEXT_CORNER_PX;
+        let (place, row) = kept.or_else(|| places.iter().find(clear)).or_else(|| {
+            places
+                .iter()
+                .max_by(|(_, a), (_, b)| clearance(a).total_cmp(&clearance(b)))
+        })?;
+        Some(ParkedRow {
+            first,
+            view,
+            under_chip,
+            place: *place,
+            at: row.position(),
+        })
+    }
+
+    /// The sizes in a row where they keep clear of the first point, the one typed into last so it
+    /// draws over the next one when its text grows.
+    fn parked_size_layers<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         sizes: &[LiveSize],
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Vec<iced::Element<'a, Message>> {
+        let held = self
+            .draw_size
+            .row
+            .filter(|row| icara::pointer::touching() && row.first == sizes[0].origin);
+        let Some(row) = held.or_else(|| self.parked_row(cx, sizes)) else {
+            return vec![];
+        };
         let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
-        let mut row = iced::widget::row![].spacing(ROW_GAP_PX);
-        let mut width = -ROW_GAP_PX;
-        for (i, size) in sizes.iter().enumerate() {
+        let bar_shown = row.place != ParkedPlace::UnderChip && self.bar_shown(cx);
+        let mut pills = vec![];
+        let mut field = None;
+        let mut x = 0.0;
+        for ((i, size), slot) in sizes.iter().enumerate().zip(Self::parked_widths(cx, sizes)) {
             let target = i == self.draw_size.target;
-            let typing = self.draw_size.text.as_deref().filter(|_| target);
-            let (content, content_width) = typing.map_or_else(
-                || {
-                    let mut label = Self::size_label(cx, size);
-                    if size.measure == Some(Measure::Length) {
-                        label = format!("{} {label}", size.name);
-                    }
-                    let width = crate::dimension::drawn_pill_width(&label);
-                    (self.pill(i, size.name, label, target), width)
-                },
-                |text| {
-                    let (editor, _, width) = Self::size_editor(cx, size, text);
-                    (editor, width)
-                },
-            );
-            row = row.push(icara::shield(content));
-            width += content_width + ROW_GAP_PX;
+            let at = |y: f32| row.at + iced::Vector::new(x, y);
+            if let Some(text) = self.draw_size.text.as_deref().filter(|_| target) {
+                let (editor, _, width) = Self::size_editor(cx, size, text);
+                let y = (height - icara::VALUE_BOX_HEIGHT) / 2.0;
+                field = Some(crate::dimension::inside_view(
+                    cx,
+                    icara::shield(editor),
+                    at(y),
+                    width,
+                    height - y,
+                    bar_shown,
+                ));
+                // Keeps the places of the pills after it.
+                pills.push(iced::widget::Space::new().into());
+            } else {
+                let value = Self::size_label(cx, size);
+                let named = format!("{} {value}", size.name);
+                let label = if size.measure == Some(Measure::Length)
+                    && crate::dimension::drawn_pill_width(&named) <= slot
+                {
+                    named
+                } else {
+                    value
+                };
+                pills.push(crate::dimension::inside_view(
+                    cx,
+                    icara::shield(self.pill(i, size.name, label, target, Some(slot))),
+                    at(0.0),
+                    slot,
+                    height,
+                    bar_shown,
+                ));
+            }
+            x += slot + ROW_GAP_PX;
         }
-        let bounds = cx.viewport.bounds();
-        let bar = workspace_kit::view_frame::suggestion_bar_cover(
-            cx.viewport,
-            &Self::dialog_layout(cx),
-            Some(cx.shared.dialog_height),
-        );
-        let first = Self::sketch_to_screen(cx, sizes.first()?.origin)?;
-        let margin = workspace_kit::view_frame::FLOAT_MARGIN;
-        let (left, right) = (bar.x * bounds.width, (bar.x + bar.width) * bounds.width);
-        let row_at = |x: f32| {
-            iced::Rectangle::new(
-                iced::Point::new(x, bar.y.mul_add(bounds.height, -(height + PARKED_GAP_PX))),
-                iced::Size::new(width, height),
-            )
-        };
-        let ends = [
-            row_at(left.max(margin)),
-            row_at(right.min(bounds.width - margin) - width),
-        ];
-        let [on_left, on_right] = ends.map(|row| row.distance(first));
-        let place = if on_left < NEXT_CORNER_PX && on_right > on_left {
-            ends[1]
-        } else {
-            ends[0]
-        };
-        Some(crate::dimension::inside_view(
-            cx,
-            row.into(),
-            place.position(),
-            width,
-            height,
-            self.bar_shown(cx),
-        ))
+        pills.extend(field);
+        pills
     }
 
     /// One pill per size, each beside its ruler.
