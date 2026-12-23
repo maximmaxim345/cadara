@@ -161,6 +161,10 @@ inline std::unique_ptr<PlaneAxis> PlaneAxis_create(const Point& origin, const Di
     return std::make_unique<PlaneAxis>(PlaneAxis::create(origin, direction));
 }
 
+inline std::unique_ptr<PlaneAxis> PlaneAxis_create_with_x(const Point& origin, const Direction& direction, const Direction& x) {
+    return std::make_unique<PlaneAxis>(PlaneAxis::create_with_x(origin, direction, x));
+}
+
 inline std::unique_ptr<PlaneAxis> PlaneAxis_clone(const PlaneAxis& a) {
     return std::make_unique<PlaneAxis>(a.clone());
 }

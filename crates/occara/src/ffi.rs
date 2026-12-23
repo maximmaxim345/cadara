@@ -119,6 +119,12 @@ pub mod ffi {
         #[namespace = "occara::geom"]
         fn PlaneAxis_create(origin: &Point, direction: &Direction) -> UniquePtr<PlaneAxis>;
         #[namespace = "occara::geom"]
+        fn PlaneAxis_create_with_x(
+            origin: &Point,
+            direction: &Direction,
+            x: &Direction,
+        ) -> Result<UniquePtr<PlaneAxis>>;
+        #[namespace = "occara::geom"]
         fn PlaneAxis_clone(plane_axis: &PlaneAxis) -> UniquePtr<PlaneAxis>;
         #[namespace = "occara::geom"]
         fn PlaneAxis_location(plane_axis: &PlaneAxis) -> UniquePtr<Point>;
