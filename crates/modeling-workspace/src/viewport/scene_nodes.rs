@@ -525,6 +525,7 @@ pub fn run(
     }
     for mut gesture in gestures {
         state.tools.tool_state.free = !state.snaps();
+        state.tools.tool_state.touch = gesture.pointer == PointerKind::Touch;
         state.tools.tool_state.polygon_sides = state.inbox.polygon_sides;
         // The open pick list shows its hovered entry and takes no clicks.
         if state.tools.pick_list.is_some() {

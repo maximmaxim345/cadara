@@ -275,6 +275,26 @@ fn a_click_publishes_its_pick_to_readers() {
 }
 
 #[test]
+fn the_drawing_tool_knows_whether_a_finger_or_the_mouse_draws() {
+    use iced::touch::Event::{FingerLifted, FingerPressed};
+    use iced::touch::Finger;
+    let viewport = framed_plate();
+    let position = on_top(&viewport);
+    moved(&viewport, position);
+    assert!(!state(&viewport).tools.tool_state.touch);
+    let id = Finger(1);
+    for event in [
+        FingerPressed { id, position },
+        FingerLifted { id, position },
+    ] {
+        feed(&viewport, iced::Event::Touch(event), position);
+    }
+    assert!(state(&viewport).tools.tool_state.touch);
+    moved(&viewport, Point::new(position.x + 5.0, position.y));
+    assert!(!state(&viewport).tools.tool_state.touch);
+}
+
+#[test]
 fn pointer_events_keep_the_drawn_model() {
     let viewport = framed_plate();
     let model = state(&viewport)

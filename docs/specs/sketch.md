@@ -117,6 +117,21 @@ In sketch mode the header replaces the Document and Create groups with:
   Select.
 - The last point of a running Line chain draws a check dot
   (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
+- A line being drawn snaps Horizontal or Vertical within 3 degrees with the
+  mouse and 5 with a finger (`AxisReach` in `inference.rs`), and within
+  6 px of level or upright on a short line where that is more, up to 10
+  degrees. It lies level or upright and shows the sign before the click or
+  the release. So four lines drawn by hand make a level rectangle, the
+  closing one too. Every line a tool draws from point to point takes it,
+  like a slot's axis. What goes first:
+  - Snapping turned off (the held key or the dialog's checkbox) turns this
+    off too.
+  - An end that snaps onto something stays there and takes a direction
+    within 3 degrees only, unless it closes a loop.
+  - Parallel or perpendicular to a line it starts on, within 3 degrees,
+    wins over the reach past 3 degrees.
+  - A line that leaves an arc's end closer along the arc than along the
+    axis keeps its angle past 3 degrees, so the arc runs on without a kink.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
@@ -911,8 +926,8 @@ show no size yet, and the line shows no angle yet.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
   click snaps nothing but a line's direction (`ToolState::typed`): a
-  line with a typed length still snaps Horizontal, Vertical, parallel or
-  perpendicular and keeps that constraint, the cursor choosing the
+  line with a typed length still snaps Horizontal, Vertical (as far off as
+  any drawn line, section 2), parallel or perpendicular and keeps that constraint, the cursor choosing the
   direction and the typed value the length. A polygon's side count
   holds no size, so a typed Sides pill leaves the second click snapping. The camera stays still while the shape follows the
   cursor, and the value being typed stays inside the view.

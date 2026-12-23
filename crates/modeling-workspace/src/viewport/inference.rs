@@ -10,7 +10,7 @@ use modeling_module::operation::Operation;
 use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
-use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
+use super::sketch_mode::{closes_loop, closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
 
 /// Point snap radius in logical pixels.
 pub(super) const POINT_SNAP_PX: f64 = 10.0;
@@ -18,6 +18,10 @@ pub(super) const POINT_SNAP_PX: f64 = 10.0;
 pub(super) const ENTITY_SNAP_PX: f64 = 6.0;
 /// Auto horizontal, vertical, parallel and perpendicular threshold.
 const AUTO_CONSTRAINT_DEGREES: f64 = 3.0;
+/// How far off level or upright a line drawn with a finger still snaps, looser since a finger is less exact.
+const TOUCH_AXIS_DEGREES: f64 = 5.0;
+/// How far off level or upright a short line still snaps where `ENTITY_SNAP_PX` is more than its angle.
+const SHORT_AXIS_DEGREES: f64 = 10.0;
 /// Auto tangent threshold, looser since arcs are drawn by eye.
 const TANGENT_DEGREES: f64 = 8.0;
 /// Logical pixels past its catch zone a drag still holds a snap, as far as touchpad jitter moves the cursor between two moves.
@@ -29,13 +33,44 @@ pub(super) const SNAP_SETTLE: Duration = Duration::from_millis(120);
 /// Logical pixels a direction must be closer by to win over a curve or axis, so rounding never decides a tie.
 const CLOSER_PX: f64 = 1.0;
 
-/// What inference leaves out.
+/// How far off level or upright a line still being drawn snaps, beyond what every line takes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AxisReach {
+    degrees: f64,
+    px_per_world: f64,
+}
+
+impl AxisReach {
+    pub(super) const fn drawn(touch: bool, px_per_world: f64) -> Self {
+        Self {
+            degrees: if touch {
+                TOUCH_AXIS_DEGREES
+            } else {
+                AUTO_CONSTRAINT_DEGREES
+            },
+            px_per_world,
+        }
+    }
+
+    /// Sine of the angle a line of `length` snaps within.
+    fn sine(self, length: f64) -> f64 {
+        let short = ENTITY_SNAP_PX / (length * self.px_per_world).max(1e-9);
+        self.degrees
+            .to_radians()
+            .sin()
+            .max(short.min(SHORT_AXIS_DEGREES.to_radians().sin()))
+    }
+}
+
+/// What a point may land on and how far its lines reach.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Rules<'a> {
     /// Points and entities that are never targets.
     pub(super) excluded: &'a [Uuid],
     /// Constraints that are never inferred.
     pub(super) refused: &'a [SketchConstraint],
+    /// Set while a line is drawn, `None` for a drag of a stored one.
+    pub(super) reach: Option<AxisReach>,
 }
 
 /// The cursor against the zones a snap catches and holds in, in logical pixels.
@@ -657,12 +692,43 @@ fn nearest_direction(
         .min_by(f64::total_cmp)
 }
 
-/// Infers only the direction the lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
+/// The axis a drawn line from `anchor` to `to` snaps onto within `reach`, `None`
+/// where it runs closer along an arc ending at `anchor`.
+fn near_axis(
+    sketch: &Sketch,
+    line: Uuid,
+    anchor: Uuid,
+    to: Point2D,
+    reach: AxisReach,
+) -> Option<(SketchConstraint, (f64, f64))> {
+    let start_pos = point_pos(sketch, anchor, &[])?;
+    let d = unit(start_pos, to)?;
+    let (constraint, along) = if d.1.abs() <= d.0.abs() {
+        (SketchConstraint::Horizontal { line }, (1.0, 0.0))
+    } else {
+        (SketchConstraint::Vertical { line }, (0.0, 1.0))
+    };
+    let off = miss(d, along, false);
+    let follows_arc = || {
+        sketch.entities.iter().any(|(_, entity)| match entity {
+            SketchEntity::Arc { center, start, end } if *start == anchor || *end == anchor => {
+                point_pos(sketch, *center, &[])
+                    .and_then(|center| unit(center, start_pos))
+                    .is_some_and(|radial| miss(d, radial, true) < off - 1e-9)
+            }
+            _ => false,
+        })
+    };
+    (off < reach.sine(dist2d(start_pos, to)) && !follows_arc()).then_some((constraint, along))
+}
+
+/// Infers only the direction the drawn lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
 #[must_use]
 pub(super) fn infer_direction(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
+    reach: AxisReach,
     classified: &mut Classified,
 ) -> Inference {
     let free = is_free(sketch, subject);
@@ -674,7 +740,9 @@ pub(super) fn infer_direction(
             SketchEntity::Line { start, end } if *start == subject => *end,
             _ => continue,
         };
-        let Some((direction, (dx, dy))) = line_direction(sketch, *id, anchor, cursor.pos) else {
+        let Some((direction, (dx, dy))) = line_direction(sketch, *id, anchor, cursor.pos)
+            .or_else(|| near_axis(sketch, *id, anchor, cursor.pos, reach))
+        else {
             continue;
         };
         let Some(start) = point_pos(sketch, anchor, &[]) else {
@@ -727,6 +795,7 @@ fn arc_tangents(
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
 /// refused. The subject and the entities using it are never targets.
+/// The reach of `rules` counts for a line whose end lands on nothing or closes a loop.
 #[must_use]
 pub(super) fn infer(
     sketch: &Sketch,
@@ -736,7 +805,11 @@ pub(super) fn infer(
     model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
-    let Rules { excluded, refused } = rules;
+    let Rules {
+        excluded,
+        refused,
+        reach,
+    } = rules;
     let uses_subject = |id: Uuid| {
         sketch
             .entities
@@ -790,7 +863,16 @@ pub(super) fn infer(
         _ => None,
     };
     for (line, anchor) in &through {
-        if let Some((direction, (dx, dy))) = line_direction(sketch, *line, *anchor, pos) {
+        let reach = reach.filter(|_| match &target {
+            None => true,
+            Some((SketchConstraint::Coincident { b, .. }, _)) => {
+                closes_loop(sketch, *anchor, *b, subject)
+            }
+            Some(_) => false,
+        });
+        let direction = line_direction(sketch, *line, *anchor, pos)
+            .or_else(|| near_axis(sketch, *line, *anchor, pos, reach?));
+        if let Some((direction, (dx, dy))) = direction {
             if keep(&mut constraints, direction) && !follows {
                 follows = true;
                 if let Some(start) = point_pos(sketch, *anchor, &[]) {
@@ -1116,6 +1198,7 @@ pub fn drag_inference(
     let rules = Rules {
         excluded: &excluded,
         refused,
+        reach: None,
     };
     infer(sketch, point, cursor, rules, model, classified)
 }
