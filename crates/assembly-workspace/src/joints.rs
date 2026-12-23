@@ -257,13 +257,13 @@ impl AssemblyWorkspace {
         let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
             return;
         };
-        let Some(snap) = field.snap(&joint).cloned() else {
+        let Some(stored) = field.snap(&joint).cloned() else {
             return;
         };
         let Some(model) = Self::shown_model(&cx.read()) else {
             return;
         };
-        let snap = snap.settled(&model);
+        let snap = stored.settled(&model);
         let (Some(edge), current) = (snap_edge(&snap), snap.on.as_ref().map(|on| &on.name)) else {
             return;
         };
@@ -273,11 +273,16 @@ impl AssemblyWorkspace {
         else {
             return;
         };
-        let snap = Snap {
+        let turned = Snap {
             on: Some(other),
             ..snap
         }
         .picked_in(&model);
+        // Only the face is new, an edge that was repaired still has to be checked.
+        let snap = Snap {
+            on: turned.on,
+            ..stored
+        };
         self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
         if let Some(active) = self.field {
             self.activate_field(&cx.read(), active);
