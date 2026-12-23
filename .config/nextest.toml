@@ -1,6 +1,6 @@
 [profile.default]
-# The full Coil sweeps are too slow for a debug build: run them in release with `--ignore-default-filter`.
-default-filter = "not (test(=coils_on_every_body_are_right_or_fail_cleanly) | test(=profile_coils_of_every_kind_are_right_or_fail_cleanly))"
+# The full Coil and Thread sweeps are too slow for a debug build: run them in release with `--ignore-default-filter`.
+default-filter = "not (test(=coils_on_every_body_are_right_or_fail_cleanly) | test(=every_size_turns_together_with_every_play) | test(=profile_coils_of_every_kind_are_right_or_fail_cleanly))"
 
 [profile.ci]
 fail-fast = false

@@ -8,6 +8,7 @@ use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxi
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::thread_step::{ThreadSize, ThreadStep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
@@ -15,6 +16,7 @@ use modeling_module::persistent_data::{
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
+use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -187,6 +189,26 @@ fn a_thread_shows_three_quarters_of_a_circle_around_both_openings() {
 fn a_hole_without_a_thread_draws_no_lines_of_one() {
     let mesh = meshed(&plate(m5(false), middle()).build());
     assert!(mesh.thread_lines.is_empty());
+}
+
+#[test]
+fn a_wall_with_a_real_thread_draws_no_lines_of_one() {
+    let mut pd = plate(m5(true), middle());
+    let built = pd.build();
+    let wall = built.shape.faces().find(|f| f.cylinder_radius().is_some());
+    let wall = Shape::from_face(&wall.expect("the hole has a wall"));
+    let wall = built.names.reference(&wall, &built.shape);
+    let mut thread = ThreadStep {
+        faces: vec![wall.expect("the wall has a name")],
+        // This little play keeps the wall as wide as it was drilled.
+        play: 0.0,
+        ..ThreadStep::default()
+    };
+    thread.pick_size(Some(ThreadSize::metric("M5")));
+    add(&mut pd, 4, ModelingOperation::Thread(thread));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(meshed(&built).thread_lines.is_empty());
 }
 
 #[test]
