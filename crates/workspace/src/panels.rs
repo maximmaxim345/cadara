@@ -29,6 +29,25 @@ pub struct Panels<'a, M> {
     pub notice: Option<String>,
 }
 
+impl<M> Default for Panels<'_, M> {
+    /// Nothing over the viewport.
+    fn default() -> Self {
+        Self {
+            annotations: Vec::new(),
+            empty_state: None,
+            side: Vec::new(),
+            side_folded: None,
+            view_controls: None,
+            dialog: None,
+            overlays: Vec::new(),
+            title_menu: Vec::new(),
+            bar: None,
+            strip: Vec::new(),
+            notice: None,
+        }
+    }
+}
+
 /// A dialog of a workspace and how the shell tells it the size it got.
 pub struct Dialog<'a, M> {
     pub content: icara::Dialog<'a, M>,

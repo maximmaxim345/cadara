@@ -204,6 +204,23 @@ pub fn menu_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A [`pill_button`] with a chevron, for opening a menu.
+pub fn pill_menu_button<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let content = iced::widget::row![
+        text(label).size(TEXT_BODY),
+        inline_icon(Icon::ChevronDown, 10.0)
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+        .on_press_maybe(on_press)
+}
+
 const ICON_PILL_GLYPH: f32 = 16.0;
 /// Drawn width of an [`icon_pill_button`].
 pub const ICON_PILL_WIDTH: f32 = 32.0;
