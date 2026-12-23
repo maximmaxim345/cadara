@@ -10,6 +10,7 @@ pub mod expression;
 mod history_hooks;
 pub mod inputs;
 pub mod number;
+pub mod number_text;
 pub mod occurrence;
 pub mod operation;
 pub mod parameters;
