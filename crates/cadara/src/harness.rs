@@ -750,6 +750,14 @@ impl WorkspaceHarness {
         }
     }
 
+    /// Runs a frame of the page, in which its fields follow the system keyboard.
+    pub fn ui_frame(&mut self) {
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            self.now,
+        )));
+        self.settle();
+    }
+
     /// The bounds of the text field `id` on the page, while it shows.
     pub fn ui_field(&mut self, id: &str) -> Option<iced::Rectangle> {
         self.find_fields(Some(iced::widget::Id::from(id.to_owned())))
