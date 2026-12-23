@@ -961,7 +961,7 @@ impl PartWorkspace {
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
         match error.or(warning).filter(|_| tip) {
-            Some(notice) => icara::tooltip(row, notice),
+            Some(notice) => icara::row_tooltip(row, notice),
             None => row.into(),
         }
     }

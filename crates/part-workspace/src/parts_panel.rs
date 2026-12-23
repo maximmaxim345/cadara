@@ -276,7 +276,7 @@ impl PartWorkspace {
                     move |at| Message::OpenMenu(MenuTarget::Part(part.clone()), at)
                 });
             let row = match tip {
-                Some(tip) => icara::tooltip(row, tip),
+                Some(tip) => icara::row_tooltip(row, tip),
                 None => row.into(),
             };
             rows = rows.push(

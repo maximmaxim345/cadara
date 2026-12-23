@@ -1,6 +1,7 @@
 //! Tips a finger opens with a long press.
 
 use crate::pointer::{Gesture, Tracker};
+use crate::tooltip::TIP_GAP;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
@@ -17,7 +18,7 @@ pub fn touch_tip<'a, Message: 'a>(
     })
 }
 
-/// A [`touch_tip`] of a tooltip that opens right of its content by `gap`, or above or below it where the window has no room there.
+/// A [`touch_tip`] of a tooltip that opens right of its content by `gap`, or close above or below it where the window has no room there.
 pub fn touch_tip_beside<'a, Message: 'a>(
     tooltip: impl Into<Element<'a, Message>>,
     gap: f32,
@@ -232,11 +233,11 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Beside<
             if right + size.width > window.width {
                 let centered = self.content.center_x() - size.width / 2.0;
                 let x = centered.clamp(0.0, (window.width - size.width).max(0.0));
-                let above = self.content.y - self.gap - size.height;
+                let above = self.content.y - TIP_GAP - size.height;
                 let y = if above >= 0.0 {
                     above
                 } else {
-                    self.content.y + self.content.height + self.gap
+                    self.content.y + self.content.height + TIP_GAP
                 };
                 tip.move_to_mut(Point::new(x, y));
             }
