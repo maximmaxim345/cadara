@@ -19,7 +19,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
-use modeling_module::profile::{shown_profile, Profile, RegionRef};
+use modeling_module::profile::{shown_profile, Profile, ProfileRegion, RegionLookup, RegionRef};
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::extrude;
@@ -33,6 +33,7 @@ use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
 };
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// A step input picked in the viewport.
@@ -1759,34 +1760,53 @@ fn unpick_pulled_sources(state: &mut ModelingViewportState, draft_id: Uuid) {
     }
 }
 
-/// Drops a `held` pick the sketch lost for each region picked anew, so picking again repairs the step, and the copies a pattern it follows no longer makes.
-fn replace_lost(
-    state: &mut ModelingViewportState,
+/// The picks of a step in its sketch as it is now.
+struct HeldRegions {
+    /// The regions each pick covers now, none for a copy its pattern no longer makes, `None` when it is lost.
+    covered: Vec<Option<Vec<RegionRef>>>,
+    /// Every region of the sketch.
+    regions: Vec<RegionKey>,
+}
+
+/// `None` while the sketch has too many crossings to show its regions.
+fn held_regions(
+    state: &ModelingViewportState,
     sketch_id: Uuid,
     held: &[RegionRef],
     steps: &[Step],
-) {
-    let Some((sketch, profile)) = sketch_profile(state, sketch_id, steps) else {
-        return;
+) -> Option<HeldRegions> {
+    let (sketch, profile) = sketch_profile(state, sketch_id, steps)?;
+    let mut lookup = RegionLookup::new(&profile, sketch);
+    let mut covered = |r: &RegionRef| {
+        let as_ref = |region: &ProfileRegion| RegionRef {
+            pattern: r.pattern,
+            ..RegionRef::new(region.key.clone(), region.probe)
+        };
+        Some(lookup.pick(r)?.regions.into_iter().map(as_ref).collect())
     };
+    Some(HeldRegions {
+        covered: held.iter().map(&mut covered).collect(),
+        regions: profile.regions.iter().map(|r| r.key.clone()).collect(),
+    })
+}
+
+/// Drops a `held` pick the sketch lost for each region picked anew, so picking again repairs the step, and the copies a pattern it follows no longer makes.
+fn replace_lost(picks: &mut Vec<(Uuid, RegionRef)>, held: &[RegionRef], now: &HeldRegions) {
     let (mut lost, mut dropped, mut covered) = (Vec::new(), Vec::new(), Vec::new());
-    for r in held {
-        match profile.picked_by(sketch, r) {
-            None => lost.push(r.key.clone()),
-            Some(regions) if regions.is_empty() => dropped.push(r.key.clone()),
-            Some(regions) => covered.extend(regions.iter().map(|region| region.key.clone())),
+    for (r, regions) in held.iter().zip(&now.covered) {
+        match regions {
+            None => lost.push(&r.key),
+            Some(regions) if regions.is_empty() => dropped.push(&r.key),
+            Some(regions) => covered.extend(regions.iter().map(|region| &region.key)),
         }
     }
     // A pick from before the sketch changed may name no region now, only one clicked since does.
-    let anew = |r: &RegionRef| {
-        !covered.contains(&r.key) && profile.regions.iter().any(|region| region.key == r.key)
-    };
-    let picks = &mut state.view.picked_regions;
+    let anew = |r: &RegionRef| !covered.contains(&&r.key) && now.regions.contains(&r.key);
     let mut replaced = picks.iter().filter(|(_, r)| anew(r)).count();
     picks.retain(|(_, r)| {
-        let replace = replaced > 0 && lost.contains(&r.key);
+        let replace = replaced > 0 && lost.contains(&&r.key);
         replaced -= usize::from(replace);
-        !replace && !dropped.contains(&r.key)
+        !replace && !dropped.contains(&&r.key)
     });
 }
 
@@ -1821,8 +1841,15 @@ fn read_profiles(
         .last()
         .map_or(sketch_id, |(sketch, _)| *sketch);
     state.view.picked_regions.retain(|(s, _)| *s == sketch);
-    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
-        replace_lost(state, sketch, held, steps);
+    let held = match held {
+        RegionSelection::Regions(held) if sketch == sketch_id => held.as_slice(),
+        _ => &[],
+    };
+    let now = (!held.is_empty())
+        .then(|| held_regions(state, sketch, held, steps))
+        .flatten();
+    if let Some(now) = &now {
+        replace_lost(&mut state.view.picked_regions, held, now);
     }
     let mut refs: Vec<RegionRef> = state
         .view
@@ -1840,23 +1867,15 @@ fn read_profiles(
     if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
         refs = source.region_picks(sketch, refs);
     }
-    if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
-        for stored in held {
-            let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
-            let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
-            let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
-            if found_again
-                && !covered.is_empty()
-                && covered.iter().all(|(_, r)| kept(&r.key).is_some())
-            {
-                let at = covered
-                    .iter()
-                    .filter_map(|(_, r)| kept(&r.key))
-                    .min()
-                    .expect("every covered region is picked");
-                refs.retain(|r| covered.iter().all(|(_, c)| c.key != r.key));
-                refs.insert(at.min(refs.len()), stored.clone());
-            }
+    for (stored, covered) in held.iter().zip(now.into_iter().flat_map(|now| now.covered)) {
+        let covered = covered.unwrap_or_default();
+        let found_again = covered.iter().all(|r| r.key != stored.key);
+        let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
+        if found_again && !covered.is_empty() && covered.iter().all(|r| kept(&r.key).is_some()) {
+            let at = (covered.iter().filter_map(|r| kept(&r.key)).min())
+                .expect("every covered region is picked");
+            refs.retain(|r| covered.iter().all(|c| c.key != r.key));
+            refs.insert(at.min(refs.len()), stored.clone());
         }
     }
     (sketch, RegionSelection::Regions(refs))
@@ -1869,28 +1888,20 @@ fn seed_regions(
     list: &[RegionRef],
     steps: &[Step],
 ) -> Vec<(Uuid, RegionRef)> {
-    let Some((sketch, profile)) = sketch_profile(state, sketch_id, steps) else {
+    let Some(now) = held_regions(state, sketch_id, list, steps) else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
     let mut seeded: Vec<(Uuid, RegionRef)> = Vec::new();
-    for r in list {
-        let covered = profile
-            .picked_by(sketch, r)
-            .filter(|covered| covered.iter().all(|region| region.key != r.key));
-        let Some(covered) = covered else {
-            seeded.push((sketch_id, r.clone()));
-            continue;
-        };
-        for region in covered {
-            if seeded.iter().all(|(_, s)| s.key != region.key) {
-                seeded.push((
-                    sketch_id,
-                    RegionRef {
-                        pattern: r.pattern,
-                        ..RegionRef::new(region.key.clone(), region.probe)
-                    },
-                ));
+    for (r, covered) in list.iter().zip(now.covered) {
+        match covered {
+            Some(covered) if covered.iter().all(|region| region.key != r.key) => {
+                for region in covered {
+                    if seeded.iter().all(|(_, s)| s.key != region.key) {
+                        seeded.push((sketch_id, region));
+                    }
+                }
             }
+            _ => seeded.push((sketch_id, r.clone())),
         }
     }
     seeded
@@ -2408,15 +2419,19 @@ impl PartWorkspace {
                         .selected
                         .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
                 }
+                let mut profiles: HashMap<Uuid, Option<Profile>> = HashMap::new();
+                for (id, _) in s.view.picked_regions.iter().filter(|_| !in_profiles) {
+                    (profiles.entry(*id))
+                        .or_insert_with(|| sketch(*id).and_then(|s| shown_profile(*id, s)));
+                }
+                let mut lookups: HashMap<Uuid, RegionLookup> = (profiles.iter())
+                    .filter_map(|(id, p)| Some((*id, RegionLookup::new(p.as_ref()?, sketch(*id)?))))
+                    .collect();
                 s.view.picked_regions.retain(|(id, region)| {
-                    sketch(*id).is_some_and(|sketch| {
-                        in_profiles
-                            || shown_profile(*id, sketch).is_none_or(|profile| {
-                                profile
-                                    .picked_by(sketch, region)
-                                    .is_some_and(|covered| !covered.is_empty())
-                            })
-                    })
+                    let found = |lookup: &mut RegionLookup| {
+                        (lookup.pick(region)).is_some_and(|picked| !picked.regions.is_empty())
+                    };
+                    sketch(*id).is_some() && lookups.get_mut(id).is_none_or(found)
                 });
                 s.view.picked_curves.retain(|(id, curve)| {
                     sketch(*id)
