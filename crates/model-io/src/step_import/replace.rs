@@ -8,7 +8,7 @@ use assembly_module::assembly::{
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::operation::import::{
-    FilePart, Outline, OutlineContent, Replacement, Revision,
+    FileFormat, FilePart, Outline, OutlineContent, Replacement, Revision,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::placement::Placement;
@@ -356,6 +356,7 @@ impl Plan {
                 replacement: Replacement {
                     import: import.clone(),
                     part: Some(new.clone()),
+                    format: FileFormat::Step,
                 },
             };
             if parts.contains(part) {

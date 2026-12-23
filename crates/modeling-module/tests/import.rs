@@ -1,8 +1,11 @@
 mod common;
 use common::{add, cube};
+use modeling_module::expression::LengthUnit;
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::import::{contents, read_ahead, FilePart, Import, Scale};
+use modeling_module::operation::import::{
+    contents, read_ahead, FileFormat, FilePart, Import, Scale,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::step_error::{ImportError, WalkError};
@@ -50,6 +53,7 @@ fn imported(attachment: project::AttachmentId) -> PersistentData {
             placed_as_written: true,
             part: None,
             names: None,
+            format: FileFormat::Step,
         }),
     );
     pd
@@ -145,6 +149,7 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
             placed_as_written: true,
             part: None,
             names: None,
+            format: FileFormat::Step,
         }),
     );
     cube(&mut pd, 5.0, 2);
@@ -263,6 +268,7 @@ fn a_part_of_a_file_warns_of_its_own_loose_surfaces_alone() {
                     scale: Scale::default(),
                 }),
                 names: None,
+                format: FileFormat::Step,
             }),
         );
         let built = pd.build_with(&files);
@@ -292,6 +298,7 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
                 placed_as_written,
                 part: None,
                 names: None,
+                format: FileFormat::Step,
             }),
         );
         let built = pd.build_with(&files);
@@ -331,4 +338,22 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
         warnings[0].message,
         "The file mirrors or scales parts and they came in wrong. Use Replace file\u{2026} with the same file to correct them."
     );
+}
+
+#[test]
+fn a_saved_import_without_a_format_is_a_step_file() {
+    let saved = serde_json::json!({
+        "attachment": project::AttachmentId::of(b"file"),
+        "file_name": "plate.step",
+    });
+    let import: Import = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(import.format, FileFormat::Step);
+    assert_eq!(serde_json::to_value(&import).unwrap(), saved);
+    let stl = Import {
+        format: FileFormat::Stl(LengthUnit::Inch),
+        ..import
+    };
+    let saved = serde_json::to_value(&stl).unwrap();
+    assert_eq!(saved["format"], serde_json::json!({ "Stl": "Inch" }));
+    assert_eq!(serde_json::from_value::<Import>(saved).unwrap(), stl);
 }

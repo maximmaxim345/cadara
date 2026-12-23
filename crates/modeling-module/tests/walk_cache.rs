@@ -5,7 +5,7 @@ use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -180,6 +180,7 @@ fn an_import_walked_without_its_file_builds_again_once_the_file_arrives() {
             placed_as_written: true,
             part: None,
             names: None,
+            format: FileFormat::Step,
         }),
     );
     cube(&mut pd, 100.0, 2);

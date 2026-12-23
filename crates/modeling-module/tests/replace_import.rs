@@ -8,7 +8,7 @@ use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::import::{
-    compare, FaceCounts, FilePart, Import, ImportChange, Replacement, Revision, Scale,
+    compare, FaceCounts, FileFormat, FilePart, Import, ImportChange, Replacement, Revision, Scale,
 };
 use modeling_module::operation::sketch::{PlaneFrame, Point2D, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -55,6 +55,7 @@ impl Part {
             placed_as_written: true,
             part,
             names: None,
+            format: FileFormat::Step,
         };
         add(&mut this.steps, IMPORT, ModelingOperation::Import(import));
         this
@@ -87,7 +88,11 @@ impl Part {
     fn compared(&self, file: &[u8]) -> Result<Revision, ImportError> {
         let import = self.import();
         let part = import.part.clone();
-        let replacement = Replacement { import, part };
+        let replacement = Replacement {
+            import,
+            part,
+            format: FileFormat::Step,
+        };
         compare(&self.view(), &replacement, &Attachment::new(file.to_vec()))
     }
 
@@ -99,6 +104,7 @@ impl Part {
             placed_as_written: true,
             names: Some(self.attach(names.to_bytes())),
             part: self.import().part,
+            format: FileFormat::Step,
         };
         self.steps.apply(ModelingTransaction::Edit {
             step_id: Uuid::from_u128(IMPORT),
@@ -640,6 +646,7 @@ impl Shared {
                     placed_as_written,
                     part: None,
                     names: None,
+                    format: FileFormat::Step,
                 }),
             )
         });
@@ -679,7 +686,11 @@ impl Shared {
         let ModelingOperation::Import(import) = part.persistent.steps()[0].operation.clone() else {
             panic!("the first step is an import");
         };
-        let replacement = Replacement { import, part: None };
+        let replacement = Replacement {
+            import,
+            part: None,
+            format: FileFormat::Step,
+        };
         let revision = compare(&view, &replacement, &Attachment::new(file.clone())).unwrap();
         let mut cb = project::ChangeBuilder::from(&part);
         let attachment = cb.add_attachment(file);

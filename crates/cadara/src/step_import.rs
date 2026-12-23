@@ -92,7 +92,7 @@ fn add_documents(
     if as_assembly {
         step_import::add_assembly(view, cb, folder, name, contents, &outline)
     } else {
-        step_import::add_document(view, cb, folder, name, contents)
+        step_import::add_document(view, cb, folder, name, contents, outline.format)
     }
 }
 
@@ -361,7 +361,8 @@ impl App {
         };
         let result = self.edit_project(&target.project, Some(data), |view, cb| {
             if into_part {
-                step_import::add_step(view, cb, data, &target.file, file.contents);
+                let StepFile { contents, outline } = file;
+                step_import::add_step(view, cb, data, &target.file, contents, outline.format);
             } else {
                 let (_, source) =
                     add_documents(view, cb, &folder, &target.file, file, as_assembly)?;

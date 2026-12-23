@@ -1,7 +1,7 @@
 //! Comparing an imported part with the same part of a new file.
 
 use super::names::{BodyNames, FileName, ImportNames, Names};
-use super::{contents, solids, FilePart, Import, ImportChange, Solids};
+use super::{solids, FileFormat, FilePart, Import, ImportChange, Solids};
 use crate::operation::ModelingChange;
 use crate::persistent_data::{ModelingTransaction, Rename};
 use crate::step_error::ImportError;
@@ -46,6 +46,7 @@ pub struct Replacement {
     pub import: Import,
     /// The part of the new file, `None` for all of it.
     pub part: Option<FilePart>,
+    pub format: FileFormat,
 }
 
 impl Replacement {
@@ -63,7 +64,11 @@ impl Replacement {
         attachment: AttachmentId,
         revision: &Revision,
     ) {
-        let Self { import, part } = self;
+        let Self {
+            import,
+            part,
+            format,
+        } = self;
         let mut steps = data.persistent.steps().iter();
         let follows = steps.any(|s| s.id == step && s.name == import.file_name);
         let names = (!revision.names.is_by_position())
@@ -74,6 +79,7 @@ impl Replacement {
             placed_as_written: true,
             part,
             names,
+            format,
         };
         let change = ModelingChange::Import(ImportChange::ReplaceFile(new));
         let edit = ModelingTransaction::Edit {
@@ -100,9 +106,16 @@ pub fn compare(
     replacement: &Replacement,
     new: &Attachment,
 ) -> Result<Revision, ImportError> {
-    let Replacement { import, part } = replacement;
+    let Replacement {
+        import,
+        part,
+        format,
+    } = replacement;
     let attached = |id| view.attachment(id).ok_or(ImportError::MissingFile);
-    let (old, new) = (import.contents(attached(import.attachment)?), contents(new));
+    let (old, new) = (
+        import.contents(attached(import.attachment)?),
+        format.contents(new),
+    );
     let before = solids(&old, import.part.as_ref())?;
     let after = solids(&new, part.as_ref())?;
     let names = match import.names.map(attached).transpose()? {

@@ -1,4 +1,4 @@
-//! STEP files imported as new documents of a project.
+//! STEP and STL files imported as new documents of a project.
 //!
 //! A file becomes one Part with every solid, or an Assembly for each assembly of the file and a
 //! Part for each of its parts. It also imports into an open document, as a step of a Part or as
@@ -12,7 +12,7 @@ use assembly_module::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::placement;
 use modeling_module::operation::import::{
-    FilePart, Import, Outline, OutlineContent, PlacedProduct, Scale,
+    FileFormat, FilePart, Import, Outline, OutlineContent, PlacedProduct, Scale,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
@@ -32,7 +32,7 @@ use uuid::Uuid;
 pub mod replace;
 
 /// Records in `cb` a document named after `file` in `folder`, numbered when
-/// the name is taken, whose Import step holds `contents`, read ahead or not.
+/// the name is taken, whose Import step holds `contents` of `format`, read ahead or not.
 /// Returns the new document and its data.
 ///
 /// # Errors
@@ -47,23 +47,25 @@ pub fn add_document(
     folder: &FolderPath,
     file: &Path,
     contents: Arc<Attachment>,
+    format: FileFormat,
 ) -> Result<(DocumentId, DataId), PathCreationError> {
     let name = Names::of(view).free(&stem(file));
     let attachment = cb.add_shared_attachment(contents);
     let mut doc = view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
     let id = doc.id;
     let mut data = doc.primary_data::<ModelingModule>();
-    let step = import_step(Uuid::new_v4(), None, file, attachment);
+    let step = import_step(Uuid::new_v4(), None, file, attachment, format);
     data.apply_persistent(step);
     Ok((id, data.into()))
 }
 
-/// Creates the step `id` importing every solid of `attachment` before the step `before`.
+/// Creates the step `id` importing every solid of `attachment`, a file of `format`, before the step `before`.
 fn import_step(
     id: Uuid,
     before: Option<Uuid>,
     file: &Path,
     attachment: AttachmentId,
+    format: FileFormat,
 ) -> ModelingTransaction {
     ModelingTransaction::Create(Create {
         id,
@@ -75,12 +77,13 @@ fn import_step(
             placed_as_written: true,
             part: None,
             names: None,
+            format,
         }),
         part_number: None,
     })
 }
 
-/// Records in `cb` an Import step of `contents` where the history marker of the Part `part`
+/// Records in `cb` an Import step of `contents`, a file of `format`, where the history marker of the Part `part`
 /// stands, which moves past it. Returns the id of the step, `None` without such a Part.
 ///
 /// # Panics
@@ -91,12 +94,13 @@ pub fn add_step(
     part: DataId,
     file: &Path,
     contents: Arc<Attachment>,
+    format: FileFormat,
 ) -> Option<Uuid> {
     let data = view.open_data_by_id::<ModelingModule>(part)?;
     let id = Uuid::new_v4();
     let before = data.session_data.new_step_position(data.persistent.steps());
     let attachment = cb.add_shared_attachment(contents);
-    data.apply_persistent(import_step(id, before, file, attachment), cb);
+    data.apply_persistent(import_step(id, before, file, attachment, format), cb);
     if data.session_data.rollback != Rollback::End {
         data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
     }
@@ -444,6 +448,7 @@ impl Importer<'_> {
                 placed_as_written: true,
                 part: Some(part),
                 names: None,
+                format: FileFormat::Step,
             }),
             part_number: None,
         }));

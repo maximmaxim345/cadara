@@ -182,7 +182,7 @@ fn a_file_that_is_no_step_file_is_refused() {
     assert!(!shell.shows_text("Replace file"));
     assert_eq!(
         shell.file_banner(),
-        Some("rig_b.step can't be used. The imported file is not a readable STEP file.")
+        Some("rig_b.step can't be used. The imported file is not a readable STEP or STL file.")
     );
     assert_eq!(names(&shell), ["Lid", "Pin", "Rig", "Slab"]);
 }

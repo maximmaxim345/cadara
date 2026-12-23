@@ -117,7 +117,7 @@ fn a_file_that_is_no_step_file_adds_nothing_and_says_so() {
     assert_eq!(documents(&shell), 0);
     assert_eq!(
         shell.file_banner(),
-        Some("Importing notes.step failed. The imported file is not a readable STEP file.")
+        Some("Importing notes.step failed. The imported file is not a readable STEP or STL file.")
     );
 }
 

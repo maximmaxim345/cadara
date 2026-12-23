@@ -130,7 +130,7 @@ fn a_bad_file_adds_no_step_and_no_attachment() {
         .is_some());
     assert_eq!(
         shell.file_banner(),
-        Some("Importing notes.step failed. The imported file is not a readable STEP file.")
+        Some("Importing notes.step failed. The imported file is not a readable STEP or STL file.")
     );
 }
 

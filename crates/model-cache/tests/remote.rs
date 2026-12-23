@@ -7,7 +7,9 @@ use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::import::{compare, read_ahead, Import, Replacement, KEPT_FROM};
+use modeling_module::operation::import::{
+    compare, read_ahead, FileFormat, Import, Replacement, KEPT_FROM,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
@@ -998,9 +1000,17 @@ fn importing(f: &mut Fixture, file: Arc<project::Attachment>) -> (project::DataI
         placed_as_written: true,
         part: None,
         names: None,
+        format: FileFormat::Step,
     };
     f.step(part, 1, ModelingOperation::Import(import.clone()));
-    (part, Replacement { import, part: None })
+    (
+        part,
+        Replacement {
+            import,
+            part: None,
+            format: FileFormat::Step,
+        },
+    )
 }
 
 #[test]

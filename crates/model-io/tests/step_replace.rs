@@ -7,8 +7,8 @@ use assembly_module::AssemblyModule;
 use model_io::step_import::replace::{Gone, GoneItem, Picks, Plan, PlanError, Use};
 use model_io::step_import::{add_assembly, add_instance};
 use modeling_module::operation::import::{
-    FilePart, Import, ImportChange, Outline, OutlineContent, OutlineProduct, PlacedProduct,
-    Revision, Scale,
+    FileFormat, FilePart, Import, ImportChange, Outline, OutlineContent, OutlineProduct,
+    PlacedProduct, Revision, Scale,
 };
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -67,6 +67,8 @@ fn file(products: Vec<OutlineProduct>) -> Outline {
         corner: [0.0; 3],
         skipped: 0,
         missing_files: Vec::new(),
+        format: FileFormat::Step,
+        faces: 0,
     }
 }
 
@@ -608,6 +610,7 @@ fn a_part_with_a_file_that_names_it_differently_keeps_it_unless_the_user_says_so
                     scale: Scale::default(),
                 }),
                 names: None,
+                format: FileFormat::Step,
             };
             let edit = ModelingTransaction::Edit {
                 step_id: part.persistent.steps()[0].id,

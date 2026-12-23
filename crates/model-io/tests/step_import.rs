@@ -6,7 +6,7 @@ mod common;
 
 use model_cache::ModelCache;
 use model_io::step_import::add_document;
-use modeling_module::operation::import::Import;
+use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use occara::step::{Content, Product};
@@ -21,9 +21,16 @@ fn import(project: &mut Project, folder: &FolderPath, file: &str, bytes: &[u8]) 
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);
     let contents = Arc::new(Attachment::new(bytes.to_vec()));
-    let id = add_document(&view, &mut cb, folder, Path::new(file), contents)
-        .unwrap()
-        .0;
+    let id = add_document(
+        &view,
+        &mut cb,
+        folder,
+        Path::new(file),
+        contents,
+        FileFormat::Step,
+    )
+    .unwrap()
+    .0;
     project.apply_changes(cb, &reg).unwrap();
     id
 }
@@ -74,6 +81,7 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
             placed_as_written: true,
             part: None,
             names: None,
+            format: FileFormat::Step,
         })
     );
 

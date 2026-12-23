@@ -2,7 +2,9 @@
 //! many faces keep their names before Accept writes anything.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::operation::import::{FaceCounts, FilePart, Import, Replacement, Revision};
+use modeling_module::operation::import::{
+    FaceCounts, FileFormat, FilePart, Import, Replacement, Revision,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::ModelingModule;
@@ -110,10 +112,7 @@ impl PartWorkspace {
                 let imported = Self::imported(&cx.read()).map(|(_, import)| import);
                 if let (Some(import), Some(read)) = (imported, self.read_file_mut()) {
                     read.parts_open = false;
-                    read.replacement = Some(Replacement {
-                        import,
-                        part: Some(part),
-                    });
+                    read.replacement = Some(read.replacing(import, Some(part)));
                     self.compare_new_file(cx);
                 }
             }
@@ -213,24 +212,24 @@ impl PartWorkspace {
                             Some(part) => Some(part),
                             None => Some(None),
                         };
-                        new.state = State::Read(Box::new(ReadFile {
+                        let mut read = ReadFile {
                             file,
-                            replacement: replacement.map(|part| Replacement { import, part }),
+                            replacement: None,
                             comparison: Comparison::Done(Ok(Revision::default())),
                             parts_open: false,
-                        }));
+                        };
+                        read.replacement = replacement.map(|part| read.replacing(import, part));
+                        new.state = State::Read(Box::new(read));
                         self.compare_new_file(cx);
                     }
                 }
             }
             State::Read(read) => {
                 // Someone else may replace the file while the dialog is open.
-                let outdated = read
-                    .replacement
-                    .as_mut()
-                    .filter(|replacement| replacement.import != import);
-                if let Some(replacement) = outdated {
-                    replacement.import = import;
+                let replacement = read.replacement.as_ref();
+                let outdated = replacement.filter(|replacement| replacement.import != import);
+                if let Some(part) = outdated.map(|replacement| replacement.part.clone()) {
+                    read.replacement = Some(read.replacing(import, part));
                     self.compare_new_file(cx);
                 } else if let Comparison::Running(comparing) = &read.comparison {
                     if let Some(mut outcomes) = comparing.take_outcome() {
@@ -308,6 +307,10 @@ impl PartWorkspace {
         };
         let mut rows = column![].spacing(6);
         let part = import.part.as_ref().map(|part| part.product.as_str());
+        let unit = |format: FileFormat| match format {
+            FileFormat::Step => None,
+            FileFormat::Stl(unit) => Some(line(format!("Unit: {}", unit.name()))),
+        };
         match self.new_file.as_ref().map(|new| (new, &new.state)) {
             Some((new, State::Reading(reading))) => {
                 rows = rows.push(
@@ -325,6 +328,7 @@ impl PartWorkspace {
                 rows = rows
                     .push(line(sized(&new.name, Some(bytes))))
                     .push(line(format!("was {}", import.file_name)))
+                    .push(read.replacement.as_ref().and_then(|new| unit(new.format)))
                     .push(read.part_field(import));
                 if read.replacement.is_some() {
                     rows = rows.extend(
@@ -337,6 +341,7 @@ impl PartWorkspace {
             Some((_, State::Failed(_))) | None => {
                 let bytes = cx.view.attachment(import.attachment).map(|file| file.len());
                 rows = rows.push(line(sized(&import.file_name, bytes)));
+                rows = rows.push(unit(import.format));
                 if let Some(part) = part.map(str::trim).filter(|name| !name.is_empty()) {
                     rows = rows.push(line(format!("Part: {part}")));
                 }
@@ -415,6 +420,15 @@ impl PartWorkspace {
 }
 
 impl ReadFile {
+    /// `part` of this file in place of `import`.
+    const fn replacing(&self, import: Import, part: Option<FilePart>) -> Replacement {
+        Replacement {
+            format: self.file.outline.format.in_place_of(import.format),
+            import,
+            part,
+        }
+    }
+
     /// The part that takes the place of an import of one part, picked from a list.
     fn part_field(&self, import: &Import) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container, scrollable};

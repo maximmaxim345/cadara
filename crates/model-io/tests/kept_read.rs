@@ -2,7 +2,7 @@
 //! (`cargo make test-wasm`).
 
 use model_io::step_import::add_document;
-use modeling_module::operation::import::{contents, unkept, KEPT_FROM};
+use modeling_module::operation::import::{contents, unkept, FileFormat, KEPT_FROM};
 use modeling_module::ModelingModule;
 use occara::shape::Shape;
 use project::{Attachment, ChangeBuilder, FolderPath, Project};
@@ -31,7 +31,15 @@ fn named(file: Arc<Attachment>) -> Vec<String> {
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);
     let path = Path::new("file.step");
-    let (_, data) = add_document(&view, &mut cb, &FolderPath::Root, path, file).unwrap();
+    let (_, data) = add_document(
+        &view,
+        &mut cb,
+        &FolderPath::Root,
+        path,
+        file,
+        FileFormat::Step,
+    )
+    .unwrap();
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
     let part = view.open_data_by_id::<ModelingModule>(data).unwrap();

@@ -147,7 +147,7 @@ fn cancel_undo_and_a_bad_file_keep_the_file_the_step_has() {
     replace_with(&mut shell, &notes);
     assert_shows(
         &shell,
-        &["notes.step can't be used. The imported file is not a readable STEP file."],
+        &["notes.step can't be used. The imported file is not a readable STEP or STL file."],
     );
 
     replace_with(&mut shell, &file);

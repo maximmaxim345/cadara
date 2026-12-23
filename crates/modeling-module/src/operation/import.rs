@@ -4,7 +4,8 @@ use crate::step_error::ImportError;
 use occara::geom::Transformation;
 use occara::shape::Shape;
 use occara::step::{
-    Location, Occurrence, ReadWatch, StepReadError, StepTree, TreeContent, TreeProduct,
+    Location, Occurrence, ReadWatch, StepModel, StepReadError, StepSolid, StepTree, TreeContent,
+    TreeProduct,
 };
 use project::Attachment;
 use serde::{Deserialize, Serialize};
@@ -14,14 +15,17 @@ use std::sync::Arc;
 mod kept;
 pub(crate) mod names;
 mod revision;
+pub(crate) mod stl;
 
+use crate::expression::LengthUnit;
 pub use kept::{unkept, KeepError, Unkept, KEPT_FROM};
 pub use names::ImportNames;
 pub use revision::{compare, FaceCounts, Replacement, Revision};
+pub use stl::TRIANGLES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Import {
-    /// The STEP file, stored as a project attachment.
+    /// The file, stored as a project attachment.
     pub attachment: project::AttachmentId,
     /// Name of the imported file.
     pub file_name: String,
@@ -36,6 +40,95 @@ pub struct Import {
     /// `None` for names by position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<project::AttachmentId>,
+    #[serde(default, skip_serializing_if = "FileFormat::is_step")]
+    pub format: FileFormat,
+}
+
+/// How the bytes of an imported file are read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FileFormat {
+    #[default]
+    Step,
+    /// Triangles without a unit, which the user gives.
+    Stl(LengthUnit),
+}
+
+impl FileFormat {
+    #[must_use]
+    pub fn is_step(&self) -> bool {
+        *self == Self::Step
+    }
+
+    /// The format `file` looks like, in millimeters without a unit.
+    fn of(file: &[u8]) -> Self {
+        if stl::is_stl(file) {
+            Self::Stl(LengthUnit::Millimeter)
+        } else {
+            Self::Step
+        }
+    }
+
+    /// The format of a file like this one in place of one of the format `before`, whose unit it keeps.
+    #[must_use]
+    pub const fn in_place_of(self, before: Self) -> Self {
+        match (self, before) {
+            (Self::Stl(_), Self::Stl(_)) => before,
+            _ => self,
+        }
+    }
+
+    /// What `file` of this format holds, read on the first call and held as long as `file`.
+    #[must_use]
+    pub fn contents(self, file: &Attachment) -> Arc<FileContents> {
+        match self {
+            Self::Step => contents(file),
+            Self::Stl(LengthUnit::Millimeter) => stl_contents::<0>(file),
+            Self::Stl(LengthUnit::Centimeter) => stl_contents::<1>(file),
+            Self::Stl(LengthUnit::Meter) => stl_contents::<2>(file),
+            Self::Stl(LengthUnit::Inch) => stl_contents::<3>(file),
+        }
+    }
+}
+
+/// The contents of an STL file in the unit at `UNIT` of [`LengthUnit::ALL`].
+struct AsStl<const UNIT: usize>(Arc<FileContents>);
+
+fn stl_contents<const UNIT: usize>(file: &Attachment) -> Arc<FileContents> {
+    let read = file.memo(|bytes| AsStl::<UNIT>::read(bytes, &ReadWatch::new()));
+    Arc::clone(&read.0)
+}
+
+impl<const UNIT: usize> AsStl<UNIT> {
+    fn read(bytes: &[u8], watch: &ReadWatch) -> Self {
+        let read = stl::solids(bytes, LengthUnit::ALL[UNIT].millimeters(), watch);
+        Self(Arc::new(read.map(of_solids)))
+    }
+}
+
+/// `solids` as a file with one part without a name, which left `skipped` surfaces out.
+fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
+    let unnamed = |shape: &Shape| StepSolid {
+        shape: shape.clone(),
+        name: None,
+    };
+    StepTree {
+        roots: vec![Occurrence {
+            name: None,
+            product: 0,
+            location: Location::default(),
+            scale: 1.0,
+        }],
+        flat: StepModel {
+            solids: solids.iter().map(unnamed).collect(),
+            skipped,
+        },
+        products: vec![TreeProduct {
+            name: None,
+            content: TreeContent::Part { solids, skipped },
+        }],
+        missing_files: Vec::new(),
+        distorts: false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -161,6 +254,10 @@ pub struct Outline {
     pub skipped: usize,
     /// Names of the other files parts of this one lie in.
     pub missing_files: Vec<String>,
+    /// How the file was read. One without a unit was read in millimeters, as `size` and `corner` are.
+    pub format: FileFormat,
+    /// How many faces all solids have.
+    pub faces: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,7 +291,7 @@ pub struct PlacedProduct {
 }
 
 impl Outline {
-    fn new(tree: &StepTree) -> Self {
+    fn new(tree: &StepTree, format: FileFormat) -> Self {
         let count = |n: usize| u32::try_from(n).expect("a file holds fewer products");
         let placed = |occurrences: &[Occurrence]| -> Vec<PlacedProduct> {
             occurrences
@@ -241,6 +338,30 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
+            format,
+            faces: tree
+                .flat
+                .solids
+                .iter()
+                .map(|solid| solid.shape.faces().count())
+                .sum(),
+        }
+    }
+
+    /// This outline of a file without a unit, when its lengths are in `unit`.
+    #[must_use]
+    pub fn in_unit(self, unit: LengthUnit) -> Self {
+        let FileFormat::Stl(read) = self.format else {
+            return self;
+        };
+        let scaled = |lengths: [f64; 3]| {
+            lengths.map(|length| length / read.millimeters() * unit.millimeters())
+        };
+        Self {
+            size: scaled(self.size),
+            corner: scaled(self.corner),
+            format: FileFormat::Stl(unit),
+            ..self
         }
     }
 
@@ -272,13 +393,13 @@ impl Outline {
 impl Import {
     /// What `file`, the attachment of this step, holds as this step reads it.
     pub(crate) fn contents(&self, file: &Attachment) -> Arc<FileContents> {
-        let contents = contents(file);
+        let contents = self.format.contents(file);
         if self.placed_as_written || !contents.as_ref().as_ref().is_ok_and(|tree| tree.distorts) {
             return contents;
         }
         let old = file.memo(|bytes| {
             let read = occara::step::read_tree_as_kernel(bytes, &ReadWatch::new());
-            AsKernel(Arc::new(read))
+            AsKernel(Arc::new(read.map_err(|_| ImportError::Unreadable)))
         });
         Arc::clone(&old.0)
     }
@@ -288,16 +409,19 @@ impl Import {
 struct AsKernel(Arc<FileContents>);
 
 /// What reading an imported file gives.
-pub type FileContents = Result<StepTree, StepReadError>;
+pub type FileContents = Result<StepTree, ImportError>;
 
-/// What `file` holds, read on the first call, or loaded when a session before kept what it read,
+/// What the STEP file `file` holds, read on the first call, or loaded when a session before kept what it read,
 /// and held as long as `file`.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
     let contents = file.memo(|bytes| {
         kept::load(file).map_or_else(
-            || occara::step::read_tree(bytes, &ReadWatch::new()),
-            FileContents::Ok,
+            || {
+                occara::step::read_tree(bytes, &ReadWatch::new())
+                    .map_err(|_| ImportError::Unreadable)
+            },
+            Ok,
         )
     });
     // Only now, so another thread finds the kept bytes or the contents at any time.
@@ -309,25 +433,39 @@ pub fn contents(file: &Attachment) -> Arc<FileContents> {
 /// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
 #[must_use]
 pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
-    let outline = |contents: &FileContents| Some(solids_of(contents).map(Outline::new));
+    let format = FileFormat::of(file);
+    let outline =
+        |contents: &FileContents| solids_of(contents).map(|tree| Outline::new(tree, format));
+    if !format.is_step() {
+        let contents = if let Some(contents) = file.memoized::<AsStl<0>>() {
+            contents
+        } else {
+            let read = AsStl::<0>::read(file, watch);
+            if watch.stopped() {
+                return None;
+            }
+            file.memo(|_| read)
+        };
+        return Some(outline(&contents.0));
+    }
     let read = if let Some(tree) = kept::load(file) {
         Ok(tree)
     } else if let Some(contents) = file.memoized::<FileContents>() {
-        return outline(&contents);
+        return Some(outline(&contents));
     } else {
         occara::step::read_tree(file, watch)
     };
     if matches!(read, Err(StepReadError::Stopped)) {
         return None;
     }
-    let contents = file.memo::<FileContents>(|_| read);
+    let contents = file.memo::<FileContents>(|_| read.map_err(|_| ImportError::Unreadable));
     file.forget_read();
-    outline(&contents)
+    Some(outline(&contents))
 }
 
 /// The contents of a file a step can import.
 pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportError> {
-    let tree = contents.as_ref().map_err(|_| ImportError::Unreadable)?;
+    let tree = contents.as_ref().map_err(Clone::clone)?;
     if tree.flat.solids.is_empty() {
         return Err(if tree.missing_files.is_empty() {
             ImportError::NoSolids
