@@ -2,6 +2,7 @@
 
 use super::files::{self, Replace};
 use super::job::{current, failed_line, made_line, Job, Making};
+use super::print::{Print, PrintMessage};
 use super::{Choices, ExportError, Files, Format, Outline, OutlineError, Picked};
 use model_io::mesh_export::Refinement;
 use occara::step::Product;
@@ -36,6 +37,8 @@ pub struct ExportDialog<Id> {
     stamp: Option<String>,
     /// The export it started, until that lands or Cancel stops it.
     job: Option<Job>,
+    /// It is the Print dialog, which lays the parts on the plate and always writes 3MF.
+    print: Option<Print<Id>>,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +49,7 @@ pub enum DialogMessage<Id> {
     Hover(Id, bool),
     /// Leaves the files the chosen folder has alone.
     KeepExisting,
+    Print(PrintMessage),
 }
 
 /// What an export writes.
@@ -56,6 +60,13 @@ pub enum Output {
     PerPart { name: String, parts: Vec<Product> },
     /// A DXF file.
     Outline(Outline),
+    /// The file `name` of bodies standing on the `plate`, for the slicer.
+    Plate {
+        name: String,
+        plate: Product,
+        folder: std::path::PathBuf,
+        slicer: Option<std::path::PathBuf>,
+    },
 }
 
 /// What the open dialog can write.
@@ -71,6 +82,8 @@ pub struct Exportable<'a, Id> {
 const MOST_ROWS: f32 = 10.0;
 /// Fewest rows a part list scrolls in, below which all inputs of a floating dialog scroll.
 const FEWEST_ROWS: f32 = 3.0;
+/// Rows of the part list a floating Print dialog shows before it scrolls.
+const PRINTED_ROWS: f32 = 5.0;
 /// What a program opening an OBJ file has to be told, since the file cannot say it.
 const OBJ_NOTE: &str = "OBJ has no unit. The numbers are millimeters, with Z up.";
 /// Files a line names before it counts the rest.
@@ -95,6 +108,73 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             replace: None,
             failed: None,
             job: None,
+            print: None,
+        }
+    }
+
+    /// The Print dialog of a document whose project lies in `project`, opened like [`Self::new`].
+    #[must_use]
+    pub fn print(selected: Vec<Id>, stamp: Option<&str>, project: &std::path::Path) -> Self {
+        let nothing = Err(OutlineError::Selection("Print takes parts."));
+        Self {
+            choices: Choices {
+                format: Format::ThreeMf,
+                ..Choices::default()
+            },
+            print: Some(Print::new(project)),
+            ..Self::new(selected, nothing, stamp)
+        }
+    }
+
+    /// Whether it is the Print dialog.
+    #[must_use]
+    pub const fn prints(&self) -> bool {
+        self.print.is_some()
+    }
+
+    /// Has the Print dialog show the document `view`, whose `listed` parts hold their solids in
+    /// place in `parts`, asked once per change of it, and again while it builds.
+    pub fn follow(
+        &mut self,
+        view: &std::sync::Arc<project::ProjectView>,
+        listed: impl FnOnce() -> Vec<Listed<Id>>,
+        parts: impl FnOnce() -> Result<Vec<(Id, Product)>, ExportError>,
+    ) {
+        if self.print.is_none() {
+            return;
+        }
+        let listed = listed();
+        let checked = self.checked(&listed);
+        if let Some(print) = &mut self.print {
+            print.follow(view, checked, parts);
+        }
+    }
+
+    /// What Print makes of the checked ones of `listed` in the document `view`.
+    ///
+    /// # Errors
+    /// Returns [`ExportError`] while the model builds, or when nothing is checked.
+    pub fn plate(
+        &self,
+        document: &str,
+        view: &std::sync::Arc<project::ProjectView>,
+        listed: &[Listed<Id>],
+    ) -> Result<Output, ExportError> {
+        let print = self.print.as_ref().ok_or(ExportError::Empty)?;
+        Ok(Output::Plate {
+            name: self.file_name(document, listed),
+            plate: print.plate(view, self.checked(listed))?,
+            folder: print.folder().into(),
+            slicer: print.slicer().map(Into::into),
+        })
+    }
+
+    /// Whether an id is of a checked one of `parts`.
+    fn checked<'a>(&self, parts: &'a [Listed<Id>]) -> impl Fn(&Id) -> bool + use<'a, Id> {
+        let checks = self.checks(parts);
+        move |id| {
+            let mut found = parts.iter().zip(&checks);
+            found.any(|(part, checked)| *checked && part.id == *id)
         }
     }
 
@@ -121,6 +201,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 self.hovered.take_if(|hovered| *hovered == id);
             }
             DialogMessage::KeepExisting => self.replace = None,
+            DialogMessage::Print(message) => {
+                self.failed = self.print.as_mut().and_then(|print| print.update(message));
+            }
         }
     }
 
@@ -205,7 +288,17 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         match &dialog.job {
             Some(job) if job.stop() => dialog.job = None,
             Some(_) => {}
-            None => *open = None,
+            None => {
+                if let Some(print) = &mut dialog.print {
+                    // Closing with a size typed keeps it like leaving its field. Without one
+                    // the next press closes.
+                    if let Some(failed) = print.commit_size() {
+                        dialog.failed = Some(failed);
+                        return;
+                    }
+                }
+                *open = None;
+            }
         }
     }
 
@@ -230,7 +323,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         alone: bool,
     ) {
         let replace = self.replace.take();
-        self.failed = None;
+        // The dialog may close with it.
+        self.failed = self.print.as_mut().and_then(Print::commit_size);
         self.job = match current().map_or(output, |files| Err(ExportError::Busy(files))) {
             Ok(output) => start(output, self.stamp.as_deref(), self.choices, to, replace),
             Err(e) => Some(Job::ended(Err(e))),
@@ -250,6 +344,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             Ok(Saved::Made(made)) => {
                 *open = None;
                 Some(workspace::Request::Notice(made_line(&made)))
+            }
+            Ok(Saved::Handed(line)) => {
+                *open = None;
+                Some(workspace::Request::Notice(line))
             }
             #[cfg(not(target_arch = "wasm32"))]
             Ok(Saved::Exists(replace)) => {
@@ -286,6 +384,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
 
     /// The modal dialog over what is `exportable`, laid out as `layout` says in a window of the
     /// size `window`.
+    #[allow(clippy::too_many_lines)]
     pub fn view<'a, M: Clone + 'a>(
         &self,
         exportable: &Exportable<'_, Id>,
@@ -302,6 +401,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             parts,
             ref outline,
         } = *exportable;
+        if let Some(print) = &self.print {
+            return self.print_view(print, exportable, layout, send, (save, close));
+        }
         let line = self.job.as_ref().and_then(Job::line);
         let runs = line.is_some();
         let save = (!runs && self.busy().is_none()).then_some(save);
@@ -396,6 +498,79 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             icara::Dialog::new("Export", over_hint(inputs, hint.into()))
         } else {
             icara::Dialog::new("Export", body).hint(Some(hint))
+        };
+        workspace::Dialog::unmeasured(content.footer(footer)).modal()
+    }
+
+    /// The Print dialog.
+    fn print_view<'a, M: Clone + 'a>(
+        &self,
+        print: &Print<Id>,
+        exportable: &Exportable<'_, Id>,
+        layout: &workspace::Layout,
+        send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
+        (save, close): (M, M),
+    ) -> workspace::Dialog<'a, M>
+    where
+        Id: 'a,
+    {
+        use iced::widget::{column, container, scrollable, text};
+        let Exportable {
+            document, parts, ..
+        } = *exportable;
+        let line = self.job.as_ref().and_then(Job::line);
+        let runs = line.is_some();
+        let choose = (!runs).then_some(move |message| send(DialogMessage::Print(message)));
+        let checks = self.checks(parts);
+        let floats = matches!(layout.dialog, workspace::DialogPlace::Float { .. });
+        let ready = print.ready(self.checked(parts));
+        let checked = self.checked(parts);
+        let plate = print.plate_view(checked, self.hovered.as_ref(), layout.dialog, choose);
+        let mut body = column![plate].spacing(10);
+        if parts.len() > 1 {
+            let row = icara::density::height(icara::CHECK_ROW_HEIGHT);
+            let height = floats.then_some(PRINTED_ROWS * row);
+            body = body.push(self.part_list(parts, !runs, send, height));
+        }
+        body = body.push(print.settings_view(choose));
+        let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
+        let line = line
+            .or_else(|| self.failed.clone())
+            .or_else(|| self.busy())
+            .unwrap_or_else(|| {
+                if !checks.contains(&true) {
+                    return "Check at least one part to print.".into();
+                }
+                if let Err(Some(why)) = ready {
+                    return why.into();
+                }
+                let file = files::stamped(&self.file_name(document, parts), self.stamp.as_deref());
+                #[cfg(target_arch = "wasm32")]
+                return format!("Downloads {file}.3mf. Open it in your slicer.");
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let slicer = print
+                        .slicer()
+                        .map_or_else(|| "your slicer".into(), super::slicer::name);
+                    format!("Opens {file}.3mf in {slicer}.")
+                }
+            });
+        let hint = container(text(line).size(icara::theme::TEXT_SMALL).color_maybe(ink))
+            .padding(iced::Padding::ZERO.top(8));
+        let go = !runs && self.busy().is_none() && ready.is_ok() && checks.contains(&true);
+        let label = if cfg!(target_arch = "wasm32") {
+            "Download 3MF"
+        } else {
+            "Open in slicer"
+        };
+        let footer = icara::dialog_footer(("Cancel", Some(close)), (label, go.then_some(save)));
+        let content = if floats {
+            // The inputs give up height first, so the hint stays in view.
+            let inputs = scrollable(body).spacing(4).into();
+            let inputs = icara::share_column(vec![inputs, hint.into()], 0, 0.0, 0.0, 0.0);
+            icara::Dialog::new("Print", inputs)
+        } else {
+            icara::Dialog::new("Print", body).hint(Some(hint))
         };
         workspace::Dialog::unmeasured(content.footer(footer)).modal()
     }
@@ -544,6 +719,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         arg: &str,
         parts: &[Listed<Id>],
     ) -> Option<DialogMessage<Id>> {
+        #[cfg(debug_driver)]
+        if let Some(message) = Print::<Id>::debug_message(head, arg) {
+            return self.print.as_ref().map(|_| DialogMessage::Print(message));
+        }
         let choices = self.choices;
         let all = || parts.iter().map(|part| part.id.clone()).collect();
         Some(match (head, arg) {
@@ -569,6 +748,13 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             _ => return None,
         })
     }
+
+    /// What the debug driver's `dump` says of an open Print dialog over `parts`.
+    #[cfg(debug_driver)]
+    #[must_use]
+    pub fn print_dump(&self, parts: &[Listed<Id>]) -> Vec<String> {
+        (self.print.as_ref()).map_or_default(|print| print.debug_lines(self.checked(parts)))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -578,6 +764,7 @@ impl Output {
         let products = match self {
             Self::One { product, .. } => std::slice::from_ref(product),
             Self::PerPart { parts, .. } => parts,
+            Self::Plate { plate, .. } => std::slice::from_ref(plate),
             Self::Outline(_) => return (1, "file"),
         };
         if format == Format::Step {
@@ -593,6 +780,8 @@ impl Output {
 pub(super) enum Saved {
     /// What was made, after "Exported" or "Downloading".
     Made(String),
+    /// A printed file and what the shell says of it.
+    Handed(String),
     #[cfg(not(target_arch = "wasm32"))]
     Exists(Replace),
 }
@@ -623,6 +812,31 @@ fn start(
             let path = to.or_else(|| super::ask_file(&stem, Format::Dxf))?;
             let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
                 super::write_file(&path, &dxf(&outline), progress).map(Saved::Made)
+            });
+            job.asked();
+            Some(job)
+        }
+        Output::Plate {
+            name,
+            plate,
+            folder,
+            slicer,
+        } => {
+            let path =
+                to.unwrap_or_else(|| folder.join(format!("{}.3mf", files::stamped(&name, stamp))));
+            let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
+                let opener = super::slicer::known(slicer.as_deref())?;
+                let written = super::write_print(&plate, choices, &path, progress)?;
+                let started = || progress.handed();
+                let program = super::slicer::open(&written, slicer.as_deref(), &opener, started)?;
+                let mut line = format!("Opened {} in {program}.", file_label(&written));
+                if written != path {
+                    line.push_str(
+                        " The project's folder takes no files, so it lies in the system's \
+                         temporary folder.",
+                    );
+                }
+                Ok(Saved::Handed(line))
             });
             job.asked();
             Some(job)
@@ -670,7 +884,14 @@ fn start(
     _replace: Option<Replace>,
 ) -> Option<Job> {
     use super::remote::request;
+    let mut line = None;
     let (file, made, request) = match output {
+        Output::Plate { name, plate, .. } => {
+            let file = format!("{}.3mf", files::stamped(&name, stamp));
+            line = Some(format!("Downloading {file}. Open it in your slicer."));
+            let request = request(&[plate], false, stamp, choices);
+            (file.clone(), file, request)
+        }
         Output::One { name, product } => {
             let file = format!(
                 "{}.{}",
@@ -701,7 +922,7 @@ fn start(
     let offered = file.clone();
     Some(Job::start(file, request, move |bytes| {
         crate::ui::download::offer_array(&offered, bytes)?;
-        Ok(Saved::Made(made))
+        Ok(line.map_or(Saved::Made(made), Saved::Handed))
     }))
 }
 

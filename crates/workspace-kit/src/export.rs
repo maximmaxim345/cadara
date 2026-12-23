@@ -4,7 +4,11 @@ mod dialog;
 pub mod files;
 mod job;
 mod outline;
+mod picture;
+mod print;
 pub mod remote;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod slicer;
 
 pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
 #[cfg(not(target_arch = "wasm32"))]
@@ -13,6 +17,7 @@ pub use job::{running, Job, Making, Progress};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
 pub use outline::{Outline, OutlineCache, OutlineError, Picked};
+pub use print::{laying, PrintMessage};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
@@ -119,6 +124,18 @@ pub enum ExportError {
     Shapes(#[from] occara::shape::OperationError),
     #[error("The zip file could not be made: {0}")]
     Archive(#[from] zip::result::ZipError),
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error(
+        "{file} could not be written: {source}. Close it in your slicer if it is open there, or \
+         use Export to save it elsewhere."
+    )]
+    Print {
+        file: String,
+        source: std::io::Error,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error(transparent)]
+    Slicer(#[from] slicer::SlicerError),
     #[cfg(target_arch = "wasm32")]
     #[error(transparent)]
     Download(#[from] crate::ui::download::DownloadError),
@@ -174,9 +191,19 @@ pub fn assembly_instances(
     view: &std::sync::Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Result<Vec<PlacedInstance>, ExportError> {
-    let Some(built) =
-        landed(cache.shown_soon(view, data))?.output::<assembly_module::build::BuiltAssembly>()
-    else {
+    built_instances(cache.shown_soon(view, data), view, data)
+}
+
+/// Like [`assembly_instances`], of what the cache has of the assembly.
+///
+/// # Errors
+/// Returns [`ExportError`] while the assembly builds or when its build failed.
+pub fn built_instances(
+    built: Option<model_cache::Soon<model_cache::Shown>>,
+    view: &std::sync::Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Result<Vec<PlacedInstance>, ExportError> {
+    let Some(built) = landed(built)?.output::<assembly_module::build::BuiltAssembly>() else {
         return Err(ExportError::Empty);
     };
     let assembly = view
@@ -298,6 +325,58 @@ pub fn write(
     progress: &Progress,
 ) -> Result<String, ExportError> {
     write_file(path, &bytes(product, choices, progress)?, progress)
+}
+
+/// Writes the printed `product` to `path` as `choices` say, else into a temporary folder when the
+/// one of `path` takes no files. Returns where it lies.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_print(
+    product: &Product,
+    choices: Choices,
+    path: &std::path::Path,
+    progress: &Progress,
+) -> Result<std::path::PathBuf, ExportError> {
+    let bytes = bytes(product, choices, progress)?;
+    let folder = path.parent().unwrap_or(path);
+    let takes_files = std::fs::create_dir_all(folder)
+        .and_then(|()| job::Staged::new(progress).create(folder))
+        .is_ok();
+    let name = path.file_name().unwrap_or_default();
+    let place = if takes_files {
+        Ok(path.to_owned())
+    } else {
+        temporary_folder().map(|folder| folder.join(name))
+    };
+    let written = place.map_err(ExportError::from).and_then(|place| {
+        files::replace(&place, &bytes, progress)?;
+        Ok(place)
+    });
+    written.map_err(|e| match e {
+        ExportError::Write(source) => ExportError::Print {
+            file: name.to_string_lossy().into_owned(),
+            source,
+        },
+        e => e,
+    })
+}
+
+/// A folder of the user alone among the system's temporary ones, the same until the app ends.
+#[cfg(not(target_arch = "wasm32"))]
+fn temporary_folder() -> std::io::Result<std::path::PathBuf> {
+    static FOLDER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let folder = FOLDER.get_or_init(|| {
+        std::env::temp_dir().join(format!("cadara-prints-{}", uuid::Uuid::new_v4()))
+    });
+    let mut new = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        new.mode(0o700);
+    }
+    if !folder.is_dir() {
+        new.create(folder)?;
+    }
+    Ok(folder.clone())
 }
 
 /// Writes `bytes` to `path`, returning the file's name.

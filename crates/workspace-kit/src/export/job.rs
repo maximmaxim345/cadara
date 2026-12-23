@@ -128,6 +128,7 @@ fn lock_current() -> MutexGuard<'static, Option<(Arc<Progress>, Making)>> {
 const RUNS: u8 = 0;
 const STOPPED: u8 = 1;
 const PLACES_FILES: u8 = 2;
+const HANDED: u8 = 3;
 
 /// How far an export is, which its work writes and the dialog reads and stops.
 #[derive(Debug)]
@@ -162,7 +163,7 @@ impl Progress {
         let stage = self
             .stage
             .compare_exchange(RUNS, STOPPED, Ordering::SeqCst, Ordering::SeqCst);
-        stage != Err(PLACES_FILES)
+        !matches!(stage, Err(PLACES_FILES | HANDED))
     }
 
     /// Lets the export go on without its dialog, which has nothing left to ask.
@@ -195,6 +196,12 @@ impl Progress {
             .compare_exchange(RUNS, PLACES_FILES, Ordering::SeqCst, Ordering::SeqCst)
             .map(|_| ())
             .map_err(|_| ExportError::Stopped)
+    }
+
+    /// A program has the finished file, so nothing is lost with the export any more.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn handed(&self) {
+        self.stage.store(HANDED, Ordering::SeqCst);
     }
 
     /// Where the export writes file `at` before it takes its place in `folder`.
@@ -285,6 +292,11 @@ pub(super) fn made_line(made: &str) -> String {
 }
 
 pub(super) fn failed_line(error: &ExportError) -> String {
+    // They say what became of the file.
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(error, ExportError::Slicer(_) | ExportError::Print { .. }) {
+        return error.to_string();
+    }
     format!("Export failed. {error}")
 }
 
@@ -439,6 +451,12 @@ impl Job {
         self.progress.stage.load(Ordering::SeqCst) == PLACES_FILES
     }
 
+    /// Whether a program has its finished file, so the app can close without a word.
+    #[must_use]
+    pub fn handed(&self) -> bool {
+        self.progress.stage.load(Ordering::SeqCst) == HANDED
+    }
+
     /// Whether it runs long enough to leave its dialog, or `now` leaves, with nothing left to ask.
     pub(super) fn leaves_dialog(&self, now: bool) -> bool {
         self.progress.asked.load(Ordering::SeqCst) && (now || self.since.elapsed() >= SHOWN_AFTER)
@@ -452,6 +470,7 @@ impl Job {
     pub fn outcome(&self) -> Option<Result<String, String>> {
         Some(match self.landed()? {
             Ok(Saved::Made(made)) => Ok(made_line(&made)),
+            Ok(Saved::Handed(line)) => Ok(line),
             #[cfg(not(target_arch = "wasm32"))]
             Ok(Saved::Exists(_)) => {
                 unreachable!("an export leaves its dialog once the folder was looked through")

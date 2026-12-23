@@ -116,8 +116,31 @@ pub struct CollectionMeta {
     pub description: String,
 }
 
+/// The user's printer and slicer, in the Print dialog of every document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrintSettings {
+    /// What the printer has room for, in millimetres.
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    /// The program that opens the file, `None` for the one the system has for it.
+    pub slicer: Option<PathBuf>,
+}
+
+impl Default for PrintSettings {
+    fn default() -> Self {
+        Self {
+            width: 220.0,
+            depth: 220.0,
+            height: 250.0,
+            slicer: None,
+        }
+    }
+}
+
 /// App state kept in `.library/state.json` of the projects root.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct LibraryState {
     #[serde(default)]
     pub recent: Vec<RecentEntry>,
@@ -143,6 +166,8 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    #[serde(default)]
+    pub print: PrintSettings,
     /// Fields this build does not know, kept so a newer build finds them again.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -320,6 +345,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
+        print: field(&mut fields, "print", &mut lossy),
         unknown: fields,
     };
     (state, lossy)
@@ -523,6 +549,16 @@ pub fn set_scroll_input(
 pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.touch_density = forced;
+    save_state(root, &state)
+}
+
+/// Remembers the user's printer and slicer.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_print(root: &Path, print: PrintSettings) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.print = print;
     save_state(root, &state)
 }
 
