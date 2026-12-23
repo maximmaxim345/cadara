@@ -100,7 +100,14 @@ How projects were stored and read before, with the names of that time.
   project without attachments, so
   export has one format. STEP text compresses well, and the archive opens
   with any zip tool. Import accepts that zip, or a plain project file copied
-  out of a projects root, and stores its blobs. In the browser, Export
+  out of a projects root, and stores its blobs. Natively a thread reads,
+  unpacks and compresses it. After 0.3 s a notice says "Reading
+  Winch.cadara" with `Cancel`, and Esc on the Projects page cancels it too.
+  Nothing is written before all of the file is read, so a canceled import or
+  a closed window leaves nothing behind. The project then opens, unless the
+  user went on to something else meanwhile, where a banner says "Winch was
+  imported. You find it under Projects." In the browser the page reads the
+  file (web.md). There, Export
   reads the blobs the project has not loaded yet from `IndexedDB` before
   writing the archive.
 - The Projects listing never reads blobs.

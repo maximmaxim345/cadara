@@ -35,6 +35,12 @@ page writes in `saved-format.md` section 10.
 The Interference tool of an Assembly is greyed with the tip "Interference
 runs only in the desktop app" (`interference.md`).
 
+## Reading files
+
+The project's Web Worker reads STEP files. The page itself reads images and
+`.cadara` files, so it stands still for a moment on a large one and shows no
+`Cancel`.
+
 ## Leaving the page
 
 When the page hides or goes away (`visibilitychange`, `pagehide`,

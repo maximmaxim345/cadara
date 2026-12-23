@@ -704,7 +704,7 @@ of a new collection, project or folder, or of a collection being renamed), `msg 
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, and `msg importproject:<path>` imports a `.cadara` archive
-without the picker. `msg quit` closes the window like the close button,
+without the picker and opens it once it is read, which `shot` and `dump` wait for. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,
 like `Import STEP…`, and opens it once it is read, which `shot` and `dump` wait
