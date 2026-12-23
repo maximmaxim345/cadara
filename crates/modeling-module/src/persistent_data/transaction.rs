@@ -46,7 +46,8 @@ pub enum ModelingTransaction {
         /// Text of the parameter's value when deleted, `None` leaves its uses unresolved.
         value: Option<String>,
         /// What the solve of each sketch it solved moved, as for `SetExpression`, empty for one that
-        /// moved nothing. A sketch left out was not solved and moves nothing.
+        /// moved nothing. A sketch left out was not solved and moves nothing, one marked `unsolved`
+        /// keeps its expressions.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         settled: Option<Vec<SettledStep>>,
     },
