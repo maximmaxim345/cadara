@@ -999,6 +999,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .map(|layer| container(layer).into())
                 .collect(),
+            asks: self.confirm_delete.is_some() || self.params.confirm_delete.is_some(),
             title_menu: Vec::new(),
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),

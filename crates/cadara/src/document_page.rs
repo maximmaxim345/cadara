@@ -112,17 +112,40 @@ impl App {
         // notice draws above it, unshielded so taps reach the rows under it.
         let above_drawer = drawer.is_some() && !sheet_shown;
         let notice = self.notice(panels.notice, !above_drawer).map(|notice| {
-            if modal && sheet_shown {
+            if modal {
                 icara::inert(notice)
             } else {
                 notice
             }
         });
-        let notice = self.notice_and_file_error(notice, sheet);
-        let (notice, sheet_notice) = if sheet_shown {
+        let file_error = self.shows_file_error();
+        // A sheet of all tools fills the bottom of a small window, and a question its middle.
+        let at_the_top = file_error && page.small() && (self.gallery.is_some() || panels.asks);
+        let gallery = if file_error {
+            self.gallery_reach(page)
+        } else {
+            0.0
+        };
+        let notice =
+            self.notice_and_file_error(notice, if at_the_top { 0.0 } else { sheet + gallery });
+        let (notice, sheet_notice) = if sheet_shown && !at_the_top {
             (None, notice)
         } else {
-            (notice.map(|n| at_bottom(n, notice_bottom)), None)
+            (notice, None)
+        };
+        let place_notice = |notice| {
+            if at_the_top {
+                at_top(notice)
+            } else {
+                let free = container(at_bottom(notice, notice_bottom));
+                free.padding(iced::Padding::ZERO.right(gallery)).into()
+            }
+        };
+        // A failure shows over everything that would cover it or take the press on its button.
+        let (notice, failure) = if file_error {
+            (None, notice.map(place_notice))
+        } else {
+            (notice.map(place_notice), None)
         };
         let (notice, drawer_notice) = if above_drawer {
             (None, notice)
@@ -197,10 +220,15 @@ impl App {
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
-            .chain([self.row_drag_layer()])
+            .chain([self.in_safe_area(failure), self.row_drag_layer()])
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }
+}
+
+/// `notice` centered at the top of the page.
+fn at_top(notice: iced::Element<'_, Message>) -> iced::Element<'_, Message> {
+    container(notice).center_x(Fill).padding(16.0).into()
 }
 
 /// `notice` centered `bottom` above the bottom of the page.
