@@ -3,11 +3,12 @@
 
 use crate::home::{ActiveTab, HomeView};
 use crate::layout::{SheetMessage, SizeClass};
-use crate::step_import::{StepFile, StepTarget};
+use crate::step_import::StepTarget;
 use crate::{App, Message};
 use model_io::step_import::{self, Counts};
 use project::FolderPath;
 use uuid::Uuid;
+use workspace_kit::step_file::StepFile;
 use workspace_kit::ui::numbers::{format_decimals, format_significant};
 
 /// More different parts than this suggest one Part, since each becomes a document.

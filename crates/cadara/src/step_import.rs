@@ -13,6 +13,7 @@ use project::{Attachment, FolderPath, Path as DocPath};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
+use workspace_kit::step_file::{self, Reading};
 
 /// How long a read runs before its notice shows.
 const SHOW_AFTER: Duration = Duration::from_millis(300);
@@ -42,165 +43,11 @@ impl StepTarget {
     }
 }
 
-/// A file once read.
-pub struct StepFile {
-    pub contents: Arc<Attachment>,
-    pub outline: Outline,
-}
-
-/// The file once read, or why it can't be imported.
-type Outcome = Result<StepFile, String>;
-
-#[cfg(not(target_arch = "wasm32"))]
-mod away {
-    use super::{Outcome, StepFile};
-    use modeling_module::operation::import;
-    use occara::step::ReadWatch;
-    use project::Attachment;
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
-
-    /// A thread reading a file.
-    pub struct Reading(Arc<Shared>);
-
-    #[derive(Default)]
-    struct Shared {
-        watch: ReadWatch,
-        outcome: Mutex<Option<Outcome>>,
-    }
-
-    impl Reading {
-        pub fn start(file: PathBuf) -> Self {
-            let shared = Arc::<Shared>::default();
-            let reads = Arc::clone(&shared);
-            workspace_kit::background::spawner().spawn(Box::new(move || {
-                let Some(outcome) = read(&file, &reads.watch) else {
-                    return;
-                };
-                *reads
-                    .outcome
-                    .lock()
-                    .expect("no read panics while holding the lock") = Some(outcome);
-            }));
-            Self(shared)
-        }
-
-        pub fn percent(&self) -> u8 {
-            self.0.watch.percent()
-        }
-
-        pub fn stop(&self) {
-            self.0.watch.stop();
-        }
-
-        pub fn take_outcome(&self) -> Option<Outcome> {
-            self.0
-                .outcome
-                .lock()
-                .expect("no read panics while holding the lock")
-                .take()
-        }
-    }
-
-    /// `None` once `watch` stopped it.
-    fn read(file: &std::path::Path, watch: &ReadWatch) -> Option<Outcome> {
-        let bytes = match std::fs::read(file) {
-            Ok(bytes) => bytes,
-            Err(e) => return Some(Err(e.to_string())),
-        };
-        let contents = Arc::new(Attachment::new(bytes));
-        // The drawing thread asks for the id when it adds the file.
-        let _ = contents.id();
-        let read = import::read_ahead(&contents, watch)?;
-        Some(
-            read.map(|outline| StepFile { contents, outline })
-                .map_err(|e| e.to_string()),
-        )
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-mod away {
-    use super::{Outcome, StepFile};
-    use model_cache::{ModelCache, ReadState};
-    use modeling_module::operation::import;
-    use occara::step::ReadWatch;
-    use project::Attachment;
-    use std::sync::Arc;
-
-    /// A file the worker of a project reads.
-    pub struct Reading {
-        cache: Arc<ModelCache>,
-        /// `None` without a worker, where the page reads the file.
-        request: Option<u64>,
-        contents: Arc<Attachment>,
-    }
-
-    impl Reading {
-        pub fn start(cache: Arc<ModelCache>, bytes: Vec<u8>) -> Self {
-            let contents = Arc::new(Attachment::new(bytes));
-            Self {
-                request: cache.read_file(Arc::clone(&contents)),
-                cache,
-                contents,
-            }
-        }
-
-        fn state(&self) -> ReadState {
-            self.request
-                .and_then(|request| self.cache.read_state(request))
-                .unwrap_or(ReadState::Abandoned)
-        }
-
-        pub fn percent(&self) -> u8 {
-            match self.state() {
-                ReadState::Running(percent) => percent,
-                _ => 100,
-            }
-        }
-
-        pub fn stop(&self) {
-            if let Some(request) = self.request {
-                self.cache.end_read(request);
-            }
-        }
-
-        pub fn take_outcome(&self) -> Option<Outcome> {
-            let read = match self.state() {
-                ReadState::Running(_) => return None,
-                ReadState::Read(read) => read,
-                ReadState::Failed => {
-                    self.stop();
-                    return Some(Err(
-                        "The browser could not read it. It may be too large for the memory a page gets."
-                            .into(),
-                    ));
-                }
-                ReadState::Abandoned => import::read_ahead(&self.contents, &ReadWatch::new())
-                    .expect("nothing stops this read"),
-            };
-            self.stop();
-            Some(
-                read.map(|outline| StepFile {
-                    contents: Arc::clone(&self.contents),
-                    outline,
-                })
-                .map_err(|e| e.to_string()),
-            )
-        }
-    }
-}
-
-use away::Reading;
-
 impl App {
     /// Asks for a STEP file to import into `folder` of the project at `path`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_step(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
-        if let Some(file) = rfd::FileDialog::new()
-            .add_filter("STEP", &["step", "stp", "STEP", "STP"])
-            .pick_file()
-        {
+        if let Some(file) = step_file::pick() {
             self.read_step(path, folder, &file);
         }
         iced::Task::none()
@@ -210,10 +57,9 @@ impl App {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_step(&mut self, path: &Path, folder: &FolderPath) -> iced::Task<Message> {
         let (path, folder) = (path.to_path_buf(), folder.clone());
-        iced::Task::perform(
-            workspace_kit::ui::upload::pick(Some(".step,.stp")),
-            move |picked| Message::StepPicked(path, folder, picked),
-        )
+        iced::Task::perform(step_file::pick(), move |picked| {
+            Message::StepPicked(path, folder, picked)
+        })
     }
 
     /// Reads `file` for its import into `folder` of the project at `path`.
@@ -273,7 +119,7 @@ impl App {
     }
 
     pub(crate) fn stop_step_read(&mut self, id: Uuid) {
-        self.stop_step_reads(|read| read.id == id);
+        self.step_reads.retain(|read| read.id != id);
     }
 
     #[cfg(debug_driver)]
@@ -282,19 +128,10 @@ impl App {
     }
 
     pub(crate) fn stop_step_reads_into(&mut self, project: &Path) {
-        self.stop_step_reads(|read| read.target.project == project);
+        self.step_reads
+            .retain(|read| read.target.project != project);
         self.step_imports
             .retain(|import| import.target.project != project);
-    }
-
-    fn stop_step_reads(&mut self, stopped: impl Fn(&StepRead) -> bool) {
-        self.step_reads.retain(|read| {
-            let stopped = stopped(read);
-            if stopped {
-                read.reading.stop();
-            }
-            !stopped
-        });
     }
 
     /// Whether a file is read or asked about for the project at `path`, which keeps it open.

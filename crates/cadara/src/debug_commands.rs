@@ -165,8 +165,8 @@ impl App {
                 format!("model builds of {}", tabs.join(", "))
             });
         }
-        if !self.step_reads.is_empty() {
-            running.push("a STEP file being read".into());
+        if workspace_kit::step_file::working() {
+            running.push("a STEP file being read or compared".into());
         }
         if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
