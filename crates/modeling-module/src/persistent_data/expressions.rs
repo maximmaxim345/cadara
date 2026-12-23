@@ -3,7 +3,7 @@ use crate::expression::{
     parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
 };
 use crate::number::{Input, Number, Unit};
-use crate::operation::sketch::{SketchChange, SketchConstraint};
+use crate::operation::sketch::{Sketch, SketchChange, SketchConstraint};
 use crate::operation::sketch_commit::followed_changes;
 use crate::operation::sketch_solve::{converged_moves, typed_moves};
 use crate::operation::{ModelingOperation, Operation};
@@ -294,6 +294,15 @@ impl Step {
             return false;
         };
         self.merged || sketch.has_projections() || self.solves_expressions()
+    }
+
+    /// The sketch whose stored points are what the walk shows once its constraints hold: one
+    /// without projected edges and expressions.
+    pub(crate) fn own_sketch(&self) -> Option<&Sketch> {
+        let ModelingOperation::Sketch(sketch) = &self.operation else {
+            return None;
+        };
+        (!sketch.has_projections() && !self.solves_expressions()).then_some(sketch)
     }
 
     /// Whether this is a sketch with a dimension or pattern typed as an expression.

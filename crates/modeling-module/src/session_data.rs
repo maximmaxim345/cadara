@@ -1,7 +1,10 @@
+use crate::operation::sketch_solve::{solve_typed, typed_moves};
+use crate::operation::ModelingChange;
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
+use sketch_solver::SolveStatus;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -126,6 +129,16 @@ impl Drafted for Step {
         snapshot.operation = replayed.operation;
         snapshot.expressions = replayed.expressions;
     }
+
+    /// Moves a sketch to where its constraints solve, unless the walk solves it.
+    fn settle(&self) -> Vec<ModelingTransaction> {
+        let moves = self.own_sketch().map_or_else(Vec::new, typed_moves);
+        let edit = |change| ModelingTransaction::Edit {
+            step_id: self.id,
+            change: ModelingChange::Sketch(change),
+        };
+        moves.into_iter().map(edit).collect()
+    }
 }
 
 /// What the shown build reads of a session.
@@ -221,10 +234,17 @@ pub trait StepDraft: Sized {
     /// The draft on top of `steps` as they are now, and whether its step still fits them.
     ///
     /// An edit draft replays its recorded edits, and those of every undo
-    /// step, onto the committed step. Without that step it becomes a new
-    /// step at the end. A new step whose insert position vanished appends.
+    /// step, onto the committed step. What they give there of a sketch is
+    /// solved when it differs from what the draft shows, or marked as merged
+    /// when it doesn't solve. Without that step it becomes a new step at the
+    /// end. A new step whose insert position vanished appends.
     #[must_use]
     fn rebased(self, steps: &[Step]) -> (Self, bool);
+
+    /// The edit draft on top of `committed` as Accept writes it, and whether its sketch doesn't
+    /// solve with what changed there since. Only then it keeps its undo steps.
+    #[must_use]
+    fn caught_up(&self, committed: &Step) -> (Self, bool);
 }
 
 impl StepDraft for Draft {
@@ -320,8 +340,39 @@ impl StepDraft for Draft {
             }
         }
         let committed = steps.iter().find(|s| s.id == self.item.id);
-        self.rebased_onto(committed)
+        let shown = self.item.snapshot();
+        let (mut draft, fits) = self.rebased_onto(committed);
+        if let Some(committed) = committed.filter(|_| fits) {
+            draft.item.merged = committed.merged || left_unsolved(&draft, &shown);
+        }
+        (draft, fits)
     }
+
+    fn caught_up(&self, committed: &Step) -> (Self, bool) {
+        // Every undo step costs a replay, and only a draft that stays open needs them.
+        let without_undo = Self {
+            history: Vec::new(),
+            redo: Vec::new(),
+            ..self.clone()
+        };
+        let steps = std::slice::from_ref(committed);
+        let (draft, _) = without_undo.rebased(steps);
+        if left_unsolved(&draft, &self.item.snapshot()) {
+            return (self.clone().rebased(steps).0, true);
+        }
+        (draft, false)
+    }
+}
+
+/// Whether the edits of `draft`, which showed `shown` before a rebase, leave its sketch where its
+/// constraints don't solve.
+fn left_unsolved(draft: &Draft, shown: &StepSnapshot) -> bool {
+    matches!(&draft.origin, DraftOrigin::Edit { edits } if !edits.is_empty())
+        && draft.item.snapshot() != *shown
+        && draft
+            .item
+            .own_sketch()
+            .is_some_and(|sketch| solve_typed(sketch).status != SolveStatus::Converged)
 }
 
 /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
