@@ -918,7 +918,7 @@ impl WorkspaceHarness {
             iced::Event::Mouse(_) if ignored => self.event(event, cursor),
             iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) if ignored => {
                 let shortcut = self.workspace.shortcut(self.show(), key, *modifiers);
-                let primary = workspace_kit::modifiers::primary_held(*modifiers);
+                let primary = icara::modifiers::primary_held(*modifiers);
                 if let Some(message) = shortcut {
                     messages.push(message);
                 } else if *key == Key::Named(Named::Escape) {

@@ -231,7 +231,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
-                if workspace_kit::modifiers::primary_held(state.modifiers) {
+                if icara::modifiers::primary_held(state.modifiers) {
                     zoom((y / 200.0).exp(), at.x)
                 } else {
                     let along = if x.abs() > y.abs() { x } else { y };

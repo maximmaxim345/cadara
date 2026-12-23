@@ -188,7 +188,7 @@ impl App {
         key: &Key,
         modifiers: Modifiers,
     ) -> iced::Task<Message> {
-        let primary = workspace_kit::modifiers::primary_held(modifiers);
+        let primary = icara::modifiers::primary_held(modifiers);
         let typed = match key.as_ref() {
             Key::Named(Named::ArrowUp) => {
                 return self.update_tool_search(ToolSearchMessage::Move(-1))

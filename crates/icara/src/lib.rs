@@ -31,6 +31,7 @@ pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
 pub mod menu;
+pub mod modifiers;
 mod note_line;
 pub mod overflow;
 pub mod panel;

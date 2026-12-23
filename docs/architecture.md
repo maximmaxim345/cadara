@@ -1432,7 +1432,9 @@ the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
 `finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `text_area.rs`
-is the field of several lines with an undo of its own. `density.rs`
+is the field of several lines with an undo of its own. `modifiers.rs`
+says which key shortcuts hold, Ctrl or Cmd, also in a browser on a Mac.
+`density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
 window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read

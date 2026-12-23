@@ -79,7 +79,6 @@ web-sys = { workspace = true, features = [
   "KeyboardEvent",
   "KeyboardEventInit",
   "MessageEvent",
-  "Navigator",
   "Node",
   "StorageManager",
   "Touch",

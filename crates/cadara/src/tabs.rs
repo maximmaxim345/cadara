@@ -908,7 +908,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Keyboard(Key::KeyPressed { key, modifiers, .. })
             if status == iced::event::Status::Ignored =>
         {
-            let primary = workspace_kit::modifiers::primary_held(*modifiers);
+            let primary = icara::modifiers::primary_held(*modifiers);
             match key.as_ref() {
                 K::Named(Named::Escape) => TabMessage::CancelDrag,
                 K::Named(Named::Tab) if modifiers.control() => {
