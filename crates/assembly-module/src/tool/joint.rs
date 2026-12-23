@@ -7,6 +7,7 @@ use crate::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use crate::number::axis_index;
 use crate::tool::ItemTool;
 use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use uuid::Uuid;
 
@@ -15,6 +16,10 @@ use uuid::Uuid;
 pub struct JointDialog {
     /// The user chose the motion axis, which no longer follows the second snap.
     pub axis_chosen: bool,
+    /// The user chose `flip`, which picks leave alone from then on.
+    pub flip_chosen: bool,
+    /// The last pick set `flip` for a ball in a socket.
+    pub flip_as_drawn: bool,
 }
 
 /// Why the Joint dialog refuses a picked snap.
@@ -246,14 +251,16 @@ impl ItemTool<'_> {
     }
 
     /// The edits putting `snap` into `field` of the drafted joint. The motion axis follows the
-    /// second snap until the user chooses one.
+    /// second snap until the user chooses one, and so does `flip` for a ball in a socket, `model`
+    /// being the one the snap was picked on.
     ///
     /// # Errors
     ///
     /// Refuses a snap on the part of the other snap.
     pub fn pick_snap(
         &self,
-        dialog: &JointDialog,
+        dialog: &mut JointDialog,
+        model: Option<&BuiltModel>,
         field: SnapField,
         snap: Snap,
     ) -> Result<Vec<AssemblyTransaction>, SnapRefusal> {
@@ -269,6 +276,16 @@ impl ItemTool<'_> {
         let mut changes = vec![field.change(Some(snap))];
         if field == SnapField::Second && !dialog.axis_chosen && joint.axis != axis {
             changes.extend(switch_axis(joint, axis));
+        }
+        if !dialog.flip_chosen {
+            let mut picked = joint.clone();
+            picked.apply_change(changes[0].clone());
+            let drawn = model.and_then(|m| picked.flip_as_drawn(&m.occurrences));
+            let flip = drawn.unwrap_or(joint.flip && !dialog.flip_as_drawn);
+            dialog.flip_as_drawn = drawn == Some(true);
+            if flip != joint.flip {
+                changes.push(JointChange::SetFlip(flip));
+            }
         }
         Ok(edits(joint, changes))
     }
@@ -316,9 +333,10 @@ impl ItemTool<'_> {
         edits(joint, switch_axis(joint, axis))
     }
 
-    /// The edit turning the drafted joint's first part around.
+    /// The edit turning the drafted joint's first part around, from now on the user's choice.
     #[must_use]
-    pub fn flipped(&self) -> Vec<AssemblyTransaction> {
+    pub fn flipped(&self, dialog: &mut JointDialog) -> Vec<AssemblyTransaction> {
+        dialog.flip_chosen = true;
         self.joint().map_or_else(Vec::new, |joint| {
             edits(joint, [JointChange::SetFlip(!joint.flip)])
         })

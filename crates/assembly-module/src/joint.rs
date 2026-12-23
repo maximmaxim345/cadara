@@ -2,7 +2,7 @@
 
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
+use modeling_module::snap::{open_cylinder_end, snapped_sphere, FaceNormal, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
 use nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
@@ -251,6 +251,21 @@ impl Joint {
             _ => return false,
         };
         boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+    }
+
+    /// The `flip` that holds a ball in a socket turned less than a quarter turn against how both
+    /// lie in their parts, `None` unless one snap is the center of a ball and the other one of a
+    /// socket, `occurrences` holding their parts.
+    #[must_use]
+    pub fn flip_as_drawn(&self, occurrences: &[Occurrence]) -> Option<bool> {
+        let sphere = |snap: &Snap| {
+            let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
+            snapped_sphere(&source.names, &source.shape, &snap.at)
+        };
+        let (first_boss, first_z) = sphere(self.first.as_deref()?)?;
+        let (second_boss, second_z) = sphere(self.second.as_deref()?)?;
+        // The joint turns the two against each other.
+        (first_boss != second_boss).then(|| first_z.dot(&second_z) > 1e-9)
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.

@@ -6,12 +6,13 @@ use assembly_module::number::Number;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 mod common;
 use common::{
-    add, assembly_of, cube, data_id, drill, edge_at, face_at, instance, post, reference,
+    add, assembly_of, ball, cube, data_id, drill, edge_at, face_at, instance, post, reference,
     source_bolt, source_cube, source_cylinder, source_grooved, source_rod, source_tube,
     source_turned_pin, Fixed,
 };
@@ -1502,4 +1503,90 @@ fn an_animated_joint_shows_the_played_offset_over_its_expression() {
         [0.0, 0.0, 0.0],
     );
     assert!((shown - before).norm() > 2.9, "{before:?} {shown:?}");
+}
+
+/// The unit cube with a ball on its front top edge, or a socket cut there.
+fn cube_with_ball(mode: ExtrudeMode) -> PersistentData {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    ball(&mut pd, 3, Plane::XZ, (0.5, 0.9), 0.3, mode);
+    pd
+}
+
+fn sphere_center(source: &BuiltModel) -> SnapGeometry {
+    let face = source
+        .shape
+        .faces()
+        .find(|f| f.sphere_axes().is_some())
+        .expect("the source has a spherical face");
+    SnapGeometry::SphereCenter(reference(source, &Shape::from_face(&face)))
+}
+
+#[test]
+fn a_ball_in_a_socket_stands_as_both_were_drawn_however_the_socket_lies() {
+    let socket = Arc::new(cube_with_ball(ExtrudeMode::Subtract).build());
+    let knob = Arc::new(cube_with_ball(ExtrudeMode::Add).build());
+    let sources = [
+        (data_id(), Arc::clone(&socket)),
+        (data_id(), Arc::clone(&knob)),
+    ];
+    for rotation_deg in [
+        [0.0; 3],
+        [89.9, 0.0, 0.0],
+        [90.1, 0.0, 0.0],
+        [180.0, 0.0, 0.0],
+        [30.0, 40.0, 50.0],
+    ] {
+        let mut assembly = Assembly::default();
+        let placement = Placement {
+            translation: [1.0, 2.0, 3.0],
+            rotation_deg,
+        };
+        for new in [
+            assembly_module::assembly::Instance {
+                placement,
+                ..instance(A, sources[0].0, 0.0, true)
+            },
+            instance(B, sources[1].0, 5.0, false),
+        ] {
+            assembly.apply(AssemblyTransaction::AddInstance(new));
+        }
+        assembly.apply(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::from_u128(JOINT),
+            first: snap_at(B, sphere_center(&knob)),
+            second: snap_at(A, sphere_center(&socket)),
+            ..Joint::default()
+        }));
+        let built = assembly.build(None, &Fixed::of(&sources));
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        for corner in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.0, 1.0, 0.0]] {
+            let drawn = placed(&built, A, corner);
+            assert_near(placed(&built, B, corner), drawn.into());
+        }
+    }
+}
+
+#[test]
+fn a_sphere_center_whose_ball_is_cut_away_names_the_joint() {
+    let mut knob = cube_with_ball(ExtrudeMode::Add);
+    let at = sphere_center(&knob.build());
+    ball(
+        &mut knob,
+        5,
+        Plane::XZ,
+        (0.5, 0.9),
+        0.4,
+        ExtrudeMode::Subtract,
+    );
+    // The socket left there is no longer the picked ball.
+    let knob = Arc::new(knob.build());
+    let socket = Arc::new(cube_with_ball(ExtrudeMode::Subtract).build());
+    let built = joined(&socket, sphere_center(&socket), &knob, at);
+    assert_eq!(
+        built.joint_errors,
+        vec![(
+            Uuid::from_u128(JOINT),
+            JointError::Snap(SnapError::FaceGone)
+        )]
+    );
 }

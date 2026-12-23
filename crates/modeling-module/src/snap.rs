@@ -20,6 +20,9 @@ pub enum SnapGeometry {
     /// The end of a cylindrical face at its closed circular edge `rim`, Z along the normal of
     /// the flat face across the rim, else along the axis away from the face.
     CylinderEnd { face: Box<TopoRef>, rim: TopoRef },
+    /// Center of a spherical face, Z and X along the axes of its surface, Z reversed in a hollow
+    /// one, so a ball faces its socket as both were drawn while their axes run the same way.
+    SphereCenter(TopoRef),
     /// Middle of a straight edge, X into `on` across the edge.
     EdgeMidpoint(TopoRef),
     /// A vertex of `edge`, straight or curved, X into `on` across the edge.
@@ -36,6 +39,7 @@ impl SnapGeometry {
             Self::FaceCenter(r)
             | Self::CircleCenter(r)
             | Self::CylinderAxis(r)
+            | Self::SphereCenter(r)
             | Self::EdgeMidpoint(r) => {
                 vec![r]
             }
@@ -65,6 +69,8 @@ pub enum SnapError {
     NotCylindrical,
     #[error("A cylinder end needs a cylindrical face. Pick another snap.")]
     NotCylinder,
+    #[error("A sphere center needs a spherical face. Pick another snap.")]
+    NotSpherical,
     #[error("An edge snap needs a straight edge. Pick another snap.")]
     NotStraight,
     #[error("An edge snap needs the face it was picked on. Pick the snap again.")]
@@ -223,6 +229,22 @@ pub fn open_cylinder_end(
     })
 }
 
+/// Whether the sphere center snap `at` sits in a ball rather than a socket, with Z of its frame in
+/// the part. `None` for other snaps or one that doesn't resolve.
+#[must_use]
+pub fn snapped_sphere(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+) -> Option<(bool, Vector3<f64>)> {
+    let SnapGeometry::SphereCenter(face) = at else {
+        return None;
+    };
+    let axes = face_of(names, shape, face).ok()?.sphere_axes()?;
+    let frame = frame_at(names, shape, at, None, FaceNormal::Outward).ok()?;
+    Some((axes.boss, frame * Vector3::z()))
+}
+
 /// The face `reference` names on `shape`, oriented as the part uses it.
 fn face_of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<Face, SnapError> {
     let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
@@ -316,6 +338,13 @@ pub fn frame_at(
                 .ok_or(SnapError::EdgeGone)?;
             let end = rim_end(shape, &face, &rim, face_normal)?;
             Ok(frame(end.at, end.out))
+        }
+        SnapGeometry::SphereCenter(reference) => {
+            let axes = face_of(names, shape, reference)?
+                .sphere_axes()
+                .ok_or(SnapError::NotSpherical)?;
+            let z = Vector3::from(axes.z) * if axes.boss { 1.0 } else { -1.0 };
+            Ok(frame_from(axes.center.into(), z, axes.x.into()))
         }
         SnapGeometry::EdgeMidpoint(edge) => {
             across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))

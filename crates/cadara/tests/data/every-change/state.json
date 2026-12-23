@@ -5727,6 +5727,150 @@
                   1.5
                 ],
                 "second": null
+              },
+              {
+                "angle_deg": 7.5,
+                "axis": "Z",
+                "expressions": [
+                  [
+                    {
+                      "Position": 1
+                    },
+                    {
+                      "text": "b4142b7f2466d372b870209c91a069f5c8c5552b54bb5322b42231d8f36a1f89",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Millimeter"
+                      }
+                    }
+                  ]
+                ],
+                "first": {
+                  "at": {
+                    "SphereCenter": {
+                      "adjacency": [
+                        {
+                          "kind": "Edge",
+                          "parents": [],
+                          "step": "59084dfa-b58a-a4b7-baec-98c18ea27c3e",
+                          "tag": {
+                            "FaceExtrudeCap": {
+                              "side": "Start"
+                            }
+                          }
+                        }
+                      ],
+                      "fingerprint": {
+                        "centroid": [
+                          10.25,
+                          6.0,
+                          9.5
+                        ],
+                        "geometry": {
+                          "Sphere": {
+                            "radius": 4.75
+                          }
+                        },
+                        "size": 8.75
+                      },
+                      "name": {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "ab5011be-cbf4-5952-a696-87ee8a9fa560",
+                            "tag": {
+                              "EdgeBetween": {
+                                "index": 1
+                              }
+                            }
+                          }
+                        ],
+                        "step": "401c1d09-dfbf-21e9-7b5d-d359cc2105ea",
+                        "tag": {
+                          "FaceExtrudeSide": {
+                            "index": 2
+                          }
+                        }
+                      },
+                      "selector": "All"
+                    }
+                  },
+                  "instance": "a335de21-3c27-fdd4-2c6d-0a620644472f",
+                  "on": {
+                    "adjacency": [
+                      {
+                        "kind": "Vertex",
+                        "parents": [],
+                        "step": "92f7be6d-85ec-b4c1-906b-1c6948827de8",
+                        "tag": {
+                          "HoleWall": {
+                            "center": 2,
+                            "section": 3
+                          }
+                        }
+                      }
+                    ],
+                    "fingerprint": {
+                      "centroid": [
+                        4.5,
+                        4.25,
+                        4.5
+                      ],
+                      "geometry": "OtherCurve",
+                      "size": 7.75
+                    },
+                    "name": {
+                      "kind": "Vertex",
+                      "parents": [
+                        {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "786c1247-9c38-e501-abd6-ab30e88ff48b",
+                          "tag": {
+                            "ExtrudeCap": {
+                              "region": {
+                                "boundary": [],
+                                "ordinal": 3,
+                                "sketch": "74611503-914d-58e9-9da4-39adde14d818"
+                              },
+                              "side": "End"
+                            }
+                          }
+                        }
+                      ],
+                      "step": "4d8968fe-4069-c113-7b32-b0c4f2193651",
+                      "tag": "ShellInnerFace"
+                    },
+                    "selector": {
+                      "Fragment": {
+                        "index": 2
+                      }
+                    }
+                  },
+                  "oriented": true
+                },
+                "flip": true,
+                "id": "630cb29f-585c-f464-3afa-399c4645d48c",
+                "kind": "Rigid",
+                "limits": {
+                  "angle": {
+                    "max": 3.0,
+                    "min": 5.5
+                  },
+                  "offset": {
+                    "max": 0.75,
+                    "min": 1.0
+                  }
+                },
+                "name": "5d811c499dde4e2fad59c76c81c001e85d5477264c324c584dbe35c8f2863e1a",
+                "offset": [
+                  6.75,
+                  8.75,
+                  5.5
+                ],
+                "second": null
               }
             ],
             "parameters": [

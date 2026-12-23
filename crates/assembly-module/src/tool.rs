@@ -10,7 +10,7 @@
 //! ```
 //! use assembly_module::assembly::Assembly;
 //! use assembly_module::session::{AssemblySession, DraftItem};
-//! use assembly_module::tool::{joint::JointBlocker, ItemTool};
+//! use assembly_module::tool::{joint::{JointBlocker, JointDialog}, ItemTool};
 //! use module::tool::{Batches, Write};
 //! use module::DataSection;
 //!
@@ -23,7 +23,7 @@
 //! let tool = ItemTool::new(&assembly, &session);
 //! assert_eq!(tool.joint_blocker(None), Some(JointBlocker::FirstSnap));
 //! let mut batches = Batches::<()>::default();
-//! let writes = tool.edit(&mut batches, None, tool.flipped());
+//! let writes = tool.edit(&mut batches, None, tool.flipped(&mut JointDialog::default()));
 //! assert!(!writes.is_empty());
 //! ```
 

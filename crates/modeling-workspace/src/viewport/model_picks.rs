@@ -295,8 +295,8 @@ fn snap_face<'m>(
 
 /// The snap a joint pick takes on `face`: on a flat face the nearest of its snaps within
 /// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
-/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
-/// curved face the nearest of its snaps.
+/// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on a sphere
+/// its center, on another curved face the nearest of its snaps.
 fn snap_at(
     mesh: &RichMesh,
     face: &SnapFace<'_>,
@@ -327,6 +327,9 @@ fn snap_at(
             })
             .cloned()
     };
+    if has_sphere_center(face) {
+        return rim_between_spheres(mesh, face, camera, position, bounds, radius).or_else(own);
+    }
     if !face.planar && face.snap.is_some() {
         return rim_snap(mesh, face, camera, position, bounds).or_else(own);
     }
@@ -363,6 +366,32 @@ fn snap_at(
         .or_else(rim)
         .or_else(own)
         .or(nearest)
+}
+
+/// The center of the rim within `radius` of the cursor where the spherical `face` meets another
+/// sphere, as on a lens. No flat face or cylinder offers that rim.
+fn rim_between_spheres(
+    mesh: &RichMesh,
+    face: &PickableFace,
+    camera: &super::camera::Camera,
+    position: iced::Point,
+    bounds: iced::Rectangle,
+    radius: f32,
+) -> Option<SnapPick> {
+    let center = face.snap?.at;
+    let only_spheres = |rim: &SnapPick| {
+        let mut beside = mesh
+            .faces
+            .iter()
+            .filter(|f| f.edges.contains(&rim.pick.name));
+        beside.all(has_sphere_center)
+    };
+    rims(mesh, face, None, camera, position, bounds)
+        .into_iter()
+        .take_while(|(distance, _)| *distance <= radius)
+        .map(|(_, rim)| rim)
+        // The seam of a whole ball is an arc about the ball's own center.
+        .find(|rim| rim.point.at.distance(center) > 1e-4 && only_spheres(rim))
 }
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
@@ -545,14 +574,22 @@ fn edge_face<'m>(
     adjacent().max_by(|a, b| facing(a).total_cmp(&facing(b)))
 }
 
-/// The snaps a joint picks on `face`: those of [`face_snaps`], without the center of a flat face
-/// that lies off its material, so a hole wins over the face around it.
+/// Whether `face` lies on a sphere, whose center is then its snap.
+fn has_sphere_center(face: &PickableFace) -> bool {
+    face.snap.is_some_and(|s| s.kind == SnapKind::SphereCenter)
+}
+
+/// The snaps a joint picks on `face`: those of [`face_snaps`], only the center of a sphere, and
+/// without the center of a flat face that lies off its material, so a hole wins over the face
+/// around it.
 fn joint_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
     let mut snaps = face_snaps(mesh, face);
     if face.planar {
         snaps.retain(|s| {
             s.point.kind != SnapKind::FaceCenter || on_material(mesh, face, s.point.at)
         });
+    } else if has_sphere_center(face) {
+        snaps.retain(|s| s.point.kind == SnapKind::SphereCenter);
     }
     snaps
 }
@@ -591,7 +628,7 @@ fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
                 || face.snap.is_none()
                 || matches!(
                     s.point.kind,
-                    SnapKind::CircleCenter | SnapKind::CylinderAxis
+                    SnapKind::CircleCenter | SnapKind::CylinderAxis | SnapKind::SphereCenter
                 )
         })
         .collect()
