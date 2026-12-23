@@ -947,7 +947,9 @@ front chain's camera, so the host's output must already be in the front
 chain's coordinates. The program
 `unwrap`s the pipeline result on every event and frame
 (`ViewportProgram::update`, `ShaderPrimitive::primitive`), so a node of a
-scene graph that can fail needs a way to show that first. None can today.
+scene graph that can fail needs a way to show that first. It also needs
+`ViewportPipeline::update` to give the plugin state back on an error, which
+it takes and loses today. No node of a scene graph can fail yet.
 
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
