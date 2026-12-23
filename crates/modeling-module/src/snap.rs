@@ -1,7 +1,7 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
 use crate::operation::pattern::WorldAxis;
-use crate::topo::name::{SubshapeKind, TopoRef};
+use crate::topo::name::{RefSelector, SubshapeKind, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Edge, Face, Shape};
@@ -66,7 +66,8 @@ impl SnapGeometry {
     }
 }
 
-/// The subshapes a snap uses, of picks found in several pieces the nearest ones that touch.
+/// The subshapes a snap uses. Two it names that were found in several pieces are the first ones
+/// that touch, each in the order of [`NameRegistry::resolve_pieces`], the nearest one first.
 #[derive(Clone, Copy, Default)]
 struct Used<'a> {
     face: Option<&'a Shape>,
@@ -78,14 +79,19 @@ impl<'a> Used<'a> {
     /// What the snap `at`, picked from the face `on`, uses of the part `names` names.
     fn of(names: &'a NameRegistry, at: &SnapGeometry, on: Option<&TopoRef>) -> Self {
         let pieces = |r: &TopoRef| names.resolve_pieces(r);
-        let on = on.map_or_default(pieces);
+        let meeting = |part: &TopoRef, whole: Option<&TopoRef>| {
+            let placed = |r: &TopoRef| matches!(r.selector, RefSelector::Near(_));
+            // One saved without its place keeps what it was repaired to, also when that is apart.
+            let apart = !placed(part) && !whole.is_some_and(placed);
+            meeting(&pieces(part), &whole.map_or_default(pieces), apart)
+        };
         match at {
             SnapGeometry::FaceCenter(r) | SnapGeometry::CylinderAxis(r) => Self {
                 face: pieces(r).first().copied(),
                 ..Self::default()
             },
             SnapGeometry::CircleCenter(r) | SnapGeometry::EdgeMidpoint(r) => {
-                let (edge, face) = nearest_touching(&pieces(r), &on);
+                let (edge, face) = meeting(r, on);
                 Self {
                     face,
                     edge,
@@ -93,7 +99,7 @@ impl<'a> Used<'a> {
                 }
             }
             SnapGeometry::CylinderEnd { face, rim } => {
-                let (edge, face) = nearest_touching(&pieces(rim), &pieces(face));
+                let (edge, face) = meeting(rim, Some(face));
                 Self {
                     face,
                     edge,
@@ -101,8 +107,9 @@ impl<'a> Used<'a> {
                 }
             }
             SnapGeometry::Vertex { vertex, edge } => {
-                let (vertex, edge) = nearest_touching(&pieces(vertex), &pieces(edge));
-                let (_, face) = nearest_touching(edge.as_slice(), &on);
+                let (vertex, edge) = meeting(vertex, Some(edge));
+                let on = on.map_or_default(pieces);
+                let (_, face) = self::meeting(edge.as_slice(), &on, true);
                 Self { face, edge, vertex }
             }
             SnapGeometry::Origin { .. } => Self::default(),
@@ -118,10 +125,12 @@ impl<'a> Used<'a> {
     }
 }
 
-/// The first of `parts` that bounds one of `wholes` and that one, else the first of each.
-fn nearest_touching<'a>(
+/// The first of `parts` that bounds one of `wholes` and that one. When none does, only the first
+/// whole, and the first part too when they may lie `apart` or one of the two is gone.
+fn meeting<'a>(
     parts: &[&'a Shape],
     wholes: &[&'a Shape],
+    apart: bool,
 ) -> (Option<&'a Shape>, Option<&'a Shape>) {
     let bounds = |part: &Shape, whole: &Shape| {
         if part.as_vertex().is_some() {
@@ -137,7 +146,10 @@ fn nearest_touching<'a>(
         .flat_map(|p| wholes.iter().map(move |w| (*p, *w)));
     let mut touching = pairs.filter(|(part, whole)| bounds(part, whole));
     touching.next().map_or_else(
-        || (parts.first().copied(), wholes.first().copied()),
+        || {
+            let part = parts.first().filter(|_| apart || wholes.is_empty());
+            (part.copied(), wholes.first().copied())
+        },
         |(part, whole)| (Some(part), Some(whole)),
     )
 }

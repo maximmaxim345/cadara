@@ -245,6 +245,22 @@ fn a_joint_on_a_side_that_is_gone_is_lost() {
 }
 
 #[test]
+fn a_joint_on_a_corner_cut_off_is_lost() {
+    // The front ends at (37, -25) now, and only the new corner on the right touches that side.
+    let mut now = redrawn(&[(37.0, -25.0)]);
+    let id = Uuid::from_u128(101);
+    let pos = Point2D::new(40.0, -22.0);
+    edit(&mut now, SketchChange::MovePoint { id, pos });
+    for face in [TOP, FRONT] {
+        let built = hinged(&plate(), &now, front_corner, face, false);
+        let gone = Err(JointError::Snap(SnapError::VertexGone));
+        assert_eq!(lid(&built), gone);
+    }
+    let built = hinged(&plate(), &now, front_edge, TOP, false);
+    assert_eq!(lid(&built), Ok(([-1.5, -25.0, 10.0], UP)));
+}
+
+#[test]
 fn a_joint_saved_without_its_place_is_repaired_as_the_build_that_saved_it_did() {
     let saved = |between| lid(&hinged(&plate(), &redrawn(between), front_edge, TOP, true));
     let back = Ok(([0.0, 25.0, 10.0], [0.0, -1.0, 0.0]));
