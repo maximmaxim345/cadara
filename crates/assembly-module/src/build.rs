@@ -349,7 +349,7 @@ impl Assembly {
     /// The parts come from `built`, a build of this assembly with any joint values. Empty when
     /// `edited` fails.
     #[must_use]
-    pub fn settled(&self, edited: &Joint, built: &BuiltModel) -> Vec<JointValue> {
+    pub fn settled(&self, edited: &Joint, built: &BuiltAssembly) -> Vec<JointValue> {
         let mut state = BuildState {
             together: true,
             edited: Some(edited.id),
@@ -358,7 +358,7 @@ impl Assembly {
             ..BuildState::default()
         };
         for instance in self.instances() {
-            let part = built.occurrences.iter().find(|o| o.id == instance.id);
+            let part = built.model.occurrences.iter().find(|o| o.id == instance.id);
             let (resolved, _) = instance.resolved(self.parameters());
             if let Some(part) = part {
                 state.add(Occurrence {

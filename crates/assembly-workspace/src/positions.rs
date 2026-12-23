@@ -479,9 +479,8 @@ impl AssemblyWorkspace {
         edited.set_value(*typed, value.or_else(|| in_document(*moved, *typed))?);
 
         // The parts are the same before the instance is first built with positions.
-        let parts = (self.built_inside(cx, instance.id, path))
-            .map(|built| Arc::clone(&built.model))
-            .or_else(|| self.cache.built_ready(cx.view, source));
+        let parts: Option<Arc<BuiltAssembly>> = (self.built_inside(cx, instance.id, path))
+            .or_else(|| self.cache.shown_ready(cx.view, source)?.output());
         let settled = |assembly: &Assembly, joint: &Joint| {
             (parts.as_ref()).map_or_else(Vec::new, |parts| assembly.settled(joint, parts))
         };
