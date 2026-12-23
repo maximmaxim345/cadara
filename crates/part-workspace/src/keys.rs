@@ -25,16 +25,16 @@ impl PartWorkspace {
         cx: &mut Cx<'_>,
         message: &Message,
     ) -> Option<iced::Task<Message>> {
-        let confirming_delete = self.confirm_delete_step.is_some();
+        let confirming_delete = self.confirms_delete();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         match message {
-            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
-            Message::Confirm if confirming_delete => {
+            // The delete confirms are modal: Esc cancels, other keys wait, and Enter confirms a step's.
+            Message::Confirm if self.confirm_delete_step.is_some() => {
                 Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
             }
-            Message::Confirm if self.params.confirm_delete.is_some() => Some(iced::Task::none()),
+            Message::Confirm if confirming_delete => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -109,6 +109,11 @@ impl PartWorkspace {
             }
             _ => None,
         }
+    }
+
+    /// Whether the question before deleting a step or a parameter shows.
+    pub(crate) const fn confirms_delete(&self) -> bool {
+        self.confirm_delete_step.is_some() || self.params.confirm_delete.is_some()
     }
 
     /// Typing in sketch mode that no value takes: says what to do.
