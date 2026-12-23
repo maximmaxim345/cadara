@@ -208,6 +208,10 @@ impl Fixture {
         );
     }
 
+    pub fn apply(&mut self, changes: ChangeBuilder) {
+        self.project.apply_changes(changes, &self.reg).unwrap();
+    }
+
     pub fn modeling(&mut self, data: DataId, change: ModelingTransaction) {
         let view = self.view();
         let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
@@ -307,6 +311,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         grounded: false,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        kept: None,
     }
 }
 

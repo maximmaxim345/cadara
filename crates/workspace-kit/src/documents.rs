@@ -33,6 +33,21 @@ pub fn source_name(view: &ProjectView, source: DataId) -> String {
     inline_host(view, source).map_or_else(|| document.name().into_owned(), |(_, name)| name)
 }
 
+/// The name of what `instance` places: its source's, or that of the version kept once the source is
+/// gone.
+#[must_use]
+pub fn placed_name(view: &ProjectView, instance: &Instance) -> String {
+    let live = view.module_of(instance.source).is_some();
+    source_name(
+        view,
+        if live {
+            instance.source
+        } else {
+            instance.placed()
+        },
+    )
+}
+
 /// The name the instance `id` of `instances` shows: its own, else its
 /// source's, numbered past the source's first placement.
 #[must_use]
@@ -43,7 +58,7 @@ pub fn instance_name(view: &ProjectView, instances: &[Instance], id: Uuid) -> St
     if !instance.name.is_empty() {
         return instance.name.clone();
     }
-    let name = source_name(view, instance.source);
+    let name = placed_name(view, instance);
     match instance.number {
         0 | 1 => name,
         n if name.ends_with(|c: char| c.is_ascii_digit()) => format!("{name} ({n})"),

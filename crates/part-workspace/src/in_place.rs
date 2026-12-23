@@ -28,7 +28,7 @@ impl PartWorkspace {
         Some(
             instances
                 .iter()
-                .filter(|instance| instance.source == cx.data)
+                .filter(|instance| instance.placed() == cx.data)
                 .map(|instance| Placement {
                     name: workspace_kit::documents::instance_name(cx.view, instances, instance.id),
                     edited: instance.id == in_place.instance,
@@ -187,7 +187,7 @@ impl PartWorkspace {
                     && errors.iter().all(|e| e.step != *step)
                     && instances
                         .iter()
-                        .any(|i| i.id == *instance && i.source == cx.data)
+                        .any(|i| i.id == *instance && i.placed() == cx.data)
             })
             .map(|(instance, step)| {
                 let placement =

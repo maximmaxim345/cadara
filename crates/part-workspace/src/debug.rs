@@ -692,7 +692,7 @@ impl PartWorkspace {
             let names: Vec<String> = instances
                 .iter()
                 .filter(|i| {
-                    i.source == cx.data
+                    i.placed() == cx.data
                         && model_cache::override_id(cx.view, cx.data, &i.overrides) == Some(id)
                 })
                 .map(|i| workspace_kit::documents::instance_name(cx.view, instances, i.id))

@@ -10,7 +10,7 @@ use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
 use module::DataSection;
-use project::DataId;
+use project::{DataId, TakenHistory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -43,6 +43,9 @@ pub struct Instance {
     /// Values the placed part builds with in place of its parameters' own.
     #[serde(default, skip_serializing_if = "ParameterOverrides::is_empty")]
     pub overrides: ParameterOverrides,
+    /// The history whose version of `source` is placed, `None` following every change of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<TakenHistory>,
 }
 
 /// What of its source an instance places.
@@ -70,6 +73,8 @@ pub enum InstanceChange {
     SetOverrides(ParameterOverrides),
     /// Types a number as an expression, `None` leaving it its stored value.
     SetExpression(Number, Option<Expression>),
+    /// Places the version of the source at this history, `None` following every change of it.
+    SetKept(Option<TakenHistory>),
 }
 
 impl InstanceChange {
@@ -84,6 +89,14 @@ impl InstanceChange {
 }
 
 impl Instance {
+    /// The data a view builds this instance from: the source, or the version of it kept.
+    #[must_use]
+    pub fn placed(&self) -> DataId {
+        self.kept
+            .as_ref()
+            .map_or(self.source, |taken| project::kept_id(self.source, taken))
+    }
+
     pub fn apply_change(&mut self, change: InstanceChange) {
         match change {
             InstanceChange::SetPlacement(placement) => self.placement = placement,
@@ -94,6 +107,7 @@ impl Instance {
                 self.set_expression(number, expression);
             }
             InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
+            InstanceChange::SetKept(kept) => self.kept = kept,
         }
     }
 }
@@ -241,6 +255,21 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// Points the placements and inline parts naming data of `map` at their copies. A kept version
+    /// stays the one of the data it was taken of.
+    pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
+        for instance in self.instances.iter_mut().filter(|i| i.kept.is_none()) {
+            if let Some(copy) = map.get(&instance.source) {
+                instance.source = *copy;
+            }
+        }
+        for part in &mut self.parts {
+            if let Some(copy) = map.get(&part.data) {
+                part.data = *copy;
+            }
+        }
+    }
+
     /// The number a new placement of `source` takes: one past the highest placed.
     #[must_use]
     pub fn next_number(&self, source: DataId) -> u32 {
@@ -373,6 +402,8 @@ impl DataSection for Assembly {
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
                 InstanceChange::SetOverrides(_) => "Set part parameters",
+                InstanceChange::SetKept(Some(_)) => "Keep part version",
+                InstanceChange::SetKept(None) => "Follow part changes",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",

@@ -792,10 +792,10 @@ impl ModelCache {
             let mut sources: Vec<((DataId, Build), &ParameterOverrides)> = Vec::new();
             for instance in assembly.instances() {
                 let key = (
-                    instance.source,
-                    shown_source_build(view, instance.source, &instance.overrides, showing),
+                    instance.placed(),
+                    shown_source_build(view, instance.placed(), &instance.overrides, showing),
                 );
-                if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
+                if assembly_module::references::insertable(&**view, host, instance.placed()).is_ok()
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {

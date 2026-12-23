@@ -40,6 +40,8 @@ pub trait Sources {
 pub enum SourceError {
     #[error("What this row places can't be found. Delete the row from the Parts panel.")]
     Missing,
+    #[error("The version this row keeps can't be found. Choose Follow changes in its menu.")]
+    MissingVersion,
     #[error("Only parts, assemblies and this assembly's own parts can be placed here.")]
     NotInsertable,
     #[error("The placed assembly contains this assembly, so it can't be placed here.")]
@@ -286,7 +288,7 @@ fn override_failure(
         return None;
     }
     let own = sources
-        .built(instance.source, &ParameterOverrides::new())
+        .built(instance.placed(), &ParameterOverrides::new())
         .ok()?;
     built
         .errors
@@ -314,7 +316,7 @@ struct BuildState {
 
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
-        let built = sources.built(instance.source, &instance.overrides);
+        let built = sources.built(instance.placed(), &instance.overrides);
         if let Some(step) = built
             .as_ref()
             .ok()
@@ -334,6 +336,14 @@ impl BuildState {
                 grounded: instance.grounded,
                 shown: false,
             }),
+            Err(SourceError::Missing) if instance.kept.is_some() => {
+                // Without its document the row has nothing to follow either.
+                let error = match sources.built(instance.source, &instance.overrides) {
+                    Err(SourceError::Missing) => SourceError::Missing,
+                    _ => SourceError::MissingVersion,
+                };
+                self.instance_errors.push((instance.id, error));
+            }
             Err(e) => self.instance_errors.push((instance.id, e)),
         }
     }

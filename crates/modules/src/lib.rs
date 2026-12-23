@@ -12,6 +12,8 @@ pub fn registry() -> project::ModuleRegistry {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
+    reg.register_remap::<assembly_module::AssemblyModule>();
+    reg.register_taken::<assembly_module::AssemblyModule>();
     reg
 }
 

@@ -1,19 +1,65 @@
 //! What an assembly reads from its project, and which data it may place.
 
+use crate::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use crate::build::SourceError;
 use crate::AssemblyModule;
 use modeling_module::ModelingModule;
-use project::{DataId, DocumentId, ModuleId, ProjectView, TrackedProjectView};
+use project::{
+    DataId, DocumentId, LogKey, ModuleId, ProjectView, TakenHistory, TrackedProjectView,
+};
+use std::collections::HashMap;
 
 impl project::DataReferences for AssemblyModule {
     fn references(data: &Self::PersistentData) -> Vec<DataId> {
         let mut sources: Vec<DataId> = Vec::new();
         for instance in data.instances() {
-            if !sources.contains(&instance.source) {
-                sources.push(instance.source);
+            let placed = instance.placed();
+            if !sources.contains(&placed) {
+                sources.push(placed);
             }
         }
         sources
+    }
+}
+
+impl project::RemapReferences for AssemblyModule {
+    fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>) {
+        data.remap(map);
+    }
+}
+
+impl project::TakesHistories for AssemblyModule {
+    fn histories(args: &AssemblyTransaction) -> Vec<TakenHistory> {
+        match args {
+            AssemblyTransaction::AddInstance(Instance {
+                kept: Some(kept), ..
+            })
+            | AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetKept(Some(kept)),
+                ..
+            } => vec![kept.clone()],
+            _ => Vec::new(),
+        }
+    }
+
+    fn rename_keys(args: &mut AssemblyTransaction, rename: &mut dyn FnMut(&mut Vec<LogKey>)) {
+        if let AssemblyTransaction::AddInstance(Instance {
+            kept: Some(kept), ..
+        })
+        | AssemblyTransaction::EditInstance {
+            change: InstanceChange::SetKept(Some(kept)),
+            ..
+        } = args
+        {
+            rename(&mut kept.taken);
+        }
+    }
+
+    fn kept(data: &Self::PersistentData) -> Vec<(DataId, TakenHistory)> {
+        let instances = data.instances().iter();
+        instances
+            .filter_map(|i| Some((i.source, i.kept.clone()?)))
+            .collect()
     }
 }
 

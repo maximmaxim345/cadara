@@ -264,7 +264,7 @@ fn instance_names(
     let part = instances
         .iter()
         .find(|i| i.id == instance)
-        .map_or_default(|i| workspace_kit::documents::source_name(view, i.source));
+        .map_or_default(|i| workspace_kit::documents::placed_name(view, i));
     (
         workspace_kit::documents::instance_name(view, instances, instance),
         part,

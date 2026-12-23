@@ -4,6 +4,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::ModelingModule;
+use module::Module;
 use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
@@ -515,9 +516,10 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         serde_json::from_slice(&project::format::decode(bytes).unwrap()).unwrap()
     };
     let mut expected = body(&written);
-    for version in expected["modules"].as_object_mut().unwrap().values_mut() {
+    let modeling = ModelingModule::uuid().to_string();
+    for (module, version) in expected["modules"].as_object_mut().unwrap() {
         assert_eq!(*version, 1);
-        *version = 2.into();
+        *version = if *module == modeling { 2 } else { 3 }.into();
     }
     for draft in expected["drafts"].as_array_mut().unwrap() {
         draft["branch"] = serde_json::json!(project::BranchId::main());
