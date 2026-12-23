@@ -759,11 +759,14 @@ impl WorkspaceHarness {
 
     /// The bounds of the first text on the page reading `text`, while it shows.
     pub fn ui_text(&mut self, text: &str) -> Option<iced::Rectangle> {
-        struct Find<'a> {
-            text: &'a str,
-            found: Option<iced::Rectangle>,
-        }
-        impl iced::advanced::widget::Operation for Find<'_> {
+        let mut texts = self.ui_texts().into_iter();
+        texts.find_map(|(shown, bounds)| (shown == text).then_some(bounds))
+    }
+
+    /// Every text on the page with its bounds, in the order the page holds them.
+    pub fn ui_texts(&mut self) -> Vec<(String, iced::Rectangle)> {
+        struct Read(Vec<(String, iced::Rectangle)>);
+        impl iced::advanced::widget::Operation for Read {
             fn traverse(
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
@@ -777,14 +780,12 @@ impl WorkspaceHarness {
                 bounds: iced::Rectangle,
                 text: &str,
             ) {
-                if self.found.is_none() && text == self.text {
-                    self.found = Some(bounds);
-                }
+                self.0.push((text.to_owned(), bounds));
             }
         }
-        let mut find = Find { text, found: None };
-        self.operate(&mut find);
-        find.found
+        let mut read = Read(Vec::new());
+        self.operate(&mut read);
+        read.0
     }
 
     /// The bounds of every text field on the page, in the order the page holds them.
