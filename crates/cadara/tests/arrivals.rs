@@ -177,7 +177,55 @@ fn edits_closer_together_than_a_replay_do_not_hold_back_what_others_wrote() {
     assert_eq!(kept, mine);
 }
 
-/// The last number applied. 666 panics.
+/// Replaying a change that takes long holds up the window for as long, so it waits for a pause.
+#[test]
+fn a_long_replay_stays_off_the_window_however_many_edits_come() {
+    let (mut shell, _) = part();
+    shell.register::<FragileModule>();
+    let mut reg = modules::registry();
+    reg.register::<FragileModule>();
+    let mut other = shell.project().fork_replica(UserId::new());
+    let before = other.log_len();
+    let view = other.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view.create_data::<FragileModule>(&mut cb);
+    other.apply_changes(cb, &reg).unwrap();
+    let view = other.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let open = view.open_data_by_id::<FragileModule>(data).unwrap();
+    open.apply_persistent(SLOW, &mut cb);
+    other.apply_changes(cb, &reg).unwrap();
+    SLOW_HERE.set(0);
+
+    shell.entries_arrive(&other.log()[before..]);
+    let start = Instant::now();
+    let mut mine = 0;
+    while start.elapsed() < Duration::from_secs(5) {
+        shell.driver_msg(&format!("addparam:mine_{mine}=1"));
+        mine += 1;
+    }
+    assert_eq!(SLOW_HERE.get(), 0, "after {mine} edits");
+    let number = |shell: &ShellHarness| {
+        let view = shell.project_view().unwrap();
+        let open = view.open_data_by_id::<FragileModule>(data);
+        open.map(|open| open.persistent.0)
+    };
+    while number(&shell) != Some(SLOW) {
+        assert!(start.elapsed() < Duration::from_secs(30), "it shows");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+}
+
+/// The number whose replay takes longer than a second.
+const SLOW: u32 = 500;
+
+thread_local! {
+    /// How often [`SLOW`] was replayed on this thread.
+    static SLOW_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The last number applied. 666 panics, [`SLOW`] takes a while.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Fragile(u32);
 
@@ -186,6 +234,10 @@ impl DataSection for Fragile {
 
     fn apply(&mut self, args: u32) {
         assert_ne!(args, 666, "no replay gets past this");
+        if args == SLOW {
+            SLOW_HERE.set(SLOW_HERE.get() + 1);
+            std::thread::sleep(Duration::from_millis(1200));
+        }
         self.0 = args;
     }
 

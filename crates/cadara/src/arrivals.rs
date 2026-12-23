@@ -19,10 +19,13 @@ const PACE: Duration = Duration::from_millis(100);
 const PATIENCE: Duration = Duration::from_secs(1);
 /// After a replay on the UI thread, how many times its length no other starts there.
 const REST: u32 = 9;
+/// How long the last replay may have taken for the next one to run on the UI thread.
+const SHORT: Duration = Duration::from_secs(1);
 /// How long the copy of a project stays once nothing arrives any more.
 const KEEP: Duration = Duration::from_secs(10);
 
-type Landing = (Follower, Result<CaughtUp, CatchUpError>);
+/// The copy that replayed, how long it took and what came of it.
+type Landing = (Follower, Duration, Result<CaughtUp, CatchUpError>);
 
 /// What replays the arrivals of one open project.
 #[derive(Default)]
@@ -34,6 +37,8 @@ pub struct Arrivals {
     started: Option<(u64, Instant)>,
     /// Since when the edits of the user threw every replay away.
     behind: Option<Instant>,
+    /// How long the last replay on a thread took.
+    took: Duration,
     /// When the next replay may start.
     next: Option<Instant>,
     /// The mark of what waited at the start of a replay that failed as a whole, which only
@@ -55,7 +60,8 @@ impl Arrivals {
 
     /// Whether the next replay runs on the UI thread.
     fn stays_here(&self) -> bool {
-        cfg!(target_arch = "wasm32") || self.behind.is_some_and(|since| since.elapsed() >= PATIENCE)
+        cfg!(target_arch = "wasm32")
+            || (self.took < SHORT && self.behind.is_some_and(|since| since.elapsed() >= PATIENCE))
     }
 
     /// The copy of `project` for a replay that starts now, and what it is to replay.
@@ -73,7 +79,8 @@ impl Arrivals {
     fn landed(&mut self) -> Option<Result<CaughtUp, CatchUpError>> {
         let landed = match self.replaying.as_ref()?.try_recv() {
             Err(TryRecvError::Empty) => return None,
-            Ok((follower, caught_up)) => {
+            Ok((follower, took, caught_up)) => {
+                self.took = took;
                 self.follower = caught_up.is_ok().then_some(follower);
                 caught_up
             }
@@ -176,8 +183,9 @@ impl App {
         let reg = self.reg.clone();
         let (land, landing) = channel();
         let replay = move || {
+            let start = Instant::now();
             let caught_up = follower.catch_up(&news, &reg);
-            let _ = land.send((follower, caught_up));
+            let _ = land.send((follower, start.elapsed(), caught_up));
             workspace_kit::background::wake();
         };
         if let Err(e) = std::thread::Builder::new()
