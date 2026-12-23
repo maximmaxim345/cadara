@@ -238,6 +238,8 @@ fn a_link_needs_two_motions_and_joints_solved_together() {
     let one = Dialog::of([joint(HINGE, "Revolute 1", JointKind::Revolute)]);
     assert_eq!(one.tool().link_refusal(), Some(LinkRefusal::NothingToLink));
     assert!(one.tool().new_link(&[HINGE], None).is_none());
+    let note = |dialog: &Dialog| dialog.tool().link_refusal().unwrap().note();
+    assert_eq!(note(&one), "Needs two joints that move");
 
     let screw = Dialog::of([joint(SCREW, "Cylindrical 1", JointKind::Cylindrical)]);
     assert_eq!(screw.tool().link_refusal(), None, "it turns and slides");
@@ -251,6 +253,7 @@ fn a_link_needs_two_motions_and_joints_solved_together() {
         old(SLIDER, "Slider 1", JointKind::Slider),
     ]);
     assert_eq!(old.tool().link_refusal(), Some(LinkRefusal::NotTogether));
+    assert_eq!(note(&old), "Solve joints together first");
 }
 
 #[test]

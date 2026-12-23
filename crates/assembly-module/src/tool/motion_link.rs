@@ -40,6 +40,17 @@ impl LinkRefusal {
             }
         }
     }
+
+    /// Why no motion link can be added, short enough for one line of a menu.
+    #[must_use]
+    pub const fn note(&self) -> &'static str {
+        match self {
+            Self::NotTogether => "Solve joints together first",
+            Self::NothingToLink => "Needs two joints that move",
+            Self::Rigid(_) => "A Rigid joint does not move",
+            Self::Taken(_) => "On the other side already",
+        }
+    }
 }
 
 /// What blocks Accept of a motion link.

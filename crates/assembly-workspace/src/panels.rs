@@ -513,7 +513,7 @@ impl AssemblyWorkspace {
                             free.then_some(Message::AddMotionLink(Some(id))),
                         )
                     },
-                    |reason| menu_item("Motion link", None).detail(reason.message()),
+                    |reason| menu_item("Motion link", None).detail(reason.note()),
                 ));
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
