@@ -187,7 +187,8 @@ pub trait Store: Send + Sync {
         None
     }
 
-    /// Writes are in flight or due again, or their outcome waits for [`Store::poll_writes`].
+    /// Writes are in flight or due again, or their outcome waits for [`Store::poll_writes`] or
+    /// [`Store::take_changed`].
     fn busy(&self) -> bool {
         false
     }

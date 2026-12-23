@@ -244,7 +244,6 @@ impl App {
             );
         }
         self.receive_attachments();
-        self.receive_saves();
         for result in results {
             match result {
                 Ok(()) => self.end_save_error(),
@@ -256,6 +255,10 @@ impl App {
                     );
                 }
             }
+        }
+        if self.receive_saves() {
+            // Nothing else may ask for a write of what was joined before the window goes.
+            let _ = self.flush_autosave();
         }
         match storage::fs::store().poll_writes() {
             Some(Ok(())) => self.end_save_error(),

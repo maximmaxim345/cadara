@@ -439,7 +439,8 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
     })
 }
 
-/// Writes are in flight or due again, or their outcome waits for [`poll_writes`].
+/// Writes are in flight or due again, or their outcome waits for [`poll_writes`] or
+/// [`take_changed`].
 #[must_use]
 fn busy() -> bool {
     STATE.with_borrow(|state| {
@@ -447,6 +448,7 @@ fn busy() -> bool {
             || state.next_retry.is_some()
             || state.failure.is_some()
             || state.recovered
+            || !state.changed.is_empty()
     })
 }
 

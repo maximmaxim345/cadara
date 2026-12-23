@@ -275,15 +275,19 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
 
 /// Waits for the writes of the current tab, taking in what it finds other tabs stored first.
 async fn settle(tab: &mut Writer) {
-    for _ in 0..10 {
-        stored().await;
+    for _ in 0..500 {
+        if let Some(Err(e)) = fs::store().poll_writes() {
+            panic!("a write failed: {e}");
+        }
         let changed = fs::store().take_changed();
-        if changed.is_empty() {
+        if !changed.is_empty() {
+            tab.take_in(&changed).unwrap();
+        } else if !fs::store().busy() {
             return;
         }
-        tab.take_in(&changed).unwrap();
+        pause().await;
     }
-    panic!("the tab still finds its log replaced");
+    panic!("writes still in flight after 5 s");
 }
 
 #[wasm_bindgen_test]

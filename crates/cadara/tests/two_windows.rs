@@ -47,6 +47,35 @@ fn a_window_whose_save_finds_another_windows_log_joins_it_and_writes_both_edits(
 }
 
 #[test]
+fn an_autosave_that_finds_another_windows_log_writes_both_edits_with_no_further_event() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.msg("save");
+    let project = first.projects_dir().join("New project");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+
+    rename_document(&mut first, "Bracket_first");
+    first.pass_time();
+    rename_document(&mut second, "Bracket_second");
+    second.pass_time();
+    let body = stored_body(&project);
+    assert!(
+        body.contains("Bracket first"),
+        "the first window's edit stays"
+    );
+    assert!(
+        body.contains("Bracket second"),
+        "the second window's edit is written"
+    );
+}
+
+#[test]
 fn a_project_let_go_after_its_save_found_another_windows_log_keeps_both_edits() {
     let mut first = ShellHarness::new();
     first.resize(1280.0, 800.0);
