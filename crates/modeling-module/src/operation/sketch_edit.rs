@@ -78,6 +78,7 @@ fn orphaned(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid> {
         .collect()
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
 fn trim_steps(
     sketch: &Sketch,
     entity: Uuid,
@@ -109,8 +110,10 @@ fn trim_steps(
         SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
         | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => {
-            unreachable!("splines, texts and projected edges are refused above")
+            unreachable!("splines, texts, ellipses and projected edges are refused above")
         }
     };
     if matches!(
@@ -260,6 +263,8 @@ fn trimmed(
             SketchEntity::Spline { .. }
                 | SketchEntity::Curve(_)
                 | SketchEntity::Text(_)
+                | SketchEntity::Ellipse { .. }
+                | SketchEntity::EllipticalArc { .. }
                 | SketchEntity::Projected { .. }
         )
     {
@@ -513,6 +518,8 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
         | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {
@@ -524,13 +531,12 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
 /// A distance from `from` past which no sketch geometry lies.
 fn reach(sketch: &Sketch, from: Point2D) -> f64 {
     let radii = sketch.entities.iter().filter_map(|(_, e)| match e {
-        SketchEntity::Circle { radius, .. } => Some(*radius),
         SketchEntity::Arc { center, start, .. } => Some(
             sketch
                 .point_position(*center)?
                 .distance(sketch.point_position(*start)?),
         ),
-        _ => None,
+        other => other.saved_radius(),
     });
     let points = sketch.points.iter().map(|(_, p)| p.pos.distance(from));
     1.0 + points.fold(0.0, f64::max) + radii.fold(0.0, f64::max)

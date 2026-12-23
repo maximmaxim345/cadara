@@ -3,8 +3,10 @@ use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_freedom::Slide;
+use modeling_module::oval::OvalPart;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use std::collections::{HashMap, HashSet};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use super::Vertex;
 use crate::viewport::{
@@ -285,6 +287,7 @@ fn overlay_line_list(
         }
     }
     strokes.extend(arm_strokes(active, state));
+    strokes.extend(axis_dots(active, state));
     strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.tools.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
@@ -375,6 +378,54 @@ fn arm_strokes(
             ]
         })
         .collect()
+}
+
+/// Dots at the ends of the axes of the selected ellipses where no point marks them. A drag there resizes the ellipse.
+fn axis_dots(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let tools = &state.tools;
+    if tools.last_tool != SketchTool::Select || tools.sketch_selection.is_empty() {
+        return vec![];
+    }
+    let picked = |id: &uuid::Uuid| {
+        use crate::viewport::sketch_mode::SketchPick;
+        tools.sketch_selection.iter().any(|pick| {
+            let (SketchPick::Entity(picked) | SketchPick::Point(picked)) = pick;
+            picked == id
+        })
+    };
+    let sketch = ruler::moved(&active.sketch, &tools.drag_preview, &tools.drag_radii);
+    let ends = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            entity
+                .oval()
+                .is_some_and(|oval| picked(id) || picked(&oval.center) || picked(&oval.major))
+                && !active.projected.contains(id)
+                && sketch.pattern_copy(*id).is_none()
+        })
+        .filter_map(|(_, entity)| OvalPart::of(&sketch, entity))
+        .flat_map(|part| {
+            [FRAC_PI_2, PI, -FRAC_PI_2]
+                .into_iter()
+                .filter(move |angle| (angle - part.start).rem_euclid(TAU) <= part.sweep)
+                .map(move |angle| part.oval.at(angle))
+        });
+    ends.map(|at| {
+        let at = lift_vec3(&active.frame, at);
+        (
+            Stroke::Free,
+            vec![Segment {
+                a: at,
+                b: at,
+                width: Stroke::Free.dot_width(),
+            }],
+        )
+    })
+    .collect()
 }
 
 /// The curves the active drawing tool's next click adds, as strokes.

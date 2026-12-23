@@ -3,6 +3,7 @@
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch_spline::named_by_curves;
+use modeling_module::oval::OvalPart;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::dimension;
@@ -69,6 +70,8 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::Ellipse { .. } => "Ellipse",
+        SketchEntity::EllipticalArc { .. } => "Elliptical arc",
         SketchEntity::Spline { .. } => "Spline",
         SketchEntity::Curve(_) => "Curve",
         SketchEntity::Text(_) => "Text",
@@ -125,6 +128,15 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
             Some(Point2D::new(c.x - half, c.y + half))
         }
         SketchEntity::Arc { center, .. } => sketch.point_position(center),
+        curve @ SketchEntity::Ellipse { .. } => Some(
+            OvalPart::of(sketch, &curve)?
+                .oval
+                .at(0.75 * std::f64::consts::PI),
+        ),
+        curve @ SketchEntity::EllipticalArc { .. } => {
+            let part = OvalPart::of(sketch, &curve)?;
+            Some(part.at(part.sweep / 2.0))
+        }
         curve @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
             let chain = Chain::of(sketch, &curve)?;
             #[allow(clippy::cast_precision_loss)]

@@ -6,6 +6,7 @@ use super::state::ModelingViewportState;
 use iced::time::Instant;
 use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
+use modeling_module::oval::OvalPart;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -176,10 +177,7 @@ fn changed(
     let radius: HashMap<Uuid, f64> = before
         .entities
         .iter()
-        .filter_map(|(id, e)| match e {
-            SketchEntity::Circle { radius, .. } => Some((*id, *radius)),
-            _ => None,
-        })
+        .filter_map(|(id, e)| Some((*id, e.saved_radius()?)))
         .collect();
     let travel = |id: Uuid| {
         let now = after.point_position(id)?;
@@ -189,23 +187,17 @@ fn changed(
     let mut still: Option<(f64, Point2D)> = None;
     for (id, entity) in &after.entities {
         let ends: Vec<Uuid> = match entity {
-            SketchEntity::Line { start, end } => vec![*start, *end],
-            SketchEntity::Circle { center, .. } => vec![*center],
-            SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => entity.points(),
             SketchEntity::Text(text) => after.entity(text.on).map_or_default(|line| line.points()),
             SketchEntity::Projected { .. } => continue,
+            _ => entity.points(),
         };
         let moved: Vec<(Point2D, f64)> = ends
             .iter()
             .filter_map(|p| Some((after.point_position(*p)?, travel(*p)?)))
             .collect();
-        let resized = match entity {
-            SketchEntity::Circle { radius: r, .. } => {
-                radius.get(id).is_none_or(|old| (old - r).abs() > MOVED)
-            }
-            _ => false,
-        };
+        let resized = entity
+            .saved_radius()
+            .is_some_and(|r| radius.get(id).is_none_or(|old| (old - r).abs() > MOVED));
         if !resized && moved.iter().all(|(_, d)| *d <= MOVED) {
             continue;
         }
@@ -220,7 +212,7 @@ fn changed(
     (points, anchor)
 }
 
-/// Points spanning `entity`: a line's ends, the box around a circle or the arc's sweep.
+/// Points spanning `entity`: a line's ends, the box around a circle or points along other curves.
 fn extent(sketch: &Sketch, id: Uuid, entity: &SketchEntity) -> Vec<Point2D> {
     let at = |id: Uuid| sketch.point_position(id);
     match *entity {
@@ -248,6 +240,9 @@ fn extent(sketch: &Sketch, id: Uuid, entity: &SketchEntity) -> Vec<Point2D> {
                     )
                 })
                 .collect()
+        }
+        SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+            OvalPart::of(sketch, entity).map_or_default(|part| part.points(16))
         }
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),

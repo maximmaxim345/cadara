@@ -651,7 +651,7 @@ impl PartWorkspace {
             let spline = boundary
                 .iter()
                 .map(|key| key.entity)
-                .find(|id| sketch.bends_freely(*id));
+                .find(|id| never_offset(&sketch, *id));
             if let Some(spline) = spline.filter(|_| grew) {
                 self.notify(curve_left_out(&sketch, spline));
             }
@@ -717,7 +717,7 @@ impl PartWorkspace {
                 (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
                     .connected_chain(id)
                     .into_iter()
-                    .find(|c| sketch.bends_freely(*c)),
+                    .find(|c| never_offset(&sketch, *c)),
                 _ => None,
             };
             if let (Some(spline), Some(PatternKind::Offset { .. })) = (
@@ -1431,7 +1431,11 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
 fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool {
     let coverings = sketch.coverings();
     let id = coverings.of(id).unwrap_or(id);
-    let mut chain = if matches!(sketch.entity(id), Some(SketchEntity::Circle { .. })) {
+    let closed = matches!(
+        sketch.entity(id),
+        Some(SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. })
+    );
+    let mut chain = if closed {
         vec![id]
     } else {
         // A projected edge under another curve would branch the chain of that one.
@@ -1514,7 +1518,12 @@ fn crowded(ends: &[Point2D], at: Point2D) -> bool {
     ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
 }
 
-/// That an offset passed over the spline or projected curve `id`.
+/// Whether `id` is a curve Offset can't follow.
+fn never_offset(sketch: &Sketch, id: Uuid) -> bool {
+    sketch.bends_freely(id) || sketch.entity(id).is_some_and(|e| e.oval().is_some())
+}
+
+/// That an offset passed over the spline, ellipse or projected curve `id`.
 fn curve_left_out(sketch: &Sketch, id: Uuid) -> String {
     format!(
         "Offset takes lines, arcs and circles. {} is left out.",
@@ -1560,7 +1569,7 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    (sketch.bends_freely(id) && matches!(pattern.kind, PatternKind::Offset { .. }))
+    (never_offset(sketch, id) && matches!(pattern.kind, PatternKind::Offset { .. }))
         .then(|| curve_left_out(sketch, id))
 }
 

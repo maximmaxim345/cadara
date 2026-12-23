@@ -346,10 +346,13 @@ pub(super) fn choose_regions(
 /// Whether `now` has the outline of `stored`, cut at more points or with pieces named by another curve crossing where they start, such as where another curve touches it.
 fn same_outline(profile: &Profile, sketch: &Sketch, stored: &RegionKey, now: &RegionKey) -> bool {
     let circle = |entity: Uuid| {
-        sketch
-            .entities
-            .iter()
-            .any(|(id, e)| *id == entity && matches!(e, SketchEntity::Circle { .. }))
+        sketch.entities.iter().any(|(id, e)| {
+            *id == entity
+                && matches!(
+                    e,
+                    SketchEntity::Circle { .. } | SketchEntity::Ellipse { .. }
+                )
+        })
     };
     stored.boundary.iter().all(|k| {
         let pieces = || {

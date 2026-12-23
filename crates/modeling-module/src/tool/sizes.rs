@@ -4,6 +4,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::oval::OvalPart;
 use crate::profile::RegionRef;
 use crate::topo::name::{GeometryKey, TopoRef};
 use uuid::Uuid;
@@ -40,6 +41,13 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
             SketchEntity::Arc { center, start, .. } => {
                 if let (Some(c), Some(s)) = (pos(center), pos(start)) {
                     extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
+                }
+            }
+            SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+                if let Some(part) = OvalPart::of(sketch, entity) {
+                    let [left, low, right, high] = part.oval.bounds();
+                    let corners = [Point2D::new(left, low), Point2D::new(right, high)];
+                    extents.extend(corners.map(|p| (p, 0.0)));
                 }
             }
             SketchEntity::Spline { through, .. } => {

@@ -1,4 +1,4 @@
-//! A project this build saves holds the Part module at version 6 and the Assembly module at
+//! A project this build saves holds the Part module at version 7 and the Assembly module at
 //! version 2, a build that registers them at version 1, as every build did before the additions
 //! of `docs/specs/saved-format.md` section 2 raised them, refuses it as saved by a newer
 //! `CADara`, and a project saved at version 1 opens.
@@ -82,7 +82,7 @@ fn baseline(name: &str) -> Vec<u8> {
 #[test]
 fn a_new_project_holds_both_modules_at_their_version() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 6);
+    assert_eq!(modules[ModelingModule::uuid().to_string()], 7);
     assert_eq!(modules[AssemblyModule::uuid().to_string()], 2);
 }
 
@@ -107,6 +107,6 @@ fn a_project_saved_at_version_1_opens_and_saves_at_the_versions_of_today() {
     let project = Project::from_bytes(&old, &reg).expect("a version 1 project opens");
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
-    assert_eq!(modules_of(&resaved)[&modeling], 6);
+    assert_eq!(modules_of(&resaved)[&modeling], 7);
     assert_eq!(modules_of(&resaved)[&assembly], 2);
 }

@@ -86,7 +86,7 @@ impl Hash for Cubic {
     }
 }
 
-/// A curve only the model moves: a projected edge that is no line, circle or arc, or the copy a pattern makes of one.
+/// A curve only the model moves: a projected edge that is no line, circle, arc or ellipse, or the copy a pattern makes of one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FixedCurve {
     /// The points at its start and end, `None` where it runs back into itself.

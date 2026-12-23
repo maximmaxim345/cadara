@@ -1,6 +1,6 @@
 use computegraph::node;
 use modeling_module::operation::sketch::{
-    compute_regions, projected_point_ids, ResolvedFrame, Sketch, SketchEntity,
+    compute_regions, projection_points, ResolvedFrame, Sketch, SketchEntity,
 };
 use modeling_module::operation::sketch_freedom::SketchFreedom;
 use modeling_module::operation::sketch_solve::{
@@ -247,7 +247,7 @@ impl ActiveSketchDraw {
             .entities
             .iter()
             .filter(|(_, e)| matches!(e, SketchEntity::Projected { .. }))
-            .flat_map(|(id, _)| std::iter::once(*id).chain(projected_point_ids(*id)))
+            .flat_map(|(id, _)| std::iter::once(*id).chain(projection_points(*id)))
             .collect();
         let sketch = resolved_sketch(model, step, stored);
         let started = web_time::Instant::now();

@@ -23,6 +23,10 @@ pub enum SketchTool {
     TwoPointCircle,
     /// A circle through three points.
     ThreePointCircle,
+    /// An ellipse from its center, the end of an axis and how wide it is.
+    Ellipse,
+    /// A part of an ellipse, which takes its start and end after the ellipse.
+    EllipticalArc,
     /// An arc from its ends and a point on it.
     Arc,
     /// An arc from its center, its start and the angle of its end.

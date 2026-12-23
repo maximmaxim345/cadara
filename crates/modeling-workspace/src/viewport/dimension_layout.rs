@@ -159,7 +159,11 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
     };
     for (id, entity) in &sketch.entities {
         match entity {
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_) => {
+            SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_) => {
                 for points in super::sketch_mode::entity_strokes(sketch, *id, &[], &[]) {
                     out.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
                 }
@@ -440,7 +444,7 @@ fn least_covered(
     best.map(|(_, at)| at)
 }
 
-/// Whether the two lengths of a rectangle show in one joined value, while both are shorter on screen than a pill.
+/// Whether the two lengths of a rectangle or ellipse show in one joined value, while both are shorter on screen than a pill.
 #[must_use]
 pub fn joined(sizes: &[LiveSize], world_per_px: f64) -> bool {
     sizes.len() == 2

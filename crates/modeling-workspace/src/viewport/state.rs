@@ -84,10 +84,11 @@ impl Projectable {
                     .iter()
                     .map(|(_, at)| at.distance(first))
                     .fold(0.0, f64::max);
-                let radius = match p.curve {
-                    Some(SketchEntity::Circle { radius, .. }) => radius,
-                    _ => 0.0,
-                };
+                let radius = p
+                    .curve
+                    .as_ref()
+                    .and_then(SketchEntity::saved_radius)
+                    .unwrap_or(0.0);
                 (first, spread + radius)
             })
             .collect();

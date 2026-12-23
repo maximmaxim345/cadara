@@ -429,7 +429,7 @@ impl PartWorkspace {
         layers
     }
 
-    /// Both sizes of a rectangle too small for its own pills in one pill beside its first point.
+    /// Both sizes of a rectangle or ellipse too small for its own pills in one pill beside its first point.
     fn joined_size_layer<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -502,7 +502,8 @@ impl PartWorkspace {
                 .size(icara::theme::TEXT_SMALL)
                 .into(),
         ]);
-        let pill = icara::tooltip(pill, "Width x Height");
+        let names = format!("{} x {}", sizes[0].name, sizes[1].name);
+        let pill = icara::tooltip(pill, names);
         let content = if typing.is_some() {
             icara::commit_outside(
                 pill,

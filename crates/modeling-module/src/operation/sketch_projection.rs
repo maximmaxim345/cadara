@@ -1,6 +1,6 @@
 //! Projected edges as curves the patterns and offsets of a sketch copy.
 
-use super::sketch::{projected_point_ids, Sketch, SketchEntity};
+use super::sketch::{oval_start_id, projected_point_ids, projection_points, Sketch, SketchEntity};
 use super::sketch_offset::OffsetPlan;
 use crate::profile::{entity_geom, runs_along, EntityGeom};
 use std::collections::HashSet;
@@ -17,9 +17,10 @@ impl ProjectedPoints {
             SketchEntity::Projected { .. } => true,
             SketchEntity::Curve(curve) => curve.projected,
             SketchEntity::Spline { .. } | SketchEntity::Text(_) => false,
-            SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
-                *center == own_center
-            }
+            SketchEntity::Circle { center, .. }
+            | SketchEntity::Arc { center, .. }
+            | SketchEntity::Ellipse { center, .. }
+            | SketchEntity::EllipticalArc { center, .. } => *center == own_center,
             // An end at a corner projections share lies on the point of one of the others. Drawing never puts a curve on such a point, it adds a point of its own and a constraint.
             SketchEntity::Line { start, end } => {
                 (*start == own_start || self.0.contains(start))
@@ -37,6 +38,18 @@ impl ProjectedPoints {
         match entity {
             SketchEntity::Line { .. } => SketchEntity::Line { start, end },
             SketchEntity::Arc { center, .. } => SketchEntity::Arc { center, start, end },
+            SketchEntity::EllipticalArc {
+                center,
+                major,
+                minor,
+                ..
+            } => SketchEntity::EllipticalArc {
+                center,
+                major,
+                minor,
+                start,
+                end,
+            },
             SketchEntity::Curve(mut curve) => {
                 curve.ends = curve.ends.map(|_| [start, end]);
                 SketchEntity::Curve(curve)
@@ -100,9 +113,10 @@ impl Sketch {
                 SketchEntity::Projected { .. } => true,
                 SketchEntity::Curve(curve) => curve.projected,
                 SketchEntity::Spline { .. } | SketchEntity::Text(_) => false,
-                SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
-                    *center == own_center
-                }
+                SketchEntity::Circle { center, .. }
+                | SketchEntity::Arc { center, .. }
+                | SketchEntity::Ellipse { center, .. }
+                | SketchEntity::EllipticalArc { center, .. } => *center == own_center,
                 SketchEntity::Line { start, end } => *start == own_start || *end == own_end,
             }
         };
@@ -110,9 +124,26 @@ impl Sketch {
             self.entities
                 .iter()
                 .filter(puts_own)
-                .flat_map(|(id, _)| projected_point_ids(*id))
+                .flat_map(|(id, _)| projection_points(*id))
                 .collect(),
         )
+    }
+
+    /// The points that only place projected ellipses and their copies: where one starts and the end of its long axis, which swaps with the other end as the model turns.
+    pub(super) fn unoffered_points(&self) -> HashSet<Uuid> {
+        let mut out = HashSet::new();
+        for (id, entity) in &self.entities {
+            let Some(oval) = entity.oval() else {
+                continue;
+            };
+            out.insert(oval_start_id(oval.major));
+            let source = self.pattern_copy(*id).map_or(*id, |copy| copy.source);
+            let center = self.entity(source).and_then(|source| source.center());
+            if center == Some(projected_point_ids(source)[2]) {
+                out.insert(oval.major);
+            }
+        }
+        out
     }
 
     /// Whether `id` is a projected edge or vertex, also in a walked sketch, which holds a projected edge as the curve it resolved to.
@@ -128,7 +159,7 @@ impl Sketch {
     pub(crate) fn awaits_projection(&self, id: Uuid) -> bool {
         self.entities.iter().any(|(e, entity)| {
             matches!(entity, SketchEntity::Projected { .. })
-                && (*e == id || projected_point_ids(*e).contains(&id))
+                && (*e == id || projection_points(*e).contains(&id))
         })
     }
 

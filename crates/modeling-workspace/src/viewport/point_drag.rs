@@ -216,8 +216,18 @@ pub(super) fn judged_frozen(
         .filter_map(|(id, entity)| match entity {
             SketchEntity::Line { start, end } if *start == point => Some((*id, *end, false)),
             SketchEntity::Line { start, end } if *end == point => Some((*id, *start, false)),
-            SketchEntity::Arc { start, end, .. } if *start == point => Some((*id, *end, true)),
-            SketchEntity::Arc { start, end, .. } if *end == point => Some((*id, *start, true)),
+            SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. }
+                if *start == point =>
+            {
+                Some((*id, *end, true))
+            }
+            SketchEntity::Arc { start, end, .. }
+            | SketchEntity::EllipticalArc { start, end, .. }
+                if *end == point =>
+            {
+                Some((*id, *start, true))
+            }
             _ => None,
         })
         .collect();

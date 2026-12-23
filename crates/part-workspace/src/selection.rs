@@ -1907,17 +1907,14 @@ fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sk
     })
 }
 
-/// The center point of a sketch circle or arc.
+/// The center point of a sketch circle, arc or ellipse.
 fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
-    match sketch_of(steps, sketch)?
+    sketch_of(steps, sketch)?
         .entities
         .iter()
         .find(|(id, _)| *id == curve)?
         .1
-    {
-        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
-        _ => None,
-    }
+        .center()
 }
 
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.

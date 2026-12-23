@@ -103,6 +103,8 @@ impl Curve {
             | SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
             | SketchEntity::Text(_)
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
             | SketchEntity::Projected { .. } => return None,
         };
         let projection = projected.resolves(id, &entity);
@@ -158,6 +160,8 @@ impl Curve {
             | SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
             | SketchEntity::Text(_)
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
             | SketchEntity::Projected { .. } => None,
         }
     }
@@ -507,6 +511,8 @@ pub fn turned_source(
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
         | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => None,
     };
     sources.iter().copied().find(|id| match sketch.entity(*id) {

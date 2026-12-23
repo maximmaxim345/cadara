@@ -986,7 +986,11 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
             }
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_) => {
+            SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Text(_) => {
                 let sides = entity_strokes(sketch, *id, &[], &[]).into_iter().flatten();
                 extents.extend(sides.map(|p| {
                     let s = side([p.x, p.y]);
@@ -1110,6 +1114,7 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
+    let (mut ellipses, mut elliptical_arcs) = (0, 0);
     let (mut splines, mut spline_arms, mut bent, mut texts) = (0, 0, 0, 0);
     for pick in selection {
         match *pick {
@@ -1122,6 +1127,8 @@ fn sketch_candidates(
                 }
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
+                Some(SketchEntity::Ellipse { .. }) => ellipses += 1,
+                Some(SketchEntity::EllipticalArc { .. }) => elliptical_arcs += 1,
                 Some(SketchEntity::Spline { .. }) => splines += 1,
                 Some(SketchEntity::Curve(_)) => bent += 1,
                 Some(SketchEntity::Text(_)) => texts += 1,
@@ -1138,6 +1145,8 @@ fn sketch_candidates(
         count(axes, "axis", "axes"),
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
+        count(ellipses, "ellipse", "ellipses"),
+        count(elliptical_arcs, "elliptical arc", "elliptical arcs"),
         count(splines, "spline", "splines"),
         count(bent, "curve", "curves"),
         count(texts, "text", "texts"),
@@ -1181,7 +1190,7 @@ fn sketch_candidates(
         )
     });
     let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
-    let rounds = circles + arcs;
+    let rounds = circles + arcs + ellipses + elliptical_arcs;
     // Where nothing but a spline of three points or more uses it, deleting a point takes just it out.
     let removes = matches!(selection, [SketchPick::Point(id)] if copy_of(&selection[0]).is_none()
     && !sketch.splines_through(*id).is_empty()

@@ -8,11 +8,12 @@ use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, Sketc
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
-use crate::operation::sketch_spline::carry_arms;
+use crate::operation::sketch_spline::{carry_arms, moved_ovals};
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
-    Constraint, ConstraintState, Kept, PointHandle, ScalarHandle, SolveStatus, Swap, System,
+    Constraint, ConstraintState, Ellipse, Kept, PointHandle, ScalarHandle, SolveStatus, Swap,
+    System,
 };
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -28,7 +29,7 @@ pub struct SolvedSketch {
     /// Constraint coverage, present when the solve converged.
     pub state: Option<ConstraintState>,
     pub positions: Vec<(Uuid, Point2D)>,
-    /// Solved radii of circle entities.
+    /// Solved radii of circles and ellipses, see [`SketchEntity::saved_radius`].
     pub radii: Vec<(Uuid, f64)>,
 }
 
@@ -59,21 +60,40 @@ fn round_handles(
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
         | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
+}
+
+/// An ellipse or the one an elliptical arc lies on.
+fn oval_handles(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    id: Uuid,
+) -> Option<Ellipse> {
+    let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
+    let oval = entity.oval()?;
+    Some(Ellipse {
+        center: *points.get(&oval.center)?,
+        major: *points.get(&oval.major)?,
+        minor: *scalars.get(&id)?,
+    })
 }
 
 /// A sketch as solver variables and constraints.
 struct Translated {
     sys: System,
     points: HashMap<Uuid, PointHandle>,
-    /// Radius scalar of every circle and arc.
+    /// Radius scalar of every circle and arc, and of every ellipse the one beside its axis point.
     scalars: HashMap<Uuid, ScalarHandle>,
     /// The solver constraint index of each translated sketch constraint, in sketch order.
     constraints: Vec<(Uuid, usize)>,
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
 fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
@@ -141,6 +161,27 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
                         point: end,
                         radius: scalar,
                     });
+                }
+            }
+            SketchEntity::Ellipse { center, .. } | SketchEntity::EllipticalArc { center, .. } => {
+                let minor = entity.saved_radius().expect("an ellipse has a radius");
+                if *center == projected_point_ids(*id)[2] {
+                    scalars.insert(*id, sys.add_fixed_scalar(minor));
+                    continue;
+                }
+                let scalar = if fixed_radii.contains(id) {
+                    sys.add_fixed_scalar(minor)
+                } else {
+                    sys.add_scalar(minor)
+                };
+                scalars.insert(*id, scalar);
+                let Some(ellipse) = oval_handles(sketch, &points, &scalars, *id) else {
+                    continue;
+                };
+                for end in sketch.end_points(*id).into_iter().flatten() {
+                    if let Some(&point) = points.get(&end) {
+                        sys.constrain(Constraint::PointOnEllipse { point, ellipse });
+                    }
                 }
             }
             // A spline is worked out from its points and arms and a text from its line, which carry everything the solver moves.
@@ -522,10 +563,10 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
 
     let result = translated.sys.solve();
     let state = (result.status == SolveStatus::Converged).then(|| translated.sys.analyze());
-    let (mut positions, radii) = read_solution(sketch, &translated);
+    let (mut positions, mut radii) = read_solution(sketch, &translated);
     if result.status == SolveStatus::Converged {
         let pulled: Vec<Uuid> = drag.iter().map(|(id, _)| *id).collect();
-        carry_arms(sketch, &pulled, &mut positions);
+        carry(sketch, &pulled, &mut positions, &mut radii);
     }
     SolvedSketch {
         status: result.status,
@@ -533,6 +574,83 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
         positions,
         radii,
     }
+}
+
+/// Moves ellipses and the arms of splines along with their points like [`carry_arms`], then puts what is held on such a curve back onto it.
+fn carry(
+    sketch: &Sketch,
+    pulled: &[Uuid],
+    positions: &mut Vec<(Uuid, Point2D)>,
+    radii: &mut Vec<(Uuid, f64)>,
+) {
+    let solved = positions.clone();
+    carry_arms(sketch, pulled, positions);
+    if *positions == solved {
+        return;
+    }
+    let bends = |id: Uuid| sketch.entity(id).is_some_and(|e| e.oval().is_some());
+    let held = sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| !sketch.is_driven(*id))
+        .flat_map(|(_, c)| match *c {
+            SketchConstraint::PointOnEntity { entity, .. } => vec![entity],
+            SketchConstraint::Tangent { a, b, .. } => vec![a, b],
+            _ => vec![],
+        })
+        .filter(|id| bends(*id));
+    let mut shapes: HashSet<Uuid> = held.collect();
+    // The solver may change the width of an ellipse to move it, but it moves whole.
+    let mut sizes: Vec<(Uuid, f64)> = radii.clone();
+    for oval in moved_ovals(sketch, pulled) {
+        let went = solved.iter().find(|(id, _)| *id == oval.center);
+        if went.is_none_or(|(_, to)| sketch.point_position(oval.center) == Some(*to)) {
+            continue;
+        }
+        shapes.insert(oval.id);
+        if let Some((_, size)) = sizes.iter_mut().find(|(id, _)| *id == oval.id) {
+            *size = oval.minor;
+        }
+    }
+    if shapes.is_empty() {
+        return;
+    }
+    let mut still = sketch.clone();
+    apply_solution(
+        &mut still,
+        &SolvedSketch {
+            status: SolveStatus::Converged,
+            state: None,
+            positions: positions.clone(),
+            radii: sizes,
+        },
+    );
+    let points: HashSet<Uuid> = shapes
+        .iter()
+        .filter_map(|id| still.entity(*id))
+        .flat_map(|e| e.points())
+        .collect();
+    // What is held on the curves gives way first, then the curves do.
+    for rigid in [true, false] {
+        let mut still = still.clone();
+        for (id, p) in &mut still.points {
+            p.fixed |= pulled.contains(id) || (rigid && points.contains(id));
+        }
+        let fixed = if rigid {
+            shapes.clone()
+        } else {
+            HashSet::new()
+        };
+        let mut translated = translate(&still, &fixed);
+        // With nothing free the solver takes any sketch as solved, so it gets a number nothing reads.
+        translated.sys.add_scalar(0.0);
+        if translated.sys.solve().status == SolveStatus::Converged {
+            (*positions, *radii) = read_solution(&still, &translated);
+            return;
+        }
+    }
+    // Where they leave no place for it, the curve bends as the solver had it.
+    *positions = solved;
 }
 
 /// Solves after a typed value, keeping line offsets and radii where the nearest shape stalls or turns a line.
@@ -556,8 +674,8 @@ pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
     if translated.sys.solve_keeping(&kept).status != SolveStatus::Converged {
         return plain;
     }
-    let (mut positions, radii) = read_solution(sketch, &translated);
-    carry_arms(sketch, &[], &mut positions);
+    let (mut positions, mut radii) = read_solution(sketch, &translated);
+    carry(sketch, &[], &mut positions, &mut radii);
     let shaped = SolvedSketch {
         status: SolveStatus::Converged,
         state: Some(translated.sys.analyze()),
@@ -581,8 +699,8 @@ fn solve_polygons(sketch: &Sketch) -> SolvedSketch {
     if circles.is_empty() || translated.sys.solve().status != SolveStatus::Converged {
         return solve_sketch(sketch, None);
     }
-    let (mut positions, radii) = read_solution(sketch, &translated);
-    carry_arms(sketch, &[], &mut positions);
+    let (mut positions, mut radii) = read_solution(sketch, &translated);
+    carry(sketch, &[], &mut positions, &mut radii);
     SolvedSketch {
         status: SolveStatus::Converged,
         state: None,
@@ -629,6 +747,8 @@ fn translate_constraint(
     let point = |id: &Uuid| points.get(id).copied();
     let line = |id: Uuid| line_handles(sketch, points, id);
     let round = |id: Uuid| round_handles(sketch, points, scalars, id);
+    let oval = |id: Uuid| oval_handles(sketch, points, scalars, id);
+    let center = |id: Uuid| round(id).map(|(c, _)| c).or_else(|| Some(oval(id)?.center));
     match *constraint {
         SketchConstraint::Coincident { a, b } => {
             if let (Some(a), Some(b)) = (point(&a), point(&b)) {
@@ -727,6 +847,18 @@ fn translate_constraint(
         SketchConstraint::Tangent { a, b, internal } => {
             // The distance form loses rank exactly at a touch on a shared point.
             let touch = touch_point(sketch, a, b).and_then(|id| point(&id));
+            if let Some((ellipse, (a, b))) = oval(a).zip(line(b)).or_else(|| oval(b).zip(line(a))) {
+                sys.constrain(touch.map_or(
+                    Constraint::TangentLineEllipse { a, b, ellipse },
+                    |point| Constraint::AlongEllipse {
+                        a,
+                        b,
+                        point,
+                        ellipse,
+                    },
+                ));
+                return;
+            }
             match (line(a), round(a), line(b), round(b)) {
                 (Some(l), _, _, Some((center, radius)))
                 | (_, Some((center, radius)), Some(l), _) => {
@@ -799,6 +931,8 @@ fn translate_constraint(
                     point: p,
                     radius,
                 });
+            } else if let Some(ellipse) = oval(entity) {
+                sys.constrain(Constraint::PointOnEllipse { point: p, ellipse });
             }
         }
         SketchConstraint::Symmetric { a, b, axis } => {
@@ -807,7 +941,7 @@ fn translate_constraint(
             }
         }
         SketchConstraint::Concentric { a, b } => {
-            if let (Some((a, _)), Some((b, _))) = (round(a), round(b)) {
+            if let (Some(a), Some(b)) = (center(a), center(b)) {
                 sys.constrain(Constraint::Coincident(a, b));
             }
         }
@@ -930,8 +1064,7 @@ fn moves(sketch: &Sketch, solved: SolvedSketch) -> Vec<SketchChange> {
         .filter(|(id, radius)| {
             !copies.contains(id)
                 && sketch.entities.iter().any(|(i, e)| {
-                    i == id
-                        && matches!(e, SketchEntity::Circle { radius: r, .. } if (r - radius).abs() > 1e-12)
+                    i == id && e.saved_radius().is_some_and(|r| (r - radius).abs() > 1e-12)
                 })
         })
         .map(|(id, radius)| SketchChange::SetCircleRadius { id, radius });
@@ -954,7 +1087,7 @@ pub fn apply_solution(sketch: &mut Sketch, solved: &SolvedSketch) {
         }
     }
     for (id, entity) in &mut sketch.entities {
-        if let (SketchEntity::Circle { radius, .. }, Some(solved)) = (entity, radii.get(id)) {
+        if let (Some(radius), Some(solved)) = (entity.saved_radius_mut(), radii.get(id)) {
             *radius = *solved;
         }
     }
@@ -1291,7 +1424,7 @@ pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
     turned_on(
         sketch,
         point,
-        |entity| matches!(sketch.entity(entity), Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) if center == point),
+        |entity| sketch.entity(entity).and_then(|e| e.center()) == Some(point),
         None,
     )
 }
@@ -1302,9 +1435,7 @@ pub fn turned(sketch: &Sketch, point: Uuid) -> Turn {
 /// its radius, when they alone pin it, and while the constraints hold its radius what a drag of its center turns.
 #[must_use]
 pub fn rim_turned(sketch: &Sketch, curve: Uuid) -> Turn {
-    let Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) =
-        sketch.entity(curve)
-    else {
+    let Some(center) = sketch.entity(curve).and_then(|e| e.center()) else {
         return Turn::default();
     };
     let Some((groups, start, attachments)) = attachment_groups(sketch, curve) else {
@@ -1409,8 +1540,10 @@ fn radius_pinned(
     moving: &HashSet<Uuid>,
     dropped: &[Uuid],
 ) -> bool {
-    let rim = match sketch.entity(curve) {
-        Some(SketchEntity::Arc { start, end, .. }) => vec![start, end],
+    let rim: Vec<Uuid> = match sketch.entity(curve) {
+        Some(SketchEntity::Arc { .. } | SketchEntity::EllipticalArc { .. }) => {
+            sketch.end_points(curve).into_iter().flatten().collect()
+        }
         _ => vec![],
     };
     let moves =
@@ -1424,7 +1557,7 @@ fn radius_pinned(
     let fixed_radii = local
         .entities
         .iter()
-        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && *id != curve && !moves(id))
+        .filter(|(id, e)| e.saved_radius().is_some() && *id != curve && !moves(id))
         .map(|(id, _)| *id)
         .collect();
     let mut translated = translate(&local, &fixed_radii);
@@ -1453,7 +1586,7 @@ fn pinned_in(
     let fixed_radii = local
         .entities
         .iter()
-        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && !moves(id))
+        .filter(|(id, e)| e.saved_radius().is_some() && !moves(id))
         .map(|(id, _)| *id)
         .collect();
     let mut translated = translate(&local, &fixed_radii);
@@ -1654,7 +1787,7 @@ fn hold_outside(sketch: &Sketch, local: &mut Sketch, fixed_radii: &mut HashSet<U
         for point in entity.points() {
             add_point(local, point);
         }
-        if matches!(entity, SketchEntity::Circle { .. }) {
+        if entity.saved_radius().is_some() {
             fixed_radii.insert(id);
         }
         local.entities.push((id, entity.clone()));
@@ -1683,9 +1816,12 @@ fn drag_system(
             hold_outside(sketch, &mut local, &mut fixed_radii, id);
         }
     }
-    fixed_radii.extend(local.entities.iter().filter_map(|(id, e)| {
-        (still_by(id) && matches!(e, SketchEntity::Circle { .. })).then_some(*id)
-    }));
+    fixed_radii.extend(
+        local
+            .entities
+            .iter()
+            .filter_map(|(id, e)| (still_by(id) && e.saved_radius().is_some()).then_some(*id)),
+    );
     local.constraints.extend(held.iter().cloned());
     (local, fixed_radii)
 }
@@ -1794,7 +1930,7 @@ fn solve_pulls(
         }
     }
     let pulled: Vec<Uuid> = pulls.iter().map(|(id, _)| *id).collect();
-    carry_arms(sketch, &pulled, &mut solved.positions);
+    carry(sketch, &pulled, &mut solved.positions, &mut solved.radii);
     Some(solved)
 }
 
@@ -1843,11 +1979,8 @@ fn follow(
             .flat_map(|r| match sketch.entity(r) {
                 _ if sketch.arm_of(r).is_some() => vec![r],
                 None => vec![r],
-                Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) => {
-                    vec![center]
-                }
                 Some(e) if matches!(c, SketchConstraint::Midpoint { .. }) => e.points(),
-                Some(_) => vec![],
+                Some(e) => e.center().into_iter().collect(),
             })
             .filter_map(displacement)
             .collect();
@@ -1897,7 +2030,7 @@ fn follow(
     let circles = local
         .entities
         .iter()
-        .filter(|(id, e)| matches!(e, SketchEntity::Circle { .. }) && !through.contains(id))
+        .filter(|(id, e)| e.saved_radius().is_some() && !through.contains(id))
         .map(|(id, _)| *id)
         .collect();
     let mut translated = translate(&local, &circles);
@@ -2035,12 +2168,12 @@ fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
     let radii = sketch
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e, SketchEntity::Circle { .. }))
-        .filter_map(|(id, _)| {
-            translated
-                .scalars
-                .get(id)
-                .map(|s| (*id, translated.sys.scalar(*s)))
+        .filter(|(_, e)| e.saved_radius().is_some())
+        .filter_map(|(id, entity)| {
+            let radius = translated.sys.scalar(*translated.scalars.get(id)?);
+            // The solver may reach the same ellipse from the other side of its axis.
+            let mirrored = entity.oval().is_some();
+            Some((*id, if mirrored { radius.abs() } else { radius }))
         })
         .collect();
     (positions, radii)
@@ -2207,6 +2340,9 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Circle { center, .. } => point(center) && radius(id),
             SketchEntity::Arc { center, start, end } => {
                 point(center) && point(start) && point(end) && radius(id)
+            }
+            SketchEntity::Ellipse { .. } | SketchEntity::EllipticalArc { .. } => {
+                entity.points().iter().all(point) && radius(id)
             }
             SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                 entity.points().iter().all(point)

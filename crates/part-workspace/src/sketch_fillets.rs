@@ -109,7 +109,7 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
     }
 }
 
-/// The spline or projected curve `pick` is, or that ends at the corner it is.
+/// The spline, ellipse or projected curve `pick` is, or that ends at the corner it is.
 fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
     let ends_at = |id: Uuid, point: Uuid| {
         sketch
@@ -119,6 +119,8 @@ fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
     sketch.entities.iter().find_map(|(id, entity)| {
         let name = match entity {
             SketchEntity::Spline { .. } => "spline",
+            SketchEntity::Ellipse { .. } => "ellipse",
+            SketchEntity::EllipticalArc { .. } => "elliptical arc",
             SketchEntity::Curve(_) => "projected curve",
             SketchEntity::Text(_) => "text",
             _ => return None,
@@ -786,7 +788,10 @@ impl PartWorkspace {
             Err(error) => {
                 self.notify(bent_curve_at(&base, pick).map_or_else(
                     || corner_error(&base, error),
-                    |name| format!("A corner with a {name} can't be rounded here. Round the edge of the solid with Fillet."),
+                    |name| {
+                        let article = if name.starts_with('e') { "an" } else { "a" };
+                        format!("A corner with {article} {name} can't be rounded here. Round the edge of the solid with Fillet.")
+                    },
                 ));
                 self.blink_prompt();
             }

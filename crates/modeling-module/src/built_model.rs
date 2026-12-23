@@ -2,7 +2,9 @@ use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
-use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sketch::{
+    oval_start_id, projected_axis_id, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity,
+};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
@@ -139,15 +141,20 @@ impl ModelProjection {
     /// Whether `other` resolves to the same geometry, up to rounding.
     fn overlaps(&self, other: &Self) -> bool {
         const TOLERANCE: f64 = 1e-6;
-        let at = |p: &Self| p.points.iter().map(|(_, at)| *at).collect::<Vec<_>>();
+        // Where along the same ellipse an edge starts makes no other geometry.
+        let at = |p: &Self| -> Vec<Point2D> {
+            let start = oval_start_id(projected_axis_id(p.id));
+            let points = p.points.iter().filter(|(id, _)| *id != start);
+            points.map(|(_, at)| *at).collect()
+        };
         let (a, b) = (at(self), at(other));
         let same = |a: &[Point2D], b: &[Point2D]| {
             a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.distance(*q) <= TOLERANCE)
         };
         let reversed: Vec<Point2D> = b.iter().rev().copied().collect();
-        let radius = |p: &Self| match p.curve {
-            Some(SketchEntity::Circle { radius, .. }) => radius,
-            _ => 0.0,
+        let radius = |p: &Self| {
+            let curve = p.curve.as_ref();
+            curve.and_then(SketchEntity::saved_radius).unwrap_or(0.0)
         };
         self.curve.as_ref().map(std::mem::discriminant)
             == other.curve.as_ref().map(std::mem::discriminant)

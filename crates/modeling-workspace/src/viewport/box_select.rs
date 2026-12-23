@@ -845,6 +845,7 @@ fn outline(
             FragmentCurve::Spline { ref pieces } => {
                 modeling_module::free_curve::sampled(pieces, 64)
             }
+            FragmentCurve::Ellipse(ref part) => part.points(64),
             FragmentCurve::Line { from, to } => vec![from, to],
             FragmentCurve::Arc {
                 center,

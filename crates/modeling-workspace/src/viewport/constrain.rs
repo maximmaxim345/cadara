@@ -51,15 +51,15 @@ const fn needs(kind: ConstraintKind) -> &'static str {
             "Dimension needs a line, a circle or arc, two points, two lines, two circles or arcs, a point and a line, or a line and a circle or arc"
         }
         ConstraintKind::Coincident => {
-            "Coincident needs two points, a point and a curve, or two circles or arcs"
+            "Coincident needs two points, a point and a curve, or two circles, arcs or ellipses"
         }
-        ConstraintKind::Concentric => "Concentric needs two circles or arcs",
+        ConstraintKind::Concentric => "Concentric needs two circles, arcs or ellipses",
         ConstraintKind::Horizontal => "Horizontal needs lines only, or two points",
         ConstraintKind::Vertical => "Vertical needs lines only, or two points",
         ConstraintKind::Parallel => "Parallel needs two lines",
         ConstraintKind::Perpendicular => "Perpendicular needs two lines",
         ConstraintKind::Tangent => {
-            "Tangent needs a line and a circle or arc, or two circles or arcs"
+            "Tangent needs a line and a circle, arc or ellipse, or two circles or arcs"
         }
         ConstraintKind::Equal => "Equal needs lines only, or circles and arcs only",
         ConstraintKind::Midpoint => "Midpoint needs a point and a line, or three points",
@@ -75,16 +75,23 @@ const SPLINE_TANGENT: &str =
 const POINT_ON_CURVE: &str =
     "A point can't stay on a projected curve yet. Use one of its ends or another point.";
 const CURVE_SIZE: &str = "A projected curve has no single size. Dimension its ends.";
+const OVAL_TANGENT: &str = "Tangent on an ellipse needs a line";
+const OVAL_EQUAL: &str = "Equal can't take an ellipse. Dimension its axes instead.";
 const CURVE_TANGENT: &str = "Tangent can't take a projected curve yet.";
 
-/// Why an armed `kind` can't take the spline, projected curve or text `pick`, `None` for other picks.
+/// Whether `id` is an ellipse or an elliptical arc.
+fn is_oval(sketch: &Sketch, id: Uuid) -> bool {
+    sketch.entity(id).is_some_and(|e| e.oval().is_some())
+}
+
+/// Why an armed `kind` can't take the spline, projected curve, text or ellipse `pick`, `None` for other picks.
 #[must_use]
 pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
     let SketchPick::Entity(id) = pick else {
         return None;
     };
     if !sketch.bends_freely(id) {
-        return None;
+        return (kind == ConstraintKind::Equal && is_oval(sketch, id)).then_some(OVAL_EQUAL);
     }
     if sketch.text(id).is_some() {
         return Some(LETTERS_MOVE);
@@ -106,6 +113,12 @@ fn with_spline(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> O
     let refusal = picks.iter().find_map(|pick| refusal(kind, sketch, *pick))?;
     if kind != ConstraintKind::Tangent {
         return Some(Fit::Invalid(refusal));
+    }
+    if picks
+        .iter()
+        .any(|pick| matches!(pick, SketchPick::Entity(id) if is_oval(sketch, *id)))
+    {
+        return Some(Fit::Invalid(OVAL_TANGENT));
     }
     let fixed = |pick: &SketchPick| matches!(pick, SketchPick::Entity(id) if matches!(sketch.entity(*id), Some(SketchEntity::Curve(_))));
     if picks.iter().any(fixed) {
@@ -189,7 +202,7 @@ struct Roles {
 }
 
 impl Roles {
-    /// `None` when a pick is neither a point, a line, nor a circle or arc.
+    /// `None` when a pick is neither a point, a line, nor a circle, arc or ellipse.
     fn of(sketch: &Sketch, picks: &[SketchPick]) -> Option<Self> {
         let mut roles = Self::default();
         for pick in picks {
@@ -201,7 +214,10 @@ impl Roles {
                 }
                 SketchPick::Entity(id) => match sketch.entity(*id)? {
                     SketchEntity::Line { .. } => roles.lines.push(*id),
-                    SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
+                    SketchEntity::Circle { .. }
+                    | SketchEntity::Arc { .. }
+                    | SketchEntity::Ellipse { .. }
+                    | SketchEntity::EllipticalArc { .. } => {
                         roles.rounds.push(*id);
                     }
                     SketchEntity::Spline { .. }
@@ -263,10 +279,7 @@ fn radius(sketch: &Sketch, id: Uuid) -> Option<f64> {
 }
 
 fn center(sketch: &Sketch, id: Uuid) -> Option<Uuid> {
-    match sketch.entity(id)? {
-        SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => Some(center),
-        _ => None,
-    }
+    sketch.entity(id)?.center()
 }
 
 /// Whether two circles or arcs of different size touch from inside: at their
@@ -422,6 +435,9 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             b: rounds[0],
             internal: false,
         }]),
+        (K::Tangent, (0, 0, 2)) if rounds.iter().any(|id| is_oval(sketch, *id)) => {
+            Fit::Invalid(OVAL_TANGENT)
+        }
         (K::Tangent, (0, 0, 2)) => Fit::Complete(vec![C::Tangent {
             a: rounds[0],
             b: rounds[1],
@@ -563,6 +579,7 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
                 value: dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length,
             })
         }
+        (0, 0, 1) if is_oval(sketch, roles.rounds[0]) => oval_dimension(sketch, roles.rounds[0]),
         (0, 0, 1) => Some(SketchConstraint::Radius {
             entity: roles.rounds[0],
             value: radius(sketch, roles.rounds[0])?,
@@ -593,6 +610,24 @@ fn dimension(sketch: &Sketch, roles: &Roles) -> Option<SketchConstraint> {
         ),
         _ => None,
     }
+}
+
+/// The first of the two sizes of an ellipse without a dimension, that along the axis with a point first.
+fn oval_dimension(sketch: &Sketch, id: Uuid) -> Option<SketchConstraint> {
+    let oval = sketch.entity(id)?.oval()?;
+    let along = SketchConstraint::Distance {
+        a: oval.center,
+        b: oval.major,
+        value: distance(sketch, oval.center, oval.major)?,
+        axis: DistanceAxis::Aligned,
+    };
+    if !sketch.has_equivalent(&along) {
+        return Some(along);
+    }
+    Some(SketchConstraint::Radius {
+        entity: id,
+        value: oval.minor,
+    })
 }
 
 /// The distance between parallel lines `a` and `b`, measured from the end of `b` nearest the middle of `a`.
@@ -706,6 +741,8 @@ pub fn pick_noun(sketch: &Sketch, pick: SketchPick) -> &'static str {
             Some(SketchEntity::Line { .. }) => "Line",
             Some(SketchEntity::Circle { .. }) => "Circle",
             Some(SketchEntity::Arc { .. }) => "Arc",
+            Some(SketchEntity::Ellipse { .. }) => "Ellipse",
+            Some(SketchEntity::EllipticalArc { .. }) => "Elliptical arc",
             Some(SketchEntity::Spline { .. }) => "Spline",
             _ => "Curve",
         },

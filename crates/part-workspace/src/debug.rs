@@ -1300,6 +1300,8 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "circle" => SketchTool::Circle,
         "circle-2pt" => SketchTool::TwoPointCircle,
         "circle-3pt" => SketchTool::ThreePointCircle,
+        "ellipse" => SketchTool::Ellipse,
+        "ellipse-arc" => SketchTool::EllipticalArc,
         "arc" => SketchTool::Arc,
         "arc-center" => SketchTool::CenterArc,
         "arc-tangent" => SketchTool::TangentArc,

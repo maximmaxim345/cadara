@@ -147,10 +147,13 @@ impl Sketch {
         usable_length(Some(end.distance(at))).map(|_| handle)
     }
 
-    /// The points but the ends of used arms, which draw and pick only while their spline is worked on.
+    /// The points but the ends of used arms, which draw and pick only while their spline is worked on, and what a projected ellipse only starts at.
     pub fn drawn_points(&self) -> impl Iterator<Item = &(Uuid, SketchPoint)> {
-        let arms: HashSet<Uuid> = self.used_arms().into_iter().map(|(_, end)| end).collect();
-        self.points.iter().filter(move |(id, _)| !arms.contains(id))
+        let mut hidden = self.unoffered_points();
+        hidden.extend(self.used_arms().into_iter().map(|(_, end)| end));
+        self.points
+            .iter()
+            .filter(move |(id, _)| !hidden.contains(id))
     }
 
     /// The ends of the arms of the point at place `index` of spline `id`, toward the next and toward the previous point, used or not.
@@ -294,11 +297,50 @@ impl Sketch {
     }
 }
 
-/// Moves the arms of spline points in `positions` along with their points, but for the ones in `pulled`.
+/// An ellipse a drag moves by its center.
+pub(super) struct MovedOval {
+    pub(super) id: Uuid,
+    pub(super) center: Uuid,
+    /// Its radius beside the axis point.
+    pub(super) minor: f64,
+    /// Its other points.
+    points: Vec<Uuid>,
+}
+
+/// The ellipses that move whole when their center does.
+///
+/// A drag that pulls its other points or its outline resizes it instead.
+pub(super) fn moved_ovals(sketch: &Sketch, pulled: &[Uuid]) -> Vec<MovedOval> {
+    sketch
+        .entities
+        .iter()
+        .filter_map(|(id, entity)| {
+            let center = entity.oval()?.center;
+            let mut points = entity.points();
+            points.retain(|p| *p != center);
+            let outline_pulled = sketch.constraints.iter().any(|(_, c)| {
+                matches!(c, SketchConstraint::PointOnEntity { point, entity }
+                    if entity == id && pulled.contains(point))
+            });
+            let resized = outline_pulled || points.iter().any(|p| pulled.contains(p));
+            (!resized).then_some(MovedOval {
+                id: *id,
+                center,
+                minor: entity.saved_radius()?,
+                points,
+            })
+        })
+        .collect()
+}
+
+/// Moves the arms of spline points and the points of ellipses in `positions` along with the points they belong to, but for the ones in `pulled`.
 ///
 /// The solver moves as little as it can, so it would leave them behind and bend the curve.
 pub(super) fn carry_arms(sketch: &Sketch, pulled: &[Uuid], positions: &mut [(Uuid, Point2D)]) {
-    let arms = sketch.used_arms();
+    let mut arms = sketch.used_arms();
+    for oval in moved_ovals(sketch, pulled) {
+        arms.extend(oval.points.iter().map(|point| (oval.center, *point)));
+    }
     if arms.is_empty() {
         return;
     }

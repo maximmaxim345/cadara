@@ -1,4 +1,4 @@
-//! A curve drag: a line or spline moved whole or a circle or arc resized by its rim, and the automatic constraints it breaks.
+//! A curve drag: a line or spline moved whole or a circle, arc or ellipse resized by its outline, and the automatic constraints it breaks.
 
 use modeling_module::operation::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
@@ -7,6 +7,7 @@ use modeling_module::operation::sketch_solve::{
     detached, rim_turned, solve_curve_drag, DragSolve, Turn,
 };
 use modeling_module::operation::Operation;
+use modeling_module::oval::{Oval, OvalPart};
 use uuid::Uuid;
 
 use super::inference::{hold_px, is_fixed, rests_on};
@@ -21,6 +22,8 @@ pub struct CurveDrag {
     grab: Point2D,
     /// The point a rim drag pulls, added on the rim where the press grabbed it.
     rim: Option<Rim>,
+    /// The end of the axis of an ellipse a drag pulls, and the way it goes for the cursor: 1 grabbed on its side, -1 across from it.
+    axis: Option<(Uuid, f64)>,
     /// Stored automatic constraints the drag broke.
     pub broken: Vec<Uuid>,
     /// Leaves behind what snapped onto the curve and what it snapped onto, as while the command key is held.
@@ -82,8 +85,13 @@ impl CurveDrag {
         }
         let (_, entity) = sketch.entities.iter().find(|(id, _)| *id == curve)?;
         let free = |point: &Uuid| !is_fixed(sketch, *point);
+        let mut axis = None;
         let rim = match entity {
-            SketchEntity::Line { .. } | SketchEntity::Arc { .. } | SketchEntity::Spline { .. }
+            SketchEntity::Line { .. }
+            | SketchEntity::Arc { .. }
+            | SketchEntity::Ellipse { .. }
+            | SketchEntity::EllipticalArc { .. }
+            | SketchEntity::Spline { .. }
                 if !entity.points().iter().any(free) =>
             {
                 return None;
@@ -100,6 +108,18 @@ impl CurveDrag {
                 let radius = sketch.point_position(*start)?.distance(center);
                 Some(rim_at(center, radius, grab))
             }
+            SketchEntity::Ellipse { major, .. } | SketchEntity::EllipticalArc { major, .. } => {
+                let oval = OvalPart::of(sketch, entity)?.oval;
+                let angle = oval.nearest(grab);
+                let (across, along) = angle.sin_cos();
+                // Near the ends of the axis with a point the drag pulls that point, elsewhere it sets how wide it is.
+                if free(major) && along.abs() >= across.abs() {
+                    axis = Some((*major, 1.0_f64.copysign(along)));
+                    None
+                } else {
+                    Some(oval.at(angle))
+                }
+            }
             SketchEntity::Projected { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_) => {
                 return None
             }
@@ -112,6 +132,7 @@ impl CurveDrag {
                 on: Uuid::new_v4(),
                 at,
             }),
+            axis,
             broken: vec![],
             free: false,
             cursor: grab,
@@ -124,6 +145,11 @@ impl CurveDrag {
             holder: None,
             turn: None,
         })
+    }
+
+    /// Whether the drag changes the size of its curve instead of moving it.
+    const fn resizes(&self) -> bool {
+        self.rim.is_some() || self.axis.is_some()
     }
 
     /// The stored points of the curve.
@@ -191,15 +217,60 @@ impl CurveDrag {
         ids
     }
 
+    /// The center of the ellipse `curve` where it is, and its other points on the ellipse through `target`.
+    fn oval_guides(
+        &self,
+        sketch: &Sketch,
+        curve: &SketchEntity,
+        target: Point2D,
+    ) -> Vec<(Uuid, Point2D)> {
+        let (Some(entity), Some(part)) = (curve.oval(), OvalPart::of(sketch, curve)) else {
+            return vec![];
+        };
+        let old = part.oval;
+        let major = old.at(0.0);
+        let resized = if self.axis.is_some() {
+            Oval::new(old.center, target, entity.minor)
+        } else {
+            let radii = old.radii();
+            let along = |axis: Point2D| {
+                (target.x - old.center.x).mul_add(axis.x, (target.y - old.center.y) * axis.y)
+            };
+            let x = along(old.first) / (radii[0] * radii[0]);
+            let rest = x.mul_add(-x, 1.0);
+            // Past the end of the axis no width reaches the cursor.
+            let minor = if rest > 0.05 {
+                along(old.second).abs() / radii[1] / rest.sqrt()
+            } else {
+                entity.minor
+            };
+            Oval::new(old.center, major, minor)
+        };
+        let Some(new) = resized else {
+            return vec![];
+        };
+        [(entity.center, new.center), (entity.major, new.at(0.0))]
+            .into_iter()
+            .chain(
+                entity
+                    .ends
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|end| Some((end, new.at(old.toward(sketch.point_position(end)?))))),
+            )
+            .collect()
+    }
+
     /// The center of a rim drag where it is and the arc ends scaled from it to the pulled radius.
     fn guides(&self, sketch: &Sketch) -> Vec<(Uuid, Point2D)> {
-        let Some(&(_, target)) = self.pulls.first().filter(|_| self.rim.is_some()) else {
+        let Some(&(_, target)) = self.pulls.first().filter(|_| self.resizes()) else {
             return vec![];
         };
         let (center, ends) = match sketch.entity(self.curve) {
             Some(SketchEntity::Circle { center, .. }) => (center, vec![]),
             Some(SketchEntity::Arc { center, start, end }) => (center, vec![start, end]),
-            _ => return vec![],
+            Some(curve) => return self.oval_guides(sketch, &curve, target),
+            None => return vec![],
         };
         let Some(at) = sketch.point_position(center) else {
             return vec![];
@@ -245,26 +316,32 @@ impl CurveDrag {
         self.px_per_world = cursor.px_per_world;
         let rigged = self.rigged(sketch);
         if self.turn.is_none() {
-            self.turn = Some(if self.rim.is_some() {
+            self.turn = Some(if self.resizes() {
                 rim_turned(&self.unbroken(sketch), self.curve)
             } else {
                 Turn::default()
             });
         }
         let (dx, dy) = (cursor.pos.x - self.grab.x, cursor.pos.y - self.grab.y);
-        let pulled = self
-            .rim
-            .map_or_else(|| self.points(sketch), |rim| vec![rim.point]);
+        let pulled = match (self.rim, self.axis) {
+            (Some(rim), _) => vec![rim.point],
+            (None, Some((major, _))) => vec![major],
+            (None, None) => self.points(sketch),
+        };
+        let way = self.axis.map_or(1.0, |(_, way)| way);
         self.pulls = pulled
             .into_iter()
             .filter(|point| !is_fixed(&rigged, *point))
             .filter_map(|point| {
                 let at = rigged.point_position(point)?;
-                Some((point, Point2D::new(at.x + dx, at.y + dy)))
+                Some((
+                    point,
+                    Point2D::new(way.mul_add(dx, at.x), way.mul_add(dy, at.y)),
+                ))
             })
             .collect();
         self.guides = self.guides(sketch);
-        self.moves = if self.rim.is_some() {
+        self.moves = if self.resizes() {
             self.points(sketch)
                 .into_iter()
                 .filter_map(|point| {

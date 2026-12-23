@@ -32,7 +32,7 @@ pub enum FragmentStart {
     Own,
     /// At the `nth` crossing by entity `by`, counted along the one of the two that has a start.
     ///
-    /// Where a closed spline meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points before each crossing along with the count, so the name is gone once a crossing passes a point instead of moving to another crossing.
+    /// Where a closed spline or ellipse meets a closed curve twice, 0 is the way into `by` and 1 the way out. Where it meets one more often or crosses itself, `nth` has its highest bit set and holds a hash of the spline's points or the quarters of the ellipse each crossing lies behind along with the count, so the name is gone once a crossing passes one instead of moving to another crossing.
     Cut { by: Uuid, nth: u32 },
 }
 

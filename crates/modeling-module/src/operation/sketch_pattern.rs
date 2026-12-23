@@ -1,6 +1,8 @@
 //! Live mirror, linear and circular patterns of sketch curves, with copies the pattern owns.
 
-use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN};
+use super::sketch::{
+    oval_start_id, projection_points, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN,
+};
 use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
@@ -416,9 +418,15 @@ impl SketchPattern {
                 | SketchEntity::Spline { .. }
                 | SketchEntity::Curve(_)
                 | SketchEntity::Text(_)
+                | SketchEntity::Ellipse { .. }
+                | SketchEntity::EllipticalArc { .. }
         ) && !(matches!(
             entity,
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_)
+            SketchEntity::Spline { .. }
+                | SketchEntity::Curve(_)
+                | SketchEntity::Text(_)
+                | SketchEntity::Ellipse { .. }
+                | SketchEntity::EllipticalArc { .. }
         ) && matches!(self.kind, PatternKind::Offset { .. }))
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
@@ -579,16 +587,19 @@ impl SketchPattern {
         let mut copied: Vec<(Uuid, Uuid)> = Vec::new();
         for source in &self.sources {
             let own = match sketch.entity(*source) {
-                Some(SketchEntity::Projected { .. }) => projected_point_ids(*source)
+                Some(SketchEntity::Projected { .. }) => projection_points(*source)
                     .into_iter()
-                    .take(if offset { 2 } else { 3 })
+                    .take(if offset { 2 } else { 5 })
                     .map(|p| (p, p))
                     .collect(),
                 Some(entity) => {
                     let at = points(&entity);
+                    let start = entity.oval().map(|oval| oval_start_id(oval.major));
+                    let start = start.filter(|id| !offset && sketch.point_position(*id).is_some());
                     points(&projected.copy_points(*source, entity))
                         .into_iter()
                         .zip(at)
+                        .chain(start.map(|id| (id, id)))
                         .collect()
                 }
                 None => vec![],
@@ -720,7 +731,7 @@ impl Sketch {
             // Telling projected sources apart reads the whole sketch, so only for an id that fits one of their points.
             let fits = |source: &Uuid| {
                 let drawn = self.entity(*source).map_or_default(|e| e.points());
-                projected_point_ids(*source)
+                projection_points(*source)
                     .into_iter()
                     .chain(drawn)
                     .any(|point| decode(point).is_some())
@@ -758,7 +769,7 @@ impl Sketch {
         self.point_position(id).is_some()
             || self.entities.iter().any(|(e, entity)| {
                 matches!(entity, SketchEntity::Projected { .. })
-                    && projected_point_ids(*e).contains(&id)
+                    && projection_points(*e).contains(&id)
             })
             || self
                 .pattern_copy(id)
@@ -1285,6 +1296,8 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
         SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
         | SketchEntity::Text(_)
+        | SketchEntity::Ellipse { .. }
+        | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Projected { .. } => source.clone(),
     }
 }
@@ -1304,6 +1317,13 @@ fn copied_entity(
     place: impl Fn(Point2D) -> Option<Point2D>,
 ) -> Option<SketchEntity> {
     let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
+    let ends = |start: &Uuid, end: &Uuid| {
+        if matches!(kind, PatternKind::Mirror { .. }) {
+            (point(end), point(start))
+        } else {
+            (point(start), point(end))
+        }
+    };
     Some(match source {
         SketchEntity::Line { start, end } => SketchEntity::Line {
             start: point(start),
@@ -1314,15 +1334,36 @@ fn copied_entity(
             radius: *radius,
         },
         SketchEntity::Arc { center, start, end } => {
-            let (start, end) = if matches!(kind, PatternKind::Mirror { .. }) {
-                (end, start)
-            } else {
-                (start, end)
-            };
+            let (start, end) = ends(start, end);
             SketchEntity::Arc {
                 center: point(center),
-                start: point(start),
-                end: point(end),
+                start,
+                end,
+            }
+        }
+        SketchEntity::Ellipse {
+            center,
+            major,
+            minor,
+        } => SketchEntity::Ellipse {
+            center: point(center),
+            major: point(major),
+            minor: *minor,
+        },
+        SketchEntity::EllipticalArc {
+            center,
+            major,
+            minor,
+            start,
+            end,
+        } => {
+            let (start, end) = ends(start, end);
+            SketchEntity::EllipticalArc {
+                center: point(center),
+                major: point(major),
+                minor: *minor,
+                start,
+                end,
             }
         }
         SketchEntity::Spline { through, closed } => SketchEntity::Spline {

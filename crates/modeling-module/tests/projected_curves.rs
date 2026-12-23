@@ -18,6 +18,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::oval::OvalPart;
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::build_profile;
 use modeling_module::topo::name::{FragmentStart, RefSelector, TopoRef};
@@ -220,6 +221,12 @@ fn chain(sketch: &Sketch, entity: Uuid) -> Chain {
     .expect("the edge becomes a fixed curve")
 }
 
+/// The ellipse a projected circle seen at a slant becomes.
+fn ellipse(sketch: &Sketch, entity: Uuid) -> OvalPart {
+    let entity = sketch.entity(entity).expect("the walk resolves it");
+    OvalPart::of(sketch, &entity).expect("the edge becomes an ellipse")
+}
+
 fn samples(chain: &Chain) -> impl Iterator<Item = Point2D> + '_ {
     (0..=200).map(|i| chain.at(chain.end() * f64::from(i) / 200.0))
 }
@@ -249,12 +256,12 @@ fn a_circle_seen_at_a_slant_is_its_ellipse() {
     let mut pd = ring(2.0 * PI);
     project(&mut pd, 50, inner_rim);
     let built = build(&pd);
-    let curve = chain(walked(&built), id(50));
+    let curve = ellipse(walked(&built), id(50));
 
-    assert!(curve.is_closed());
-    for p in samples(&curve) {
+    assert!(curve.is_whole());
+    for p in curve.points(200) {
         let off = p.x.mul_add(p.x, p.y * p.y / 2.0).sqrt() - 1.0;
-        assert!(off.abs() < 2e-6, "{p:?} is {off} off the ellipse");
+        assert!(off.abs() < 1e-9, "{p:?} is {off} off the ellipse");
     }
     let [area] = areas(walked(&built), Plane::XZ)[..] else {
         panic!("the ellipse bounds one area");
@@ -311,7 +318,7 @@ fn an_extrusion_along_a_projected_ellipse_holds_its_volume() {
 
     assert_eq!(built.bodies.len(), 2);
     let volume = built.bodies[1].shape.volume();
-    assert!((volume - PI * SQRT_2).abs() < 1e-4, "{volume}");
+    assert!((volume - PI * SQRT_2).abs() < 1e-8, "{volume}");
 }
 
 #[test]
@@ -319,14 +326,15 @@ fn drawn_lines_close_the_part_of_an_ellipse_between_its_ends() {
     let mut pd = ring(FRAC_PI_2);
     project(&mut pd, 50, inner_rim);
     let built = build(&pd);
-    let curve = chain(walked(&built), id(50));
-    assert!(!curve.is_closed());
+    let curve = ellipse(walked(&built), id(50));
+    assert!(!curve.is_whole());
     let [start, end, _] = projected_point_ids(id(50));
-    assert_eq!(walked(&built).point_position(start), Some(curve.at(0.0)));
-    assert_eq!(
-        walked(&built).point_position(end),
-        Some(curve.at(curve.end()))
-    );
+    for (point, param) in [(start, 0.0), (end, curve.sweep)] {
+        let stored = walked(&built)
+            .point_position(point)
+            .expect("the edge has ends");
+        assert!(stored.distance(curve.at(param)) < 1e-9);
+    }
 
     change(
         &mut pd,
@@ -634,4 +642,144 @@ fn an_edge_seen_end_on_still_becomes_no_curve() {
     let built = pd.build();
     let resolved = walked(&built).entity(id(50));
     assert!(resolved.is_none_or(|entity| Chain::of(walked(&built), &entity).is_none()));
+}
+
+/// The rim of a cylinder of radius 2 on a plane tilted by 60 degrees about a line at `degrees` to the X axis, where it is an ellipse 2 and 1 wide.
+fn tilted_rim(degrees: f64) -> PersistentData {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let points = [(1, 0.0, 0.0), (2, 10.0 * cos, 10.0 * sin)];
+    let mut base = sketch_on(Plane::XY, &points, &[(10, 1, 2)]);
+    base.construction.push(id(10));
+    let circle = SketchEntity::Circle {
+        center: id(1),
+        radius: 2.0,
+    };
+    base.entities.push((id(11), circle));
+    let mut pd = PersistentData::default();
+    add(&mut pd, BASE_SKETCH, ModelingOperation::Sketch(base));
+    add(&mut pd, BASE, extrude(BASE_SKETCH, 1.0, ExtrudeMode::Add));
+    let kind = DatumKind::Angle {
+        axis: Some(Axis {
+            reference: AxisRef::SketchLine {
+                sketch: id(BASE_SKETCH),
+                entity: id(10),
+            },
+            flip: false,
+        }),
+        angle: 60.0f64.to_radians(),
+    };
+    add_datum_sketch(
+        &mut pd,
+        SketchPlane::World(Plane::XY),
+        kind,
+        Sketch::default(),
+    );
+    let low = |edge: &Edge| {
+        let ends = edge.endpoints();
+        edge.circle_axis().is_some() && ends.is_some_and(|(a, _)| a.point().z().abs() < 1e-6)
+    };
+    project_into(&mut pd, DATUM_SKETCH, 50, low);
+    pd
+}
+
+/// The long axis passes a quarter turn of the rim on the way, which must not swap its ends.
+#[test]
+fn a_small_tilt_keeps_the_start_and_the_pieces_of_a_projected_rim() {
+    let pieces = |degrees: f64| {
+        let mut pd = tilted_rim(degrees);
+        let [_, _, center] = projected_point_ids(id(50));
+        let built = build(&pd);
+        let walked = walked_step(&built, DATUM_SKETCH);
+        let pos = walked.point_position(center).expect("it has a center");
+        let start = ellipse(walked, id(50)).at(0.0);
+        let point = SketchPoint { pos, fixed: false };
+        change(
+            &mut pd,
+            DATUM_SKETCH,
+            SketchChange::AddPoint { id: id(60), point },
+        );
+        let circle = SketchEntity::Circle {
+            center: id(60),
+            radius: 1.5,
+        };
+        let entity = SketchChange::AddEntity {
+            id: id(61),
+            entity: circle,
+        };
+        change(&mut pd, DATUM_SKETCH, entity);
+        let built = build(&pd);
+        let frame = built
+            .sketch_frames
+            .iter()
+            .find(|(step, _)| *step == id(DATUM_SKETCH))
+            .map(|(_, frame)| frame.clone())
+            .expect("the sketch has a plane");
+        let world = |p: Point2D| {
+            let p = frame.lift(p);
+            [p.x(), p.y(), p.z()]
+        };
+        let profile = build_profile(id(DATUM_SKETCH), walked_step(&built, DATUM_SKETCH));
+        let middles: Vec<_> = profile
+            .fragments
+            .iter()
+            .map(|piece| {
+                let along = piece.curve.points(256);
+                (piece.key, world(along[along.len() / 2]))
+            })
+            .collect();
+        (world(start), middles)
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.3);
+    let (start, before) = pieces(89.0);
+    let (moved, after) = pieces(91.0);
+    assert_eq!(before.len(), 8, "both curves are cut four times");
+    for ((key, was), (same, is)) in before.iter().zip(&after) {
+        assert_eq!(key, same);
+        assert!(near(*was, *is), "{key:?} jumps from {was:?} to {is:?}");
+    }
+    assert!(near(start, moved), "it starts at {start:?} and {moved:?}");
+}
+
+/// No line can hang on the end of the long axis, which swaps with the other end as the model turns.
+#[test]
+fn a_projected_rim_offers_its_center_alone() {
+    let built = build(&tilted_rim(30.0));
+    let points = walked_step(&built, DATUM_SKETCH).drawn_points();
+    let offered: Vec<Uuid> = points.map(|(point, _)| *point).collect();
+    let [_, _, center] = projected_point_ids(id(50));
+    assert_eq!(offered, [center]);
+}
+
+#[test]
+fn a_copy_of_a_projected_rim_starts_where_its_source_does() {
+    let mut pd = tilted_rim(70.0);
+    let pattern = SketchPattern {
+        sources: vec![id(50)],
+        kind: PatternKind::Linear {
+            first: PatternRow {
+                direction: X_AXIS,
+                count: 2,
+                spacing: 10.0,
+            },
+            second: None,
+        },
+    };
+    let pattern = SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern,
+    };
+    change(&mut pd, DATUM_SKETCH, pattern);
+    let built = build(&pd);
+    let walked = walked_step(&built, DATUM_SKETCH);
+    let (source, copy) = (id(50), copy_id(id(PATTERN), id(50), 1));
+    let (from, to) = (
+        ellipse(walked, source).at(0.0),
+        ellipse(walked, copy).at(0.0),
+    );
+    assert!(
+        ellipse(walked, source).start.abs() > 0.1,
+        "not at the long axis"
+    );
+    assert!((to.x - from.x - 10.0).abs() < 1e-9 && (to.y - from.y).abs() < 1e-9);
+    assert_eq!(walked.drawn_points().count(), 2, "both centers");
 }

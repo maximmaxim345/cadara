@@ -137,6 +137,8 @@ impl PartWorkspace {
                         SketchEntity::Line { .. } => "Line",
                         SketchEntity::Circle { .. } => "Circle",
                         SketchEntity::Arc { .. } => "Arc",
+                        SketchEntity::Ellipse { .. } => "Ellipse",
+                        SketchEntity::EllipticalArc { .. } => "Elliptical arc",
                         SketchEntity::Spline { .. } => "Spline",
                         SketchEntity::Curve(_) => "Curve",
                         SketchEntity::Text(_) => "Text",
