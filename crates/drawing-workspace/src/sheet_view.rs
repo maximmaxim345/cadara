@@ -373,6 +373,32 @@ impl SheetState {
     }
 }
 
+/// The RGBA pixels of all of `sheet` in a picture of `width` times `height`, drawn as on screen
+/// and clear around the paper.
+#[must_use]
+pub fn whole_sheet(sheet: Sheet, width: u32, height: u32) -> Vec<u8> {
+    fitted(sheet, width, height).pixels(width, height)
+}
+
+/// What [`whole_sheet`] draws, for a graphics card.
+#[must_use]
+pub fn whole_sheet_primitive(sheet: Sheet, width: u32, height: u32) -> Box<dyn ErasedPrimitive> {
+    Box::new(fitted(sheet, width, height))
+}
+
+fn fitted(sheet: Sheet, width: u32, height: u32) -> SheetPrimitive {
+    #[expect(clippy::cast_precision_loss, reason = "a small picture")]
+    let size = Size::new(width as f32, height as f32);
+    let state = SheetState {
+        sheet,
+        // A pixel stays clear for the edge of the paper.
+        free: Rectangle::with_size(size).expand(FRAME_GAP - 1.0),
+        size,
+        ..SheetState::default()
+    };
+    SheetPrimitive::of(&state)
+}
+
 /// Draws the sheet the workspace puts into its [`SheetState`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetPlugin;

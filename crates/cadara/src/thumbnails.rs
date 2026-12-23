@@ -141,7 +141,8 @@ fn stored(data: project::DataId, rendered: Rendered) -> Event {
     Event::Rendered(data, rendered)
 }
 
-/// Renders running at once, leaving cores free for a document opened meanwhile.
+/// Renders running at once, leaving cores free for a document opened meanwhile. The lines of a
+/// drawing are worked out on threads of their own besides.
 #[cfg(not(target_arch = "wasm32"))]
 const RENDERS_AT_ONCE: usize = 4;
 

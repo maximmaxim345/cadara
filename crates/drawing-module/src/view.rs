@@ -21,7 +21,7 @@ pub struct View {
 pub enum Shows {
     /// A part or an assembly.
     Model {
-        /// The primary data of its document.
+        /// The primary data of its document, or a part modeled inside an assembly.
         source: DataId,
         direction: Direction,
         /// Where the middle of the box around its visible lines lies on the sheet.

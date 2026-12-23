@@ -17,6 +17,7 @@ use uuid::Uuid;
 use viewport::gesture::Pointer;
 use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
+use workspace_kit::kinds::Drawn;
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
 
 const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
@@ -258,9 +259,18 @@ impl workspace_kit::kinds::KindWorkspace for DrawingWorkspace {
     const LABEL: &'static str = "Drawing";
     const DETAIL: &'static str = "Views of parts on paper";
     const ICON: icara::Icon = icara::Icon::Drawing;
+    const THUMBNAIL_FROM: f32 = 48.0;
 
     fn open(data: DataId, cache: Arc<model_cache::ModelCache>) -> Self {
         Self::new(data, cache)
+    }
+
+    fn thumbnail(
+        cache: Arc<model_cache::ModelCache>,
+        view: Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Drawn> {
+        Some(Box::pin(crate::thumbnail::render(cache, view, data)))
     }
 
     fn shared(

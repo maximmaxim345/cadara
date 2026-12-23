@@ -1759,6 +1759,12 @@ impl ShellHarness {
         }
     }
 
+    /// Whether the shell has a thumbnail of `data`, rather than showing the icon of its kind.
+    #[must_use]
+    pub fn has_thumbnail(&self, data: DataId) -> bool {
+        self.app.thumbnails.handles().contains_key(&data)
+    }
+
     /// Draws every thumbnail the shell asked for, as its worker does in a window, and returns
     /// whose they are.
     pub fn draw_thumbnails(&mut self) -> Vec<DataId> {

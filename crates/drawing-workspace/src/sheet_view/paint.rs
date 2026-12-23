@@ -1,6 +1,8 @@
 //! Draws the sheet: every line is one quad on the graphics card, and moving a view, the sheet or
 //! the eye only writes where its strokes start.
 
+mod raster;
+
 use super::{Place, SheetState, BINDING, BORDER};
 use crate::lines::{Pen, Picture, DASH, SPACE};
 use iced::wgpu::{self, util::DeviceExt};
@@ -380,16 +382,7 @@ impl SheetPainter {
         if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
             return kept.strokes.clone();
         }
-        let strokes: Vec<_> = (picture.strokes.iter())
-            .map(|line| match line.pen {
-                Pen::Visible => Stroke::line(line.ends, pens[0], INK),
-                Pen::Smooth => Stroke::line(line.ends, pens[1], INK),
-                Pen::Hidden => Stroke {
-                    run: line.run,
-                    ..Stroke::line(line.ends, pens[1], HIDDEN_INK)
-                },
-            })
-            .collect();
+        let strokes: Vec<_> = strokes_of(picture, pens).collect();
         let strokes = uploaded(device, &strokes);
         self.kept.push(KeptPicture {
             picture: Arc::clone(picture),
@@ -442,6 +435,18 @@ impl SheetPainter {
             }
         }
     }
+}
+
+/// The lines of `picture` drawn with `pens`.
+fn strokes_of(picture: &Picture, pens: [f32; 2]) -> impl Iterator<Item = Stroke> + '_ {
+    picture.strokes.iter().map(move |line| match line.pen {
+        Pen::Visible => Stroke::line(line.ends, pens[0], INK),
+        Pen::Smooth => Stroke::line(line.ends, pens[1], INK),
+        Pen::Hidden => Stroke {
+            run: line.run,
+            ..Stroke::line(line.ends, pens[1], HIDDEN_INK)
+        },
+    })
 }
 
 /// `strokes` on the graphics card, in as many buffers as its limit asks for.

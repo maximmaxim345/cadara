@@ -23,6 +23,7 @@ mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
 mod start;
+mod thumbnail;
 mod view_dialog;
 
 pub use boundary::{DialogMessage, Message};
