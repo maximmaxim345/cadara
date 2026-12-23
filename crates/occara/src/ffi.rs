@@ -855,7 +855,13 @@ pub mod ffi {
         #[namespace = "occara::step"]
         type StepTree;
         #[namespace = "occara::step"]
-        fn StepTree_read(bytes: &[u8], watch: &StepWatch) -> Result<UniquePtr<StepTree>>;
+        fn StepTree_read(
+            bytes: &[u8],
+            watch: &StepWatch,
+            as_kernel: bool,
+        ) -> Result<UniquePtr<StepTree>>;
+        #[namespace = "occara::step"]
+        fn StepTree_distorts(tree: &StepTree) -> bool;
         #[namespace = "occara::step"]
         fn StepTree_flat(tree: &StepTree) -> Result<UniquePtr<StepModel>>;
         #[namespace = "occara::step"]

@@ -41,6 +41,8 @@ pub struct StepTree {
     pub flat: StepModel,
     /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
     pub missing_files: Vec<String>,
+    /// Whether the file mirrors or scales what it places, which [`read_tree_as_kernel`] reads wrong.
+    pub distorts: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,7 +141,20 @@ pub fn read(bytes: &[u8]) -> Result<StepModel, StepReadError> {
 /// # Errors
 /// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
 pub fn read_tree(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
-    let tree = ffi::StepTree_read(bytes, &watch.0).map_err(|e| {
+    read_with(bytes, watch, false)
+}
+
+/// Like [`read_tree`], but with mirrored and scaled placements as the kernel reads them: without
+/// the mirror and with the inverse scale, left in the locations of the solids.
+///
+/// # Errors
+/// Returns [`StepReadError`] when OCCT cannot read or transfer the file, or `watch` stopped it.
+pub fn read_tree_as_kernel(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadError> {
+    read_with(bytes, watch, true)
+}
+
+fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTree, StepReadError> {
+    let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel).map_err(|e| {
         if watch.stopped() {
             StepReadError::Stopped
         } else {
@@ -183,6 +198,7 @@ pub fn read_tree(bytes: &[u8], watch: &ReadWatch) -> Result<StepTree, StepReadEr
             solids,
             skipped: ffi::StepModel_skipped(&model),
         },
+        distorts: ffi::StepTree_distorts(&tree),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()
             .filter_map(|file| file.rsplit(['/', '\\']).next())

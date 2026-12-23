@@ -43,6 +43,10 @@ struct StepTree {
   std::vector<StepOccurrence> roots;
   // Files of the products left without a shape, as the file names them.
   std::vector<std::string> missing_files;
+  // Whether a placement of the file mirrors or scales.
+  bool distorts = false;
+  // Whether those placements are kept as the kernel reads them, which is not as the file means them.
+  bool as_kernel = false;
 };
 
 // How far a read got, and whether it is asked to stop, both read and set from any thread.
@@ -58,7 +62,7 @@ struct StepWatch {
 };
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch);
+                                    const StepWatch &watch, bool as_kernel);
 
 // Every solid of the tree where the file places it, in file order.
 std::unique_ptr<StepModel> flat(const StepTree &tree);

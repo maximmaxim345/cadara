@@ -1388,9 +1388,11 @@ inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
 inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
 
 inline std::unique_ptr<StepTree> StepTree_read(rust::Slice<const std::uint8_t> bytes,
-                                               const StepWatch& watch) {
-    return read_tree(bytes.data(), bytes.size(), watch);
+                                               const StepWatch& watch, bool as_kernel) {
+    return read_tree(bytes.data(), bytes.size(), watch, as_kernel);
 }
+
+inline bool StepTree_distorts(const StepTree& tree) { return tree.distorts; }
 
 inline std::unique_ptr<StepModel> StepTree_flat(const StepTree& tree) { return flat(tree); }
 

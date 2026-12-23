@@ -4,8 +4,8 @@
 use occara::geom::{Direction, Point};
 use occara::shape::Shape;
 use occara::step::{
-    read_tree, Content, Location, Occurrence, Product, ReadWatch, StepReadError, StepTree,
-    TreeContent, IDENTITY,
+    read_tree, read_tree_as_kernel, Content, Location, Occurrence, Product, ReadWatch,
+    StepReadError, StepTree, TreeContent, IDENTITY,
 };
 use std::sync::{Mutex, OnceLock};
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -133,6 +133,7 @@ fn a_shared_part_is_one_product_placed_twice() {
         .filter(|placed| tree.products[placed.product].name.as_deref() == Some("Pin"))
         .collect();
     assert_eq!(tree.products.len(), 3, "an assembly, a plate and one pin");
+    assert!(!tree.distorts);
     assert_eq!(pins.len(), 2);
     assert_eq!(pins[0].product, pins[1].product);
     assert_eq!(pins[0].name, None, "the writer's placeholder is no name");
@@ -195,6 +196,118 @@ fn inches_are_read_as_millimeters() {
     let (min, max) = file.read().flat.solids[0].shape.bounding_box().unwrap();
     assert_close(&min, &[-25.4, -25.4, 0.0]);
     assert_close(&max, &[25.4, 25.4, 50.8]);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_scaled_placement_tells_its_scale() {
+    wasm_libc::init();
+    let mut file = Edited::new(&assembly("Pair", vec![(IDENTITY, part("Rod", 1.0))]));
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    file.place_by([Some(x), Some(y), Some(z)], [10.0, 0.0, 0.0], 2.0);
+    let tree = file.read();
+    let TreeContent::Assembly(placed) = &tree.products[tree.roots[0].product].content else {
+        panic!("the pair is an assembly");
+    };
+    assert_close(&[placed[0].scale], &[2.0]);
+    assert!(tree.distorts);
+    let as_kernel = read_tree_as_kernel(file.text.as_bytes(), &ReadWatch::new()).unwrap();
+    assert!(as_kernel.distorts);
+    let halved = as_kernel.flat.solids[0].shape.volume();
+    assert!(
+        (halved - std::f64::consts::PI / 4.0).abs() < 1e-3,
+        "{halved}"
+    );
+    assert_close(
+        placed[0].location.as_flattened(),
+        [
+            [1.0, 0.0, 0.0, 10.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]
+        .as_flattened(),
+    );
+    let solid = &tree.flat.solids[0].shape;
+    let (min, max) = solid.bounding_box().unwrap();
+    assert_close(&min, &[8.0, -2.0, 0.0]);
+    assert_close(&max, &[12.0, 2.0, 4.0]);
+    let volume = 8.0 * 2.0 * std::f64::consts::PI;
+    assert!((solid.volume() - volume).abs() < 1e-3, "{}", solid.volume());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_scaled_part_is_cut_filleted_and_saved_like_any_other() {
+    wasm_libc::init();
+    let mut file = Edited::new(&assembly("Pair", vec![(IDENTITY, part("Rod", 2.0))]));
+    let axes = [None, None, None];
+    file.place_by(axes, [10.0, 0.0, 0.0], 2.5);
+    let solid = file.read().flat.solids.remove(0).shape;
+    let whole = std::f64::consts::PI * 25.0 * 5.0;
+    assert!((solid.volume() - whole).abs() < 1e-3, "{}", solid.volume());
+
+    let base = Point::new(10.0, 0.0, -1.0).plane_axis_with(&Direction::z());
+    let cut = solid
+        .subtract(&Shape::cylinder(&base, 2.0, 10.0).unwrap())
+        .unwrap();
+    let left = std::f64::consts::PI * (25.0 - 4.0) * 5.0;
+    assert!((cut.volume() - left).abs() < 1e-3, "{}", cut.volume());
+    assert!(cut.is_valid());
+
+    let rim = cut
+        .edges()
+        .find(|e| e.circle_radius().is_some_and(|r| (r - 5.0).abs() < 1e-6))
+        .expect("the rim has the scaled radius");
+    let mut fillet = cut.fillet().unwrap();
+    fillet.add(0.5, &rim).unwrap();
+    let rounded = fillet.build().unwrap();
+    assert!(rounded.is_valid() && rounded.volume() < cut.volume());
+
+    let read = Shape::read_binary(&rounded.write_binary().unwrap()).unwrap();
+    assert!((read.volume() - rounded.volume()).abs() < 1e-6);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_placement_whose_axes_mirror_gives_the_mirrored_solid() {
+    wasm_libc::init();
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let back = [0.0, -1.0, 0.0];
+    let slanted = [0.0, 0.6, 0.8];
+    let base = Point::new(3.0, 4.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = Product {
+        name: "Rod".into(),
+        content: Content::Part(Shape::cylinder(&base, 1.0, 2.0).unwrap()),
+    };
+    for (axes, scale, center, read_scale) in [
+        ([Some(x), Some(y), Some(z)], 1.0, [13.0, 4.0, 1.0], 1.0),
+        ([Some(x), Some(back), Some(z)], 1.0, [13.0, -4.0, 1.0], -1.0),
+        ([Some(x), Some(back), Some(z)], 2.0, [16.0, -8.0, 2.0], -2.0),
+        // The third axis left out is the Z axis.
+        ([Some(x), Some(back), None], 1.0, [13.0, -4.0, 1.0], -1.0),
+        ([Some(x), Some(y), None], 1.0, [13.0, 4.0, 1.0], 1.0),
+        ([Some(x), None, Some(z)], 1.0, [13.0, 4.0, 1.0], 1.0),
+        // A turned frame that only leaves its third axis out.
+        ([Some(x), Some(slanted), None], 1.0, [13.0, 1.6, 3.8], 1.0),
+    ] {
+        let mut file = Edited::new(&assembly("Pair", vec![(IDENTITY, rod.clone())]));
+        file.place_by(axes, [10.0, 0.0, 0.0], scale);
+        let tree = file.read();
+        let TreeContent::Assembly(placed) = &tree.products[tree.roots[0].product].content else {
+            panic!("the pair is an assembly");
+        };
+        assert_close(&[placed[0].scale], &[read_scale]);
+
+        let solid = &tree.flat.solids[0].shape;
+        let (found, volume) = solid.centroid_and_volume().unwrap();
+        assert_close(&found, &center);
+        let whole = 2.0 * std::f64::consts::PI * scale.powi(3);
+        assert!((volume - whole).abs() < 1e-3, "{axes:?}: {volume}");
+        assert!(solid.is_valid(), "{axes:?}");
+        let [x, y, _] = center;
+        let bore = Point::new(x, y, -50.0).plane_axis_with(&Direction::z());
+        let cut = solid
+            .subtract(&Shape::cylinder(&bore, 0.25, 100.0).unwrap())
+            .unwrap();
+        assert!(cut.volume() > 0.0 && cut.volume() < volume, "{axes:?}");
+    }
 }
 
 /// Moves the last part's solid out of `file`.

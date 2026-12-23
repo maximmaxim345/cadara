@@ -18,6 +18,9 @@
 #include <StepBasic_ProductDefinitionWithAssociatedDocuments.hxx>
 #include <StepBasic_SourceItem.hxx>
 #include <StepData_SelectNamed.hxx>
+#include <StepGeom_CartesianPoint.hxx>
+#include <StepGeom_CartesianTransformationOperator3d.hxx>
+#include <StepGeom_Direction.hxx>
 #include <StepRepr_NextAssemblyUsageOccurrence.hxx>
 #include <TCollection_HAsciiString.hxx>
 #include <NCollection_DataMap.hxx>
@@ -37,6 +40,8 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
+#include <gp.hxx>
+#include <gp_XYZ.hxx>
 #include <algorithm>
 #include <sstream>
 #include <streambuf>
@@ -113,6 +118,82 @@ public:
 private:
   const StepWatch &watch;
 };
+
+gp_XYZ ratios(const Handle(StepGeom_Direction) & direction) {
+  gp_XYZ read(0.0, 0.0, 0.0);
+  for (int i = 1; i <= std::min(direction->NbDirectionRatios(), 3); ++i) {
+    read.SetCoord(i, direction->DirectionRatiosValue(i));
+  }
+  const double length = read.Modulus();
+  return length > gp::Resolution() ? read / length : read;
+}
+
+Handle(StepGeom_Direction) direction(const gp_XYZ &along) {
+  const Handle(StepGeom_Direction) written = new StepGeom_Direction();
+  written->Init3D(new TCollection_HAsciiString(""), along.X(), along.Y(), along.Z());
+  return written;
+}
+
+// Whether the axes of an operator mirror, and then its first and third axis.
+bool mirrors(const Handle(StepGeom_CartesianTransformationOperator3d) & op, gp_XYZ &x, gp_XYZ &z) {
+  constexpr double FLAT = 1e-7;
+  if (op->Axis2().IsNull()) {
+    return false;
+  }
+  x = op->Axis1().IsNull() ? gp_XYZ(1.0, 0.0, 0.0) : ratios(op->Axis1());
+  const gp_XYZ y = ratios(op->Axis2());
+  // A third axis left out is the Z axis, but files that turn a part this way mean a right handed frame.
+  if (op->Axis3().IsNull() && (std::abs(x.Z()) > FLAT || std::abs(y.Z()) > FLAT)) {
+    return false;
+  }
+  z = op->Axis3().IsNull() ? gp_XYZ(0.0, 0.0, 1.0) : ratios(op->Axis3());
+  return x.Crossed(y).Dot(z) < -FLAT;
+}
+
+// The kernel reads an operator without the mirror its second axis tells, and divides by its
+// scale. The operator is rewritten so that this gives the placement the file means. A mirror is
+// a turned frame scaled by a negative factor. Says whether the model holds such operators, and
+// leaves them as they are unless `rewrite`.
+bool correct_operators(const Handle(Interface_InterfaceModel) & model, bool rewrite) {
+  bool found = false;
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const auto op = Handle(StepGeom_CartesianTransformationOperator3d)::DownCast(model->Value(i));
+    if (op.IsNull() || op->LocalOrigin().IsNull()) {
+      continue;
+    }
+    double scale = op->HasScale() ? op->Scale() : 1.0;
+    if (std::abs(scale) <= gp::Resolution()) {
+      continue;
+    }
+    gp_XYZ x;
+    gp_XYZ z;
+    const bool mirrored = mirrors(op, x, z);
+    if (!mirrored && scale == 1.0) {
+      continue;
+    }
+    found = true;
+    if (!rewrite) {
+      continue;
+    }
+    if (mirrored) {
+      op->SetAxis1(direction(x.Reversed()));
+      op->SetAxis3(direction(z.Reversed()));
+      scale = -scale;
+    }
+    if (scale == 1.0) {
+      continue;
+    }
+    gp_XYZ origin(0.0, 0.0, 0.0);
+    for (int axis = 1; axis <= std::min(op->LocalOrigin()->NbCoordinates(), 3); ++axis) {
+      origin.SetCoord(axis, op->LocalOrigin()->CoordinatesValue(axis) / scale);
+    }
+    const Handle(StepGeom_CartesianPoint) point = new StepGeom_CartesianPoint();
+    point->Init3D(new TCollection_HAsciiString(""), origin.X(), origin.Y(), origin.Z());
+    op->SetLocalOrigin(point);
+    op->SetScale(1.0 / scale);
+  }
+  return found;
+}
 
 // The kernel names a placement without a name by its id, which counts the placements.
 void clear_unnamed_placements(const Handle(Interface_InterfaceModel) & model) {
@@ -228,6 +309,19 @@ std::vector<std::string> missing_files(const std::vector<ExternalFile> &files,
   return missing;
 }
 
+// `solid` moved by `location`. A scale or a mirror goes into its geometry, since the modeling
+// algorithms expect locations that only move, unless the tree is `as_kernel` reads it.
+occara::shape::Shape moved(const TopoDS_Shape &solid, const TopLoc_Location &location,
+                           bool as_kernel) {
+  const TopLoc_Location placed = location * solid.Location();
+  const gp_Trsf trsf = placed.Transformation();
+  if (as_kernel || std::abs(trsf.ScaleFactor() - 1.0) <= TopLoc_Location::ScalePrec()) {
+    return occara::shape::Shape{solid.Moved(location)};
+  }
+  return occara::shape::Shape{
+      BRepBuilderAPI_Transform(solid.Located(TopLoc_Location()), trsf, true).Shape()};
+}
+
 using Indices = NCollection_DataMap<TDF_Label, std::size_t>;
 
 StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices) {
@@ -256,7 +350,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
   } else {
     const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part);
     for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
-      product.solids.push_back(occara::shape::Shape{solid.Current()});
+      product.solids.push_back(moved(solid.Current(), TopLoc_Location(), tree.as_kernel));
     }
     for (TopExp_Explorer shell(shape, TopAbs_SHELL, TopAbs_SOLID); shell.More();
          shell.Next()) {
@@ -279,7 +373,7 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
     place(tree, inner, placed, model);
   }
   for (const occara::shape::Shape &solid : product.solids) {
-    model.solids.push_back(occara::shape::Shape{solid.shape.Moved(placed)});
+    model.solids.push_back(moved(solid.shape, placed, tree.as_kernel));
     model.names.push_back(product.name);
   }
   model.skipped += product.skipped;
@@ -296,7 +390,7 @@ void StepWatch::reach(double fraction) const {
 }
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch) {
+                                    const StepWatch &watch, bool as_kernel) {
 #if !defined(__wasm__)
   std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
@@ -326,6 +420,8 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
     watch.reach(LOADED);
     auto tree = std::make_unique<StepTree>();
     const Handle(XSControl_WorkSession) session = reader.Reader().WS();
+    tree->as_kernel = as_kernel;
+    tree->distorts = correct_operators(session->Model(), !as_kernel);
     clear_unnamed_placements(session->Model());
     const std::vector<ExternalFile> external = take_external_files(session);
     app->NewDocument("BinXCAF", document);
