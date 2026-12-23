@@ -12,7 +12,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{RefSelector, TopoRef};
 use module::DataSection;
 use occara::shape::{Edge, Shape};
 use sketch_solver::math::hypot;
@@ -87,6 +87,38 @@ fn prism(plane: Plane, corners: &[At], depth: f64) -> PersistentData {
     pd
 }
 
+/// Applies `changes` to the sketch.
+fn edit(pd: &mut PersistentData, changes: Vec<SketchChange>) {
+    for change in changes {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: id(SKETCH),
+            change: ModelingChange::Sketch(change),
+        });
+    }
+}
+
+/// Deletes the line after corner `side` of `n` and draws an arc around `center` in its place.
+fn redraw_as_arc(pd: &mut PersistentData, side: u128, n: u128, center: At) {
+    let changes = vec![
+        SketchChange::DeleteEntity {
+            id: id(LINES + side),
+        },
+        SketchChange::AddPoint {
+            id: id(NEW_CORNERS),
+            point: point(center),
+        },
+        SketchChange::AddEntity {
+            id: id(NEW_LINES),
+            entity: SketchEntity::Arc {
+                center: id(NEW_CORNERS),
+                start: id(CORNERS + side),
+                end: id(CORNERS + (side + 1) % n),
+            },
+        },
+    ];
+    edit(pd, changes);
+}
+
 /// Deletes the line after corner `side` of `n` and draws one through `between` in its place.
 fn redraw(pd: &mut PersistentData, side: u128, n: u128, between: &[At]) {
     let mut changes = vec![SketchChange::DeleteEntity {
@@ -108,12 +140,7 @@ fn redraw(pd: &mut PersistentData, side: u128, n: u128, between: &[At]) {
         id: id(NEW_LINES + between.len() as u128),
         entity: line(last, CORNERS + (side + 1) % n),
     });
-    for change in changes {
-        pd.apply(ModelingTransaction::Edit {
-            step_id: id(SKETCH),
-            change: ModelingChange::Sketch(change),
-        });
-    }
+    edit(pd, changes);
 }
 
 /// A repeatable source of random numbers.
@@ -143,55 +170,100 @@ impl Dice {
 /// A profile drawn counterclockwise, with one of its sides redrawn.
 struct Case {
     plane: Plane,
+    /// The profile the picks were made on.
+    picked: Vec<At>,
+    /// The profile with its side moved since, or the same.
     before: Vec<At>,
     after: Vec<At>,
     /// The corners drawn between the ends of the side.
     between: Vec<At>,
+    /// The center of the arc drawn in place of the side.
+    arc: Option<At>,
     side: usize,
     depth: f64,
 }
 
-fn case(dice: &mut Dice) -> Case {
+/// The outline of a U with walls of `t`.
+fn channel(w: f64, h: f64, t: f64) -> Vec<At> {
+    vec![
+        (0.0, 0.0),
+        (w, 0.0),
+        (w, h),
+        (w - t, h),
+        (w - t, t),
+        (t, t),
+        (t, h),
+        (0.0, h),
+    ]
+}
+
+/// A random case, with its side moved between the picks and the redraw when `resized`.
+fn case(dice: &mut Dice, resized: bool) -> Case {
     let (w, h, t) = (dice.mm(30, 90), dice.mm(24, 60), dice.mm(6, 10));
-    let (plane, before) = match dice.below(0, 3) {
+    let shape = dice.below(0, 4);
+    let narrow = shape == 3;
+    let (plane, picked) = match shape {
         0 => (Plane::XY, vec![(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]),
         1 => (
             Plane::XZ,
             vec![(0.0, 0.0), (w, 0.0), (w, t), (t, t), (t, h), (0.0, h)],
         ),
-        _ => (
-            Plane::XZ,
-            vec![
-                (0.0, 0.0),
-                (w, 0.0),
-                (w, h),
-                (w - t, h),
-                (w - t, t),
-                (t, t),
-                (t, h),
-                (0.0, h),
-            ],
-        ),
+        2 => (Plane::XZ, channel(w, h, t)),
+        _ => {
+            let plane = [Plane::XY, Plane::XZ][usize::try_from(dice.below(0, 2)).unwrap()];
+            let outline = channel(dice.mm(10, 20), dice.mm(10, 100), dice.mm(2, 3));
+            (plane, outline)
+        }
     };
-    let n = before.len();
+    let n = picked.len();
     let side = usize::try_from(dice.next()).unwrap() % n;
-    let (from, to) = (before[side], before[(side + 1) % n]);
-    let length = hypot(to.0 - from.0, to.1 - from.1);
-    let along = ((to.0 - from.0) / length, (to.1 - from.1) / length);
-    let on = |s: f64, out: f64| {
+    // A step shorter than the thinnest wall and the narrowest gap.
+    let step = |dice: &mut Dice| {
+        if narrow {
+            dice.mm(2, 3) / 4.0
+        } else {
+            dice.mm(2, 5)
+        }
+    };
+    let ends = |outline: &[At]| (outline[side], outline[(side + 1) % n]);
+    let on = |(from, to): (At, At), s: f64, out: f64| {
+        let along = direction((from, to));
+        let length = hypot(to.0 - from.0, to.1 - from.1);
         (
             from.0 + along.0 * s * length + along.1 * out,
             from.1 + along.1 * s * length - along.0 * out,
         )
     };
-    let deep = dice.mm(2, 5);
+    let mut before = picked.clone();
+    let (mut moved, mut out) = (0.0, 0.0);
+    if resized {
+        moved = step(dice);
+        out = if dice.below(0, 2) == 0 { moved } else { -moved };
+        before[side] = on(ends(&picked), 0.0, out);
+        before[(side + 1) % n] = on(ends(&picked), 1.0, out);
+    }
+    let on = |s, out| on(ends(&before), s, out);
+    // Half of the notches reach back to where the moved side was.
+    let deep = if resized && dice.below(0, 2) == 0 {
+        moved
+    } else {
+        step(dice)
+    };
     let (a, b) = (dice.mm(1, 4) / 10.0, dice.mm(6, 9) / 10.0);
     let mut after = before.clone();
-    let between = match dice.below(0, 8) {
+    let mut arc = None;
+    let (from, to) = ends(&before);
+    let length = hypot(to.0 - from.0, to.1 - from.1);
+    // The walls of a gap have no room to bulge or tilt into it.
+    let in_gap = n == 8 && (side == 3 || side == 5);
+    let between = match dice.below(0, 11) {
         0 => vec![],
         1 => vec![on(a, 0.0)],
         2 => vec![on(a, 0.0), on(a, -deep), on(b, -deep), on(b, 0.0)],
-        3 => vec![on(a, 0.0), on(a, deep), on(b, deep), on(b, 0.0)],
+        // A boss reaching to where the side was looks like a side cut at both corners.
+        3 if !(resized && deep + out == 0.0) => {
+            vec![on(a, 0.0), on(a, deep), on(b, deep), on(b, 0.0)]
+        }
         4 => vec![on(a, 0.0), on(a, -deep)],
         5 => vec![on(0.05, -deep), on(0.95, -deep)],
         6 => {
@@ -200,6 +272,24 @@ fn case(dice: &mut Dice) -> Case {
             after[(side + 1) % n] = on(1.0, out);
             vec![]
         }
+        7 if !in_gap => {
+            // Two thirds of a right angle between the ends of the arc.
+            let half = std::f64::consts::PI / 6.0;
+            let radius = length / 2.0 / sketch_solver::math::sin(half);
+            arc = Some(on(0.5, -radius * sketch_solver::math::cos(half)));
+            vec![]
+        }
+        8 if !in_gap => {
+            // Tilted by 15 degrees.
+            after[side] = on(0.0, 0.268 * length);
+            vec![]
+        }
+        // Both corners cut, which after a resize looks like a boss on a side moved less.
+        9 if !resized => {
+            after[side] = on(0.0, -deep);
+            after[(side + 1) % n] = on(1.0, -deep);
+            vec![on(a, -deep), on(a, 0.0), on(b, 0.0), on(b, -deep)]
+        }
         _ => {
             after[side] = on(0.0, deep);
             vec![]
@@ -207,38 +297,29 @@ fn case(dice: &mut Dice) -> Case {
     };
     Case {
         plane,
+        picked,
         before,
         after,
         between,
+        arc,
         side,
-        depth: dice.mm(10, 50),
+        depth: dice.mm(10, if narrow { 100 } else { 50 }),
     }
 }
 
 impl Case {
     fn drawn(&self) -> PersistentData {
-        prism(self.plane, &self.before, self.depth)
+        prism(self.plane, &self.picked, self.depth)
     }
 
     fn redraw(&self, pd: &mut PersistentData) {
-        redraw(
-            pd,
-            self.side as u128,
-            self.before.len() as u128,
-            &self.between,
-        );
-        for (i, (was, is)) in (0..).zip(self.before.iter().zip(&self.after)) {
-            if was != is {
-                let change = SketchChange::MovePoint {
-                    id: id(CORNERS + i),
-                    pos: Point2D::new(is.0, is.1),
-                };
-                pd.apply(ModelingTransaction::Edit {
-                    step_id: id(SKETCH),
-                    change: ModelingChange::Sketch(change),
-                });
-            }
+        let (side, n) = (self.side as u128, self.before.len() as u128);
+        move_corners(pd, &self.picked, &self.before);
+        match self.arc {
+            Some(center) => redraw_as_arc(pd, side, n, center),
+            None => redraw(pd, side, n, &self.between),
         }
+        move_corners(pd, &self.before, &self.after);
     }
 
     /// Where a point lies in the sketch plane, and how far along the extrusion.
@@ -263,12 +344,25 @@ impl Case {
 
     /// The lines drawn in place of the side, in the order of the profile.
     fn new_sides(&self) -> Vec<(At, At)> {
+        if self.arc.is_some() {
+            return Vec::new();
+        }
         let n = self.after.len();
         let mut through = vec![self.after[self.side]];
         through.extend(&self.between);
         through.push(self.after[(self.side + 1) % n]);
         through.windows(2).map(|w| (w[0], w[1])).collect()
     }
+}
+
+/// Moves the corners of the profile `was` to those of `is`.
+fn move_corners(pd: &mut PersistentData, was: &[At], is: &[At]) {
+    let moved = (0..).zip(was.iter().zip(is)).filter(|(_, (a, b))| a != b);
+    let changes = moved.map(|(i, (_, to))| SketchChange::MovePoint {
+        id: id(CORNERS + i),
+        pos: Point2D::new(to.0, to.1),
+    });
+    edit(pd, changes.collect());
 }
 
 fn direction((a, b): (At, At)) -> At {
@@ -313,7 +407,10 @@ impl Count {
     fn add(&mut self, verdict: &Verdict, case: impl Fn() -> String) {
         match verdict {
             Verdict::Right => self.right += 1,
-            Verdict::Lost => self.lost += 1,
+            Verdict::Lost => {
+                self.lost += 1;
+                self.cases.push(format!("lost {}", case()));
+            }
             Verdict::Followed => self.followed += 1,
             Verdict::Wrong => {
                 self.wrong += 1;
@@ -422,11 +519,12 @@ fn judge_corner(case: &Case, found: &[Edge]) -> Verdict {
     }
 }
 
-const DRILLED: f64 = 2.0;
+/// Less than any step of a redrawn side.
+const DRILLED: f64 = 0.4;
 
-/// A hole of 1 mm into the face of the redrawn side at `at`.
+/// A hole of 0.4 mm into the face of the redrawn side at `at`.
 fn hole(face: TopoRef, at: [f64; 3]) -> Hole {
-    let mut hole = Hole::new(1.0);
+    let mut hole = Hole::new(0.4);
     hole.plane = SketchPlane::Face {
         reference: Box::new(face),
         frame_hint: PlaneFrame::new(at, [1.0, 0.0, 0.0]),
@@ -447,18 +545,13 @@ fn judge_hole(case: &Case, now: &BuiltModel, at: At) -> Verdict {
     }
     let wall = now.shape.faces().find_map(|f| {
         let name = now.names.name_of(&Shape::from_face(&f))?;
-        (name.step == id(STEP) && f.cylinder_radius().is_some()).then(|| f.centroid_and_area())?
+        (name.step == id(STEP)).then(|| f.cylinder_span())?
     });
-    let Some((centroid, _)) = wall else {
+    let Some(wall) = wall else {
         return Verdict::Wrong;
     };
-    let (x, y) = case.flat(centroid).0;
-    let starts_on = |s: &(At, At)| {
-        // Out of the material is to the right of a side drawn counterclockwise.
-        let (dx, dy) = direction(*s);
-        let mouth = (x + dy * DRILLED / 2.0, y - dx * DRILLED / 2.0);
-        alike(*s, old) && is_on(mouth, *s)
-    };
+    let ends = [wall.start, wall.end].map(|end| case.flat(end).0);
+    let starts_on = |s: &(At, At)| alike(*s, old) && ends.iter().any(|end| is_on(*end, *s));
     match (starts_on(&old), case.new_sides().iter().any(starts_on)) {
         (true, true) => Verdict::Right,
         (false, true) if !stays => Verdict::Followed,
@@ -468,31 +561,31 @@ fn judge_hole(case: &Case, now: &BuiltModel, at: At) -> Verdict {
 
 /// Counts how picks of `cases` random models stand after one of their sides is redrawn, saved
 /// without their place and with it.
-fn sweep(cases: u32) -> [[Count; 2]; 3] {
+fn sweep(cases: u32, resized: bool) -> [[Count; 2]; 3] {
     let mut counts: [[Count; 2]; 3] = Default::default();
     let mut dice = Dice(1);
+    // Cases whose side was redrawn across another one, which leaves nothing to extrude.
+    let mut crossed = 0;
     for n in 0..cases {
-        let case = case(&mut dice);
+        let case = case(&mut dice, resized);
         let mut pd = case.drawn();
         let was = pd.build();
-        let (from, to) = case.old_side();
+        let count = case.picked.len();
+        let (from, to) = (case.picked[case.side], case.picked[(case.side + 1) % count]);
         let half = (f64::midpoint(from.0, to.0), f64::midpoint(from.1, to.1));
         let end = if dice.below(0, 2) == 0 {
             0.0
         } else {
             case.depth
         };
-        let edge_at = |at| {
-            let mut all = was.shape.edges();
-            Shape::from_edge(
-                &all.find(|e| near(middle(e), at))
-                    .expect("an edge lies there"),
-            )
-        };
-        let long = picks(&was, &edge_at(case.space(half, end)));
-        let corner = picks(&was, &edge_at(case.space(from, case.depth / 2.0)));
+        let long = picks(&was, &edge_at(&was, case.space(half, end)));
+        let corner = picks(&was, &edge_at(&was, case.space(from, case.depth / 2.0)));
         let s = dice.mm(1, 9) / 10.0;
-        let drilled = (from.0 + (to.0 - from.0) * s, from.1 + (to.1 - from.1) * s);
+        let at = |(from, to): (At, At)| {
+            let along = |a: f64, b: f64| a + (b - a) * s;
+            (along(from.0, to.0), along(from.1, to.1))
+        };
+        let (drilled, center) = (at((from, to)), at(case.old_side()));
         let face = was.shape.faces().find(|f| {
             f.centroid_and_area()
                 .is_some_and(|(at, _)| near(at, case.space(half, case.depth / 2.0)))
@@ -501,10 +594,14 @@ fn sweep(cases: u32) -> [[Count; 2]; 3] {
 
         case.redraw(&mut pd);
         let now = pd.build();
-        assert!(now.errors.is_empty(), "{:?}", now.errors);
+        if !now.errors.is_empty() {
+            crossed += 1;
+            continue;
+        }
         let shown = |what: &str| {
-            let (before, after) = (&case.before, case.new_sides());
-            format!("{n} {what} side {} of {before:?} now {after:?}", case.side)
+            let (picked, before, after) = (&case.picked, case.old_side(), case.new_sides());
+            let (side, depth) = (case.side, case.depth);
+            format!("{n} {what} side {side} of {picked:?} by {depth}, {before:?} now {after:?}")
         };
         for (rule, pick) in long.iter().enumerate() {
             let verdict = judge_long(&case, &now, end, &found(&now, pick));
@@ -518,27 +615,46 @@ fn sweep(cases: u32) -> [[Count; 2]; 3] {
             let mut pd = pd.clone();
             let hole = hole(pick, case.space(drilled, case.depth / 2.0));
             add(&mut pd, STEP, ModelingOperation::Hole(hole));
-            let verdict = judge_hole(&case, &pd.build(), drilled);
+            let verdict = judge_hole(&case, &pd.build(), center);
             counts[2][rule].add(&verdict, || shown(&format!("hole at {s}")));
         }
     }
+    assert!(crossed * 50 <= cases, "{crossed} of {cases} cases crossed");
     counts
 }
 
-#[test]
-fn a_redrawn_side_never_moves_a_pick_somewhere_else() {
+fn swept(resized: bool) -> [Count; 3] {
     let cases = std::env::var("CADARA_SWEEP").map_or(60, |n| n.parse().expect("a number"));
-    let counts = sweep(cases);
-    for (what, count) in ["long edge", "corner edge", "hole"].iter().zip(&counts) {
-        for (rule, count) in ["saved", "placed"].iter().zip(count) {
+    let counts = sweep(cases, resized);
+    let mut names = ["long edge", "corner edge", "hole"].iter();
+    counts.map(|both| {
+        let what = names.next().expect("three kinds of picks");
+        for (rule, count) in ["saved", "placed"].iter().zip(&both) {
             println!(
                 "{what} {rule}: right {} lost {} followed {} wrong {}",
                 count.right, count.lost, count.followed, count.wrong
             );
+            if *rule == "placed" {
+                println!("{:#?}", count.cases);
+            }
         }
-    }
-    for [_, placed] in counts {
+        let [_, placed] = both;
+        placed
+    })
+}
+
+#[test]
+fn a_redrawn_side_never_moves_a_pick_somewhere_else() {
+    for placed in swept(false) {
         assert_eq!((placed.wrong, placed.lost), (0, 0), "{:#?}", placed.cases);
+    }
+}
+
+#[test]
+fn a_side_moved_and_then_redrawn_never_moves_a_pick_somewhere_else() {
+    for placed in swept(true) {
+        assert_eq!(placed.wrong, 0, "{:#?}", placed.cases);
+        assert!(placed.lost * 5 < placed.right, "{placed:?}");
     }
 }
 
@@ -647,10 +763,26 @@ fn filleted(pd: &PersistentData, picked: [[f64; 3]; 2], changes: Vec<SketchChang
     pd.build()
 }
 
+/// Zeros of both signs are equal, so one of them would hash equal picks apart.
+#[test]
+fn a_place_holds_no_negative_zero() {
+    let was = plate().build();
+    for edge in edges(&was) {
+        let [_, placed] = picks(&was, &Shape::from_edge(&edge));
+        let RefSelector::Near(place) = placed.selector else {
+            panic!("a new pick knows its place");
+        };
+        let sides = place.sides.iter().flat_map(|s| [s.normal, s.inward]);
+        for x in sides.chain([place.min, place.max]).flatten() {
+            assert!(x != 0.0 || x.is_sign_positive(), "{place:?}");
+        }
+    }
+}
+
 const LOST: &str = "1 of 2 picked edges was lost after an earlier step changed.";
 
 #[test]
-fn a_pick_repaired_to_an_edge_another_pick_holds_is_lost() {
+fn an_edge_another_pick_holds_does_not_stand_in_for_a_lost_one() {
     // Two steps of 10 facing the same way, the lower one deleted.
     let steps = [
         (0.0, 0.0),
@@ -677,7 +809,7 @@ fn a_pick_repaired_to_an_edge_another_pick_holds_is_lost() {
     let built = filleted(&pd, [[60.0, -40.0, 10.0], [50.0, -40.0, 20.0]], changes);
     assert_eq!(built.errors, []);
     assert!((rounded(&built, 50.0 * 20.0 * 80.0) - 80.0).abs() < 0.1);
-    assert!(warnings(&built).contains(&LOST), "{:?}", warnings(&built));
+    assert_eq!(warnings(&built), [LOST]);
 }
 
 #[test]
@@ -700,6 +832,191 @@ fn two_picks_of_the_halves_of_an_edge_drawn_whole_again_lose_nothing() {
     assert!((rounded(&built, 80.0 * 50.0 * HIGH) - 80.0).abs() < 0.1);
     let lost = |w: &&str| w.contains("lost");
     assert!(!warnings(&built).iter().any(lost), "{:?}", warnings(&built));
+}
+
+/// The edge at `at` of `pd` as picked now.
+fn picked(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
+    let was = pd.build();
+    let [_, placed] = picks(&was, &edge_at(&was, at));
+    placed
+}
+
+/// The face of `pd` with its middle `at` as picked now.
+fn picked_face(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
+    let was = pd.build();
+    let mut faces = was.shape.faces();
+    let face = faces.find(|f| f.centroid_and_area().is_some_and(|(c, _)| near(c, at)));
+    let [_, placed] = picks(&was, &Shape::from_face(&face.expect("a face lies there")));
+    placed
+}
+
+#[test]
+fn a_moved_edge_is_not_taken_for_a_notch_reaching_its_old_place() {
+    let mut pd = plate();
+    let front = picked(&pd, [40.0, 0.0, HIGH]);
+    fillet(&mut pd, vec![front]);
+    let moved = [(0.0, -20.0), (80.0, -20.0), PLATE[2], PLATE[3]];
+    move_corners(&mut pd, &PLATE, &moved);
+    let notch = [(30.0, -20.0), (30.0, 0.0), (50.0, 0.0), (50.0, -20.0)];
+    redraw(&mut pd, 0, 4, &notch);
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    let whole = (80.0 * 70.0 - 20.0 * 20.0) * HIGH;
+    assert!((rounded(&built, whole) - 60.0).abs() < 0.1);
+    assert_eq!(
+        warnings(&built),
+        ["A pick was repaired from its neighbors, check it."]
+    );
+}
+
+#[test]
+fn a_side_cut_back_at_both_corners_keeps_its_middle() {
+    let mut pd = plate();
+    let front = picked(&pd, [40.0, 0.0, HIGH]);
+    fillet(&mut pd, vec![front]);
+    let tongue = [(20.0, 10.0), (20.0, 0.0), (60.0, 0.0), (60.0, 10.0)];
+    redraw(&mut pd, 0, 4, &tongue);
+    move_corners(
+        &mut pd,
+        &PLATE,
+        &[(0.0, 10.0), (80.0, 10.0), PLATE[2], PLATE[3]],
+    );
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    let whole = (80.0 * 40.0 + 40.0 * 10.0) * HIGH;
+    assert!((rounded(&built, whole) - 40.0).abs() < 0.1);
+}
+
+/// Another edge facing the same way close by, which touches most of the neighbors the picked one had.
+#[test]
+fn the_next_step_or_wall_never_stands_in_for_a_lost_one() {
+    // Both risers face left, the lower one is redrawn as an arc.
+    let stairs = [
+        (0.0, 0.0),
+        (40.0, 0.0),
+        (40.0, 20.0),
+        (10.0, 20.0),
+        (10.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let mut pd = prism(Plane::XY, &stairs, 80.0);
+    let riser = picked(&pd, [0.0, 5.0, 80.0]);
+    let face = picked_face(&pd, [0.0, 5.0, 40.0]);
+    redraw_as_arc(&mut pd, 5, 6, (5.0, 5.0));
+    let now = pd.build();
+    assert_eq!(now.errors, []);
+    assert_eq!(found(&now, &riser).len(), 0);
+    assert_eq!(now.names.resolve_all(&face).len(), 0);
+
+    // The far wall of a slot along a whole block touches the block's top and both ends.
+    let mut pd = prism(
+        Plane::XZ,
+        &[(0.0, 0.0), (15.0, 0.0), (15.0, 20.0), (0.0, 20.0)],
+        100.0,
+    );
+    let slot = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: (0..)
+            .zip([(3.0, 5.0), (12.0, 5.0), (12.0, 20.0), (3.0, 20.0)])
+            .map(|(i, at)| (id(NEW_CORNERS + 200 + i), point(at)))
+            .collect(),
+        entities: (0..4)
+            .map(|i| {
+                let ends = (NEW_CORNERS + 200 + i, NEW_CORNERS + 200 + (i + 1) % 4);
+                (id(NEW_LINES + 200 + i), line(ends.0, ends.1))
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    add(&mut pd, SKETCH + 1, ModelingOperation::Sketch(slot));
+    let cut = Extrude {
+        sketch_id: id(SKETCH + 1),
+        extent: ExtrudeExtent::Blind { depth: 100.0 },
+        picked_mode: Some(ExtrudeMode::Subtract),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+    };
+    add(&mut pd, EXTRUDE + 1, ModelingOperation::Extrude(cut));
+    assert_eq!(pd.build().errors, []);
+    let outer = picked(&pd, [0.0, -50.0, 20.0]);
+    let face = picked_face(&pd, [0.0, -50.0, 10.0]);
+    redraw_as_arc(&mut pd, 3, 4, (10.0, 10.0));
+    let now = pd.build();
+    assert_eq!(now.errors, []);
+    assert_eq!(found(&now, &outer).len(), 0);
+    assert_eq!(now.names.resolve_all(&face).len(), 0);
+}
+
+#[test]
+fn an_extrude_of_a_face_a_notch_cut_pulls_every_piece() {
+    let mut pd = plate();
+    let front = picked_face(&pd, [40.0, 0.0, 5.0]);
+    let pull = Extrude {
+        sketch_id: id(SKETCH),
+        extent: ExtrudeExtent::Blind { depth: 4.0 },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::All,
+        faces: vec![front],
+        faces_oriented: true,
+        ends_on_plane: true,
+    };
+    add(&mut pd, STEP, ModelingOperation::Extrude(pull));
+    redraw(&mut pd, 0, 4, &NOTCH);
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    let expected = NOTCHED + 60.0 * HIGH * 4.0;
+    assert!((built.shape.volume() - expected).abs() < 1e-6);
+    assert_eq!(
+        warnings(&built),
+        ["A pick was repaired from its position, check it."]
+    );
+}
+
+#[test]
+fn a_step_taking_one_piece_of_a_cut_edge_or_face_says_so() {
+    let pd = plate();
+    let project = |edge: TopoRef| {
+        let reference = Box::new(edge);
+        ModelingOperation::Sketch(Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            entities: vec![(id(NEW_LINES + 300), SketchEntity::Projected { reference })],
+            ..Sketch::default()
+        })
+    };
+    // The notch lies in the exact middle, so both halves are as near.
+    let edge = project(picked(&pd, [40.0, 0.0, HIGH]));
+    let face = ModelingOperation::Hole(hole(picked_face(&pd, [40.0, 0.0, 5.0]), [15.0, 0.0, 5.0]));
+    for (operation, message) in [
+        (
+            edge,
+            "A picked edge was cut and its nearest piece is used, check it.",
+        ),
+        (
+            face,
+            "A picked face was cut and its nearest piece is used, check it.",
+        ),
+    ] {
+        let mut pd = pd.clone();
+        add(&mut pd, STEP, operation);
+        assert_eq!(pd.build().warnings, []);
+        redraw(&mut pd, 0, 4, &NOTCH);
+        let built = pd.build();
+        assert_eq!(built.errors, []);
+        assert_eq!(warnings(&built), [message]);
+        let accept =
+            (built.warnings.iter()).find_map(|w| w.accept.clone().filter(|_| w.step == id(STEP)));
+        let Some(ModelingTransaction::ReplaceReferences { replacements, .. }) = &accept else {
+            panic!("Looks right keeps the nearest piece");
+        };
+        let [(_, kept)] = replacements.as_slice() else {
+            panic!("one piece is kept, not {replacements:?}");
+        };
+        assert!((kept.fingerprint.centroid[0] - 15.0).abs() < 1e-6);
+        pd.apply(accept.expect("matched above"));
+        assert_eq!(warnings(&pd.build()), [""; 0]);
+    }
 }
 
 /// A face of `built` lying flat at `high`, the largest first.
