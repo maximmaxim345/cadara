@@ -1244,12 +1244,14 @@ through the parts (`overlay_layer/ghosts.rs`).
   the layout, so framing counts it as covered.
 - **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
   one of the tab on screen, `lessons/card.rs` draws its card,
-  `lessons/list.rs` the Learning Center on the Projects page, and
+  `lessons/list.rs` the Learning Center on the Projects page,
+  `lessons/leaf.rs` makes the part the hinge lesson places, and
   `lessons/text.rs` reads the texts. `App::sync_lesson` runs in every
   refresh while the offer or a lesson shows. It asks the workspace for
   `workspace::Facts` (`Workspace::facts`, for a Part in
-  `crates/part-workspace/src/facts.rs`, empty by default) and compares each
-  step's goal with them, so the shell knows no sketch or step and nothing
+  `crates/part-workspace/src/facts.rs`, for an Assembly in
+  `crates/assembly-workspace/src/facts.rs`, empty by default) and compares each
+  step's goal with them, so the shell knows no sketch, step or joint and nothing
   goes into the project. What lasts is `LessonsState` in the library
   state. The card's size goes into `workspace::Layout::card`, one more
   cover to `view_frame.rs`. `Show me` finds the control by the label the
