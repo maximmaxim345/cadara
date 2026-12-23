@@ -10340,6 +10340,168 @@
       "id": "d0c00000-0000-4000-8000-000000000003",
       "path": "/Bracket copy",
       "primary": "da7a0000-0000-4000-8000-000000000003"
+    },
+    {
+      "data": [
+        {
+          "drawing": {
+            "angle": "First",
+            "length": "Millimeters",
+            "sheets": [
+              {
+                "id": "d7a30000-0000-4000-8000-000000000001",
+                "landscape": true,
+                "name": "Bracket",
+                "paper": "A3",
+                "scale": {
+                  "model": 5,
+                  "paper": 2
+                },
+                "title": {
+                  "author": "Robin",
+                  "date": "2027-01-15",
+                  "material": "Steel",
+                  "number": "BR-01",
+                  "title": "Bracket"
+                },
+                "views": [
+                  {
+                    "hidden": true,
+                    "id": "d7a30000-0000-4000-8000-000000000010",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          90.25,
+                          140.0
+                        ],
+                        "direction": "Back",
+                        "source": "da7a0000-0000-4000-8000-000000000001"
+                      }
+                    },
+                    "smooth": true
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000012",
+                    "scale": {
+                      "model": 1,
+                      "paper": 1
+                    },
+                    "shows": {
+                      "Side": {
+                        "gap": 30.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Right"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000013",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Above"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000014",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000010",
+                        "side": "Below"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000015",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          160.0,
+                          240.0
+                        ],
+                        "direction": "Iso",
+                        "source": "da7a0000-0000-4000-8000-000000000001"
+                      }
+                    },
+                    "smooth": true
+                  }
+                ]
+              },
+              {
+                "id": "d7a30000-0000-4000-8000-000000000002",
+                "landscape": true,
+                "name": "Sheet 2",
+                "paper": {
+                  "Custom": {
+                    "height": 320.0,
+                    "width": 500.0
+                  }
+                },
+                "scale": {
+                  "model": 1,
+                  "paper": 2
+                },
+                "title": {
+                  "author": "",
+                  "date": "",
+                  "material": "",
+                  "number": "",
+                  "title": ""
+                },
+                "views": [
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000020",
+                    "scale": null,
+                    "shows": {
+                      "Model": {
+                        "at": [
+                          100.0,
+                          100.0
+                        ],
+                        "direction": "Back",
+                        "source": "da7a0000-0000-4000-8000-000000000003"
+                      }
+                    },
+                    "smooth": false
+                  },
+                  {
+                    "hidden": false,
+                    "id": "d7a30000-0000-4000-8000-000000000021",
+                    "scale": null,
+                    "shows": {
+                      "Side": {
+                        "gap": 20.0,
+                        "of": "d7a30000-0000-4000-8000-000000000020",
+                        "side": "Left"
+                      }
+                    },
+                    "smooth": false
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "da7a0000-0000-4000-8000-000000000005"
+        }
+      ],
+      "id": "d0c00000-0000-4000-8000-000000000005",
+      "path": "/Bracket drawing",
+      "primary": "da7a0000-0000-4000-8000-000000000005"
     }
   ],
   "folders": [

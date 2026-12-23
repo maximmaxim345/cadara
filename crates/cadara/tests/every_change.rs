@@ -25,6 +25,7 @@
 mod common;
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
 use serde::de::value::Error;
 use serde::de::{
@@ -40,9 +41,10 @@ use std::path::PathBuf;
 /// Variants the app never writes, which the log leaves out.
 const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
 
-/// The part and the assembly the log's own lines create, which added lines change.
+/// The part, the assembly and the drawing the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
 const ASSEMBLY: &str = "da7a0000-0000-4000-8000-000000000002";
+const DRAWING: &str = "da7a0000-0000-4000-8000-000000000005";
 
 fn path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -75,6 +77,10 @@ fn assembly() -> String {
     <AssemblyModule as module::Module>::uuid().to_string()
 }
 
+fn drawing() -> String {
+    <DrawingModule as module::Module>::uuid().to_string()
+}
+
 fn branches() -> String {
     <project::BranchesModule as module::Module>::uuid().to_string()
 }
@@ -82,7 +88,7 @@ fn branches() -> String {
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1 },
+        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1 },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -123,10 +129,12 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "part": part.persistent, "user": part.persistent_user })
         } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(id) {
             json!({ "id": id, "assembly": assembly.persistent, "user": assembly.persistent_user })
+        } else if let Some(drawing) = view.open_data_by_id::<DrawingModule>(id) {
+            json!({ "id": id, "drawing": drawing.persistent })
         } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(id) {
             json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
         } else {
-            panic!("data {id:?} is neither a part nor an assembly")
+            panic!("data {id:?} is of no known module")
         }
     };
     let mut outside: Vec<project::DataId> = view
@@ -434,6 +442,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("Transaction", m) if m == assembly() => seen
                 .trace::<assembly_module::assembly::AssemblyTransaction>(data)
                 .map(drop),
+            ("Transaction", m) if m == drawing() => seen
+                .trace::<drawing_module::DrawingTransaction>(data)
+                .map(drop),
             ("UserTransaction", m) if m == modeling() => seen
                 .trace::<modeling_module::persistent_user_data::UserChange>(data)
                 .map(drop),
@@ -719,6 +730,7 @@ enum Target {
     PartUser,
     Assembly,
     AssemblyUser,
+    Drawing,
 }
 
 /// A sampled value with what `seen` holds once it counts the variants the value keeps when read back.
@@ -751,6 +763,7 @@ fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
             Target::PartUser,
             Target::Assembly,
             Target::AssemblyUser,
+            Target::Drawing,
         ] {
             let value = match target {
                 Target::Part => {
@@ -765,6 +778,7 @@ fn samples(seen: &mut Seen, lamport: u64) -> Vec<(Target, Value)> {
                 Target::AssemblyUser => {
                     sample::<assembly_module::user_data::UserChange>(seen, &random)
                 }
+                Target::Drawing => sample::<drawing_module::DrawingTransaction>(seen, &random),
             };
             if let Ok((value, kept)) = value {
                 if kept.count() > seen.count() {
@@ -800,8 +814,9 @@ fn transactions(entry: &Value) -> Vec<(Target, Value)> {
         .filter_map(|change| {
             let user = change.get("UserTransaction").is_some();
             let args = &change[kind(change)]["args"];
-            let part = args["module"].as_str() == Some(modeling().as_str());
-            let target = match (part, user) {
+            let module = args["module"].as_str().unwrap_or_default();
+            let target = match (module == modeling(), user) {
+                _ if module == drawing() => Target::Drawing,
                 (true, false) => Target::Part,
                 (true, true) => Target::PartUser,
                 (false, false) => Target::Assembly,
@@ -859,6 +874,12 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
+    let sheet = named(Target::Drawing, "AddSheet", Some("id"))
+        .first()
+        .cloned();
+    let shown = named(Target::Drawing, "AddView", Some("view"))
+        .first()
+        .map(|view| view["id"].clone());
     for (target, value) in found.iter_mut() {
         let variant = kind(value).to_owned();
         let inner = &mut value[&variant];
@@ -898,6 +919,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
+            (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
+            (Target::Drawing, "EditSheet") => set(&mut inner["id"], sheet.as_ref()),
+            (Target::Drawing, "EditView") => set(&mut inner["id"], shown.as_ref()),
             _ => {}
         }
     }
@@ -952,6 +976,7 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
             let (data, module) = match target {
                 Target::Part | Target::PartUser => (PART, modeling()),
                 Target::Assembly | Target::AssemblyUser => (ASSEMBLY, assembly()),
+                Target::Drawing => (DRAWING, drawing()),
             };
             let user = matches!(target, Target::PartUser | Target::AssemblyUser);
             let (payload, change) = if user {
