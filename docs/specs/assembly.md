@@ -64,7 +64,8 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives
    up height so `Insert` stays on screen. Double-click, Enter, or `Insert`
-   places it (step 5). A
+   places it (step 5). With the keyboard Tab leads into the list, Up and Down
+   select, Right and Left open and close a folder and Enter places the row. A
    document with several parts can be expanded to pick one part, or inserted
    whole.
 4. Drag a row out of the dialog into the viewport: goes to Path B step 2.

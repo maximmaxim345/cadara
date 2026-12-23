@@ -1136,7 +1136,10 @@ Keyboard.
   away and does nothing else.
 - Letters start their tool and S opens the search also with a ring.
 - On Compact and Phone the floating buttons and the document switcher belong to
-  the buttons over the view, and the tool strip to the toolbar.
+  the buttons over the view, and the tool strip to the toolbar. While the drawer
+  is open (5.1), Tab and F6 stay in it and the buttons beside it. The header, an
+  open dialog and the buttons under the dimmed view are out of reach, and Esc
+  closes the drawer.
 
 ## 7. Debug driver
 
