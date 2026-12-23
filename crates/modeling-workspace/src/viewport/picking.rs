@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use super::camera::Camera;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use scene::clip::Clip;
@@ -41,29 +41,27 @@ pub fn screen_ray(camera: &Camera, cursor: iced::Point, bounds: iced::Rectangle)
     }
 }
 
-/// Möller-Trumbore. Distance `t` along the ray to the triangle, `None` when
-/// missed. Backface culling is off.
+/// Distance `t` along the ray to the triangle, `None` when missed. Backface
+/// culling is off.
+///
+/// Swapping the ends of a side only flips the sign of its value, also after
+/// rounding, so two triangles sharing a side never both miss a ray that meets it.
 #[must_use]
 pub fn ray_triangle(ray: &Ray, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
-    let e1 = v1 - v0;
-    let e2 = v2 - v0;
-    let pvec = ray.dir.cross(e2);
-    let det = e1.dot(pvec);
+    let dir = ray.dir.as_dvec3();
+    let [a, b, c] = [v0, v1, v2].map(|v| v.as_dvec3() - ray.origin.as_dvec3());
+    let side = |from: DVec3, to: DVec3| dir.dot(from.cross(to));
+    let weights = DVec3::new(side(b, c), side(c, a), side(a, b));
+    if weights.min_element() < 0.0 && weights.max_element() > 0.0 {
+        return None;
+    }
+    let det = weights.element_sum();
     if det.abs() < 1e-9 {
         return None;
     }
-    let inv_det = 1.0 / det;
-    let svec = ray.origin - v0;
-    let u = svec.dot(pvec) * inv_det;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let qvec = svec.cross(e1);
-    let v = ray.dir.dot(qvec) * inv_det;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let t = e2.dot(qvec) * inv_det;
+    let t = weights.dot(DVec3::new(a.dot(dir), b.dot(dir), c.dot(dir))) / det;
+    #[expect(clippy::cast_possible_truncation, reason = "the mesh is f32 as well")]
+    let t = t as f32;
     (t > 1e-6).then_some(t)
 }
 
