@@ -960,7 +960,8 @@ impl Replica {
         for ((landed, value), ends) in landed.into_iter().zip(ends) {
             let value = value.map(|shown| {
                 let model = shown.model();
-                // They share their shapes with the part, which stay shared only within a message.
+                // Written with their part, they share its shapes. One first placed while the page holds
+                // the part brings a copy of its shape.
                 let singles = model.bodies.iter();
                 let singles = singles.filter_map(|b| bodies.remove(&b.shape.identity_hash()));
                 for model in std::iter::once(Arc::clone(model)).chain(singles.flatten()) {
