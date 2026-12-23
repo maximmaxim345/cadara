@@ -14,6 +14,7 @@
 mod assembly;
 mod background;
 mod building;
+mod content;
 mod inputs;
 mod kind;
 mod part;
@@ -23,6 +24,7 @@ mod remote;
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
+pub use content::{Content, Contents};
 pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use part::PartKind;
