@@ -631,10 +631,16 @@ impl NameRegistry {
     /// callers that only read the plane or line all of its pieces lie on.
     #[must_use]
     pub fn resolve_nearest(&self, r: &TopoRef) -> Option<&Shape> {
-        match (self.resolve_all(r).as_slice(), &r.selector) {
-            ([single], _) | ([single, ..], RefSelector::Near(_)) => Some(single),
-            _ => None,
+        self.resolve_pieces(r).first().copied()
+    }
+
+    /// The pieces a reference resolves to, nearest first, none of several that lie anywhere.
+    pub(crate) fn resolve_pieces(&self, r: &TopoRef) -> Vec<&Shape> {
+        let found = self.resolve_all(r);
+        if found.len() > 1 && !matches!(r.selector, RefSelector::Near(_)) {
+            return Vec::new();
         }
+        found
     }
 
     /// The subshapes of every reference as `T`, and whether some reference

@@ -1,7 +1,7 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
 use crate::operation::pattern::WorldAxis;
-use crate::topo::name::TopoRef;
+use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Edge, Face, Shape};
@@ -44,6 +44,139 @@ impl SnapGeometry {
             Self::Origin { .. } => vec![],
         }
     }
+
+    /// The snap with each subshape it names replaced by `f` of it.
+    #[must_use]
+    fn map(&self, f: impl Fn(&TopoRef) -> TopoRef) -> Self {
+        match self {
+            Self::FaceCenter(r) => Self::FaceCenter(f(r)),
+            Self::CircleCenter(r) => Self::CircleCenter(f(r)),
+            Self::CylinderAxis(r) => Self::CylinderAxis(f(r)),
+            Self::EdgeMidpoint(r) => Self::EdgeMidpoint(f(r)),
+            Self::CylinderEnd { face, rim } => Self::CylinderEnd {
+                face: Box::new(f(face)),
+                rim: f(rim),
+            },
+            Self::Vertex { vertex, edge } => Self::Vertex {
+                vertex: Box::new(f(vertex)),
+                edge: f(edge),
+            },
+            Self::Origin { axis } => Self::Origin { axis: *axis },
+        }
+    }
+}
+
+/// The subshapes a snap uses, of picks found in several pieces the nearest ones that touch.
+#[derive(Clone, Copy, Default)]
+struct Used<'a> {
+    face: Option<&'a Shape>,
+    edge: Option<&'a Shape>,
+    vertex: Option<&'a Shape>,
+}
+
+impl<'a> Used<'a> {
+    /// What the snap `at`, picked from the face `on`, uses of the part `names` names.
+    fn of(names: &'a NameRegistry, at: &SnapGeometry, on: Option<&TopoRef>) -> Self {
+        let pieces = |r: &TopoRef| names.resolve_pieces(r);
+        let on = on.map_or_default(pieces);
+        match at {
+            SnapGeometry::FaceCenter(r) | SnapGeometry::CylinderAxis(r) => Self {
+                face: pieces(r).first().copied(),
+                ..Self::default()
+            },
+            SnapGeometry::CircleCenter(r) | SnapGeometry::EdgeMidpoint(r) => {
+                let (edge, face) = nearest_touching(&pieces(r), &on);
+                Self {
+                    face,
+                    edge,
+                    vertex: None,
+                }
+            }
+            SnapGeometry::CylinderEnd { face, rim } => {
+                let (edge, face) = nearest_touching(&pieces(rim), &pieces(face));
+                Self {
+                    face,
+                    edge,
+                    vertex: None,
+                }
+            }
+            SnapGeometry::Vertex { vertex, edge } => {
+                let (vertex, edge) = nearest_touching(&pieces(vertex), &pieces(edge));
+                let (_, face) = nearest_touching(edge.as_slice(), &on);
+                Self { face, edge, vertex }
+            }
+            SnapGeometry::Origin { .. } => Self::default(),
+        }
+    }
+
+    const fn of_kind(&self, kind: SubshapeKind) -> Option<&'a Shape> {
+        match kind {
+            SubshapeKind::Face => self.face,
+            SubshapeKind::Edge => self.edge,
+            SubshapeKind::Vertex => self.vertex,
+        }
+    }
+}
+
+/// The first of `parts` that bounds one of `wholes` and that one, else the first of each.
+fn nearest_touching<'a>(
+    parts: &[&'a Shape],
+    wholes: &[&'a Shape],
+) -> (Option<&'a Shape>, Option<&'a Shape>) {
+    let bounds = |part: &Shape, whole: &Shape| {
+        if part.as_vertex().is_some() {
+            whole
+                .vertices()
+                .any(|v| Shape::from_vertex(&v).is_same(part))
+        } else {
+            whole.edges().any(|e| Shape::from_edge(&e).is_same(part))
+        }
+    };
+    let pairs = parts
+        .iter()
+        .flat_map(|p| wholes.iter().map(move |w| (*p, *w)));
+    let mut touching = pairs.filter(|(part, whole)| bounds(part, whole));
+    touching.next().map_or_else(
+        || (parts.first().copied(), wholes.first().copied()),
+        |(part, whole)| (Some(part), Some(whole)),
+    )
+}
+
+/// The snap `at`, picked from the face `on`, with a new name for each subshape the part `shape`
+/// repaired, so it names what it uses.
+#[must_use]
+pub fn settled(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+    on: Option<&TopoRef>,
+) -> (SnapGeometry, Option<TopoRef>) {
+    let used = Used::of(names, at, on);
+    let settle = |r: &TopoRef| {
+        let found = used.of_kind(r.name.kind).filter(|_| names.is_gone(r));
+        let renamed = found.and_then(|sub| names.reference(sub, shape));
+        renamed.unwrap_or_else(|| r.clone())
+    };
+    (at.map(settle), on.map(settle))
+}
+
+/// The snap `at`, picked from the face `on`, with what it uses named and placed as the part
+/// `shape` has it now, so a later repair holds to where it lies.
+#[must_use]
+pub fn picked_in(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+    on: Option<&TopoRef>,
+) -> (SnapGeometry, Option<TopoRef>) {
+    let used = Used::of(names, at, on);
+    let around = names.neighbors(shape);
+    let pick = |r: &TopoRef| {
+        used.of_kind(r.name.kind)
+            .and_then(|sub| Some(around.placed(around.reference(sub)?, sub)))
+            .unwrap_or_else(|| r.clone())
+    };
+    (at.map(pick), on.map(pick))
 }
 
 /// Why a snap has no frame.
@@ -211,11 +344,12 @@ pub fn open_cylinder_end(
     at: &SnapGeometry,
     normal: FaceNormal,
 ) -> Option<OpenEnd> {
-    let SnapGeometry::CylinderEnd { face, rim } = at else {
+    if !matches!(at, SnapGeometry::CylinderEnd { .. }) {
         return None;
-    };
-    let face = face_of(names, shape, face).ok()?;
-    let rim = names.resolve_single(rim).and_then(Shape::as_edge)?;
+    }
+    let used = Used::of(names, at, None);
+    let face = face_in(shape, used.face).ok()?;
+    let rim = used.edge.and_then(Shape::as_edge)?;
     let end = rim_end(shape, &face, &rim, normal).ok()?;
     end.open.then_some(OpenEnd {
         boss: end.boss,
@@ -223,31 +357,27 @@ pub fn open_cylinder_end(
     })
 }
 
-/// The face `reference` names on `shape`, oriented as the part uses it.
-fn face_of(names: &NameRegistry, shape: &Shape, reference: &TopoRef) -> Result<Face, SnapError> {
-    let resolved = names.resolve_single(reference).ok_or(SnapError::FaceGone)?;
+/// The face `found` of `shape`, oriented as the part uses it.
+fn face_in(shape: &Shape, found: Option<&Shape>) -> Result<Face, SnapError> {
+    let found = found.ok_or(SnapError::FaceGone)?;
     shape
         .faces()
-        .find(|f| Shape::from_face(f).is_same(resolved))
+        .find(|f| Shape::from_face(f).is_same(found))
         .ok_or(SnapError::FaceGone)
 }
 
 /// The frame of a snap on the straight edge `edge` at `origin`, Z out of
-/// `on` there and X across the edge into `on`.
+/// `face` there and X across the edge into `face`.
 fn across_edge(
-    names: &NameRegistry,
-    shape: &Shape,
-    edge: &TopoRef,
-    on: Option<&TopoRef>,
+    edge: &Edge,
+    face: impl FnOnce() -> Result<Face, SnapError>,
     origin: impl FnOnce([Point3<f64>; 2]) -> Result<Point3<f64>, SnapError>,
 ) -> Result<Isometry3<f64>, SnapError> {
-    let resolved = names.resolve_single(edge).ok_or(SnapError::EdgeGone)?;
-    let edge = resolved.as_edge().ok_or(SnapError::EdgeGone)?;
     if !edge.is_line() {
         return Err(SnapError::NotStraight);
     }
-    let face = face_of(names, shape, on.ok_or(SnapError::NoFace)?)?;
-    let (start, end) = face.edge_ends(&edge).ok_or(SnapError::NotTouching)?;
+    let face = face()?;
+    let (start, end) = face.edge_ends(edge).ok_or(SnapError::NotTouching)?;
     let ends = [Point3::from(start), Point3::from(end)];
     let origin = origin(ends)?;
     let at = occara::geom::Point::new(origin.x, origin.y, origin.z);
@@ -269,73 +399,67 @@ pub fn frame_at(
     on: Option<&TopoRef>,
     face_normal: FaceNormal,
 ) -> Result<Isometry3<f64>, SnapError> {
+    let used = Used::of(names, at, on);
+    let face = || face_in(shape, used.face);
+    let edge = || {
+        used.edge
+            .and_then(Shape::as_edge)
+            .ok_or(SnapError::EdgeGone)
+    };
+    let picked_from = || on.ok_or(SnapError::NoFace).and_then(|_| face());
     match at {
-        SnapGeometry::FaceCenter(reference) => {
-            let face = face_of(names, shape, reference)?;
+        SnapGeometry::FaceCenter(_) => {
+            let face = face()?;
             let normal = face_normal.of(&face).ok_or(SnapError::NotPlanar)?;
             Ok(frame(
                 face_center(&face).ok_or(SnapError::FaceGone)?,
                 normal,
             ))
         }
-        SnapGeometry::CircleCenter(reference) => {
-            let edge = names.resolve_single(reference).ok_or(SnapError::EdgeGone)?;
-            let axis = edge
-                .as_edge()
-                .ok_or(SnapError::EdgeGone)?
-                .circle_axis()
-                .ok_or(SnapError::NotCircular)?;
+        SnapGeometry::CircleCenter(_) => {
+            let edge = edge()?;
+            let axis = edge.circle_axis().ok_or(SnapError::NotCircular)?;
             let picked = match on {
-                Some(on) => face_normal.of(&face_of(names, shape, on)?),
+                Some(_) => face_normal.of(&face()?),
                 None => None,
             };
+            let own = Shape::from_edge(&edge);
             let normal = picked
                 .or_else(|| {
                     shape
                         .faces()
-                        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
+                        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(&own)))
                         .find_map(|f| face_normal.of(&f))
                 })
                 .unwrap_or_else(|| vector(&axis.direction()));
             Ok(frame(point(&axis.location()), normal))
         }
-        SnapGeometry::CylinderAxis(reference) => {
-            let axis = face_of(names, shape, reference)?
-                .revolution_axis()
-                .ok_or(SnapError::NotCylindrical)?;
+        SnapGeometry::CylinderAxis(_) => {
+            let axis = face()?.revolution_axis().ok_or(SnapError::NotCylindrical)?;
             Ok(frame(
                 point(&axis.location()),
                 upward(vector(&axis.direction())),
             ))
         }
-        SnapGeometry::CylinderEnd { face, rim } => {
-            let face = face_of(names, shape, face)?;
-            let rim = names
-                .resolve_single(rim)
-                .and_then(Shape::as_edge)
-                .ok_or(SnapError::EdgeGone)?;
-            let end = rim_end(shape, &face, &rim, face_normal)?;
+        SnapGeometry::CylinderEnd { .. } => {
+            let end = rim_end(shape, &face()?, &edge()?, face_normal)?;
             Ok(frame(end.at, end.out))
         }
-        SnapGeometry::EdgeMidpoint(edge) => {
-            across_edge(names, shape, edge, on, |[a, b]| Ok(a + (b - a) / 2.0))
+        SnapGeometry::EdgeMidpoint(_) => {
+            across_edge(&edge()?, picked_from, |[a, b]| Ok(a + (b - a) / 2.0))
         }
-        SnapGeometry::Vertex { vertex, edge } => {
-            let resolve = || {
-                names
-                    .resolve_single(vertex)
+        SnapGeometry::Vertex { .. } => {
+            let vertex = || {
+                used.vertex
                     .and_then(Shape::as_vertex)
                     .ok_or(SnapError::VertexGone)
             };
-            let curve = names
-                .resolve_single(edge)
-                .and_then(Shape::as_edge)
-                .ok_or(SnapError::EdgeGone)?;
+            let curve = edge()?;
             if curve.is_line() {
-                return across_edge(names, shape, edge, on, |_| Ok(point(&resolve()?.point())));
+                return across_edge(&curve, picked_from, |_| Ok(point(&vertex()?.point())));
             }
-            let vertex = resolve()?;
-            let face = face_of(names, shape, on.ok_or(SnapError::NoFace)?)?;
+            let vertex = vertex()?;
+            let face = picked_from()?;
             let along = face
                 .edge_tangent(&curve, &vertex)
                 .ok_or(SnapError::NotTouching)?;
