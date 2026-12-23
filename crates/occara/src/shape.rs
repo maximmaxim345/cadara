@@ -298,13 +298,6 @@ impl Shape {
         logged(ffi::Shape_volume(&self.0)).unwrap_or(0.0)
     }
 
-    /// [`Shape::volume`] measured until each face is off by about 1e-6 of its part, which is slower and holds on
-    /// swept and lofted faces, `None` when the kernel can't compute it.
-    #[must_use]
-    pub fn accurate_volume(&self) -> Option<f64> {
-        logged(ffi::Shape_accurate_volume(&self.0, 1e-6))
-    }
-
     /// The area, the volume and its center, right to about eight digits, `None` when the kernel can't
     /// compute them.
     ///

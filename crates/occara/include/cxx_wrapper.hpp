@@ -404,10 +404,6 @@ inline double Shape_volume(const Shape& s) {
     return s.volume();
 }
 
-inline double Shape_accurate_volume(const Shape& s, double relative) {
-    return s.accurate_volume(relative);
-}
-
 inline void Shape_measures(const Shape& s, rust::Slice<double> out) {
     if (out.size() != 5) {
         throw std::invalid_argument("Shape_measures takes five numbers");
