@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
     Y_AXIS,
 };
 use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
@@ -652,4 +652,102 @@ fn bolt_holes_in_an_outward_flange_stay_open_and_their_islands_fill() {
     });
     offset(&mut sketch, [11, 12, 13, 14].map(id).to_vec(), 3.0);
     assert_extrudes(&sketch, &[(-1.5, 0.5), (5.0, 3.0), (11.5, 3.0)]);
+}
+
+#[test]
+fn ends_that_nearly_meet_join_wherever_they_lie() {
+    // Far from a round number, on one and at the origin, so joined ends round apart somewhere.
+    for at in [0.001_234, 0.001, 0.0, -0.001, 5.0, -41.337] {
+        for gap in [4e-7, -4e-7] {
+            let mut sketch = Sketch::default();
+            add_point(&mut sketch, 1, at - 10.0, at);
+            add_point(&mut sketch, 2, at, at);
+            add_point(&mut sketch, 3, at + gap, at + gap);
+            add_point(&mut sketch, 4, at, at + 10.0);
+            add_line(&mut sketch, 11, 1, 2);
+            add_line(&mut sketch, 12, 3, 4);
+            offset(&mut sketch, vec![id(11), id(12)], -2.0);
+            let corner = copy_of(&sketch, 2);
+            assert!(
+                corner.distance(copy_of(&sketch, 3)) < 1e-12,
+                "at {at}, gap {gap}"
+            );
+            let out = corner.distance(Point2D::new(at, at));
+            assert!((out - 8f64.sqrt()).abs() < 1e-5, "at {at}, gap {gap}");
+        }
+    }
+}
+
+#[test]
+fn ends_further_apart_and_ends_at_a_branch_do_not_join() {
+    let mut apart = Sketch::default();
+    add_point(&mut apart, 1, -10.0, 0.0);
+    add_point(&mut apart, 2, 0.0, 0.0);
+    add_point(&mut apart, 3, 2e-6, 0.0);
+    add_point(&mut apart, 4, 0.0, 10.0);
+    add_line(&mut apart, 11, 1, 2);
+    add_line(&mut apart, 12, 3, 4);
+    offset(&mut apart, vec![id(11), id(12)], 2.0);
+
+    let mut branch = Sketch::default();
+    add_point(&mut branch, 1, -10.0, 0.0);
+    add_point(&mut branch, 2, 0.0, 0.0);
+    add_point(&mut branch, 3, 0.0, 0.0);
+    add_point(&mut branch, 4, 0.0, 10.0);
+    add_point(&mut branch, 5, 0.0, 0.0);
+    add_point(&mut branch, 6, 10.0, 0.0);
+    add_line(&mut branch, 11, 1, 2);
+    add_line(&mut branch, 12, 3, 4);
+    add_line(&mut branch, 13, 5, 6);
+    offset(&mut branch, vec![id(11), id(12), id(13)], 2.0);
+
+    for sketch in [&apart, &branch] {
+        for (point, source) in [(2, Point2D::new(0.0, 0.0)), (3, Point2D::new(0.0, 0.0))] {
+            let moved = copy_of(sketch, point).distance(source);
+            assert!((moved - 2.0).abs() < 1e-5, "point {point} moved {moved}");
+        }
+    }
+}
+
+#[test]
+fn copyable_lists_the_curves_each_kind_can_copy() {
+    let mut sketch = rectangle(true);
+    add_circle(&mut sketch, 20, (5.0, 3.0), 1.0);
+    offset(&mut sketch, vec![id(11), id(12), id(21)], 1.0);
+    let row = |direction| PatternRow {
+        direction,
+        spacing: 3.0,
+        count: 2,
+    };
+    for (kind, curves) in [
+        (
+            PatternKind::Offset {
+                distance: 1.0,
+                right: Vec::new(),
+            },
+            vec![11, 12, 13, 14, 21],
+        ),
+        (PatternKind::Mirror { axis: id(13) }, vec![11, 12, 14, 21]),
+        (
+            PatternKind::Linear {
+                first: row(id(11)),
+                second: Some(row(id(12))),
+            },
+            vec![13, 14, 21],
+        ),
+    ] {
+        let pattern = SketchPattern {
+            sources: Vec::new(),
+            kind,
+        };
+        let copyable = pattern.copyable(&sketch);
+        assert_eq!(copyable, curves.into_iter().map(id).collect::<Vec<_>>());
+        let one_by_one: Vec<Uuid> = sketch
+            .entities
+            .iter()
+            .map(|(curve, _)| *curve)
+            .filter(|curve| pattern.can_copy(&sketch, *curve))
+            .collect();
+        assert_eq!(copyable, one_by_one);
+    }
 }

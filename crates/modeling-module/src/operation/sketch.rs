@@ -8,7 +8,7 @@ use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -342,6 +342,16 @@ pub const fn axis_ends() -> [(Uuid, Point2D); 2] {
         (X_AXIS_END, Point2D::new(1.0, 0.0)),
         (Y_AXIS_END, Point2D::new(0.0, 1.0)),
     ]
+}
+
+/// Where [`ORIGIN`] or a fixed axis point lies, `None` for other ids.
+fn fixed_position(id: Uuid) -> Option<Point2D> {
+    if id == ORIGIN {
+        return Some(Point2D::default());
+    }
+    axis_ends()
+        .into_iter()
+        .find_map(|(end, pos)| (end == id).then_some(pos))
 }
 
 /// A parametric sketch with solved coordinates, which the walk solves again only for projected edges and expressions.
@@ -927,6 +937,24 @@ pub enum OwnedShape {
     Pattern(Uuid),
 }
 
+/// The points and curves of a sketch by id, see [`Sketch::by_id`].
+pub(super) struct ById<'a> {
+    points: HashMap<Uuid, Point2D>,
+    entities: HashMap<Uuid, &'a SketchEntity>,
+}
+
+impl ById<'_> {
+    /// Like [`Sketch::point_position`].
+    pub(super) fn point_position(&self, id: Uuid) -> Option<Point2D> {
+        fixed_position(id).or_else(|| self.points.get(&id).copied())
+    }
+
+    /// Like [`Sketch::entity`].
+    pub(super) fn entity(&self, id: Uuid) -> Option<SketchEntity> {
+        axis_line(id).or_else(|| self.entities.get(&id).map(|e| (*e).clone()))
+    }
+}
+
 impl Sketch {
     /// The shape whose dialog edits point or curve `id`: its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
     #[must_use]
@@ -971,16 +999,12 @@ impl Sketch {
     /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
-        if id == ORIGIN {
-            return Some(Point2D::default());
-        }
-        if let Some((_, pos)) = axis_ends().into_iter().find(|(i, _)| *i == id) {
-            return Some(pos);
-        }
-        self.points
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, p)| p.pos)
+        fixed_position(id).or_else(|| {
+            self.points
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, p)| p.pos)
+        })
     }
 
     /// A stored entity or the line of a sketch axis.
@@ -992,6 +1016,21 @@ impl Sketch {
                 .find(|(i, _)| *i == id)
                 .map(|(_, e)| e.clone())
         })
+    }
+
+    /// The points and curves by id, for work that looks up many.
+    pub(super) fn by_id(&self) -> ById<'_> {
+        let mut by_id = ById {
+            points: HashMap::with_capacity(self.points.len()),
+            entities: HashMap::with_capacity(self.entities.len()),
+        };
+        for (id, point) in &self.points {
+            by_id.points.entry(*id).or_insert(point.pos);
+        }
+        for (id, entity) in &self.entities {
+            by_id.entities.entry(*id).or_insert(entity);
+        }
+        by_id
     }
 
     /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points. The copy a pattern makes of one is not.
@@ -1160,22 +1199,31 @@ impl Sketch {
     #[must_use]
     pub fn with_projections(&self, walked: &Self) -> Self {
         let mut out = self.clone();
-        for (id, entity) in &mut out.entities {
-            if !matches!(entity, SketchEntity::Projected { .. }) {
-                continue;
-            }
-            let Some((_, resolved)) = walked.entities.iter().find(|(i, _)| i == id) else {
-                continue;
-            };
-            let points = projected_point_ids(*id);
-            out.points.extend(
-                walked
-                    .points
+        if self.has_projections() {
+            let curves: HashMap<Uuid, &SketchEntity> =
+                walked.entities.iter().map(|(id, e)| (*id, e)).collect();
+            let points: HashMap<Uuid, usize> = walked
+                .points
+                .iter()
+                .enumerate()
+                .map(|(at, (id, _))| (*id, at))
+                .collect();
+            for (id, entity) in &mut out.entities {
+                if !matches!(entity, SketchEntity::Projected { .. }) {
+                    continue;
+                }
+                let Some(resolved) = curves.get(id) else {
+                    continue;
+                };
+                let mut own: Vec<usize> = projected_point_ids(*id)
                     .iter()
-                    .filter(|(p, _)| points.contains(p))
-                    .copied(),
-            );
-            *entity = resolved.clone();
+                    .filter_map(|point| points.get(point).copied())
+                    .collect();
+                own.sort_unstable();
+                out.points
+                    .extend(own.into_iter().map(|at| walked.points[at]));
+                *entity = (*resolved).clone();
+            }
         }
         out.place_on_projections();
         out
