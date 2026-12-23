@@ -616,17 +616,19 @@ impl App {
 
     /// Hands the attachments storage read since the last call to the open projects missing them.
     fn receive_attachments(&mut self) {
-        let mut arrived: Vec<(project::AttachmentId, Vec<u8>)> = Vec::new();
-        for (path, read) in storage::fs::store().take_blobs() {
-            let Some(id) = path
+        let mut arrived = Vec::new();
+        for blob in storage::fs::store().take_blobs() {
+            let Some(id) = blob
+                .path
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<project::AttachmentId>().ok())
             else {
                 continue;
             };
             self.loading_attachments.remove(&id);
+            let read = blob.read;
             match read.and_then(|stored| storage::layout::stored_attachment(&stored)) {
-                Ok(bytes) => arrived.push((id, bytes)),
+                Ok(bytes) => arrived.push((id, bytes, blob.beside)),
                 Err(e) => log::error!("reading the attachment {id} failed: {e}"),
             }
         }
@@ -647,10 +649,13 @@ impl App {
         for (project, view, mut autosave) in projects {
             let missing = project.missing_attachments();
             let mut inserted = std::collections::BTreeSet::new();
-            for (id, bytes) in arrived.iter().filter(|(id, _)| missing.contains(id)) {
+            for (id, bytes, kept) in arrived.iter().filter(|(id, ..)| missing.contains(id)) {
                 match project.insert_attachment(*id, bytes.clone()) {
                     Ok(()) => {
                         inserted.insert(*id);
+                        if let (Some(file), Some(kept)) = (project.attachment(*id), kept) {
+                            file.keep_read(kept.clone());
+                        }
                         if let Some(autosave) = autosave.as_deref_mut() {
                             autosave.note_stored(*id);
                         }

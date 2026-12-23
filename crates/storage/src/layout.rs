@@ -60,6 +60,19 @@ pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
     attachments_dir(root).join(id.to_string())
 }
 
+/// What modules made of the attachments, each named like the attachment. The app makes them anew
+/// when they are gone.
+#[must_use]
+pub fn reads_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("reads")
+}
+
+/// Writes `read`, the bytes of [`project::Attachment::keep_read`], beside the attachment `id` with
+/// [`fs::Store::write_cached`], so a failure loses them and nothing waits.
+pub fn store_read(root: &Path, id: project::AttachmentId, read: &[u8]) {
+    fs::store().write_cached(&reads_dir(root).join(id.to_string()), read);
+}
+
 /// Writes the bytes of an attachment to the store, deflated.
 ///
 /// # Errors
@@ -84,11 +97,12 @@ pub fn store_deflated(
     fs::store().write_blob(&attachment_path(root, id), deflated)
 }
 
-/// Starts reading the attachment `id`, which a later [`fs::Store::take_blobs`] returns, taking it
-/// back first when it was set aside as unused.
+/// Starts reading the attachment `id` and what [`store_read`] wrote for it, which a later
+/// [`fs::Store::take_blobs`] returns, taking the attachment back first when it was set aside as unused.
 pub fn request_attachment(root: &Path, id: project::AttachmentId) {
     take_back_unused(root, id);
-    fs::store().request_blob(&attachment_path(root, id));
+    let read = reads_dir(root).join(id.to_string());
+    fs::store().request_blob(&attachment_path(root, id), &read);
 }
 
 /// Reads the deflated bytes of the attachment `id`, taking it back first when it was set aside as

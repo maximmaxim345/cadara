@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Blob, Changed, Entry, GuardedWriteError, Revision};
 use std::io;
 use std::path::Path;
 
@@ -233,19 +233,23 @@ fn list_whole(dir: &Path) -> io::Result<Vec<Entry>> {
 }
 
 thread_local! {
-    static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
+    static READ_BLOBS: std::cell::RefCell<Vec<Blob>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Reads the blob at `path` right away, for the next [`take_blobs`].
-fn request_blob(path: &Path) {
-    let read = std::fs::read(path);
-    READ_BLOBS.with_borrow_mut(|blobs| blobs.push((path.to_path_buf(), read)));
+/// Reads the blobs at `path` and `beside` right away, for the next [`take_blobs`].
+fn request_blob(path: &Path, beside: &Path) {
+    let blob = Blob {
+        path: path.to_path_buf(),
+        read: std::fs::read(path),
+        beside: std::fs::read(beside).ok(),
+    };
+    READ_BLOBS.with_borrow_mut(|blobs| blobs.push(blob));
 }
 
 /// The blobs read since the last call.
 #[must_use]
-fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+fn take_blobs() -> Vec<Blob> {
     READ_BLOBS.take()
 }
 
@@ -406,11 +410,17 @@ impl super::Store for DiskStore {
         write_blob(path, bytes)
     }
 
-    fn request_blob(&self, path: &Path) {
-        request_blob(path);
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        if let Err(e) = write_blob(path, bytes) {
+            log::warn!("writing {} to the cache failed: {e}", path.display());
+        }
     }
 
-    fn take_blobs(&self) -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        request_blob(path, beside);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         take_blobs()
     }
 

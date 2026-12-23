@@ -232,6 +232,24 @@ fn a_file_stored_again_by_another_window_counts_as_new() {
 }
 
 #[test]
+fn what_was_read_from_a_file_goes_with_it() {
+    on_every_store(|store, root| {
+        let read = |id: AttachmentId| storage::layout::reads_dir(root).join(id.to_string());
+        let ids = [&b"kept"[..], b"gone"].map(|bytes| store_file(store, root, bytes));
+        for id in ids {
+            store.write_cached(&read(id), b"read");
+        }
+        sweep(store, root, now_secs()).unwrap();
+        assert!(ids.iter().all(|id| store.exists(&read(*id))));
+
+        store.remove_file(&attachment_path(root, ids[1])).unwrap();
+        sweep(store, root, now_secs()).unwrap();
+        assert!(store.exists(&read(ids[0])));
+        assert!(!store.exists(&read(ids[1])));
+    });
+}
+
+#[test]
 fn a_project_asking_for_an_unused_file_gets_it() {
     let root = std::env::temp_dir().join(format!("cadara-unused-{}", Uuid::new_v4()));
     let store = storage::fs::store();
@@ -240,10 +258,10 @@ fn a_project_asking_for_an_unused_file_gets_it() {
     assert!(is_aside(store, &root, id));
 
     storage::layout::request_attachment(&root, id);
-    let [(path, read)] = store.take_blobs().try_into().unwrap();
-    assert_eq!(path, attachment_path(&root, id));
+    let [blob] = store.take_blobs().try_into().unwrap();
+    assert_eq!(blob.path, attachment_path(&root, id));
     assert_eq!(
-        storage::layout::stored_attachment(&read.unwrap()).unwrap(),
+        storage::layout::stored_attachment(&blob.read.unwrap()).unwrap(),
         b"file"
     );
     assert!(!is_aside(store, &root, id));

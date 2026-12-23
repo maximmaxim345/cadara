@@ -4,7 +4,7 @@
 //! In the browser they stay in place, with the day they were first found unused noted.
 
 use crate::fs::Store;
-use crate::layout::{attachment_path, attachments_dir, thumbnails_dir, unused_dir};
+use crate::layout::{attachment_path, attachments_dir, reads_dir, thumbnails_dir, unused_dir};
 use crate::layout::{BACKUPS, PROJECT_LOG, RECOVERY};
 use project::format::DecodeError;
 use project::AttachmentId;
@@ -62,6 +62,15 @@ pub fn sweep(store: &dyn Store, root: &Path, now: u64) -> Result<Swept, SweepErr
             .map(|(id, _)| id)
             .collect())
     };
+    // The app makes them anew, so nothing is asked and nothing waits.
+    for (id, _) in listed(store, &reads_dir(root))? {
+        if !store.exists(&attachment_path(root, id)) {
+            let removed = store.remove_file(&reads_dir(root).join(id.to_string()));
+            if let Err(e) = removed {
+                log::warn!("removing what was read from an unused file failed: {e}");
+            }
+        }
+    }
     let mut swept = Swept::default();
     if old(&stored, FRESH)?.is_empty() && listed(store, &aside)?.is_empty() {
         return Ok(swept);
@@ -159,6 +168,7 @@ fn collect(
         let path = &entry.path;
         let skipped = [
             attachments_dir(root),
+            reads_dir(root),
             unused_dir(root),
             thumbnails_dir(root),
         ];

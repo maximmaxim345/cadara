@@ -1,7 +1,7 @@
 //! Files and folders kept in memory, reporting each change for persisting, and the store that
 //! keeps the projects root in memory alone.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Blob, Changed, Entry, GuardedWriteError, Revision};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -203,7 +203,7 @@ pub struct MemoryStore {
 struct MemoryState {
     fs: MemoryFs,
     changed: Vec<Changed>,
-    blobs: Vec<(PathBuf, io::Result<Vec<u8>>)>,
+    blobs: Vec<Blob>,
 }
 
 impl MemoryStore {
@@ -357,13 +357,23 @@ impl super::Store for MemoryStore {
         state.fs.write(path, bytes, now).map(drop)
     }
 
-    fn request_blob(&self, path: &Path) {
-        let mut state = self.state();
-        let read = state.fs.read(path);
-        state.blobs.push((path.to_path_buf(), read));
+    fn write_cached(&self, path: &Path, bytes: &[u8]) {
+        if let Err(e) = self.write_blob(path, bytes) {
+            log::warn!("writing {} to the cache failed: {e}", path.display());
+        }
     }
 
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)> {
+    fn request_blob(&self, path: &Path, beside: &Path) {
+        let mut state = self.state();
+        let blob = Blob {
+            path: path.to_path_buf(),
+            read: state.fs.read(path),
+            beside: state.fs.read(beside).ok(),
+        };
+        state.blobs.push(blob);
+    }
+
+    fn take_blobs(&self) -> Vec<Blob> {
         std::mem::take(&mut self.state().blobs)
     }
 

@@ -9,6 +9,8 @@
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(target_arch = "wasm32")]
+mod browser_cache;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk;
 mod memory;
@@ -52,6 +54,15 @@ pub fn platform() -> Box<dyn Store> {
     #[cfg(not(target_arch = "wasm32"))]
     let store = DiskStore;
     Box::new(store)
+}
+
+/// A blob [`Store::request_blob`] asked for.
+#[derive(Debug)]
+pub struct Blob {
+    pub path: PathBuf,
+    pub read: io::Result<Vec<u8>>,
+    /// The bytes of the blob asked for beside it, `None` when they can't be read.
+    pub beside: Option<Vec<u8>>,
 }
 
 /// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
@@ -184,11 +195,17 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
-    /// Starts reading the blob at `path`, which a later [`Store::take_blobs`] returns.
-    fn request_blob(&self, path: &Path);
+    /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
+    /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]
+    /// tell of it. On disk it takes as long as the write, so call it on a thread of its own.
+    fn write_cached(&self, path: &Path, bytes: &[u8]);
+
+    /// Starts reading the blob at `path` and what [`Store::write_cached`] wrote at `beside`, which a later
+    /// [`Store::take_blobs`] returns together.
+    fn request_blob(&self, path: &Path, beside: &Path);
 
     /// The blobs read since the last call.
-    fn take_blobs(&self) -> Vec<(PathBuf, io::Result<Vec<u8>>)>;
+    fn take_blobs(&self) -> Vec<Blob>;
 
     /// Reads the blob at `path`.
     fn read_blob<'a>(

@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
-use project::{ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
+use project::{AttachmentId, ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
@@ -68,6 +68,17 @@ async fn changed() -> Vec<fs::Changed> {
         pause().await;
     }
     panic!("no replaced file reported after 5 s");
+}
+
+/// What the current tab finds stored as read from the attachment `id`.
+async fn kept(root: &Path, id: AttachmentId) -> Option<Vec<u8>> {
+    storage::layout::request_attachment(root, id);
+    loop {
+        if let Some(blob) = fs::store().take_blobs().pop() {
+            return blob.beside;
+        }
+        pause().await;
+    }
 }
 
 /// A tab with the project open.
@@ -356,10 +367,14 @@ async fn a_sweep_deletes_the_blobs_no_stored_project_names() {
     let mut cb = ChangeBuilder::from(&project);
     let named = cb.add_attachment(b"named".to_vec());
     project.apply_changes(cb, &reg).unwrap();
-    let unused = project::AttachmentId::of(b"unused");
+    let unused = AttachmentId::of(b"unused");
     for (id, bytes) in [(named, &b"named"[..]), (unused, &b"unused"[..])] {
         let path = attachment_path(&root, id);
         fs::store().write_blob(&path, bytes).unwrap();
+        storage::layout::store_read(&root, id, b"read");
+        while kept(&root, id).await.is_none() {
+            pause().await;
+        }
     }
     let path = root.join("Winch");
     create_project_folder(&path, &project, &reg).unwrap();
@@ -383,6 +398,8 @@ async fn a_sweep_deletes_the_blobs_no_stored_project_names() {
     let swept = fs::sweep_unused(&root, now + 33 * day).await.unwrap();
     assert_eq!((swept.set_aside, swept.deleted), (0, 1));
     assert!(held(named).await && !held(unused).await);
+    assert_eq!(kept(&root, named).await.as_deref(), Some(&b"read"[..]));
+    assert_eq!(kept(&root, unused).await, None, "it goes with its file");
 
     // A project of a newer version may name any of them.
     fs::swap_tab(&mut sweeper);
@@ -447,6 +464,92 @@ async fn a_tab_still_open_stores_the_files_of_a_project_another_tab_deleted() {
     assert_eq!(steps(&in_storage(&path).await, data), ["Still here"]);
     fs::sweep_unused(&root, now + 66 * FRESH).await.unwrap();
     assert!(fs::store().read_blob(&blob).await.is_ok());
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+}
+
+/// Runs `script` with what it returns.
+async fn script(script: &str) {
+    let promise: js_sys::Promise = js_sys::eval(&format!("(async () => {{ {script} }})()"))
+        .expect("the script runs")
+        .into();
+    wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .expect("the script ends well");
+}
+
+#[wasm_bindgen_test]
+async fn a_save_waits_for_no_kept_read_that_hangs_or_fails() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let root = storage::layout::projects_root();
+    let path = root.join(format!("Kept {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let mut writer = Writer::open(&path, data, registry(false));
+    let mut save = async |name: &str| {
+        writer.add_sketch(name);
+        let view = Arc::new(writer.project.create_view(&writer.reg).unwrap());
+        let now = web_time::Instant::now();
+        writer
+            .autosave
+            .poll(&writer.project, &view, &writer.reg, now);
+        stored().await;
+    };
+
+    // A newer version waits for this connection to close, and every later one for the newer.
+    script(
+        "globalThis.cached = await new Promise((resolve, reject) => {
+            const opened = indexedDB.open('cadara-cache', 1);
+            opened.onupgradeneeded = () => opened.result.createObjectStore('reads');
+            opened.onsuccess = () => resolve(opened.result);
+            opened.onerror = reject;
+        });
+        globalThis.newer = new Promise((resolve) => {
+            const opened = indexedDB.open('cadara-cache', 2);
+            opened.onsuccess = () => { opened.result.close(); resolve(); };
+        });",
+    )
+    .await;
+    let bytes = Uuid::new_v4().to_string().into_bytes();
+    let file = AttachmentId::of(&bytes);
+    storage::layout::store_read(&root, file, b"read");
+    storage::layout::store_attachment(&root, file, &bytes).unwrap();
+    save("While it hangs").await;
+    assert_eq!(steps(&in_storage(&path).await, data), ["While it hangs"]);
+    assert!(fs::store()
+        .read_blob(&attachment_path(&root, file))
+        .await
+        .is_ok());
+
+    assert_eq!(kept(&root, file).await, None, "its file arrives without");
+
+    // The newer version is there now, so the write fails.
+    script("cached.close(); await newer;").await;
+    storage::layout::store_read(&root, file, b"read");
+    assert_eq!(kept(&root, file).await, None);
+    assert!(fs::store().poll_writes().is_none());
+    save("After it failed").await;
+    assert_eq!(
+        steps(&in_storage(&path).await, data),
+        ["After it failed", "While it hangs"]
+    );
+    script(
+        "await new Promise((resolve, reject) => {
+            const gone = indexedDB.deleteDatabase('cadara-cache');
+            gone.onsuccess = resolve;
+            gone.onerror = reject;
+        });",
+    )
+    .await;
     fs::store().remove_dir_all(&path).unwrap();
     stored().await;
 }
