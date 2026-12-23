@@ -1256,9 +1256,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   text names: `icara::point_out` wraps the document page, looks for the
   label among its widgets on each frame of a step, scrolls to it and draws
   the ring, so no tool knows of the lessons. `icara::NO_CONTROL` marks a
-  container whose text is only a name and `icara::USER_NAMES` one holding
-  names the user gives, which are searched last. Spec:
-  `docs/specs/lessons.md`.
+  container whose text is only a name, `icara::USER_NAMES` one holding
+  names the user gives, which are searched last, and `icara::CONTROL` a
+  control as flat as its label. Spec: `docs/specs/lessons.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
