@@ -1,5 +1,5 @@
-//! The Export dialog on the page: it takes the suggestion bar's place and the view moves beside it.
-//! The project is the one of `edit_in_place.rs`: a plate of
+//! The Export dialog on the page: it takes the suggestion bar's place, the view moves beside it,
+//! and Undo reaches past it. The project is the one of `edit_in_place.rs`: a plate of
 //! 80 x 50 x 8 mm and an Assembly placing it twice.
 //!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
@@ -115,6 +115,24 @@ fn the_model_moves_beside_export() {
                 );
             }
             assert!(plate.x + plate.width < window.width, "{doc}: {plate:?}");
+        }
+    }
+}
+
+#[test]
+fn two_fingers_beside_export_undo_like_the_button() {
+    let _serial = serial();
+    for doc in [PART, ASSEMBLY] {
+        let mut shell = shell(LANDSCAPE, doc);
+        shell.workspace_msg("addparam:wall=2.5");
+        shell.workspace_msg("addparam:rib=1.5");
+        shell.workspace_msg("export");
+        settle(&mut shell);
+        for left in ["Undid", "Undid", "Nothing to undo"] {
+            shell.tap_with_two_fingers_at(Point::new(560.0, 200.0));
+            let notice = shell.notice().expect("a notice says what it did");
+            assert!(notice.starts_with(left), "{doc}: {notice}");
+            assert!(shell.shows_text("Format"), "Export stays open");
         }
     }
 }

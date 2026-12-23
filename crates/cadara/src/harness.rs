@@ -1737,6 +1737,38 @@ impl ShellHarness {
         false
     }
 
+    /// Taps the window at `at` with two fingers, runs the messages that sends, then draws a frame.
+    pub fn tap_with_two_fingers_at(&mut self, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let fingers = [
+            (Finger(1), at),
+            (Finger(2), at + iced::Vector::new(80.0, 0.0)),
+        ];
+        let down = fingers.map(|(id, position)| Event::FingerPressed { id, position });
+        let up = fingers.map(|(id, position)| Event::FingerLifted { id, position });
+        let events: Vec<iced::Event> = down.into_iter().chain(up).map(iced::Event::Touch).collect();
+        let mut messages = Vec::new();
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let _ = ui.update(
+            &events,
+            iced::mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        drop(ui);
+        for message in messages {
+            self.run(message);
+        }
+        self.frame();
+    }
+
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {

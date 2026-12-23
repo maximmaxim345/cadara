@@ -213,6 +213,8 @@ enum Message {
         key: u64,
         modal: bool,
     },
+    /// Two fingers tapped the page behind a modal dialog.
+    TapUndo,
     /// The document page shows no dialog.
     NoDialog,
     /// A message of the sheet of the modal dialog.
@@ -483,6 +485,7 @@ impl App {
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
+            Message::TapUndo => self.tap_undo(),
             #[cfg(debug_driver)]
             Message::DebugWriteShot(shot, path, info) => {
                 debug_driver::write_screenshot(&shot, &path, info);

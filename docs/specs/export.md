@@ -19,7 +19,8 @@ export in `attachments-and-step-import.md`.
 - It takes the place of an open step (in a Part), Section or Measure
   dialog, which shows again as it was when Export closes.
 - While the dialog is open only Undo and Redo take presses outside it, in
-  the header or floating on Phone, and of the keys only theirs act on the
+  the header or floating on Phone, a tap of two fingers beside the dialog
+  undoes like the button, and of the keys only theirs act on the
   document, so Enter or H never edits or hides the selection behind it.
   The dialog follows the model: a part an Undo removes leaves it offering
   the whole document, and an Undo that leaves no body to export, shown or

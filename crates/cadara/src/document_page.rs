@@ -193,7 +193,12 @@ impl App {
         } else {
             (dialog, None)
         };
-        let blocker = modal.then(|| shield(container(space()).width(Fill).height(Fill)));
+        let blocker = modal.then(|| {
+            icara::two_finger_tap(
+                shield(container(space()).width(Fill).height(Fill)),
+                Some(Message::TapUndo),
+            )
+        });
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
