@@ -1,7 +1,8 @@
-//! Header search of the Projects tab: projects, folders and documents
-//! across every collection, or within the page's collection or project.
+//! Header search of the Projects tab: projects, folders, documents and starter designs
+//! across every collection, or the first three within the page's collection or project.
 
 use crate::home::{HomeMessage, HomeView, HEADER_PADDING};
+use crate::starters::STARTERS;
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 use workspace_kit::ui::library::{self, ProjectCard};
@@ -41,6 +42,8 @@ struct Hit {
     document: Option<project::DocumentId>,
     /// The inline part shown, previewed instead of its document.
     part: Option<project::DataId>,
+    /// The starter design shown, with its shipped picture.
+    starter: Option<usize>,
     open: HomeMessage,
 }
 
@@ -79,8 +82,8 @@ impl App {
             .collect()
     }
 
-    /// Matching projects, folders and documents, at most five of each.
-    fn search_hits(&self) -> [(&'static str, Vec<Hit>); 3] {
+    /// Matching projects, folders, documents and starter designs, at most five of each.
+    fn search_hits(&self) -> [(&'static str, Vec<Hit>); 4] {
         let needle = self.home.search.text.to_lowercase();
         let (mut projects, mut folders, mut documents) = (Vec::new(), Vec::new(), Vec::new());
         for card in self.searched_projects() {
@@ -97,6 +100,7 @@ impl App {
                     location: card.collection.clone(),
                     document: card.last_edited().map(|d| d.id),
                     part: None,
+                    starter: None,
                     open: HomeMessage::OpenProject(card.path.clone()),
                 });
             }
@@ -107,6 +111,7 @@ impl App {
                         location: within(&folder.parent()),
                         document: None,
                         part: None,
+                        starter: None,
                         open: HomeMessage::Navigate(HomeView::Project {
                             path: card.path.clone(),
                             folder: Some(folder.clone()),
@@ -121,6 +126,7 @@ impl App {
                         location: within(&document.folder),
                         document: Some(document.id),
                         part: None,
+                        starter: None,
                         open: HomeMessage::OpenDocument(card.path.clone(), document.id),
                     });
                 }
@@ -132,6 +138,7 @@ impl App {
                             location: within(&document.folder),
                             document: Some(document.id),
                             part: Some(part.data),
+                            starter: None,
                             open: HomeMessage::OpenData(card.path.clone(), document.id, part.data),
                         });
                     }
@@ -142,10 +149,29 @@ impl App {
             hits.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
             hits.truncate(PER_GROUP);
         }
+        // A starter design is in no collection or project, so a scoped search has none.
+        let starters = if self.search_scope().is_some() {
+            Vec::new()
+        } else {
+            STARTERS
+                .iter()
+                .enumerate()
+                .filter(|(_, starter)| starter.matches(&needle))
+                .map(|(index, starter)| Hit {
+                    name: starter.name.into(),
+                    location: starter.sizes.into(),
+                    document: None,
+                    part: None,
+                    starter: Some(index),
+                    open: HomeMessage::UseStarter(index),
+                })
+                .collect()
+        };
         [
             ("Projects", projects),
             ("Folders", folders),
             ("Documents", documents),
+            ("Starter designs", starters),
         ]
     }
 
@@ -246,15 +272,16 @@ impl App {
                         index += 1;
                         icara::SearchResult {
                             kept: false,
-                            preview: match (hit.part, hit.document) {
-                                (Some(part), _) => icara::thumbnail(
+                            preview: match (hit.starter, hit.part, hit.document) {
+                                (Some(index), ..) => crate::starters::picture(index, 40.0, 26.0),
+                                (None, Some(part), _) => icara::thumbnail(
                                     self.thumbnails.handle(part).as_ref(),
                                     icara::Icon::Part,
                                     40.0,
                                     26.0,
                                 ),
-                                (None, Some(d)) => self.document_preview(d, 40.0, 26.0),
-                                (None, None) => {
+                                (None, None, Some(d)) => self.document_preview(d, 40.0, 26.0),
+                                (None, None, None) => {
                                     icara::thumbnail(None, icara::Icon::Part, 40.0, 26.0)
                                 }
                             },

@@ -33,6 +33,7 @@ mod project_io;
 mod recent;
 mod refresh;
 mod search;
+pub mod starters;
 mod step_import;
 mod tabs;
 mod thumbnails;

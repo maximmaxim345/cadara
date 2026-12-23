@@ -176,6 +176,8 @@ pub enum HomeMessage {
     Forward,
     Navigate(HomeView),
     OpenProject(PathBuf),
+    /// Copies the starter design at the index into a new project and opens it.
+    UseStarter(usize),
     Filter(String),
     StartNewCollection,
     StartNewProject(String),
@@ -334,6 +336,7 @@ impl App {
                 self.home.menu = None;
                 self.open_project_file(&path);
             }
+            HomeMessage::UseStarter(index) => self.use_starter(index),
             HomeMessage::Filter(text) => self.home.filter = text,
             HomeMessage::StartNewCollection => {
                 return self.start_draft(Draft::NewCollection(String::new()));
@@ -1308,6 +1311,7 @@ impl App {
         sections
             .push(icara::display_heading("Collections"))
             .push(card_grid(collections, columns))
+            .push(Self::starter_section(self.page()))
             .push(
                 iced::widget::text(format!("CADara {}", crate::BUILD_ID))
                     .size(icara::theme::TEXT_CAPTION)

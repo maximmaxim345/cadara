@@ -972,6 +972,7 @@ impl App {
                 })
             }
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
+            ("usestarter", index) => Message::Home(HomeMessage::UseStarter(index.parse().ok()?)),
             _ => return None,
         })
     }
