@@ -474,10 +474,7 @@ fn hollow_loft() -> Shape {
         .faces()
         .find(|f| near(f.centroid().unwrap().z(), 0.0));
     let mut shell = rounded.shell();
-    shell
-        .faces_to_remove(&[&foot.unwrap()])
-        .offset(-2.5)
-        .sharp_joins(true);
+    shell.faces_to_remove(&[&foot.unwrap()]).offset(-2.5);
     let axis = Point::new(0.0, 0.0, 20.0).plane_axis_with(&Direction::z());
     let hollow = shell.build().unwrap();
     let drilled = hollow.subtract(&Shape::cylinder(&axis, 5.0, 30.0).unwrap());

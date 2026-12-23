@@ -115,16 +115,16 @@ The faces around the moved ones against the rest of the body: a hole, a
 blind hole, a boss, a pad and a pocket on the top and a hole across, in
 five bodies (a block, a cone and three lofts, two of them with bent sides),
 each plain, with one or all side edges rounded, with its top or bottom
-edges rounded, hollow, and hollow with rounded side edges, where the kernel
-builds that body. Each moved out and in, 600 moves, every face compared by
-its area with the body built at that size:
+edges rounded, hollow, and hollow with rounded side or top edges, where the
+kernel builds that body whole. Each moved out and in, 700 moves, every face
+compared by its area with the body built at that size:
 
 | | Moved as one body | With the faces around as well |
 | --- | --- | --- |
-| Holes, bosses, pads and pockets on the flat top | 300 of 540 | 540 of 540 |
-| Holes across the sides | 22 of 60 | 34 of 60 |
+| Holes, bosses, pads and pockets on the flat top | 300 of 630 | 630 of 630 |
+| Holes across the sides | 20 of 70 | 34 of 70 |
 
-The other 26 are holes across a bent side, which fail in the plain body
+The other 36 are holes across a bent side, which fail in the plain body
 too. Nothing that moved before failed or changed.
 
 ## What is stored
