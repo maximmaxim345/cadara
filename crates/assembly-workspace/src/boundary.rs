@@ -119,6 +119,10 @@ pub enum DraftMessage {
     SetLinked(SnapField, assembly_module::number::Number),
     /// Turns the direction of the motion link around.
     ToggleReverse,
+    /// Gives the motion link the numbers of its gears' teeth.
+    UseTeeth,
+    /// Turns the second gear of the motion link until the teeth interlock.
+    Interlock,
     /// Turns a joint limit on at the joint's current value, or off.
     ToggleLimit(Number),
     Activate(SnapField),
@@ -170,6 +174,8 @@ pub enum RowMessage {
     EndJointSelection,
     DeleteJoint(Uuid),
     EditLink(Uuid),
+    /// Gives the motion link the numbers of its gears' new teeth.
+    UpdateLink(Uuid),
     DeleteLink(Uuid),
     /// Moves an assembly saved before all joints were solved together over to that.
     SolveTogether,
@@ -504,6 +510,8 @@ impl AssemblyWorkspace {
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
             DraftMessage::SetLinked(field, number) => self.set_linked_number(cx, field, number),
             DraftMessage::ToggleReverse => self.toggle_link_reverse(cx),
+            DraftMessage::UseTeeth => self.use_teeth(cx),
+            DraftMessage::Interlock => self.interlock_teeth(cx),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
             DraftMessage::Activate(field) if self.field == Some(field) => {
                 self.deactivate_field(&cx.read());

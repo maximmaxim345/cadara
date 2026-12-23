@@ -892,6 +892,7 @@ impl AssemblyWorkspace {
                 );
             }
         }
+        lines.extend(self.gear_lines(cx));
         for number in self.live_numbers(cx) {
             let (error, held) = self.number_hints(cx, number, &self.number_text(cx, number));
             let label = number.label();

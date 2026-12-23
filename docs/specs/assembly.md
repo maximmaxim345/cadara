@@ -1066,9 +1066,10 @@ Gears, for two joints that turn a part with a Gear step (`gear.md`):
   as well. Only the first two grey `Interlock teeth`.
 - Once `Teeth` of a gear changes, a link filled in from the teeth has a wrong
   ratio, since it takes no parameters. Its rows show the warning badge and
-  `Update`, which takes the new numbers in one undo step and moves nothing. The
-  row's tooltip, its menu and the dialog say it too: "The gears have 20 and 60
-  teeth now, this link is for 20 and 40.", in the dialog with `Update`.
+  `Update` in place of the other joint's name. `Update` takes the new numbers in
+  one undo step and moves nothing, as does `Update to the new teeth` in the
+  row's menu. The row's tooltip and the dialog, there with `Update`, say "The
+  gears have 20 and 60 teeth now, this link is for 20 and 40.".
 - A gear counts where its axis is the joint's axis, within the 0.000001 mm
   and radians a joint holds, and no other gear of that part lies on it. Which of
   the joint's two parts holds it doesn't matter, so a grounded gear counts too,

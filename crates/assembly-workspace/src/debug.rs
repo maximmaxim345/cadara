@@ -117,6 +117,9 @@ impl AssemblyWorkspace {
                 Message::Draft(DraftMessage::SetLinked(field(side)?, number))
             }
             "reverse" => Message::Draft(DraftMessage::ToggleReverse),
+            "useteeth" => Message::Draft(DraftMessage::UseTeeth),
+            "interlock" => Message::Draft(DraftMessage::Interlock),
+            "updatelink" => Message::Row(RowMessage::UpdateLink(nth_link(arg)?)),
             "editlink" => Message::Row(RowMessage::EditLink(nth_link(arg)?)),
             "dellink" => Message::Row(RowMessage::DeleteLink(nth_link(arg)?)),
             "hoverlink" => Message::Row(RowMessage::HoverJoint(nth_link(arg))),
@@ -466,10 +469,13 @@ impl AssemblyWorkspace {
                     )
                 })
                 .collect();
+            let gears = (self.built(cx)).and_then(|built| built.gear_pair(&link.motion));
+            let gears = gears.map(|pair| (pair.teeth(), pair.misfit(), pair.interlocked()));
             lines.push(format!(
-                "debug dump motion link: {} {sides:?} reversed={} error={:?}",
+                "debug dump motion link: {} {sides:?} reversed={} teeth={:?} gears={gears:?} error={:?}",
                 link.name,
                 link.motion.reversed,
+                link.motion.teeth,
                 self.link_error(cx, link.id),
             ));
         }

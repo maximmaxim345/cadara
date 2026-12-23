@@ -947,12 +947,18 @@ picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
 `msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
 how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
 motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+For two gears `msg interlock` presses `Interlock teeth`, `msg useteeth` the
+`Use them` or `Update` of the line about their teeth, and
+`msg updatelink:<n>` the `Update` in the n-th link's row.
 `msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
 `msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
 `msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
 logs each link with its joints, their motions, values and where they were
-linked (`debug dump motion link: Motion link 1 ["Revolute 1 Angle per=360
-at=0", "Slider 1 Offset per=10 at=0"] reversed=false error=None`).
+linked, the teeth its numbers came from, and for two gears their teeth, what
+keeps them from meshing and whether they interlock (`debug dump motion link:
+Motion link 1 ["Revolute 1 Angle per=40 at=0", "Revolute 2 Angle per=20
+at=4.5"] reversed=true teeth=Some([20, 40]) gears=Some(([20, 40], None,
+Some(true))) error=None`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.

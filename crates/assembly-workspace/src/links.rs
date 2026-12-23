@@ -8,9 +8,12 @@ use crate::panels::{with_tip, RowTarget};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
+use assembly_module::gears::{GearPair, Misfit};
 use assembly_module::motion_link::{LinkedValue, MotionLink};
 use assembly_module::number::Number as JointNumber;
 use assembly_module::session::DraftItem;
+use assembly_module::tool::motion_link::LinkTeeth;
+use modeling_module::number::Unit;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -33,6 +36,45 @@ pub const fn link_prompt(field: SnapField) -> &'static str {
 /// How far a side moves, with its unit: "360°" or "10 mm".
 fn per_text(side: &LinkedValue) -> String {
     value_with_unit(side.number.unit(), side.per)
+}
+
+/// "20 and 40 teeth".
+fn teeth_text([first, second]: [u32; 2]) -> String {
+    format!("{first} and {second} teeth")
+}
+
+/// What a link says whose gears have other teeth than its numbers came from.
+fn changed_text(was: [u32; 2], now: [u32; 2]) -> String {
+    let [first, second] = was;
+    format!(
+        "The gears have {} now, this link is for {first} and {second}.",
+        teeth_text(now)
+    )
+}
+
+/// What keeps the teeth of two gears from meshing, with its numbers.
+fn misfit_text(misfit: Misfit) -> String {
+    let length = |value| value_with_unit(Unit::Millimeter, value);
+    match misfit {
+        Misfit::Tilted(angle) => format!(
+            "The axes of the gears are {} off parallel, so their teeth can't mesh.",
+            value_with_unit(Unit::Degree, angle)
+        ),
+        Misfit::Modules([first, second]) => format!(
+            "The gears have modules of {} and {}. Teeth mesh only with the same module.",
+            length(first),
+            length(second)
+        ),
+        Misfit::Distance { is, needed } => format!(
+            "The axes of the gears are {} apart. Their teeth need {}.",
+            length(is),
+            length(needed)
+        ),
+        Misfit::Apart(gap) => format!(
+            "The gears are {} apart along their axes, so their teeth don't meet.",
+            length(gap)
+        ),
+    }
 }
 
 impl AssemblyWorkspace {
@@ -167,6 +209,58 @@ impl AssemblyWorkspace {
         self.edit_draft(cx, None, edits);
     }
 
+    pub(crate) fn use_teeth(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let edits = Self::tool(&read).with_teeth_used(self.built(&read).as_deref());
+        self.numbers.clear();
+        self.edit_draft(cx, None, edits);
+    }
+
+    pub(crate) fn interlock_teeth(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        let edits = Self::tool(&read).interlocked(self.built(&read).as_deref());
+        self.edit_draft(cx, None, edits);
+    }
+
+    /// Gives the committed motion link `id` the numbers of its gears' new teeth as one undo step.
+    pub(crate) fn update_link(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        let Some(built) = self.standing(cx) else {
+            return;
+        };
+        if let Some(change) = Self::tool(&cx.read()).new_teeth(id, &built) {
+            Self::commit_tx(cx, change);
+        }
+    }
+
+    /// The gears both joints of the drafted motion link turn.
+    fn drafted_gears(&self, cx: &ViewCx<'_>) -> Option<GearPair> {
+        self.built(cx)?.gear_pair(&Self::draft_link(cx)?.motion)
+    }
+
+    /// What the dialog of a motion link says about its gears: where its numbers come from, and
+    /// what keeps the teeth from meshing.
+    pub(crate) fn gear_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
+        use icara::StatusLine;
+        let link = Self::draft_link(cx);
+        let Some((link, built)) = link.zip(self.built(cx)) else {
+            return Vec::new();
+        };
+        let teeth = LinkTeeth::of(&link.motion, &built).map(|teeth| match teeth {
+            LinkTeeth::Used(teeth) => {
+                StatusLine::info(format!("Set from the gears' {}.", teeth_text(teeth)))
+            }
+            LinkTeeth::Unused(teeth) => {
+                StatusLine::info(format!("The gears have {}.", teeth_text(teeth)))
+                    .action("Use them", Some(Message::Draft(DraftMessage::UseTeeth)))
+            }
+            LinkTeeth::Changed { was, now } => StatusLine::warning(changed_text(was, now))
+                .action("Update", Some(Message::Draft(DraftMessage::UseTeeth))),
+        });
+        let misfit = (built.gear_pair(&link.motion)).and_then(|pair| pair.misfit());
+        let misfit = misfit.map(|misfit| StatusLine::warning(misfit_text(misfit)));
+        teeth.into_iter().chain(misfit).collect()
+    }
+
     /// Which pick or fix the motion link draft still needs, `None` when it can be accepted.
     pub(crate) fn link_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
         let blocker = Self::tool(cx).link_blocker(self.built(cx).as_deref())?;
@@ -178,7 +272,7 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
         link: &MotionLink,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, row};
+        use iced::widget::{column, row, text};
         let mut fields = column![].spacing(6);
         for field in [SnapField::First, SnapField::Second] {
             let side = link.motion.sides[field.index()];
@@ -212,13 +306,39 @@ impl AssemblyWorkspace {
                 fields = fields.push(self.number_field(cx, Number::per(field, side.number)));
             }
         }
-        fields
-            .push(row![icara::segment_button(
-                "Reverse",
-                link.motion.reversed,
-                Some(Message::Draft(DraftMessage::ToggleReverse))
-            )])
-            .into()
+        fields = fields.push(row![icara::segment_button(
+            "Reverse",
+            link.motion.reversed,
+            Some(Message::Draft(DraftMessage::ToggleReverse))
+        )]);
+        if let Some(pair) = self.drafted_gears(cx) {
+            let interlocked = pair.interlocked();
+            let press = (interlocked == Some(false)).then_some(DraftMessage::Interlock);
+            let note = (interlocked == Some(true)).then(|| {
+                text("The teeth interlock.")
+                    .size(icara::theme::TEXT_SMALL)
+                    .color(icara::theme::DISABLED_INK)
+            });
+            fields = fields.push(
+                row![icara::pill_button(
+                    "Interlock teeth",
+                    press.map(Message::Draft)
+                )]
+                .push(note)
+                .spacing(8)
+                .align_y(iced::Alignment::Center),
+            );
+        }
+        fields.into()
+    }
+
+    /// What the row of `link` warns about: its gears have other teeth than its numbers came from.
+    pub(crate) fn changed_teeth(&self, cx: &ViewCx<'_>, link: &MotionLink) -> Option<String> {
+        link.motion.teeth?;
+        match LinkTeeth::of(&link.motion, &*self.built(cx)?)? {
+            LinkTeeth::Changed { was, now } => Some(changed_text(was, now)),
+            LinkTeeth::Used(_) | LinkTeeth::Unused(_) => None,
+        }
     }
 
     /// Why the motion link `id` holds nothing.
@@ -254,21 +374,30 @@ impl AssemblyWorkspace {
     ) -> iced::Element<'a, Message> {
         let id = link.id;
         let target = RowTarget::MotionLink(id);
+        let drafted = Self::draft_link(cx).is_some_and(|link| link.id == id);
         let error = self.link_error(cx, id);
+        let warning = (self.changed_teeth(cx, link)).filter(|_| error.is_none());
         let (note, ratio) = joint
             .and_then(|joint| Self::link_notes(cx, link, joint))
             .unzip();
+        let updatable = warning.is_some() && !drafted;
+        // `Update` leaves no room for the note.
+        let note = note.filter(|_| !updatable);
         // The first of its two rows takes the name typed.
         let first = (link.motion.sides.iter().flatten())
             .map(|side| side.joint)
             .find(|joint| Self::assembly(cx).joint(*joint).is_some());
         let name = match note {
-            Some(note) if first != joint => icara::NameCell::Noted(link.name.clone(), note),
-            note => self.name_cell(target, link.name.clone(), note),
+            note if joint.is_none() || first == joint => {
+                self.name_cell(target, link.name.clone(), note)
+            }
+            Some(note) => icara::NameCell::Noted(link.name.clone(), note),
+            None => link.name.clone().into(),
         };
         let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::MotionLink), name)
             .error(error.is_some())
-            .state(if Self::draft_link(cx).is_some_and(|link| link.id == id) {
+            .warning(warning.is_some())
+            .state(if drafted {
                 icara::RowState::Draft
             } else {
                 icara::RowState::Normal
@@ -278,7 +407,16 @@ impl AssemblyWorkspace {
             .on_double_click(Message::Row(RowMessage::EditLink(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
         let row = if joint.is_some() { row.child() } else { row };
-        iced::widget::mouse_area(with_tip(row, error.or(ratio)))
+        let row = if updatable {
+            let free = Self::draft(cx).is_none() && self.picker.is_none();
+            row.trailing(iced::Element::from(icara::link_button(
+                "Update",
+                free.then_some(Message::Row(RowMessage::UpdateLink(id))),
+            )))
+        } else {
+            row
+        };
+        iced::widget::mouse_area(with_tip(row, error.or(warning).or(ratio)))
             .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
             .on_exit(Message::Row(RowMessage::HoverJoint(None)))
             .into()
