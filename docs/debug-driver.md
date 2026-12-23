@@ -722,7 +722,7 @@ moves it to its own document, `msg delinline:<n>` asks to delete it with
 its instances and joints and `msg deldoc:<n>` asks to delete the n-th
 document, both confirmed by `msg confirmdel`. In an inline part's tab
 `msg owndoc` moves it to its own document and `msg showassembly` opens its
-assembly.
+assembly. `msg showinproject` shows the tab's document on the Projects page.
 
 ## Sketch
 
