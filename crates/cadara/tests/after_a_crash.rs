@@ -1,6 +1,6 @@
 //! A start after the app ended in the middle of a build. A process killed while it builds
-//! Pattern 1 of `knob-hang.cadara`, which never finishes in the kernel, and one the kernel
-//! crashes on a Fillet leave that step out of the next start until it is asked to build it again.
+//! Pattern 1 of `knob-hang.cadara`, which never finishes in the kernel, and one that crashes
+//! on a Fillet leave that step out of the next start until it is asked to build it again.
 
 // Only unix ends the process without running the kernel's static destructors under Pattern 1.
 #![cfg(all(unix, debug_driver))]
@@ -27,6 +27,7 @@ use uuid::Uuid;
 const LEFT_OUT: &str = "CADara closed while building Pattern 1.";
 /// Longer than a phone is wide.
 const FILLET: &str = "Fillet on the rim beside the round boss";
+const FILLET_ID: Uuid = Uuid::from_u128(5);
 
 /// Waits until `done`, at most 30 s while `CADARA_TEST_TIME_LIMITS` is set.
 fn eventually(what: &str, mut done: impl FnMut() -> bool) {
@@ -180,8 +181,7 @@ fn extruded(sketch: u128, depth: f64) -> ModelingOperation {
 }
 
 /// A 20 x 20 x 6 mm plate with a round boss touching its side at x 20, and a Fillet on the rim
-/// that ends where they touch, placed in an assembly. The kernel crashes on it, once it takes
-/// this edge the test needs another step.
+/// that ends where they touch, placed in an assembly.
 fn boss_at_the_rim() -> (Project, DataId, DataId) {
     let id = Uuid::from_u128;
     let at = |x, y| SketchPoint {
@@ -286,13 +286,14 @@ fn placed_in_an_assembly(project: &mut Project, part: DataId) -> DataId {
     stand
 }
 
-/// Runs in a process of its own: opens the part, whose build crashes the kernel.
+/// Runs in a process of its own: opens the part and crashes on its Fillet.
 #[test]
 #[ignore = "a_kernel_crash_leaves_its_step_out_of_the_next_start runs it"]
 fn child_opening_the_part() {
     let Some(root) = std::env::var_os("CADARA_CRASH_CHILD") else {
         return;
     };
+    ShellHarness::crash_on(FILLET_ID);
     let mut shell = ShellHarness::on_projects(Path::new(&root));
     open_knob(&mut shell);
     shell.settle();
@@ -306,10 +307,10 @@ fn a_kernel_crash_leaves_its_step_out_of_the_next_start() {
     let root = shell.projects_dir().to_path_buf();
     let mut child = child("child_opening_the_part", &root);
     let ended = child.wait().expect("the child ran");
-    assert!(ended.signal().is_some(), "the kernel crashed it: {ended}");
+    assert!(ended.signal().is_some(), "it crashed: {ended}");
     let closed = left_over(&root);
     assert_eq!(closed.len(), 1, "{closed:?}");
-    assert_eq!(closed[0].part, part);
+    assert_eq!((closed[0].part, closed[0].step.step), (part, FILLET_ID));
     let thumbnails = [part, stand].map(|data| storage::layout::thumbnail_path(&root, data));
     std::fs::create_dir_all(thumbnails[0].parent().expect("a folder")).unwrap();
     let stored = || {
