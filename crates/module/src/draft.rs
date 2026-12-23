@@ -128,6 +128,13 @@ impl<I: Drafted> Draft<I> {
         self.history.push(checkpoint);
     }
 
+    /// Reverts the draft to its newest checkpoint and forgets the batch, which Redo can't bring back.
+    pub fn drop_batch(&mut self) {
+        if let Some(checkpoint) = self.history.pop() {
+            self.restore(checkpoint);
+        }
+    }
+
     /// Reverts the draft to its newest checkpoint.
     pub fn undo(&mut self) {
         if let Some(checkpoint) = self.history.pop() {

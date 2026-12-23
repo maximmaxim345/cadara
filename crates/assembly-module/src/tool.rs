@@ -201,6 +201,17 @@ impl<'a> ItemTool<'a> {
         writes
     }
 
+    /// Takes back what the batch `batch` edited, without an undo step. Nothing when it edited nothing.
+    #[must_use]
+    pub fn take_back<B: Copy + PartialEq>(batches: &mut Batches<B>, batch: B) -> Writes {
+        let mut writes = Writes::new();
+        if batches.current() == Some(batch) {
+            batches.end();
+            writes.session(SessionChange::DropDraftBatch);
+        }
+        writes
+    }
+
     /// What `built`, a build with the draft, said about the drafted item.
     #[must_use]
     pub fn status<'b>(&self, built: &'b BuiltAssembly) -> ItemStatus<'b> {
