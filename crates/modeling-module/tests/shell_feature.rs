@@ -607,6 +607,7 @@ fn shell_hollows_a_lofted_cone() {
             centerline: CurveChain::default(),
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     let lofted = pd.build();

@@ -458,6 +458,7 @@ fn lofted(sections: [u128; 2]) -> BuiltModel {
             },
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     pd.build()
@@ -506,6 +507,7 @@ fn a_loft_whose_centerline_lost_its_curves_saves_without_one() {
         },
         points: Vec::new(),
         closed: false,
+        follows_turns: false,
     };
     let saved = serde_json::to_value(&loft).expect("the loft serializes");
     assert!(saved.get("centerline").is_none(), "{saved}");

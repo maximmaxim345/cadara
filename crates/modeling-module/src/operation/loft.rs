@@ -23,6 +23,10 @@ pub struct Loft {
     /// Runs on from the last section to the first and makes a ring without ends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
+    /// Joins the right corners also where the sections face far apart, which every loft made since
+    /// does. One saved without it keeps the shape it had.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_turns: bool,
 }
 
 /// A sketch point the loft runs into, as its first or last section.
@@ -33,6 +37,15 @@ pub struct LoftPoint {
 }
 
 impl Loft {
+    /// A loft of a new step.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            follows_turns: true,
+            ..Self::default()
+        }
+    }
+
     /// The point the section of `sketch` is, `None` for a region.
     #[must_use]
     pub fn point_of(&self, sketch: Uuid) -> Option<Uuid> {
@@ -66,6 +79,7 @@ pub enum LoftChange {
     SetOwnsFaces(bool),
     SetPoints(Vec<LoftPoint>),
     SetClosed(bool),
+    SetFollowsTurns(bool),
 }
 
 impl crate::operation::Operation for Loft {
@@ -79,6 +93,7 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetOwnsFaces(owns) => self.owns_faces = owns,
             LoftChange::SetPoints(p) => self.points = p,
             LoftChange::SetClosed(closed) => self.closed = closed,
+            LoftChange::SetFollowsTurns(follows) => self.follows_turns = follows,
         }
     }
 
@@ -102,6 +117,9 @@ impl crate::operation::Operation for Loft {
         if self.closed != target.closed {
             changes.push(LoftChange::SetClosed(target.closed));
         }
+        if self.follows_turns != target.follows_turns {
+            changes.push(LoftChange::SetFollowsTurns(target.follows_turns));
+        }
         changes
     }
 }
@@ -110,7 +128,7 @@ impl LoftChange {
     #[must_use]
     pub const fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetSections(_) | Self::SetPoints(_) => "Set sections",
+            Self::SetSections(_) | Self::SetPoints(_) | Self::SetFollowsTurns(_) => "Set sections",
             Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetCenterline(_) => "Set centerline",
             Self::SetClosed(true) => "Close loft",

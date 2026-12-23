@@ -429,6 +429,7 @@ fn changes_to_reproduce_every_changed_field() {
                 },
                 points: Vec::new(),
                 closed: true,
+                follows_turns: true,
             }),
         ),
         (

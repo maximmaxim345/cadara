@@ -106,6 +106,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     (section 11).
   - 4 of the Part module: `Loft::points` and the name of a loft's tip.
   - 5 of the Part module: `Loft::closed`.
+  - 6 of the Part module: `Loft::follows_turns` (section 11).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -516,6 +517,14 @@ promise covers more than the bytes:
   gives the new body its own copy (`naming.md` section 15). A step accepted
   with New body keeps what it was saved with. A Sweep and a Coil share
   nothing and have no flag.
+- Corners of a Loft: where two sections of an open loft without a
+  centerline face 80 degrees or more apart, a loft saved without
+  `follows_turns` joins the corners as the kernel did, which can be the
+  wrong ones depending on where each outline starts. A new Loft has the
+  flag, which joins the right ones (`sweep-loft.md`). Opening the dialog of
+  a saved loft, changing it and accepting it keeps what it was saved with.
+  Only a new step gets the flag. Where the sections face less far apart,
+  both build the same shape with the same names.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -605,6 +614,10 @@ message:
   it, and one with it stays the same body, with the names and ids of the
   older bodies unchanged. An Add joining both leaves the faces, volume and
   valid solid it leaves without the flag.
+- `crates/modeling-module/tests/loft_turning.rs`: a loft through sections
+  facing far apart saved before `follows_turns` builds the volume it did, and
+  `crates/cadara/tests/loft_dialog.rs` accepts its dialog without giving it the
+  flag.
 - `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
   an Assembly holds after that later step, and fails without the flag.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much

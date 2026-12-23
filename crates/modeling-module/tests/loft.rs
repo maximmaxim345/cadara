@@ -85,6 +85,7 @@ fn lofted_frustum() -> PersistentData {
             centerline: CurveChain::default(),
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     pd
@@ -202,6 +203,7 @@ fn loft_with_missing_sketch_reports_error() {
             centerline: CurveChain::default(),
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     let built = pd.build();
@@ -230,6 +232,7 @@ fn loft_with_single_section_builds_nothing_quietly() {
             centerline: CurveChain::default(),
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     let built = pd.build();

@@ -90,7 +90,8 @@ impl WalkState<'_> {
             return ring(step, regions);
         }
         if l.centerline.curves.is_empty() {
-            let (loft, solid) = through(sections).map_err(|_| ProfileError::LoftSections)?;
+            let (loft, solid) =
+                through(sections, l.follows_turns).map_err(|_| ProfileError::LoftSections)?;
             let names = if regions.len() == sections.len() {
                 region_names(step, sections, regions, &loft, &solid)
             } else {
@@ -101,6 +102,7 @@ impl WalkState<'_> {
                     step,
                     regions,
                     &grown(regions[0], |edge| loft.generated(edge)),
+                    l.follows_turns,
                 );
                 name_tip_edges(&mut names, step, &solid);
                 names
@@ -209,10 +211,14 @@ fn outlines(sections: &[Section]) -> Vec<LoftSection<'_>> {
 }
 
 /// The kernel's loft through `sections` with its solid.
-fn through(sections: &[Section]) -> Result<(occara::shape::Loft, Shape), LoftError> {
+fn through(
+    sections: &[Section],
+    follows_turns: bool,
+) -> Result<(occara::shape::Loft, Shape), LoftError> {
     let mut loft = occara::shape::Loft::new_solid();
     loft.add_sections(&outlines(sections))
-        .ensure_wire_compatibility(true);
+        .ensure_wire_compatibility(true)
+        .follow_turns(follows_turns);
     let solid = loft.build()?;
     Ok((loft, solid))
 }
@@ -335,13 +341,14 @@ fn name_pointed_sides(
     step: Uuid,
     regions: &[&SketchRegion],
     pointed: &Grown,
+    follows_turns: bool,
 ) {
     let alone: Vec<Section> = regions
         .iter()
         .map(|region| Section::Region((*region).clone()))
         .collect();
     let built = if alone.len() > 1 {
-        through(&alone).ok()
+        through(&alone, follows_turns).ok()
     } else {
         None
     };

@@ -240,6 +240,7 @@ fn everything_named_after_loft() {
             centerline: CurveChain::default(),
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     assert_all_named(&pd.build());
@@ -322,6 +323,7 @@ fn a_loft_along_three_centerline_curves_names_every_side_face() {
             },
             points: Vec::new(),
             closed: false,
+            follows_turns: false,
         }),
     );
     let built = pd.build();
