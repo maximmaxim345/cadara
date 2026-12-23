@@ -524,7 +524,7 @@ the file format.
   logs by key, no transport, called only to join a log another window
   saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
   outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
-  calls for the example project. The format carries branches
+  calls for the example project and `starters.rs` for a starter design. The format carries branches
   (`NewSession` holds a `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
   real but is not the multi-user replica its name suggests: it serializes

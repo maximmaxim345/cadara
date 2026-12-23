@@ -36,7 +36,7 @@ Header on every Projects page (`collection.png`):
 
 ## Home page
 
-Layout as `projects.png`, three sections with serif headings, cards in a
+Layout as `projects.png`, sections with serif headings, cards in a
 responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 `ux-core.md` section 5.6).
 
@@ -75,6 +75,9 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   and the confirm says it can't be undone), closing their tabs and dropping
   them from the recents. Personal is the projects folder itself, so its
   `Rename` and `Delete` are greyed and say so.
+- Starter designs: finished designs to copy, resize and print, see
+  "Starter designs" below. Always there, after Collections and before the
+  Learning Center.
 - Learning Center: hidden until it has tutorials to show.
 - Below the sections, a caption in `DISABLED_INK` names the build:
   `CADara 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
@@ -131,6 +134,71 @@ their own, like the sample data Fusion 360 ships.
 
 Left out: more examples, a way to add the example again, and marking it
 as an example in the UI.
+
+## Starter designs
+
+Someone who wants to print something now picks a design close to it,
+changes its sizes in the Parameters panel and exports it.
+
+- The section shows a tile per design: its picture, its name, the sizes it
+  has and `Use` at the bottom right. A line under the heading says what
+  `Use` does. Four tiles beside each other, two in a window narrower than
+  760 px. On Phone the tiles leave out the sizes.
+- The whole tile is the button `Use` names, for a click or a tap. A finger
+  that scrolls the page from a tile uses nothing.
+- `Use` makes a new project in Personal named like the design, `Wall
+  bracket (2)` when the name is taken, and opens its one Part in a tab with
+  the Parameters panel unfolded, on Phone and Compact in the open drawer.
+  From then on it is a project like any other. The designs themselves are
+  no projects: they are in no list until used, and nothing about them is
+  stored.
+- `msg usestarter:<n>` presses the n-th tile (`docs/debug-driver.md`).
+- The designs, all sizes in mm, each lying as it prints:
+
+| Design | Parameters and their usual values | Proven from | to |
+| --- | --- | --- | --- |
+| `Wall bracket` | `arm_out` and `arm_up` 60 | 30 | 200 |
+| | `width` 25 | 15 | 60 |
+| | `thickness` 5 | 3 | 10 |
+| | `screw_hole` 4.5 | 3 | 6 |
+| `Knob for a D shaft` | `diameter` 30 | 20 | 60 |
+| | `height` 16 | 12 | 30 |
+| | `shaft` 6 | 4 | 8 |
+| | `shaft_flat` `shaft*3/4` | 3.1 | 5.9 |
+| | `play` 0.1 | 0.05 | 0.2 |
+| `Print-in-place hinge` | `length` 50 | 30 | 120 |
+| | `leaf` 25 | 15 | 50 |
+| | `thickness` 4 | 3 | 6 |
+| | `pin` 4 | 3 | 6 |
+| | `play` 0.3 | 0.2 | 0.5 |
+| | `screw_hole` 4 | 3 | 5 |
+| `Box with loose lid` | `inside_width` 60, `inside_depth` 40 | 20 | 200 |
+| | `inside_height` 30 | 10 | 100 |
+| | `wall` 2 | 1.2 | 4 |
+| | `lid_play` 0.2 | 0.1 | 0.5 |
+
+- `play` and `lid_play` are the gap on each side, so a shaft of 6 gets a
+  bore of 6.2. `shaft_flat` is the shaft measured across its flat side.
+  The hinge also has `barrel`, the width of its knuckles, which follows
+  from `pin`, `play` and `thickness`.
+- The range is what `crates/cadara/tests/starter_designs.rs` builds, each
+  size alone and several at their ends together: no error, no warning, the
+  volume the sizes give and the gap between the two bodies. It is no
+  limit. A size past it builds as far as it goes, and one no design can
+  have fails its step with what is wrong, like in any Part.
+- A design ships as the log of a project modeled with the app's tools by
+  the debug driver lines in `crates/cadara/tests/data/starters/`, with
+  named steps and parts and no imported shape. A copy gets a project id of
+  its own. Saved projects keep building, so a shipped log is a baseline of
+  `saved-format.md` section 11.
+- The pictures ship with the app, drawn like thumbnails, so the page shows
+  them at once and builds nothing. The same test fails when one no longer
+  shows its design.
+- The same on desktop and on the web.
+
+Left out: a design with a part from the shop such as a board case, a snap
+fit lid, designs of the user's own in the section, and a preview of the
+sizes before `Use`.
 
 ## Collection page
 
@@ -244,14 +312,17 @@ Two search surfaces, as the mockups draw both:
 
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
-- Header `Search`: finds projects, folders and documents across everything,
-  scoped. When on a collection or project page, the field shows a scope chip
+- Header `Search`: finds projects, folders, documents and starter designs
+  across everything, scoped. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
-  `Folders`, `Documents`, max 5 per group, each with thumbnail and its
-  breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
-  result (documents open in a tab, others navigate), Esc clears the text and
+  `Folders`, `Documents`, `Starter designs`, max 5 per group, each with
+  thumbnail and its breadcrumb path in `DISABLED_INK`, a design with its
+  sizes instead. A design is also found by other words for it, such as
+  `case`, `angle` or `dial`, and only without a scope chip, since it is in
+  no collection. Up/Down move, Enter opens the highlighted
+  result (documents open in a tab, a design is used, others navigate), Esc clears the text and
   closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
   field when the Projects tab is active.
 

@@ -683,6 +683,8 @@ into the tab's view. `dump` logs the row drag: what it places and where,
 or why the target refuses it.
 
 `msg newproject:<collection>` (creates and shows an empty project),
+`msg usestarter:<n>` (presses `Use` on the n-th starter design, from 0,
+which opens its copy in a tab),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
 `msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the

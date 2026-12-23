@@ -60,8 +60,9 @@ Read at ff8cdea23.
 - The app saves a new project with an empty log
   (`crates/cadara/src/home.rs:670`). A copy of the file, an export and
   import and a second device keep the project id of the file body. Only
-  the example gets a new project id, with the entries of the bundled log
-  (`as_new_project`, `crates/cadara/src/example.rs:48`).
+  the example and a used starter design get a new project id, with the
+  entries of the bundled log (`as_new_project`,
+  `crates/cadara/src/example.rs`, `crates/cadara/src/starters.rs`).
 - `switch_branch` starts a new session (`crates/project/src/lib.rs:744`),
   so each switch ends the session of the branch left.
 - `merge_remote` joins two logs as a set union by key and assumes equal
