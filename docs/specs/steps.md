@@ -176,7 +176,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   step builds and warns "The start and end radius may hold at the wrong ends
   after an earlier step changed, check them." with Pick again and Looks
   right. When nothing tells the ends apart it fails with Pick again on
-  Edges.
+  Edges. One case trades the ends without a warning: a corner told only by
+  its direction, when the extrude is turned over and the edge turned by more
+  than about 127 degrees since the fillet was made. Then both witnesses name
+  the same wrong end.
+- Looks right on an edge repaired from its neighbors or its position stores
+  the corner of the start along with it, so the direction still tells.
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and
