@@ -4,9 +4,10 @@ use crate::boundary::DialogMessage;
 use crate::dialog::List;
 use crate::panels::view_name;
 use crate::sheet_dialog::{SheetMessage, PAPERS};
+use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{ProjectionAngle, Scale};
+use drawing_module::{ProjectionAngle, Scale, TitleField};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
 
@@ -39,6 +40,7 @@ impl DrawingWorkspace {
             "baseview" => Message::AddView,
             "sideview" => Message::AddSide,
             "editsheet" => Message::EditSheet(self.sheet(cx)?.id),
+            "edittitle" => Message::EditTitle,
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
                 "views" => List::Views,
@@ -83,6 +85,12 @@ impl DrawingWorkspace {
                 sheet(SheetMessage::Paper(paper))
             }
             "landscape" => sheet(SheetMessage::Landscape(on()?)),
+            "typetitle" => {
+                let (name, text) = arg.split_once('=')?;
+                let known = |(known, _): &&(&str, TitleField)| known.eq_ignore_ascii_case(name);
+                let (_, field) = FIELDS.iter().find(known)?;
+                Message::Dialog(DialogMessage::Title(*field, text.into()))
+            }
             "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
             "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             "accept" => Message::Dialog(DialogMessage::Accept),

@@ -8,7 +8,9 @@ use crate::sheet_dialog::SheetMessage;
 use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
-use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, Shows, View, ViewChange};
+use drawing_module::{
+    Drawing, DrawingModule, DrawingTransaction, Scale, Shows, TitleField, View, ViewChange,
+};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -32,6 +34,8 @@ pub enum Message {
     EditView(Uuid),
     /// Opens the dialog of the sheet.
     EditSheet(Uuid),
+    /// Opens the dialog of the title block of the sheet on screen.
+    EditTitle,
     DeleteView(Uuid),
     /// Opens what the view shows in a tab of its own.
     OpenSource(Uuid),
@@ -60,6 +64,8 @@ pub enum DialogMessage {
     TypeScale(String),
     View(ViewMessage),
     Sheet(SheetMessage),
+    /// A key typed into a text of the title block.
+    Title(TitleField, String),
     Cancel,
     Accept,
 }
@@ -74,6 +80,7 @@ impl DrawingWorkspace {
             Message::AddView => self.add_view(cx),
             Message::AddSide => self.add_side(cx),
             Message::EditSheet(id) => self.edit_sheet(cx, id),
+            Message::EditTitle => self.edit_title(cx),
             Message::EditView(id) => self.edit_view(cx, id),
             Message::DeleteView(id) => self.delete_view(cx, id),
             Message::OpenSource(id) => {
@@ -180,7 +187,7 @@ impl DrawingWorkspace {
         let document = workspace_kit::documents::source_name(view, self.data);
         let made_of = Frame::of(drawing, sheet, &document);
         let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
-        let (id, size) = (sheet.id, sheet.size());
+        let (id, size, title) = (sheet.id, sheet.size(), sheet.title_block());
         let mut views: Vec<PlacedView> = Vec::new();
         self.troubles.clear();
         for (view, (_, at)) in shown.iter().zip(places) {
@@ -228,6 +235,7 @@ impl DrawingWorkspace {
         Sheet {
             id: Some(id),
             size,
+            title: Some(title),
             frame: Shown(Some(Arc::clone(picture))),
             texts: page.texts.clone(),
             views,
@@ -256,6 +264,11 @@ impl DrawingWorkspace {
                         self.edit_view(cx, id);
                     }
                 }
+                SheetRequest::OpenTitle => {
+                    if !cx.refuses(false) {
+                        self.edit_title(cx);
+                    }
+                }
             }
         }
         // Another person, an undo or History can take away what a dialog edits.
@@ -277,7 +290,7 @@ impl DrawingWorkspace {
         }
         let sheet = self.placed(cx.view, &drawing, &shown);
         let edited = self.dialog.as_ref().and_then(Dialog::view);
-        let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
+        let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
         let fixed = cx.read_only || still;
@@ -376,6 +389,13 @@ impl Workspace for DrawingWorkspace {
             matches!(self.dialog, Some(Dialog::Sheet(_))),
             sheet.clone().filter(|_| free),
         );
+        let title = icara::Tool::new(
+            icara::Icon::TitleBlock,
+            "Title block",
+            matches!(self.dialog, Some(Dialog::Title(_))),
+            (free && sheet.is_some()).then_some(Message::EditTitle),
+        );
+        let no_sheet = busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP));
         vec![
             icara::ToolGroup::new(
                 "Views",
@@ -390,15 +410,20 @@ impl Workspace for DrawingWorkspace {
             ),
             icara::ToolGroup::new(
                 "Sheet",
-                vec![paper
-                    .search_names(&[
-                        "paper",
-                        "scale",
-                        "projection angle",
-                        "first angle",
-                        "third angle",
-                    ])
-                    .tip(busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP)))],
+                vec![
+                    paper
+                        .search_names(&[
+                            "paper",
+                            "scale",
+                            "projection angle",
+                            "first angle",
+                            "third angle",
+                        ])
+                        .tip(no_sheet),
+                    title
+                        .search_names(&["author", "date", "number", "material"])
+                        .tip(no_sheet),
+                ],
             ),
         ]
     }
@@ -516,6 +541,7 @@ impl Workspace for DrawingWorkspace {
                 | Message::AddSide
                 | Message::EditView(_)
                 | Message::EditSheet(_)
+                | Message::EditTitle
                 | Message::DeleteView(_)
         )
     }

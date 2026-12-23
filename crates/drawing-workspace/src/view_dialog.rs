@@ -2,7 +2,7 @@
 //! writes it.
 
 use crate::boundary::DialogMessage;
-use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, List, Steps};
+use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::lines::{Subject, Trouble};
 use crate::panels::{note, view_name};
 use crate::place::{clear_place, over, Over};
@@ -117,9 +117,7 @@ pub struct ViewDialog {
     /// The view is not on the sheet yet.
     pub new: bool,
     pub choices: Steps<Choice>,
-    pub list: Option<List>,
-    /// The scale being typed.
-    pub typed: String,
+    pub dropped: Dropped,
     title: String,
 }
 
@@ -130,8 +128,7 @@ impl ViewDialog {
             sheet: Uuid::new_v4(),
             new,
             choices: Steps::new(choice),
-            list: None,
-            typed: String::new(),
+            dropped: Dropped::default(),
             title,
         }
     }
@@ -258,7 +255,7 @@ impl DrawingWorkspace {
             at: None,
         });
         let mut dialog = ViewDialog::new(Uuid::new_v4(), true, "Base view".into(), choice);
-        dialog.list = source.is_none().then_some(List::Sources);
+        dialog.dropped.list = source.is_none().then_some(List::Sources);
         self.open_dialog(cx, dialog);
     }
 
@@ -327,7 +324,7 @@ impl DrawingWorkspace {
             choice = choice.taking_after(parent);
         }
         if let Some(Dialog::View(dialog)) = &mut self.dialog {
-            dialog.list = None;
+            dialog.dropped.list = None;
             dialog.choices.set(choice);
         }
     }
@@ -605,7 +602,7 @@ impl DrawingWorkspace {
                 let parent = parent.unwrap_or("View");
                 let follows = drawing.scale_of(of).map(scale_name);
                 let field = if dialog.new {
-                    self.parent_field(cx, drawing, dialog.list, of, parent)
+                    self.parent_field(cx, drawing, dialog.dropped.list, of, parent)
                 } else {
                     text(format!("Side of {parent}"))
                         .size(icara::theme::TEXT_BODY)
@@ -623,7 +620,12 @@ impl DrawingWorkspace {
         let switch = [("Off", false), ("On", true)];
         let body = column![
             what,
-            scale_field(choice.scale, scale, dialog.list, &dialog.typed),
+            scale_field(
+                choice.scale,
+                scale,
+                dialog.dropped.list,
+                &dialog.dropped.typed
+            ),
             segments("Hidden lines", choice.hidden, switch, |on| {
                 Some(DialogMessage::View(ViewMessage::Hidden(on)))
             }),
@@ -690,7 +692,7 @@ impl DrawingWorkspace {
                 })
                 .collect()
         };
-        let shows = drop_list(field, List::Sources, dialog.list, rows, None);
+        let shows = drop_list(field, List::Sources, dialog.dropped.list, rows, None);
         let views = Self::drawing(cx.view, self.data).sheets().iter();
         let has_sides = (views.flat_map(Sheet::views)).any(|v| v.side_of() == Some(dialog.id));
         let directions = segments("Direction", direction, DIRECTIONS, |direction| {

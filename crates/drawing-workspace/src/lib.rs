@@ -22,6 +22,7 @@ mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
 mod start;
+mod title_dialog;
 mod view_dialog;
 mod words;
 
@@ -94,6 +95,10 @@ impl DrawingWorkspace {
 
     pub(crate) fn sheet<'a>(&self, cx: &ViewCx<'a>) -> Option<&'a drawing_module::Sheet> {
         self.sheet_of(Self::drawing(cx.view, self.data))
+    }
+
+    pub(crate) fn document_name(&self, cx: &ViewCx<'_>) -> String {
+        workspace_kit::documents::source_name(cx.view, self.data)
     }
 
     /// The sheet of `drawing` that is on screen.

@@ -2,7 +2,7 @@
 //! views lie.
 
 use crate::boundary::DialogMessage;
-use crate::dialog::{drop_list, scale_field, segments, Dialog, List, Steps};
+use crate::dialog::{drop_list, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::panels::{note, paper_name};
 use crate::place::fine;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
@@ -44,9 +44,7 @@ pub struct Choice {
 pub struct SheetDialog {
     pub id: Uuid,
     pub choices: Steps<Choice>,
-    pub list: Option<List>,
-    /// The scale being typed.
-    pub typed: String,
+    pub dropped: Dropped,
     /// The side of the paper being typed, its width or its height.
     pub side: Option<(usize, String)>,
 }
@@ -198,8 +196,7 @@ impl DrawingWorkspace {
         self.dialog = Some(Dialog::Sheet(SheetDialog {
             id,
             choices: Steps::new(choice),
-            list: None,
-            typed: String::new(),
+            dropped: Dropped::default(),
             side: None,
         }));
         cx.request(workspace::Request::ShowView);
@@ -222,7 +219,12 @@ impl DrawingWorkspace {
         let several = Self::drawing(cx.view, self.data).sheets().len() > 1;
         column![
             paper_rows(dialog),
-            scale_field(Some(scale), None, dialog.list, &dialog.typed),
+            scale_field(
+                Some(scale),
+                None,
+                dialog.dropped.list,
+                &dialog.dropped.typed
+            ),
             segments("Side views", angle, angles, |angle| Some(
                 DialogMessage::Sheet(SheetMessage::Angle(angle))
             )),
@@ -261,7 +263,14 @@ fn paper_rows(dialog: &SheetDialog) -> Element<'_, Message> {
         "Custom".into()
     };
     let field = icara::selection_field("Paper", Some(shown), "");
-    let rows = column![drop_list(field, List::Papers, dialog.list, rows, None)].spacing(8);
+    let rows = column![drop_list(
+        field,
+        List::Papers,
+        dialog.dropped.list,
+        rows,
+        None
+    )]
+    .spacing(8);
     if named {
         let ways = [("Landscape", true), ("Portrait", false)];
         return rows

@@ -5,6 +5,7 @@ mod paint;
 
 use crate::lines::Picture;
 use computegraph::{node, ComputeGraph};
+use drawing_module::Area;
 use iced::{mouse, Point, Rectangle, Size, Vector};
 use model_io::page::Text;
 use paint::SheetPrimitive;
@@ -46,6 +47,7 @@ pub struct Sheet {
     pub id: Option<Uuid>,
     /// Width and height, zero while there is no sheet.
     pub size: [f64; 2],
+    pub title: Option<Area>,
     /// The border and the title block.
     pub frame: Shown,
     /// What is written into it.
@@ -110,6 +112,8 @@ pub enum SheetRequest {
     Moved(Uuid, Place),
     /// A double click on the view.
     Open(Uuid),
+    /// A double click on the title block.
+    OpenTitle,
     /// A tap with two fingers.
     Undo,
 }
@@ -234,6 +238,11 @@ impl SheetState {
         self.sheet.views.iter().rev().find(covers).map(|v| v.id)
     }
 
+    fn on_title(&self, at: Point) -> bool {
+        let under = Area::around(self.under(at), [0.0; 2]);
+        self.sheet.title.is_some_and(|title| title.holds(&under))
+    }
+
     fn pan(&mut self, by: Vector) {
         let mut eye = self.looking();
         let by = [-by.x, by.y].map(|by| f64::from(by) / eye.zoom);
@@ -304,6 +313,7 @@ impl SheetState {
                     self.selected = Some(view);
                     self.requests.push(SheetRequest::Open(view));
                 }
+                None if self.on_title(at) => self.requests.push(SheetRequest::OpenTitle),
                 None => self.eye = None,
             },
             GestureKind::DragStart { from } => {

@@ -1424,6 +1424,66 @@ fn paper_of_its_own_size_is_typed_in_millimeters() {
     );
 }
 
+/// Where the place `on` of the sheet, in millimeters, shows.
+fn sheet_point(shell: &ShellHarness, on: [f64; 2]) -> Point {
+    let (front, shown) = (at(shell, "Front"), on_screen(shell, "Front"));
+    let zoom = number(&shell.dump()[0], "zoom=");
+    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+    let off = [0, 1].map(|axis| ((on[axis] - front[axis]) * zoom) as f32);
+    Point::new(shown.x + off[0], shown.y - off[1])
+}
+
+#[test]
+fn a_double_click_on_the_title_block_edits_its_texts() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    let block = sheet_point(&shell, [120.0, 20.0]);
+    shell.click_view(block);
+    shell.click_view(block);
+    assert!(shell.shows_text("Title block") && shell.shows_text("Author"));
+    for typed in ["z", "zo", "zoë łukasz"] {
+        shell.workspace_msg(&format!("typetitle:author={typed}"));
+    }
+    shell.workspace_msg("typetitle:number=PL-01");
+    let shown = texts(&shell);
+    assert!(
+        shown.contains("\"zoë łukasz\"") && shown.contains("\"PL-01\""),
+        "previewed: {shown}"
+    );
+    shell.msg("undo");
+    let shown = texts(&shell);
+    assert!(
+        shown.contains("\"zoë łukasz\"") && !shown.contains("PL-01"),
+        "a field is one step: {shown}"
+    );
+    shell.msg("redo");
+    shell.workspace_msg("typetitle:title=Lid");
+    shell.workspace_msg("typetitle:title=");
+    assert!(texts(&shell).contains("\"Plate drawing\""), "its own name");
+    shell.workspace_msg("typetitle:title=Lid");
+    shell.workspace_msg("accept");
+    let title = drawing(&shell).sheets()[0].title.clone();
+    assert_eq!(
+        [&title.title, &title.author, &title.number, &title.date],
+        ["Lid", "zoë łukasz", "PL-01", ""]
+    );
+    shell.msg("undo");
+    assert_eq!(drawing(&shell), before, "one change");
+}
+
+#[test]
+fn the_title_dialog_names_letters_the_font_lacks() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("edittitle");
+    shell.workspace_msg("typetitle:material=Größe Ł");
+    let says = "The font of drawings has no 漢, so an empty box stands there.";
+    assert!(!shell.shows_text(says));
+    shell.workspace_msg("typetitle:material=漢漢 steel");
+    assert!(shell.shows_text(says));
+}
+
 #[test]
 fn only_the_pictures_on_the_sheet_are_kept() {
     let _serial = serial();
@@ -1458,4 +1518,21 @@ fn a_failed_step_marks_a_view_and_its_sides_and_moves_neither() {
         assert!(marked.starts_with(&before), "{marked}, not {before}");
         assert!(marked.contains("trouble=Part(Step"), "{marked}");
     }
+}
+
+#[test]
+fn a_text_of_the_title_block_ends_at_100_letters() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("edittitle");
+    let says = "Material takes up to 100 letters.";
+    shell.workspace_msg(&format!("typetitle:material={}", "ż".repeat(99)));
+    assert!(!shell.shows_text(says));
+    shell.workspace_msg(&format!("typetitle:material={}b", "ż".repeat(5000)));
+    assert!(shell.shows_text(says));
+    // A letter typed into a full text drops none from its end.
+    shell.workspace_msg(&format!("typetitle:material=a{}", "ż".repeat(100)));
+    shell.workspace_msg("accept");
+    let material = drawing(&shell).sheets()[0].title.material.clone();
+    assert_eq!(material, "ż".repeat(100));
 }

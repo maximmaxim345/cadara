@@ -4,6 +4,7 @@
 use crate::boundary::DialogMessage;
 use crate::panels::note;
 use crate::sheet_dialog::{self, SheetDialog};
+use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale};
@@ -31,10 +32,10 @@ pub struct Steps<C> {
     typing: Option<C>,
 }
 
-impl<C: Copy + PartialEq> Steps<C> {
-    pub const fn new(choice: C) -> Self {
+impl<C: Clone + PartialEq> Steps<C> {
+    pub fn new(choice: C) -> Self {
         Self {
-            now: choice,
+            now: choice.clone(),
             opened: choice,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -45,17 +46,16 @@ impl<C: Copy + PartialEq> Steps<C> {
     pub fn set(&mut self, choice: C) {
         self.end_typing();
         if choice != self.now {
-            self.undo.push(self.now);
+            self.undo.push(std::mem::replace(&mut self.now, choice));
             self.redo.clear();
-            self.now = choice;
         }
     }
 
     /// Takes the choice a typed text makes, and the one from before the typing for a text that
     /// is refused. All of the typing is one step.
     pub fn type_in(&mut self, choice: Option<C>) {
-        let before = *self.typing.get_or_insert(self.now);
-        self.now = choice.unwrap_or(before);
+        let before = self.typing.get_or_insert_with(|| self.now.clone());
+        self.now = choice.unwrap_or_else(|| before.clone());
     }
 
     pub fn end_typing(&mut self) {
@@ -65,14 +65,14 @@ impl<C: Copy + PartialEq> Steps<C> {
         }
     }
 
-    const fn drop_typing(&mut self) {
+    fn drop_typing(&mut self) {
         if let Some(before) = self.typing.take() {
             self.now = before;
         }
     }
 
     fn can_step(&self, redo: bool) -> bool {
-        let typed = self.typing.is_some_and(|before| before != self.now);
+        let typed = (self.typing.as_ref()).is_some_and(|before| *before != self.now);
         if redo {
             !typed && !self.redo.is_empty()
         } else {
@@ -81,7 +81,7 @@ impl<C: Copy + PartialEq> Steps<C> {
     }
 
     /// `true` when there was a choice to step to.
-    fn step(&mut self, redo: bool) -> bool {
+    pub fn step(&mut self, redo: bool) -> bool {
         self.end_typing();
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
@@ -111,10 +111,19 @@ pub enum List {
     Papers,
 }
 
+/// The list a dialog has open.
+#[derive(Debug, Default)]
+pub struct Dropped {
+    pub list: Option<List>,
+    /// The scale being typed below it.
+    pub typed: String,
+}
+
 #[derive(Debug)]
 pub enum Dialog {
     View(ViewDialog),
     Sheet(SheetDialog),
+    Title(TitleDialog),
 }
 
 impl Dialog {
@@ -122,17 +131,21 @@ impl Dialog {
         match self {
             Self::View(dialog) => dialog.choices.can_step(redo),
             Self::Sheet(dialog) => dialog.choices.can_step(redo),
+            Self::Title(dialog) => dialog.choices.can_step(redo),
         }
     }
 
     pub fn step(&mut self, redo: bool) -> bool {
-        *self.typed() = String::new();
+        if let Some(dropped) = self.dropped() {
+            dropped.typed.clear();
+        }
         match self {
             Self::View(dialog) => dialog.choices.step(redo),
             Self::Sheet(dialog) => {
                 dialog.side = None;
                 dialog.choices.step(redo)
             }
+            Self::Title(dialog) => dialog.step(redo),
         }
     }
 
@@ -140,6 +153,7 @@ impl Dialog {
         match self {
             Self::View(dialog) => dialog.title(),
             Self::Sheet(_) => "Sheet".into(),
+            Self::Title(_) => "Title block".into(),
         }
     }
 
@@ -147,7 +161,7 @@ impl Dialog {
     pub const fn view(&self) -> Option<uuid::Uuid> {
         match self {
             Self::View(dialog) => Some(dialog.id),
-            Self::Sheet(_) => None,
+            Self::Sheet(_) | Self::Title(_) => None,
         }
     }
 
@@ -156,6 +170,7 @@ impl Dialog {
         match self {
             Self::View(dialog) => dialog.applies_to(drawing),
             Self::Sheet(dialog) => drawing.sheet(dialog.id).is_some(),
+            Self::Title(dialog) => drawing.sheet(dialog.id).is_some(),
         }
     }
 
@@ -167,21 +182,21 @@ impl Dialog {
         match self {
             Self::View(dialog) => dialog.choices.changed(),
             Self::Sheet(dialog) => dialog.choices.changed(),
+            Self::Title(dialog) => dialog.choices.changed(),
         }
     }
 
-    const fn list(&mut self) -> &mut Option<List> {
+    const fn dropped(&mut self) -> Option<&mut Dropped> {
         match self {
-            Self::View(dialog) => &mut dialog.list,
-            Self::Sheet(dialog) => &mut dialog.list,
+            Self::View(dialog) => Some(&mut dialog.dropped),
+            Self::Sheet(dialog) => Some(&mut dialog.dropped),
+            Self::Title(_) => None,
         }
     }
 
-    const fn typed(&mut self) -> &mut String {
-        match self {
-            Self::View(dialog) => &mut dialog.typed,
-            Self::Sheet(dialog) => &mut dialog.typed,
-        }
+    /// Closes the open list, `false` without one.
+    fn close_list(&mut self) -> bool {
+        (self.dropped()).is_some_and(|dropped| dropped.list.take().is_some())
     }
 
     /// Whether what is being typed can't be taken.
@@ -191,11 +206,12 @@ impl Dialog {
 
     /// Whether the scale being typed is none.
     fn refuses_scale(&self) -> bool {
-        let (list, typed) = match self {
-            Self::View(dialog) => (dialog.list, &dialog.typed),
-            Self::Sheet(dialog) => (dialog.list, &dialog.typed),
+        let dropped = match self {
+            Self::View(dialog) => &dialog.dropped,
+            Self::Sheet(dialog) => &dialog.dropped,
+            Self::Title(_) => return false,
         };
-        list == Some(List::Scales) && refused(typed)
+        dropped.list == Some(List::Scales) && refused(&dropped.typed)
     }
 
     /// Takes the scale `typed` so far.
@@ -212,8 +228,11 @@ impl Dialog {
                 let choice = scale.map(|scale| sheet_dialog::Choice { scale, ..now });
                 dialog.choices.type_in(choice);
             }
+            Self::Title(_) => {}
         }
-        *self.typed() = typed;
+        if let Some(dropped) = self.dropped() {
+            dropped.typed = typed;
+        }
     }
 
     /// Ends the typing of a scale, taking it unless it is to `keep` none of it.
@@ -223,6 +242,7 @@ impl Dialog {
             (Self::View(dialog), false) => dialog.choices.drop_typing(),
             (Self::Sheet(dialog), true) => dialog.choices.end_typing(),
             (Self::Sheet(dialog), false) => dialog.choices.drop_typing(),
+            (Self::Title(_), _) => {}
         }
     }
 
@@ -238,6 +258,7 @@ impl Dialog {
                 choice.scale = scale.unwrap_or(choice.scale);
                 dialog.choices.set(choice);
             }
+            Self::Title(_) => {}
         }
     }
 }
@@ -253,32 +274,38 @@ impl DrawingWorkspace {
         };
         match message {
             DialogMessage::List(list) => {
-                let open = dialog.list();
-                *open = (*open != Some(list)).then_some(list);
-                dialog.typed().clear();
+                if let Some(dropped) = dialog.dropped() {
+                    dropped.list = (dropped.list != Some(list)).then_some(list);
+                    dropped.typed.clear();
+                }
                 dialog.end_typing(true);
             }
             // The list stays open with what is wrong.
             DialogMessage::SubmitScale if dialog.refuses_scale() => {}
             DialogMessage::SubmitScale => {
-                *dialog.list() = None;
+                dialog.close_list();
                 dialog.end_typing(true);
             }
             DialogMessage::Scale(scale) => {
-                *dialog.list() = None;
+                dialog.close_list();
                 dialog.set_scale(scale);
             }
             DialogMessage::TypeScale(typed) => dialog.type_scale(typed),
             DialogMessage::View(message) => {
-                *dialog.list() = None;
+                dialog.close_list();
                 if let Dialog::View(dialog) = dialog {
                     dialog.update(message);
                 }
             }
             DialogMessage::Sheet(message) => {
-                *dialog.list() = None;
+                dialog.close_list();
                 if let Dialog::Sheet(dialog) = dialog {
                     dialog.update(message);
+                }
+            }
+            DialogMessage::Title(field, text) => {
+                if let Dialog::Title(dialog) = dialog {
+                    dialog.type_in(field, text);
                 }
             }
             DialogMessage::Cancel => self.dialog = None,
@@ -291,7 +318,7 @@ impl DrawingWorkspace {
         let Some(dialog) = &mut self.dialog else {
             return false;
         };
-        if dialog.list().take().is_some() {
+        if dialog.close_list() {
             dialog.end_typing(false);
         } else if dialog.changed() {
             cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
@@ -305,6 +332,7 @@ impl DrawingWorkspace {
     fn changes(&self, cx: &ViewCx<'_>) -> Vec<DrawingTransaction> {
         match &self.dialog {
             Some(Dialog::View(dialog)) => self.view_changes(cx, dialog),
+            Some(Dialog::Title(dialog)) => dialog.changes(),
             Some(Dialog::Sheet(dialog)) => dialog.changes(Self::drawing(cx.view, self.data)),
             None => Vec::new(),
         }
@@ -366,6 +394,11 @@ impl DrawingWorkspace {
                 let misplaced = lines(self.misplaced(cx, None));
                 (dialog.id, self.sheet_body(cx, dialog), misplaced)
             }
+            Dialog::Title(dialog) => (
+                dialog.id,
+                self.title_body(cx, dialog),
+                lines(dialog.full().into_iter().chain(dialog.missing())),
+            ),
         };
         let accept = Message::Dialog(DialogMessage::Accept);
         let content = icara::Dialog::new(dialog.title(), body)
