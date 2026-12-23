@@ -370,6 +370,8 @@ pub struct Inbox {
     /// The body whose faces tint selected, the one of the selected Parts row, set by the
     /// application.
     pub selected_body: Option<modeling_module::body::BodyId>,
+    /// The bodies whose edges show in the hover color, set by the application.
+    pub outlined_bodies: Vec<modeling_module::body::BodyId>,
     /// The body whose faces tint hovered, the one of the Parts row under the pointer, set by
     /// the application.
     pub hovered_body: Option<modeling_module::body::BodyId>,
