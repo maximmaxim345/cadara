@@ -1,6 +1,6 @@
 use super::extrude::plane_square;
 use super::naming::insert_told_apart;
-use super::{compound_of, unify_same_domain, WalkState};
+use super::{compound_of, point3, unify_same_domain, WalkState};
 use crate::body::{Body, BodyId, Heir};
 use crate::operation::sketch::SketchPlane;
 use crate::operation::split::{Split, SplitTool};
@@ -9,13 +9,20 @@ use crate::topo::name::{NameTag, SplitSide, SubshapeKind, TopoName, NOISE};
 use crate::topo::registry::{subshapes_of_kind, NameRegistry};
 use crate::topo::split_pieces::SplitPiece;
 use nalgebra::{Point3, Vector3};
-use occara::shape::{Face, Shape, ShapeHistory};
+use occara::geom::{Transformation, Vector};
+use occara::shape::{Face, Shape, ShapeHistory, ShapeOperation};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 /// How far the volumes of the pieces may lie from that of the whole body, as a share of it. The
 /// pieces of springs, threads and swept bars add up to within 0.00001.
 const PIECES_TOLERANCE: f64 = 0.0001;
+
+/// How far a flat cut moves along its normal when the kernel can't cut right where it lies. The
+/// kernel sometimes loses a stretch of the cut line, like on a leaning wall where the plane runs
+/// through the end of the edge around a round boss, and finds all of it this far away. A tenth of
+/// the kernel's own precision, so no point of a piece counts as moved.
+const SIDESTEP: f64 = 1e-8;
 
 /// The face a Split cuts with.
 struct Cutter {
@@ -25,6 +32,14 @@ struct Cutter {
     flat: Option<(Point3<f64>, Vector3<f64>)>,
     /// The picked face, which may belong to one of the bodies.
     picked: Option<Shape>,
+}
+
+/// A body cut in at least two pieces.
+struct Cut {
+    op: ShapeOperation,
+    /// The face it was cut with.
+    with: Shape,
+    pieces: Vec<Shape>,
 }
 
 /// One piece of a split body.
@@ -75,29 +90,26 @@ impl WalkState<'_> {
         let mut heirs = Vec::new();
         let mut missed = 0;
         for body in &targets {
-            let op = body.shape.split_op(std::slice::from_ref(&cutter.shape));
-            let Ok(split) = op.shape() else {
-                self.fail(step, SplitError::Kernel);
-                return;
+            let Cut { op, with, pieces } = match cutter.cut(&body.shape) {
+                Ok(Some(cut)) => cut,
+                Ok(None) => {
+                    missed += 1;
+                    continue;
+                }
+                Err(error) => {
+                    self.fail(step, error);
+                    return;
+                }
             };
-            let pieces = split.solids();
-            if pieces.len() < 2 {
-                missed += 1;
-                continue;
-            }
-            if !adds_up(&pieces, &body.shape) {
-                self.fail(step, SplitError::Kernel);
-                return;
-            }
             solids.retain(|solid| !solid.is_same(&body.shape));
             let others = solids.len();
             solids.extend(pieces.iter().cloned());
             names.apply_history(&op, &compound_of(&solids));
             solids.truncate(others);
 
-            let mut sections = op.modified(&cutter.shape);
+            let mut sections = op.modified(&with);
             if sections.is_empty() {
-                sections.push(cutter.shape.clone());
+                sections.push(with);
             }
             let kept = kept_side(&cutter, body);
             let pieces: Vec<Piece> = pieces
@@ -368,6 +380,30 @@ impl Cutter {
         })
     }
 
+    /// `body` in pieces, `None` when the cut doesn't pass through it.
+    fn cut(&self, body: &Shape) -> Result<Option<Cut>, SplitError> {
+        let first = cut_with(body, self.shape.clone());
+        if matches!(first, Ok(Some(_))) {
+            return first;
+        }
+        if let Some(plane) = self.flat.filter(|plane| lies_on_both_sides(body, *plane)) {
+            let aside = [SIDESTEP, -SIDESTEP].into_iter().find_map(|distance| {
+                let with = moved(&self.shape, plane.1 * distance)?;
+                cut_with(body, with).ok().flatten()
+            });
+            if aside.is_some() {
+                return Ok(aside);
+            }
+        } else if matches!(first, Ok(None)) {
+            return Ok(None);
+        }
+        Err(if body.self_intersects() {
+            SplitError::CrossesItself
+        } else {
+            SplitError::Kernel
+        })
+    }
+
     /// How far `sub` stays from the cut, by its corners, whose distances `measured` holds by their
     /// coordinates. The distance of the faces themselves takes the kernel ten milliseconds each when
     /// both are curved.
@@ -388,6 +424,37 @@ impl Cutter {
             .filter(|distance| distance.is_finite())
             .unwrap_or(0.0)
     }
+}
+
+/// `body` cut `with` a face as the kernel does it, `None` when it stays in one piece.
+fn cut_with(body: &Shape, with: Shape) -> Result<Option<Cut>, SplitError> {
+    let op = body.split_op(std::slice::from_ref(&with));
+    let pieces = op.shape().map_err(|_| SplitError::Kernel)?.solids();
+    if pieces.len() < 2 {
+        return Ok(None);
+    }
+    if !adds_up(&pieces, body) {
+        return Err(SplitError::Kernel);
+    }
+    Ok(Some(Cut { op, with, pieces }))
+}
+
+/// `shape` moved by `by`, `None` when the kernel can't move it.
+fn moved(shape: &Shape, by: Vector3<f64>) -> Option<Shape> {
+    let by = Transformation::translation(&Vector::new(by.x, by.y, by.z));
+    let op = shape.transform_op(&by);
+    op.shape().ok()
+}
+
+/// Whether edges of `body` lie on both sides of the plane at `on`, so the plane passes through it.
+fn lies_on_both_sides(body: &Shape, (on, normal): (Point3<f64>, Vector3<f64>)) -> bool {
+    let (mut below, mut above) = (false, false);
+    for point in body.edges().filter_map(|edge| edge.sample(9)).flatten() {
+        let side = normal.dot(&(point3(&point) - on));
+        below |= side < -NOISE;
+        above |= side > NOISE;
+    }
+    below && above
 }
 
 /// The side whose piece stays `body`: the one the cutter faces, or the material behind a face of `body` itself.

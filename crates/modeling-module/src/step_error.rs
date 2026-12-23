@@ -680,4 +680,8 @@ pub enum SplitError {
     Misses,
     #[error("The bodies could not be split here. Try a slightly different position.")]
     Kernel,
+    #[error(
+        "A body to split crosses itself, so it can't be split here. Change the step where it crosses itself."
+    )]
+    CrossesItself,
 }

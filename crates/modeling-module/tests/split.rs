@@ -44,9 +44,13 @@ fn id(n: u128) -> Uuid {
 }
 
 fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
+    extrude_by(sketch, ExtrudeExtent::Blind { depth }, mode)
+}
+
+fn extrude_by(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
     ModelingOperation::Extrude(Extrude {
         sketch_id: id(sketch),
-        extent: ExtrudeExtent::Blind { depth },
+        extent,
         picked_mode: Some(mode),
         regions: RegionSelection::All,
         faces: Vec::new(),
@@ -75,27 +79,31 @@ fn rod_on(
     radius: f64,
     depth: f64,
 ) {
-    let center = id(base * 100);
-    let sketch = Sketch {
-        plane,
-        points: vec![(
-            center,
-            SketchPoint {
-                pos: Point2D::new(x, 0.0),
-                fixed: false,
-            },
-        )],
-        entities: vec![(id(base * 100 + 1), SketchEntity::Circle { center, radius })],
-        ..Sketch::default()
-    };
-    add(pd, base, ModelingOperation::Sketch(sketch));
+    circle(pd, base, plane, (x, 0.0), radius);
     add(pd, base + 1, extrude(base, depth, ExtrudeMode::NewBody));
 }
 
+/// A sketch of one circle as step `step`.
+fn circle(pd: &mut PersistentData, step: u128, plane: SketchPlane, at: (f64, f64), radius: f64) {
+    let center = id(step * 100);
+    let pos = Point2D::new(at.0, at.1);
+    let sketch = Sketch {
+        plane,
+        points: vec![(center, SketchPoint { pos, fixed: false })],
+        entities: vec![(id(step * 100 + 1), SketchEntity::Circle { center, radius })],
+        ..Sketch::default()
+    };
+    add(pd, step, ModelingOperation::Sketch(sketch));
+}
+
 fn datum(pd: &mut PersistentData, plane: Plane, offset: f64) {
+    datum_as(pd, DATUM, plane, offset);
+}
+
+fn datum_as(pd: &mut PersistentData, step: u128, plane: Plane, offset: f64) {
     add(
         pd,
-        DATUM,
+        step,
         ModelingOperation::Datum(DatumPlane {
             base: SketchPlane::World(plane),
             offset,
@@ -489,6 +497,113 @@ fn a_plane_past_every_body_fails_and_leaves_them_whole() {
         assert_eq!(built.bodies.len(), 1);
         assert!((body(&built, &bar).shape.volume() - 160.0).abs() < 1e-6);
     }
+}
+
+/// A housing lying along x, its front wall leaning 3 degrees, on a plate, with a round boss from 5 mm
+/// in front of the wall back into it. The plane x = 0 mirrors all of it.
+fn housing(pd: &mut PersistentData) -> BodyId {
+    let top = 40.0_f64.mul_add(3.0_f64.to_radians().tan(), -35.0);
+    let corners = [(-35.0, 0.0), (35.0, 0.0), (35.0, 40.0), (top, 40.0)];
+    let outline = Sketch {
+        plane: SketchPlane::World(Plane::YZ),
+        points: (0..)
+            .zip(corners)
+            .map(|(n, (x, y))| {
+                let pos = Point2D::new(x, y);
+                (id(100 + n), SketchPoint { pos, fixed: false })
+            })
+            .collect(),
+        entities: (0..4)
+            .map(|n| {
+                let (start, end) = (id(100 + n), id(100 + (n + 1) % 4));
+                (id(110 + n), SketchEntity::Line { start, end })
+            })
+            .collect(),
+        ..Sketch::default()
+    };
+    add(pd, 1, ModelingOperation::Sketch(outline));
+    let along = ExtrudeExtent::Symmetric { depth: 120.0 };
+    add(pd, 2, extrude_by(1, along, ExtrudeMode::NewBody));
+    let plate = rect_sketch(
+        SketchPlane::World(Plane::XY),
+        300,
+        (-74.0, -49.0),
+        (74.0, 49.0),
+    );
+    add(pd, 3, ModelingOperation::Sketch(plate));
+    add(pd, 4, extrude(3, 6.0, ExtrudeMode::Add));
+    datum_as(pd, 5, Plane::XZ, 40.0);
+    circle(pd, 6, SketchPlane::Datum(id(5)), (0.0, 20.0), 15.0);
+    add(pd, 7, extrude(6, -10.0, ExtrudeMode::Add));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 1);
+    built.bodies[0].id.clone()
+}
+
+/// The kernel finds no whole cut line on the leaning wall for a plane exactly through the middle,
+/// where the wall's edge around the boss ends in the plane.
+#[test]
+fn a_housing_with_a_boss_on_its_leaning_wall_splits_through_the_middle() {
+    let mut pd = PersistentData::default();
+    let housing = housing(&mut pd);
+    let whole = pd.build().bodies[0].shape.measures().unwrap().volume;
+    split(&mut pd, vec![housing], SplitTool::World(Plane::YZ));
+    let built = pd.build();
+    assert_sound(&built, &[whole / 2.0, whole / 2.0]);
+}
+
+/// A handle that starts right on the rim of a neck leaves the neck's wall and rim whole, so they
+/// run through the handle.
+#[test]
+fn a_split_through_a_body_that_crosses_itself_says_so() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (-30.0, -18.0), (30.0, 18.0), 80.0);
+    datum_as(&mut pd, 3, Plane::XY, 80.0);
+    circle(&mut pd, 4, SketchPlane::Datum(id(3)), (0.0, 0.0), 11.0);
+    add(&mut pd, 5, extrude(4, 15.0, ExtrudeMode::Add));
+    datum_as(&mut pd, 6, Plane::YZ, 11.0);
+    circle(&mut pd, 7, SketchPlane::Datum(id(6)), (0.0, 95.0), 4.0);
+    let (center, start, end) = (id(800), id(801), id(802));
+    let path = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: [(center, 11.0, 75.0), (start, 31.0, 75.0), (end, 11.0, 95.0)]
+            .map(|(point, x, y)| {
+                let pos = Point2D::new(x, y);
+                (point, SketchPoint { pos, fixed: false })
+            })
+            .into(),
+        entities: vec![(id(810), SketchEntity::Arc { center, start, end })],
+        ..Sketch::default()
+    };
+    add(&mut pd, 8, ModelingOperation::Sketch(path));
+    let handle = Sweep {
+        profile_sketch: id(7),
+        regions: RegionSelection::All,
+        path_sketch: id(8),
+        path: vec![id(810)],
+        mode: ExtrudeMode::Add,
+        start_on_profile: true,
+        ..Sweep::default()
+    };
+    add(&mut pd, 9, ModelingOperation::Sweep(handle));
+    let jug = pd.build();
+    assert!(jug.errors.is_empty(), "{:?}", jug.errors);
+    assert_eq!(jug.bodies.len(), 1);
+    assert!(jug.bodies[0].shape.self_intersects());
+
+    split(
+        &mut pd,
+        vec![jug.bodies[0].id.clone()],
+        SplitTool::World(Plane::YZ),
+    );
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 1);
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(
+        built.errors[0].error,
+        WalkError::Split(SplitError::CrossesItself)
+    );
 }
 
 #[test]
