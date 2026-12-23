@@ -172,7 +172,10 @@ impl Player {
         self.enter();
     }
 
+    /// Accepts the open dialog, which the card must lead through.
     pub fn accept(&mut self) {
+        let text = self.shell.lesson_text().expect("a card shows");
+        assert!(!text.contains("[Cancel]"), "a wrong dialog: {text}");
         if self.touch {
             self.press_named("Accept");
         } else {

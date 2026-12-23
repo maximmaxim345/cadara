@@ -32,6 +32,8 @@ pub struct Step {
     pub id: &'static str,
     goal: Goal,
     guide: Guide,
+    /// The title of the dialog its text leads through, `None` without one.
+    dialog: Option<&'static str>,
 }
 
 /// What makes a step done.
@@ -58,22 +60,35 @@ enum Guide {
     Solid,
     /// Another number in the sketch of the solid.
     Resize,
+    /// A row of the Parameters list.
+    Parameter,
+    /// Another value for the parameter sizes read.
+    Retune,
+    /// Rules and dimensions in the sketch.
+    Dimension,
+    /// Copies of a hole or cut.
+    Repeat,
+    /// A sketch on a face of the solid, which a step then uses.
+    OnFace,
 }
 
 const START_SKETCH: Step = Step {
     id: "start-sketch",
     goal: Goal::Part(|facts| facts.sketches > 0),
     guide: Guide::Sketch,
+    dialog: None,
 };
 const OUTLINE: Step = Step {
     id: "outline",
     goal: Goal::Part(|facts| facts.closed_shapes > 0),
     guide: Guide::Outline,
+    dialog: None,
 };
 const SOLID: Step = Step {
     id: "solid",
     goal: Goal::Part(|facts| facts.solids > 0),
     guide: Guide::Extrude,
+    dialog: Some("Extrude"),
 };
 
 /// The first lesson: a plate with a hole and two round corners.
@@ -87,27 +102,139 @@ const KEY_TAG: Lesson = Lesson {
             id: "hole",
             goal: Goal::Part(|facts| facts.openings > 0),
             guide: Guide::Hole,
+            dialog: Some("Hole"),
         },
         SOLID,
         Step {
             id: "look-around",
             goal: Goal::LookAround,
             guide: Guide::Solid,
+            dialog: None,
         },
         Step {
             id: "round",
             goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
             guide: Guide::Solid,
+            dialog: Some("Fillet"),
         },
         Step {
             id: "resize",
             goal: Goal::Change(|facts| facts.size_um),
             guide: Guide::Resize,
+            dialog: None,
         },
     ],
 };
 
-const LESSONS: &[Lesson] = &[KEY_TAG];
+/// Rules, dimensions and a parameter that sets two of them.
+const SHELF_BRACKET: Lesson = Lesson {
+    id: "shelf-bracket",
+    icon: icara::Icon::ShelfBracket,
+    steps: &[
+        Step {
+            id: "parameter",
+            goal: Goal::Part(|facts| facts.parameter.is_some()),
+            guide: Guide::Parameter,
+            dialog: None,
+        },
+        START_SKETCH,
+        OUTLINE,
+        Step {
+            id: "equal",
+            goal: Goal::Part(|facts| facts.equal_lengths > 0),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        Step {
+            id: "length",
+            goal: Goal::Part(|facts| facts.dimensions > 0),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        Step {
+            id: "thickness",
+            goal: Goal::Part(|facts| facts.parameter.as_ref().is_some_and(|p| p.sizes > 1)),
+            guide: Guide::Dimension,
+            dialog: None,
+        },
+        SOLID,
+        Step {
+            id: "retune",
+            goal: Goal::Change(|facts| {
+                let read = facts.parameter.as_ref().filter(|p| p.sizes > 0);
+                read.map(|p| p.thousandths)
+            }),
+            guide: Guide::Retune,
+            dialog: None,
+        },
+    ],
+};
+
+/// A hollow plate with a row of holes and a cut from a sketch on its floor.
+const WALL_PLATE: Lesson = Lesson {
+    id: "wall-plate",
+    icon: icara::Icon::WallPlate,
+    steps: &[
+        START_SKETCH,
+        OUTLINE,
+        SOLID,
+        Step {
+            id: "hollow",
+            goal: Goal::Part(|facts| facts.shells > 0),
+            guide: Guide::Solid,
+            dialog: Some("Shell"),
+        },
+        Step {
+            id: "drill",
+            goal: Goal::Part(|facts| facts.cut.is_some()),
+            guide: Guide::Solid,
+            dialog: Some("Hole"),
+        },
+        Step {
+            id: "row",
+            goal: Goal::Part(|facts| facts.rows > 0),
+            guide: Guide::Repeat,
+            dialog: Some("Pattern"),
+        },
+        Step {
+            id: "opening",
+            goal: Goal::Part(|facts| facts.on_faces > 0),
+            guide: Guide::OnFace,
+            dialog: Some("Extrude"),
+        },
+    ],
+};
+
+/// A round part turned from half its outline.
+const KNOB: Lesson = Lesson {
+    id: "knob",
+    icon: icara::Icon::Knob,
+    steps: &[
+        START_SKETCH,
+        OUTLINE,
+        Step {
+            id: "turn",
+            goal: Goal::Part(|facts| facts.turned > 0),
+            guide: Guide::Extrude,
+            dialog: Some("Revolve"),
+        },
+        Step {
+            id: "chamfer",
+            goal: Goal::Part(|facts| facts.rounded > 0 && facts.solids > 0),
+            guide: Guide::Solid,
+            dialog: Some("Chamfer"),
+        },
+        Step {
+            id: "shaft",
+            goal: Goal::Part(|facts| facts.openings > 0),
+            guide: Guide::Solid,
+            dialog: Some("Hole"),
+        },
+    ],
+};
+
+/// The lessons in the order the Learning Center lists them.
+const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB];
 
 /// The lesson a first launch offers.
 const FIRST: Lesson = KEY_TAG;
@@ -144,9 +271,17 @@ pub enum LessonMessage {
     Offer,
 }
 
-/// The message the debug driver's `msg lesson:NAME` sends.
+/// The message the debug driver's `msg lesson:NAME` sends, `start:ID` and `open:ID` for another lesson than the first.
 #[cfg(debug_driver)]
 pub fn debug_message(name: &str) -> Option<LessonMessage> {
+    if let Some((verb, id)) = name.split_once(':') {
+        let id = lesson(id)?.id;
+        return match verb {
+            "start" => Some(LessonMessage::Start(id)),
+            "open" => Some(LessonMessage::Open(id)),
+            _ => None,
+        };
+    }
     Some(match name {
         "start" => LessonMessage::Start(FIRST.id),
         "open" => LessonMessage::Open(FIRST.id),

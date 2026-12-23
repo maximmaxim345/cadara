@@ -1,7 +1,7 @@
 //! The lesson card: the offer, the step on screen and the end, in the form the window has room for.
 
 use super::text::{texts, LessonText, StepText, Words};
-use super::{lesson, Guide, LessonMessage, Shown, CARD_ID, FIRST};
+use super::{lesson, Goal, Guide, LessonMessage, Shown, Step, CARD_ID, FIRST};
 use crate::layout::{Page, SizeClass, SHEET_FRAME};
 use crate::{App, Message};
 use icara::theme;
@@ -79,53 +79,53 @@ impl Place {
 /// The text of a step for the part's `facts`, and the lines above it. The page shows a control
 /// it names while `named`.
 fn words<'a>(
-    guide: Guide,
-    step: &'a StepText,
+    step: &Step,
+    said: &'a StepText,
     facts: &Facts,
     again: bool,
     page: Page,
     named: bool,
 ) -> (Vec<&'a Words>, &'a Words) {
+    let guide = step.guide;
     let solid = guide == Guide::Hole && facts.solids > 0;
-    let finished = guide == Guide::Extrude && facts.sketches > 0 && !facts.sketching;
-    let case = if solid && page.class == SizeClass::Phone {
-        "solid-phone"
-    } else if solid {
-        "solid"
-    } else if finished && facts.dialog.is_some() {
-        "dialog"
-    } else if finished {
-        "finished"
-    } else if guide == Guide::Resize {
-        match (facts.sketching, facts.size_number.is_some()) {
-            (false, true) => "",
-            (false, false) => "free",
-            (true, true) => "open",
-            (true, false) => "open-free",
-        }
-    } else {
-        ""
+    let other = other_dialog(step, facts);
+    let case = case(guide, facts, other.is_none());
+    // Nothing is left to do in this step, so no line points anywhere.
+    let idle = case == "unread";
+    let on_phone = || match case {
+        "" => said.when.get("phone"),
+        case => said.when.get(&format!("{case}-phone")),
     };
-    let drawn = matches!(guide, Guide::Outline | Guide::Hole) && !solid;
-    let sketched = guide == Guide::Solid || solid;
+    let text = (page.class == SizeClass::Phone)
+        .then(on_phone)
+        .flatten()
+        .or_else(|| said.when.get(case))
+        .unwrap_or(&said.words);
+    let drawn = matches!(guide, Guide::Outline | Guide::Hole | Guide::Dimension) && !solid;
+    let sketched = matches!(guide, Guide::Solid | Guide::Repeat) || solid;
     let reopens = drawn && facts.sketches > 0 && !facts.sketching;
-    let text = step.when.get(case).unwrap_or(&step.words);
+    let designs = reopens || guide == Guide::Resize && !facts.sketching;
+    let designs =
+        designs || guide == Guide::Repeat && facts.cut.is_some() && facts.dialog.is_none();
+    let parameters = matches!(guide, Guide::Parameter | Guide::Retune);
     let controls = controls(text.now());
     let hidden = controls
         .iter()
         .any(|label| facts.deselected.contains(label));
     let hints = [
-        (again, "again"),
+        (again && !idle, "again"),
+        (other.is_some(), "other-dialog"),
         (hidden && !named, "deselect"),
         (reopens, "reopen-sketch"),
         (guide == Guide::Outline && facts.loose_curves, "gap"),
         (sketched && facts.sketching, "leave-sketch"),
         (
-            (reopens || guide == Guide::Resize && !facts.sketching) && !page.panels,
-            if page.small() {
-                "panel-bottom"
-            } else {
-                "panel-top"
+            (designs || parameters) && !page.panels && !idle,
+            match (page.small(), parameters) {
+                (true, false) => "panel-bottom",
+                (false, false) => "panel-top",
+                (true, true) => "parameters-bottom",
+                (false, true) => "parameters-top",
             },
         ),
     ];
@@ -135,6 +135,43 @@ fn words<'a>(
         .filter_map(|(_, hint)| texts().hints.get(hint))
         .collect();
     (hints, text)
+}
+
+/// The open dialog that keeps the user from `step`, which its text doesn't lead through.
+fn other_dialog(step: &Step, facts: &Facts) -> Option<&'static str> {
+    let anyway = matches!(step.goal, Goal::LookAround)
+        || matches!(step.guide, Guide::Parameter | Guide::Retune);
+    let led = match step.guide {
+        Guide::Hole => facts.solids > 0,
+        Guide::OnFace => facts.unused_on_face,
+        _ => true,
+    };
+    let own = step.dialog.filter(|_| led);
+    facts.dialog.filter(|open| !anyway && own != Some(*open))
+}
+
+/// Which of a step's texts fits the part, the key of `when`, empty for the step's own. An open
+/// dialog is the step's `own` or one to cancel first.
+fn case(guide: Guide, facts: &Facts, own: bool) -> &'static str {
+    let finished = facts.sketches > 0 && !facts.sketching;
+    let dialog = facts.dialog.is_some() && own;
+    match guide {
+        Guide::Hole if facts.solids > 0 => "solid",
+        Guide::Extrude if finished && dialog => "dialog",
+        Guide::Extrude if finished => "finished",
+        Guide::Resize => match (facts.sketching, facts.size_number.is_some()) {
+            (false, true) => "",
+            (false, false) => "free",
+            (true, true) => "open",
+            (true, false) => "open-free",
+        },
+        Guide::Retune if facts.parameter.as_ref().is_none_or(|p| p.sizes == 0) => "unread",
+        Guide::Repeat if facts.cut.is_none() => "no-hole",
+        Guide::OnFace if facts.sketching => "open",
+        Guide::OnFace if facts.unused_on_face && dialog => "dialog",
+        Guide::OnFace if facts.unused_on_face => "finished",
+        _ => "",
+    }
 }
 
 /// The controls `text` names.
@@ -148,21 +185,29 @@ fn controls(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `words` with the names and numbers of the part in place of `{sketch}`, `{size}` and the
-/// larger `{wider}`.
+/// `words` with the names and numbers of the part: `{sketch}`, its `{size}` and a larger one
+/// `{wider}`, the `{parameter}` with its `{value}`, twice that `{double}`, the
+/// `{hole}` and the open `{dialog}`.
 fn filled<'a>(words: &'a Words, facts: &Facts) -> Cow<'a, str> {
     let text = words.now();
     if !text.contains('{') {
         return text.into();
     }
-    let number = facts.size_number.as_deref().unwrap_or_default();
-    let larger = number.parse::<f64>().map_or_else(
-        |_| String::new(),
-        |size| (size * 4.0 / 3.0).ceil().to_string(),
-    );
+    let times = |number: &str, by: f64| {
+        let size = number.parse::<f64>();
+        size.map_or_else(|_| String::new(), |size| (size * by).ceil().to_string())
+    };
+    let side = facts.size_number.as_deref().unwrap_or_default();
+    let named = facts.parameter.as_ref();
+    let number = named.map_or("", |p| p.number.as_str());
     text.replace("{sketch}", facts.sketch.as_deref().unwrap_or("Sketch"))
-        .replace("{size}", number)
-        .replace("{wider}", &larger)
+        .replace("{size}", side)
+        .replace("{wider}", &times(side, 4.0 / 3.0))
+        .replace("{parameter}", named.map_or("thickness", |p| &p.name))
+        .replace("{value}", number)
+        .replace("{double}", &times(number, 2.0))
+        .replace("{dialog}", facts.dialog.unwrap_or_default())
+        .replace("{hole}", facts.cut.as_deref().unwrap_or("Hole"))
         .into()
 }
 
@@ -196,7 +241,7 @@ impl Said<'_> {
                 let step = lesson(id)?.steps.get(*at)?;
                 let lesson = written(id)?;
                 let said = lesson.steps.get(step.id)?;
-                let (hints, text) = words(step.guide, said, facts, *again, page, named);
+                let (hints, text) = words(step, said, facts, *again, page, named);
                 let count = format!("{}/{}", at + 1, done.len());
                 Some(Said {
                     lesson: &lesson.title,
