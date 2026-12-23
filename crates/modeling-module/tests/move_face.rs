@@ -194,6 +194,14 @@ fn a_face_picked_with_one_that_moves_may_slide_along_itself() {
     assert_volume(&built, round.volume() * 1.2);
 }
 
+#[test]
+fn a_body_that_came_with_a_tiny_face_moves() {
+    let notched = plate().subtract(&block([0.0; 3], [1e-4; 3])).unwrap();
+    assert!(notched.faces().any(|f| f.area().unwrap() < 1e-7));
+    let built = moved(&notched, along(world(WorldAxis::X), 5.0), side);
+    assert_volume(&built, 63_000.0);
+}
+
 /// The plate with all edges of its top cut off by 2 mm.
 fn chamfered() -> Shape {
     let plate = plate();

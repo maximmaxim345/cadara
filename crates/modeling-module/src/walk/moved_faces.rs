@@ -82,7 +82,9 @@ pub(super) fn moved(
         let Some(new) = image.as_face().filter(|_| holds(&left, image)) else {
             return Err(Flaw::Unsound);
         };
-        if new.area().is_none_or(|area| area < NO_AREA) {
+        // An imported body may hold such small faces before the move.
+        let is_gone = |face: &Face| face.area().is_none_or(|area| area < NO_AREA);
+        if is_gone(&new) && !is_gone(&face) {
             return Err(Flaw::Unsound);
         }
         let picked = holds(picks, &old);
