@@ -2,7 +2,7 @@
 
 use crate::history::LogKey;
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::Project;
+use crate::{ModuleRegistry, Project};
 use std::collections::BTreeMap;
 
 impl Project {
@@ -10,10 +10,10 @@ impl Project {
     /// one has no clock left, the clocks of the copy are numbered anew. The user state this
     /// project keeps beside its log is written into the copy.
     #[must_use]
-    pub fn editable_copy(&self) -> Self {
+    pub fn editable_copy(&self, reg: &ModuleRegistry) -> Self {
         let mut copy = self.as_new_project();
         if copy.write_refusal().is_some() {
-            renumber(&mut copy.log);
+            renumber(&mut copy.log, reg);
             copy.rebuild_heads();
             copy.rebuild_clock();
         }
@@ -27,7 +27,7 @@ impl Project {
 /// In a log written by the rules every clock up to the highest has an entry, so only an entry
 /// that jumped ahead of what it names changes more than its number: it also names an entry one
 /// clock below it, as the rule for clocks asks. A key naming no entry of the log goes.
-fn renumber(log: &mut [LogEntry]) {
+fn renumber(log: &mut [LogEntry], reg: &ModuleRegistry) {
     let mut at: BTreeMap<u64, LogKey> = BTreeMap::new();
     for key in log.iter().map(LogEntry::key) {
         let lowest = at.entry(key.lamport).or_insert(key);
@@ -40,7 +40,7 @@ fn renumber(log: &mut [LogEntry]) {
     };
     let lowest: Vec<LogKey> = at.into_values().map(anew).collect();
     let held: std::collections::HashSet<LogKey> = log.iter().map(LogEntry::key).collect();
-    let rename = |keys: &mut Vec<LogKey>| {
+    let mut rename = |keys: &mut Vec<LogKey>| {
         keys.retain(|key| held.contains(key));
         for key in keys {
             *key = anew(*key);
@@ -65,10 +65,19 @@ fn renumber(log: &mut [LogEntry]) {
             } => rename(taken),
             LogPayload::Changes(changes) => {
                 for change in changes {
-                    match change {
-                        Change::Resolve { settles: keys, .. }
-                        | Change::DuplicateDocument { taken: keys, .. } => rename(keys),
-                        _ => {}
+                    if let Change::Resolve { settles: keys, .. }
+                    | Change::DuplicateDocument { taken: keys, .. } = change
+                    {
+                        rename(keys);
+                    }
+                    if let Change::Transaction { args, .. }
+                    | Change::Resolve {
+                        args: Some(args), ..
+                    } = change
+                    {
+                        if let Some(rename_keys) = reg.hooks(args.module).rename_keys {
+                            rename_keys(args, &mut rename);
+                        }
                     }
                 }
             }

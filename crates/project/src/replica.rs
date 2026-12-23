@@ -8,6 +8,7 @@ use crate::user::UserId;
 use crate::{DataId, ModuleRegistry, Path, ProjectView, ViewReport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use std::hash::Hash;
 use std::sync::Arc;
 
 /// What turns one view of a project into a later one, for a replica holding the earlier one.
@@ -31,6 +32,11 @@ struct Head {
     folders: Option<BTreeSet<Path>>,
     /// Each data with a fixed id.
     fixed: Option<Vec<(DataId, Purpose)>>,
+    /// The kept versions added, which never change.
+    kept_data: Vec<(DataId, ErasedData)>,
+    kept_documents: Vec<(DocumentId, Document)>,
+    kept_removed: (Vec<DataId>, Vec<DocumentId>),
+    behind: Option<BTreeSet<DataId>>,
     reports: Option<Vec<ViewReport>>,
     /// The length of each attachment's bytes, which follow the JSON in this order.
     attachments: Vec<(AttachmentId, usize)>,
@@ -63,12 +69,14 @@ impl ProjectView {
             })
             .map(|(id, data)| (*id, data.clone()))
             .collect();
-        let removed = old.map_or_default(|old| {
-            old.data
-                .keys()
-                .filter(|id| !self.data.contains_key(id))
-                .copied()
-                .collect()
+        let removed = old.map_or_default(|old| gone(&old.data, &self.data));
+        let kept_data = added(&self.kept.data, old.map(|old| &old.kept.data));
+        let kept_documents = added(&self.kept.documents, old.map(|old| &old.kept.documents));
+        let kept_removed = old.map_or_default(|old| {
+            (
+                gone(&old.kept.data, &self.kept.data),
+                gone(&old.kept.documents, &self.kept.documents),
+            )
         });
         let attachments: Vec<_> = self
             .attachments
@@ -92,6 +100,14 @@ impl ProjectView {
                     let fixed = self.fixed.iter();
                     fixed.map(|(id, of)| (*id, of.clone())).collect()
                 }),
+                kept_data: kept_data
+                    .map(|(id, data)| (*id, data.as_ref().clone()))
+                    .collect(),
+                kept_documents: kept_documents.map(|(id, d)| (*id, d.clone())).collect(),
+                kept_removed,
+                behind: old
+                    .is_none_or(|old| old.kept.behind != self.kept.behind)
+                    .then(|| self.kept.behind.clone()),
                 reports: old
                     .is_none_or(|old| old.reports != self.reports)
                     .then(|| self.reports.clone()),
@@ -100,6 +116,23 @@ impl ProjectView {
             attachments,
         }
     }
+}
+
+/// The entries of `new` under keys `old` does not hold.
+fn added<'a, K: Eq + Hash, V>(
+    new: &'a HashMap<K, V>,
+    old: Option<&'a HashMap<K, V>>,
+) -> impl Iterator<Item = (&'a K, &'a V)> {
+    new.iter()
+        .filter(move |(id, _)| old.is_none_or(|old| !old.contains_key(id)))
+}
+
+/// The keys of `old` that `new` does not hold.
+fn gone<K: Copy + Eq + Hash, V>(old: &HashMap<K, V>, new: &HashMap<K, V>) -> Vec<K> {
+    old.keys()
+        .filter(|id| !new.contains_key(id))
+        .copied()
+        .collect()
 }
 
 impl ViewChanges {
@@ -159,6 +192,7 @@ impl ViewChanges {
             read_only_copy: false,
             reports: Vec::new(),
             fixed: HashMap::new(),
+            kept: crate::kept::Kept::default(),
         });
         view.user = head.user;
         view.uuid = head.uuid;
@@ -174,6 +208,17 @@ impl ViewChanges {
         }
         if let Some(fixed) = head.fixed {
             view.fixed = fixed.into_iter().collect();
+        }
+        let (data, documents) = &head.kept_removed;
+        view.kept.data.retain(|id, _| !data.contains(id));
+        view.kept.documents.retain(|id, _| !documents.contains(id));
+        let kept = head.kept_data.into_iter();
+        view.kept
+            .data
+            .extend(kept.map(|(id, data)| (id, Arc::new(data))));
+        view.kept.documents.extend(head.kept_documents);
+        if let Some(behind) = head.behind {
+            view.kept.behind = behind;
         }
         if let Some(reports) = head.reports {
             view.reports = reports;

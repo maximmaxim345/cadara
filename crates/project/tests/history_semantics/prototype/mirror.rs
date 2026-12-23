@@ -172,6 +172,12 @@ macro_rules! fields_module {
                     _ => Vec::new(),
                 }
             }
+
+            fn rename_keys(args: &mut FieldArgs, rename: &mut dyn FnMut(&mut Vec<LogKey>)) {
+                if let FieldArgs::Pin { taken, .. } = args {
+                    rename(taken);
+                }
+            }
         }
 
         impl RemapReferences for $name {

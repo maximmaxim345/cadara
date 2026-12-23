@@ -701,7 +701,7 @@ fn read_contents(
 ) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
     let project = storage::files::deserialize_project(&bytes, reg)?;
-    let view = project.create_view(reg)?;
+    let view = project.create_view_without_kept(reg)?;
     Ok(summarize(&project, &view))
 }
 

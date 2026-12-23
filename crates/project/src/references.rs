@@ -39,8 +39,7 @@ impl ProjectView {
     /// The data `data` reads directly.
     #[must_use]
     pub fn references(&self, data: DataId) -> Vec<DataId> {
-        self.data
-            .get(&data)
+        self.erased(data)
             .and_then(|erased| Some(self.references.get(&erased.module)?(erased)))
             .unwrap_or_default()
     }

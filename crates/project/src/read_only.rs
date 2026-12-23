@@ -119,6 +119,7 @@ impl Project {
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),
+            kept: Arc::clone(&self.kept),
             ..Self::default()
         };
         copy.rebuild_heads();

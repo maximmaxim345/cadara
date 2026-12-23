@@ -78,13 +78,13 @@ impl CacheValidator {
         for e in &self.0 {
             match e {
                 AccessEvent::OpenDocument(document_id) => {
-                    if old_view.documents.get(document_id) != new_view.documents.get(document_id) {
+                    if old_view.document(*document_id) != new_view.document(*document_id) {
                         return false;
                     }
                 }
                 AccessEvent::OpenDataById(data_id) => {
-                    if old_view.data.get(data_id).map(|d| d.module)
-                        != new_view.data.get(data_id).map(|d| d.module)
+                    if old_view.erased(*data_id).map(|d| d.module)
+                        != new_view.erased(*data_id).map(|d| d.module)
                     {
                         return false;
                     }
@@ -106,8 +106,8 @@ impl CacheValidator {
                 }
                 AccessEvent::OpenDocumentDataById(document_id, data_id) => {
                     match (
-                        old_view.documents.get(document_id),
-                        new_view.documents.get(document_id),
+                        old_view.document(*document_id),
+                        new_view.document(*document_id),
                     ) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
@@ -122,8 +122,8 @@ impl CacheValidator {
                 }
                 AccessEvent::OpenDocumentDataByType(document_id, module_id) => {
                     match (
-                        old_view.documents.get(document_id),
-                        new_view.documents.get(document_id),
+                        old_view.document(*document_id),
+                        new_view.document(*document_id),
                     ) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
@@ -131,14 +131,14 @@ impl CacheValidator {
                             let old_data_ids = old_doc
                                 .data
                                 .iter()
-                                .map(|d| (d, old_view.data.get(d)))
+                                .map(|d| (d, old_view.erased(*d)))
                                 .filter_map(|d| d.1.map(|ed| (d.0, ed)))
                                 .filter(|d| d.1.module == *module_id)
                                 .map(|d| d.0);
                             let new_data_ids = new_doc
                                 .data
                                 .iter()
-                                .map(|d| (d, new_view.data.get(d)))
+                                .map(|d| (d, new_view.erased(*d)))
                                 .filter_map(|d| d.1.map(|ed| (d.0, ed)))
                                 .filter(|d| d.1.module == *module_id)
                                 .map(|d| d.0);
@@ -149,7 +149,7 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessPesistent(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                    match (old_view.erased(*data_id), new_view.erased(*data_id)) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
                         (Some(old), Some(new)) => {
@@ -163,7 +163,7 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessPesistentUser(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                    match (old_view.erased(*data_id), new_view.erased(*data_id)) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
                         (Some(old), Some(new)) => {
@@ -177,7 +177,7 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessShared(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                    match (old_view.erased(*data_id), new_view.erased(*data_id)) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
                         (Some(old), Some(new)) => {
@@ -191,7 +191,7 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessSession(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
+                    match (old_view.erased(*data_id), new_view.erased(*data_id)) {
                         (None, None) => {}
                         (None, Some(_)) | (Some(_), None) => return false,
                         (Some(old), Some(new)) => {

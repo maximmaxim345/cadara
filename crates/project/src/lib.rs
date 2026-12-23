@@ -183,6 +183,7 @@ pub mod format;
 mod graph;
 mod history;
 mod hooks;
+mod kept;
 mod merge;
 mod migration;
 mod module_data;
@@ -237,6 +238,7 @@ pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
 pub use hooks::{FieldWrite, FieldWrites, RemapReferences, TakenHistory, TakesHistories};
+pub use kept::kept_id;
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
@@ -489,6 +491,8 @@ pub struct Project {
     replay: std::sync::Mutex<Option<replay::Replay>>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
+    /// The versions the last views kept, shared with the copies for browsing the history.
+    kept: Arc<std::sync::Mutex<kept::Versions>>,
 }
 
 impl Default for Project {
@@ -516,6 +520,7 @@ impl Default for Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            kept: Arc::default(),
         }
     }
 }
@@ -609,6 +614,29 @@ impl Project {
         branch: BranchId,
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
+        let mut view = self.live_view_at(reg, branch, as_of)?;
+        self.add_kept(reg, &mut view)?;
+        Ok(view)
+    }
+
+    /// [`Project::create_view`] without the versions its data keeps, for a reader of documents and
+    /// live data only, which then needs no replay of their histories.
+    ///
+    /// # Errors
+    /// Returns an error if a required module is not found in the registry.
+    pub fn create_view_without_kept(
+        &self,
+        reg: &ModuleRegistry,
+    ) -> Result<ProjectView, ProjectViewError> {
+        self.live_view_at(reg, self.branch, u64::MAX)
+    }
+
+    fn live_view_at(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        as_of: u64,
+    ) -> Result<ProjectView, ProjectViewError> {
         let latest = as_of == u64::MAX;
         let cached = if latest {
             self.replay
@@ -671,10 +699,13 @@ impl Project {
         let rules = rules::Rules::new(&self.log, reg);
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
-        self.finish_view(reg, state.into_view(reg), viewer)
+        let mut view = self.finish_view(reg, state.into_view(reg), viewer)?;
+        self.add_kept(reg, &mut view)?;
+        Ok(view)
     }
 
-    /// The view of the replayed `parts` for `viewer` with this project's session and shared data.
+    /// The view of the replayed `parts` for `viewer` with this project's session and shared data,
+    /// without kept versions.
     fn finish_view(
         &self,
         reg: &ModuleRegistry,
@@ -728,6 +759,7 @@ impl Project {
             read_only_copy: self.read_only_copy,
             reports,
             fixed,
+            kept: kept::Kept::default(),
         })
     }
 
@@ -778,6 +810,7 @@ impl Project {
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            kept: Arc::default(),
         }
     }
 

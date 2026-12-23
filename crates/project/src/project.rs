@@ -43,6 +43,9 @@ pub struct ProjectView {
     /// The owner and purpose of each data an `EnsureData` created.
     #[serde(skip)]
     pub(crate) fixed: HashMap<DataId, (Option<DocumentId>, String)>,
+    /// The versions its data keeps of other data.
+    #[serde(skip)]
+    pub(crate) kept: crate::kept::Kept,
 }
 
 impl ProjectSource for ProjectView {
@@ -99,12 +102,12 @@ impl ProjectView {
         Some(DocumentView {
             id: document_id,
             project: self,
-            document: self.documents.get(&document_id)?,
+            document: self.document(document_id)?,
             uuid: self.uuid,
         })
     }
 
-    /// Iterates read only views of every document in the project.
+    /// Iterates read only views of every document in the project, without those of kept versions.
     pub fn documents(&self) -> impl Iterator<Item = DocumentView<'_>> + '_ {
         self.documents.iter().map(|(id, document)| DocumentView {
             id: *id,
@@ -160,7 +163,7 @@ impl ProjectView {
     /// The module of the data `data`, `None` when the view has no such data.
     #[must_use]
     pub fn module_of(&self, data: DataId) -> Option<ModuleId> {
-        self.data.get(&data).map(|d| d.module)
+        self.erased(data).map(|d| d.module)
     }
 
     /// The document holding the data `data`, `None` when no document does.
@@ -168,6 +171,7 @@ impl ProjectView {
     pub fn owner_of(&self, data: DataId) -> Option<DocumentId> {
         self.documents
             .iter()
+            .chain(&self.kept.documents)
             .find(|(_, document)| document.data.contains(&data))
             .map(|(id, _)| *id)
     }
@@ -214,7 +218,7 @@ impl ProjectView {
     #[must_use]
     pub fn open_data_by_id<M: Module>(&self, data_id: DataId) -> Option<DataView<'_, M>> {
         // TODO: Option -> Result
-        let data = &self.data.get(&data_id)?.downcast_ref::<M>()?;
+        let data = &self.erased(data_id)?.downcast_ref::<M>()?;
 
         Some(DataView {
             project: self,
@@ -227,7 +231,7 @@ impl ProjectView {
         })
     }
 
-    /// Opens read only [`DataView`]s to all data with the type `M`.
+    /// Opens read only [`DataView`]s to all data with the type `M`, without kept versions.
     ///
     /// # Type Parameters
     /// * `M` - The [`Module`] to filter by

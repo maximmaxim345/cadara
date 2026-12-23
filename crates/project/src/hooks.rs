@@ -8,6 +8,7 @@ use crate::module_data::{
 };
 use crate::DataId;
 use module::{DataSection, Module};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -31,8 +32,8 @@ pub trait FieldWrites: Module {
     fn field_value(data: &Self::PersistentData, target: &Value) -> Option<Value>;
 }
 
-/// A history a transaction reads, such as the source of a pin.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A history a transaction reads, such as that of a part an assembly keeps as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TakenHistory {
     pub branch: BranchId,
     /// The heads of the history, in key order.
@@ -42,6 +43,18 @@ pub struct TakenHistory {
 /// Modules whose transactions read another branch at a history they took.
 pub trait TakesHistories: Module {
     fn histories(args: &<Self::PersistentData as DataSection>::Args) -> Vec<TakenHistory>;
+    /// Hands `rename` the keys of every history [`Self::histories`] finds in `args`, for a copy
+    /// of the project that numbers its clocks anew.
+    fn rename_keys(
+        args: &mut <Self::PersistentData as DataSection>::Args,
+        rename: &mut dyn FnMut(&mut Vec<LogKey>),
+    );
+    /// The versions `data` keeps of other data, which a view holds under their [`crate::kept_id`].
+    /// [`DataReferences`](crate::DataReferences) names those ids and [`RemapReferences`] leaves
+    /// what a version is kept of alone.
+    fn kept(_data: &Self::PersistentData) -> Vec<(DataId, TakenHistory)> {
+        Vec::new()
+    }
 }
 
 /// Modules whose persistent data refers to other data, which a copy of a document remaps.
@@ -54,6 +67,8 @@ pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
 pub type WriteFieldFn = fn(&Value, &Value) -> Option<ErasedDataTransactionArgs>;
 pub type FieldValueFn = fn(&ErasedData, &Value) -> Option<Value>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
+pub type RenameKeysFn = fn(&mut ErasedDataTransactionArgs, &mut dyn FnMut(&mut Vec<LogKey>));
+pub type KeptFn = fn(&ErasedData) -> Vec<(DataId, TakenHistory)>;
 pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 
 /// The hooks a module was registered with.
@@ -62,6 +77,8 @@ pub struct Hooks {
     pub project_wide: bool,
     pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
     pub taken: Option<TakenFn>,
+    pub rename_keys: Option<RenameKeysFn>,
+    pub kept: Option<KeptFn>,
     pub remap: Option<RemapFn>,
 }
 
@@ -115,14 +132,25 @@ impl ModuleRegistry {
         ));
     }
 
-    /// Registers `M` with the histories its transactions take, which receiving checks.
+    /// Registers `M` with the histories its transactions take, which receiving checks, and the
+    /// versions its data keeps, which views hold.
     pub fn register_taken<M: TakesHistories>(&mut self)
     where
         M::PersistentData: for<'de> serde::Deserialize<'de>,
     {
-        self.hooks_mut::<M>().taken = Some(|args| {
+        let hooks = self.hooks_mut::<M>();
+        hooks.taken = Some(|args| {
             args.downcast_ref::<M>()
                 .map_or_else(Vec::new, |args| M::histories(&args.0))
+        });
+        hooks.rename_keys = Some(|args, rename| {
+            if let Some(args) = args.downcast_mut::<M>() {
+                M::rename_keys(&mut args.0, rename);
+            }
+        });
+        hooks.kept = Some(|data| {
+            data.downcast_ref::<M>()
+                .map_or_else(Vec::new, |data| M::kept(&data.persistent))
         });
     }
 

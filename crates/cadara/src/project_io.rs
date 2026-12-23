@@ -972,7 +972,7 @@ impl App {
             return;
         };
         let target = copy_beside(path);
-        let copy = project.editable_copy();
+        let copy = project.editable_copy(&self.reg);
         // Autosave may not have stored an attachment added just before.
         if let Err(e) =
             storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())

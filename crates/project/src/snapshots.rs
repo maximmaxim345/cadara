@@ -244,6 +244,14 @@ impl Snapshots {
         self.lines.put(branch, viewer, line);
     }
 
+    /// A copy of the snapshots of `branch` and `viewer`, for replays apart from the views.
+    pub fn copy(&mut self, branch: BranchId, viewer: UserId, reg: &ModuleRegistry) -> Line {
+        let line = self.take(branch, viewer, reg);
+        let copy = line.clone();
+        self.put(branch, viewer, line);
+        copy
+    }
+
     /// Takes out the snapshots for browsing the history of `branch` for `viewer`, a copy of those
     /// of its views while none are kept.
     pub fn take_browsing(
@@ -252,12 +260,9 @@ impl Snapshots {
         viewer: UserId,
         reg: &ModuleRegistry,
     ) -> Line {
-        self.browsing.take(branch, viewer, reg).unwrap_or_else(|| {
-            let line = self.take(branch, viewer, reg);
-            let copy = line.clone();
-            self.put(branch, viewer, line);
-            copy
-        })
+        self.browsing
+            .take(branch, viewer, reg)
+            .unwrap_or_else(|| self.copy(branch, viewer, reg))
     }
 
     /// Puts back the snapshots for browsing the history of `branch` for `viewer`.

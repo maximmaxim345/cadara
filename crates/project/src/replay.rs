@@ -572,6 +572,31 @@ pub fn state_at(
     )
 }
 
+/// [`state_at`] starting from the newest snapshot of `line` it can, and offering it the state it
+/// reaches.
+pub fn state_from(
+    rules: &Rules,
+    reg: &ModuleRegistry,
+    viewer: UserId,
+    branch: BranchId,
+    history: &Rc<History>,
+    line: &mut Line,
+) -> Result<State, ProjectViewError> {
+    let plan = plan(rules, branch, history);
+    let ctx = Apply::new(reg, viewer, Some(rules));
+    let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
+    for (index, key) in history.keys.iter().enumerate().skip(start) {
+        if let Some(mark) = plan.marks[index] {
+            trail.push(mark);
+            apply_entry(rules, &plan, mark, key, &mut state, &ctx)?;
+        }
+    }
+    if let Some(last) = plan.keys.last() {
+        line.offer(*last, plan.keys.len(), trail.fingerprint(), &state);
+    }
+    Ok(state)
+}
+
 /// [`state_at`] with the sources of copies `ctx` holds.
 fn replay_history(
     rules: &Rules,

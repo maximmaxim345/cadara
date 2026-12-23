@@ -311,7 +311,7 @@ fn a_copy_of_a_project_with_no_next_clock_shows_the_same_and_takes_changes() {
     let reg = registry();
     let (mut project, data, tall) = used_up(&reg, MAX_CLOCK);
     orbit(&mut project, &reg, data, 40);
-    let mut copy = project.editable_copy();
+    let mut copy = project.editable_copy(&reg);
     assert!(!copy.is_same_source_as(&project));
     assert_eq!(copy.write_refusal(), None);
     assert!(copy.log_len() > project.log_len(), "with its history");
@@ -346,7 +346,7 @@ fn a_copy_of_a_project_with_no_next_clock_shows_the_same_and_takes_changes() {
 fn a_copy_of_a_project_with_clocks_left_keeps_its_entries() {
     let reg = registry();
     let (project, _) = project_with_data(&reg);
-    let copy = project.editable_copy();
+    let copy = project.editable_copy(&reg);
     let keys = |p: &Project| p.log().iter().map(LogEntry::key).collect::<Vec<_>>();
     assert_eq!(keys(&copy), keys(&project));
 }
@@ -358,7 +358,7 @@ fn a_copy_made_while_user_state_is_held_holds_none_of_it() {
     let (mut project, data) = project_with_data(&reg);
     project.hold_user_state(true);
     orbit(&mut project, &reg, data, 3);
-    let copy = project.editable_copy();
+    let copy = project.editable_copy(&reg);
     assert_eq!(copy.log().len(), project.log().len());
     assert_eq!(shown(&project, &reg, data), (5, 3));
 }
