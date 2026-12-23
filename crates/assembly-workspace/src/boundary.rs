@@ -1149,10 +1149,9 @@ impl AssemblyWorkspace {
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;
+        let built = |view: &_, data| cache.built_ready(view, data);
         self.analysis
-            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, |view, data| {
-                cache.built_ready(view, data)
-            });
+            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, built, built);
         self.analysis.sync_measure(cx.viewport);
         if self
             .renaming

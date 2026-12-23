@@ -374,13 +374,14 @@ impl Analysis {
     /// Saves the section changes of the data on screen for this user, takes a
     /// plane clicked in the view, and shows the cut, closing the panel while `covered`.
     /// `built` builds the data to its end, the model a new plane cuts through the
-    /// middle of and a lost face or datum is missing from.
+    /// middle of, and `shown` the one the view shows, which a lost face or datum is missing from.
     pub fn sync_sections<M: UserSections, S>(
         &mut self,
         cx: &mut workspace::Context<'_, S>,
         covered: bool,
         units: Units,
         built: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
+        shown: impl FnOnce(&Arc<ProjectView>, DataId) -> Option<Arc<BuiltModel>>,
     ) {
         if covered {
             self.hide_section_panel(cx.viewport);
@@ -421,16 +422,8 @@ impl Analysis {
             .view
             .open_data_by_id::<M>(cx.data)
             .map_or_default(|data| M::sections(data.persistent_user).to_vec());
-        let centering = self.section.as_ref().is_some_and(|s| s.centering);
-        let model = (centering
-            || stored
-                .iter()
-                .map(|s| &s.plane)
-                .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
-                .any(|plane| !matches!(plane, SectionPlane::World(_))))
-        .then(|| built(cx.view, cx.data))
-        .flatten();
         if let Some(panel) = self.section.as_mut().filter(|s| s.centering) {
+            let model = built(cx.view, cx.data);
             panel.centering = false;
             panel.offset = panel
                 .plane
@@ -441,6 +434,13 @@ impl Analysis {
             panel.offset_input =
                 crate::ui::numbers::value_text(units, Unit::Millimeter, panel.offset);
         }
+        let model = stored
+            .iter()
+            .map(|s| &s.plane)
+            .chain(self.section.as_ref().and_then(|s| s.plane.as_ref()))
+            .any(|plane| !matches!(plane, SectionPlane::World(_)))
+            .then(|| shown(cx.view, cx.data))
+            .flatten();
         let drafted = self.section.as_ref().and_then(SectionPanel::section);
         self.sections_lost = model.map_or_else(Vec::new, |model| {
             stored
