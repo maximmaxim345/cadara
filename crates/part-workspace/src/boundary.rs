@@ -117,6 +117,7 @@ pub enum Message {
     PointerPressed,
     Draft(params::DraftMessage),
     ReferenceImage(reference_images::ImageMessage),
+    File(crate::replace_file::FileMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
     /// Esc in one of the workspace's text fields.
@@ -263,6 +264,7 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
+            Message::File(message) => return self.update_file(cx, message),
             Message::Draft(message) => self.update_params(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
@@ -452,6 +454,10 @@ impl Workspace for PartWorkspace {
         })];
         if self.sketch_notice.is_some() || self.prompt_blink.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        }
+        if self.new_file_busy() {
+            subscriptions
+                .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
