@@ -432,3 +432,25 @@ fn fixed_ids_match_the_test_vectors_of_the_spec() {
         uuid::uuid!("c909eb62-a941-5d72-8c8b-5cf7662571ba")
     );
 }
+
+#[wasm_bindgen_test]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn the_id_of_a_project_reads_from_its_log_whatever_version_saved_it() {
+    let reg = registry();
+    let (project, _) = version_1_project(&reg);
+    let bytes = project.to_bytes(&reg).unwrap();
+    let id = Some(ProjectSource::uuid(&project));
+    assert_eq!(format::project_id(&bytes), id);
+    let old = version_1_file(body(&bytes), BranchId::main());
+    assert_eq!(format::project_id(&old), id);
+    let mut newer = bytes.clone();
+    newer[6..8].copy_from_slice(&99_u16.to_le_bytes());
+    assert_eq!(format::project_id(&newer), id);
+    // The entries behind it may be damaged.
+    let mut torn = bytes.clone();
+    torn.truncate(bytes.len() * 9 / 10);
+    assert_eq!(format::project_id(&torn), id);
+    for other in [&b""[..], b"no log", b"CADARA", &format::encode(b"{}")] {
+        assert_eq!(format::project_id(other), None);
+    }
+}
