@@ -143,6 +143,10 @@ struct Shape {
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
+  bool has_freeform_face() const;
+  // As distance, but finds the closest spot of freeform faces too and writes last what they are at
+  // least apart. Meshes both shapes.
+  bool closest(const Shape &other, double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
 

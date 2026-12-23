@@ -606,6 +606,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_distance(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_has_freeform_face(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_closest(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_differences(shape: &Shape, other: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;

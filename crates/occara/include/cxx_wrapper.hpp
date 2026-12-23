@@ -555,6 +555,14 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
     return out.size() == 7 && s.distance(other, out.data());
 }
 
+inline bool Shape_has_freeform_face(const Shape& s) {
+    return s.has_freeform_face();
+}
+
+inline bool Shape_closest(const Shape& s, const Shape& other, rust::Slice<double> out) {
+    return out.size() == 8 && s.closest(other, out.data());
+}
+
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
     return std::make_unique<ShapeList>(s.solids());
 }

@@ -403,6 +403,28 @@ impl Shape {
         })
     }
 
+    /// Whether a face is anything but a plane, cylinder, cone or sphere.
+    #[must_use]
+    pub fn has_freeform_face(&self) -> bool {
+        logged(ffi::Shape_has_freeform_face(&self.0)).unwrap_or(true)
+    }
+
+    /// The closest points between this shape and `other` like [`Self::distance`], which can
+    /// take another spot of two freeform faces for their closest one. This starts from their
+    /// triangles as well, so it takes longer and triangulates both shapes.
+    #[must_use]
+    pub fn closest(&self, other: &Self) -> Option<Closest> {
+        let mut out = [0.0; 8];
+        logged(ffi::Shape_closest(&self.0, &other.0, &mut out))?.then(|| Closest {
+            distance: Distance {
+                value: out[0],
+                on_self: [out[1], out[2], out[3]],
+                on_other: [out[4], out[5], out[6]],
+            },
+            least: out[7],
+        })
+    }
+
     /// The solids of this shape in explorer order.
     #[must_use]
     pub fn solids(&self) -> Vec<Self> {
@@ -661,6 +683,15 @@ pub struct Distance {
     pub value: f64,
     pub on_self: [f64; 3],
     pub on_other: [f64; 3],
+}
+
+/// What [`Shape::closest`] finds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Closest {
+    pub distance: Distance,
+    /// No points of the two shapes are closer than this. Below the distance only when the search
+    /// gave up before it was sure of it.
+    pub least: f64,
 }
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
