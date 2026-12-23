@@ -1136,12 +1136,8 @@ impl App {
                 "Search",
             )
         });
-        let field = (phone && self.home.search_open && !open).then(|| {
-            icara::shield(icara::system_keyboard(
-                self.search_field(Fill),
-                &self.home.search.text,
-            ))
-        });
+        let field = (phone && self.home.search_open && !open)
+            .then(|| icara::shield(self.search_field(Fill)));
         let buttons: iced::Element<'a, Message> = container(
             column![]
                 .push(field)
