@@ -261,7 +261,9 @@ the source document's names, like the name itself.
 
 A new pick also stores where it lay (`RefSelector::Near`, `topo/place.rs`):
 the box around it and how the two faces beside an edge leave it, or
-whether a cylinder face is a boss or the wall of a hole. The Part
+whether a cylinder face is a boss or the wall of a hole. An arc and a part
+of a cylinder also store the way from their axis to their centroid, any
+other curved face its normal at its middle (`Place::bulge`). The Part
 workspace adds this place to every pick a step did not hold before
 (`ModelingOperation::place_new_picks`). A pick saved without one, and every
 snap of a joint, has `RefSelector::Single`.
@@ -282,15 +284,17 @@ circle or cylinder with its middle inside the old one's box.
    picked ring is no piece of it.
 2. After a resize the picked side lies elsewhere than its stored place, which
    a build never changes. The candidates the same step made that lie on one
-   line or surface, all of its pieces together, take over when they touch
+   line or surface, all of its pieces together, and bulge the way the pick
+   did, within the repair angle, take over when they touch
    every stored neighbor still in the model and more of them than the pieces
    of 1. Only the redrawn face itself may be gone from the neighbors of an
    edge or corner, and more than half of them must be left. So the next
    riser of a stair, the other wall of a channel and the hole beside a lost
-   one never stand in for it.
+   one never stand in for it, nor the other end of a slot or the back of a
+   plate whose front and back are arcs.
 3. Otherwise the pick is lost, also when a resized side was drawn again so
-   that it no longer reaches both of its neighbors. No position alone
-   decides.
+   that it no longer reaches both of its neighbors, or a resized arc in
+   pieces, each of which bulges another way. No position alone decides.
 
 Two shapes look alike to this rule. A side cut back at both corners keeps
 its middle, which lies where the pick lay, so the pieces of 2 only take over
