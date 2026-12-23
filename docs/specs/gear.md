@@ -5,8 +5,9 @@ Status: built after 0.1.
 Scope: the Gear step of a Part. A straight gear with teeth outside is one
 dialog: pick a center, type the number of teeth, accept. Two gears with the
 same Module run together, and the dialog says how far apart to put them.
-Racks, gears with teeth inside, slanted teeth and an assembly command that
-turns two gears into each other are left out here ("Later").
+In an Assembly a motion link reads the teeth of two gears and turns them into
+each other (`assembly.md` section 13). Racks, gears with teeth inside and
+slanted teeth are left out here ("Later").
 
 Builds on: the step dialogs (`steps.md`), value boxes and drag handles
 (`ux-core.md` section 2.4), what a click picks (`picking.md`), face and
@@ -181,6 +182,4 @@ face.
 ## Later
 
 - A rack and a gear with teeth inside, as a Type of this step.
-- In an assembly, a motion link that reads the teeth of both gears, and a
-  command that turns the second gear into the first.
 - Slanted teeth. Shifted teeth for small gears, as a number that starts at 0.

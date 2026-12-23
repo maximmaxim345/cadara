@@ -122,6 +122,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     file while there are none, the changes `AddMotionLink`,
     `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
     link. Version 4 args and drafts read unchanged.
+  - 6, only the Assembly module: `LinkedMotion::teeth`, the teeth of the two
+    gears a link's numbers came from, left out where they were typed. A link
+    saved without it warns of no changed teeth. Version 5 args and drafts
+    read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
