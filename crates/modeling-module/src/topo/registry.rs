@@ -780,7 +780,8 @@ impl NameRegistry {
             facing_alike(&c.fingerprint.geometry, &r.fingerprint.geometry) && (near(c) || there(c))
         });
         candidates.retain(|c| {
-            self.is_faced_alike(c, r, place)
+            self.is_named(&c.shape, |n| n.on_same_instance(&r.name))
+                && self.is_faced_alike(c, r, place)
                 && (there(c) || place.bulges_alike(&c.shape, &c.fingerprint))
         });
         if candidates.is_empty() {
@@ -809,7 +810,10 @@ impl NameRegistry {
             // A side cut back at its ends leaves its middle in place, before the cuts.
             let cut_back = !pieces.is_empty() && place.is_behind(&r.fingerprint, &c.fingerprint);
             // One beside no neighbor adds nothing to its line, and there can be hundreds.
-            if cut_back || !near(c) || !self.is_of_step(&c.shape, r.name.step) || touched(&[c]) == 0
+            if cut_back
+                || !near(c)
+                || !self.is_named(&c.shape, |n| n.made_alike(&r.name))
+                || touched(&[c]) == 0
             {
                 continue;
             }
@@ -835,12 +839,12 @@ impl NameRegistry {
         (found, RepairedBy::Neighbors)
     }
 
-    /// Whether some name of `sub` was given by `step`.
-    fn is_of_step(&self, sub: &Shape, step: Uuid) -> bool {
+    /// Whether some name of `sub` passes `test`.
+    fn is_named(&self, sub: &Shape, test: impl Fn(&TopoName) -> bool) -> bool {
         let holders = self.by_shape.get(&sub.identity_hash());
         holders.into_iter().flatten().any(|&index| {
             let (name, live) = &self.entries[index];
-            name.step == step && live.iter().any(|l| l.shape.is_same(sub))
+            test(name) && live.iter().any(|l| l.shape.is_same(sub))
         })
     }
 

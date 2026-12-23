@@ -210,6 +210,28 @@ impl TopoName {
         })
     }
 
+    /// The nested instances this name lies on, outermost first, then the step that made it.
+    fn makers(&self) -> Vec<Uuid> {
+        let mut makers = vec![self.step];
+        let mut name = self;
+        while let (NameTag::Inserted, Some(source)) = (&name.tag, name.parents.first()) {
+            makers.push(source.step);
+            name = source;
+        }
+        makers
+    }
+
+    /// Whether the same step of the same instance made this name and `other`.
+    pub(crate) fn made_alike(&self, other: &Self) -> bool {
+        self.makers() == other.makers()
+    }
+
+    /// Whether this name lies on the same instance as `other`, as all do outside an assembly.
+    pub(crate) fn on_same_instance(&self, other: &Self) -> bool {
+        let (own, others) = (self.makers(), other.makers());
+        own.split_last().map(|(_, on)| on) == others.split_last().map(|(_, on)| on)
+    }
+
     /// Whether this name or one of its parents is numbered by fingerprint order.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {
