@@ -417,9 +417,55 @@ selects both.
   (`ModelingViewportState::pick_is`), so a click selects and highlights one
   piece and a click on the other adds it.
 
-- Saved format: one new `NameTag` variant, written only for twins.
+### Later twins
+
+An Extrude of several picked faces makes one prism per face. The pieces a cut
+left of one flat face on one body share its name, so their prisms got the
+same names too, each in an entry of its own. A name led to the first entry
+only: a step picked on the second cap worked on the first without a word, and
+a click on either lit up both.
+
+- The subshapes of the first of these prisms, in the order the faces are
+  picked, keep their names. Those of each later one become twins with an
+  `index` from `LATER_TWIN` (2^31) on, counted by the earlier prisms with that
+  name (`tell_parts_apart`).
+- A stored name that was shared leads where it did: to the first prism's
+  subshape while that is there, else to the next one's
+  (`NameRegistry::resolve_as_before`). The rules of section 10 then apply, so a
+  pick saved on the second cap, whose step worked on the first cap so far,
+  moves to the second one with the warning. Its step changes the shape of that
+  saved part.
+- Names later steps made from a shared name, like a fillet face along the edge
+  of each cap, were one entry. They hold a later twin as a parent now and a
+  stored one still chooses among all of them by neighbors, then by the
+  fingerprint.
+- Copies of both prisms made one body at a time (a Pattern of bodies) had
+  entries of their own too, so `NameRegistry::merge` numbers them the same way.
+- The registration positions, which order bodies and number split pieces, count
+  a later twin as the entry of its own it was (`NameRegistry::positions`), and
+  body ids take untwined names, so parts keep their ids and numbers.
+- When one of the faces is unpicked, the prisms after it are numbered anew. A
+  pick on one that is still there stays on it, found by its position or
+  neighbors with the warning where its name now leads to another one or to none
+  (`NameRegistry::renumbered_twin`).
+- Not covered: a pick on the prism of the face that was unpicked. In an Extrude
+  that adds to the body, its cap and the cap edges along the shared sides move to
+  the prism that takes over the number, without a warning, since the neighbors
+  took over their numbers too and it looks like a resize. A new body warns.
+- Not covered: when the cut is removed and the halves are one face again, the
+  Extrude makes one prism with the plain names. A pick on the second cap has lost
+  its name then, and when the joined cap is too different in size its step fails
+  and asks for a new pick.
+- Not covered: when the first face is picked again after the others, the names
+  trade places. And of two new bodies made this way, the second still gets a new
+  part number when a later step changes it, since saved ids depend on that.
+
+- Saved format: one new `NameTag` variant, written only for twins. A later twin
+  is the same variant, so an older build reads it, and finds it by neighbors or
+  position.
 - User sees: Chamfer, Fillet and Project on either wall of a thin ring, and
-  one click selecting one of two edges that once shared a name.
+  one click selecting one of two edges that once shared a name. A step picked
+  on the end of either half extruded from a cut face works on that half.
 - Tests: `tests/unique_names.rs`, `tests/user_test_projects.rs` (no step
   of the baseline projects of 2026-11-30 names two subshapes alike, and
   `crates/cadara/tests/baselines.rs` checks they build as that build did),
@@ -427,7 +473,11 @@ selects both.
   the build before twins took resolves as it did, to the same subshape and
   body or to none, and its name still holds that subshape), and
   in `modeling-workspace` `tests/twin_selection.rs` (each such reference
-  highlights only its subshape).
+  highlights only its subshape). For later twins `tests/split_face_names.rs`
+  (parts and references saved by the build before them build and resolve as
+  they did or move to the piece picked with the warning, a step on the second
+  cap works there, and unpicking one of three faces keeps the picks on the
+  others).
 
 ## 14. Extrude ends on a curved face
 

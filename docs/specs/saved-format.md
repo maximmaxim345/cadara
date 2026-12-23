@@ -604,6 +604,11 @@ message:
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.
+- `crates/modeling-module/tests/split_face_names.rs`: parts that extrude the
+  pieces of a cut face, saved before those had names of their own, build the
+  same shapes, bodies, part numbers and warnings, and their references resolve
+  as they did. The picks that led to another piece than the one picked are
+  listed with where they lead now, each with the warning.
 - `crates/modeling-module/tests/fragment_order.rs`: rounding noise that
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and
