@@ -169,18 +169,8 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let centers: Vec<Point2D> = points
-                .points
-                .iter()
-                .filter_map(|id| {
-                    output
-                        .sketch
-                        .points
-                        .iter()
-                        .find(|(point, _)| point == id)
-                        .map(|(_, p)| p.pos)
-                })
-                .collect();
+            let left = points.left_in(&output.sketch);
+            let centers: Vec<Point2D> = left.map(|(_, center)| center).collect();
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }

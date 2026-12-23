@@ -1,7 +1,7 @@
 //! Hole steps: drilled holes without manual sketch + cut-extrude pairs.
 
 use super::extrude::ExtrudeExtent;
-use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
+use super::sketch::{Point2D, ResolvedFrame, Sketch, SketchPlane};
 use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
 use nalgebra::{Point3, Vector2, Vector3};
@@ -247,6 +247,18 @@ fn face_plane(face: &TopoRef) -> Option<(Point3<f64>, Vector3<f64>)> {
 pub struct SketchPoints {
     pub sketch: Uuid,
     pub points: Vec<Uuid>,
+}
+
+impl SketchPoints {
+    /// The points that `sketch` still has, in order. The place of one is the number of its hole.
+    pub fn left_in<'a>(&'a self, sketch: &'a Sketch) -> impl Iterator<Item = (Uuid, Point2D)> + 'a {
+        self.points.iter().filter_map(|id| {
+            let mut points = sketch.points.iter();
+            points
+                .find(|(point, _)| point == id)
+                .map(|(_, p)| (*id, p.pos))
+        })
+    }
 }
 
 /// A straight edge the hole center keeps `distance` from, across the plane.
