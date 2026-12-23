@@ -46,6 +46,37 @@ fn sections(order: &[u128]) -> Vec<Uuid> {
     order.iter().map(|s| id(*s)).collect()
 }
 
+#[test]
+fn a_section_moves_to_another_place() {
+    let loft = loft_of(&[1, 2, 3, 4], &[]);
+    assert_eq!(loft.reordered(0, 2), Some(sections(&[2, 3, 1, 4])));
+    assert_eq!(loft.reordered(3, 0), Some(sections(&[4, 1, 2, 3])));
+    assert_eq!(loft.reordered(1, 1), Some(sections(&[1, 2, 3, 4])));
+    assert_eq!(loft.reordered(1, 4), None);
+    assert_eq!(loft.reordered(4, 1), None);
+    assert_eq!(Loft::new().reordered(0, 0), None);
+}
+
+#[test]
+fn a_point_stays_at_an_end() {
+    let loft = loft_of(&[1, 2, 3], &[1]);
+    assert_eq!(loft.reordered(0, 1), None);
+    assert_eq!(loft.reordered(1, 0), None);
+    assert_eq!(loft.reordered(0, 2), Some(sections(&[2, 3, 1])));
+    assert_eq!(loft.reordered(1, 2), Some(sections(&[1, 3, 2])));
+    let both = loft_of(&[1, 2, 3, 4], &[1, 4]);
+    assert_eq!(both.reordered(0, 3), None);
+    assert_eq!(both.reordered(1, 2), Some(sections(&[1, 3, 2, 4])));
+}
+
+#[test]
+fn a_point_in_the_middle_can_be_brought_to_an_end() {
+    let loft = loft_of(&[1, 2, 3], &[2]);
+    assert_eq!(loft.reordered(1, 0), Some(sections(&[2, 1, 3])));
+    assert_eq!(loft.reordered(1, 2), Some(sections(&[1, 3, 2])));
+    assert_eq!(loft.reordered(0, 1), Some(sections(&[2, 1, 3])));
+}
+
 fn lofted(order: &[u128]) -> PersistentData {
     let mut pd = PersistentData::default();
     for (i, (x, y)) in (1u128..).zip(HALVES) {
