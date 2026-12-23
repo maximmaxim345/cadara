@@ -4,178 +4,34 @@ use modeling_module::body::BodyId;
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::combine::{Combine, CombineMode};
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::shell::Shell;
-use modeling_module::operation::sketch::{
-    Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
-};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, SketchPoint};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
-    BuiltModel, Create, ModelingTransaction, PersistentData, RenameBody, WalkCache,
+    BuiltModel, ModelingTransaction, PersistentData, RenameBody, WalkCache,
 };
-use modeling_module::step_error::{ShellError, StepWarning, WalkError};
+use modeling_module::step_error::{ShellError, StepWarning};
 use modeling_module::topo::name::TopoRef;
 use module::DataSection;
-use occara::shape::{Shape, SurfaceType};
-use uuid::Uuid;
+use occara::shape::Shape;
 
 mod common;
+use common::split::{
+    self, assert_silent, assert_volumes, at, before_picking, block, create, cut, cut_round,
+    cut_sketch, disc, extrude, id, tops, widen, BOX, CUT, PICKING, SECOND_CUT,
+};
 use common::{add, rect_sketch};
 
-const BOX: u128 = 1;
-const CUT: u128 = 10;
-const SECOND_CUT: u128 = 20;
 const HOLE: u128 = 30;
 const SLOT: u128 = 40;
-const SHELL: u128 = 90;
-
-fn id(n: u128) -> Uuid {
-    Uuid::from_u128(n)
-}
-
-fn at(height: f64) -> SketchPlane {
-    SketchPlane::Offset {
-        base: Box::new(SketchPlane::World(Plane::XY)),
-        distance: height,
-    }
-}
-
-fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOperation {
-    ModelingOperation::Extrude(Extrude {
-        sketch_id: id(sketch),
-        extent,
-        picked_mode: Some(mode),
-        regions: RegionSelection::All,
-        faces: Vec::new(),
-        faces_oriented: true,
-        ends_on_plane: true,
-    })
-}
-
-/// The box of the test round, x -50 to 40, y -20 to 30 and 15 high.
-fn block() -> PersistentData {
-    let mut pd = PersistentData::default();
-    let outline = rect_sketch(
-        SketchPlane::World(Plane::XY),
-        100,
-        (-50.0, -20.0),
-        (40.0, 30.0),
-    );
-    add(&mut pd, BOX, ModelingOperation::Sketch(outline));
-    let extent = ExtrudeExtent::Blind { depth: 15.0 };
-    add(&mut pd, BOX + 1, extrude(BOX, extent, ExtrudeMode::Add));
-    pd
-}
-
-fn circle_sketch(plane: SketchPlane, base: u128, center: (f64, f64), radius: f64) -> Sketch {
-    let point = SketchPoint {
-        pos: Point2D::new(center.0, center.1),
-        fixed: false,
-    };
-    let circle = SketchEntity::Circle {
-        center: id(base),
-        radius,
-    };
-    Sketch {
-        points: vec![(id(base), point)],
-        entities: vec![(id(base + 10), circle)],
-        ..rect_sketch(plane, base, center, center)
-    }
-}
-
-/// A round plate of radius 20 and 15 high.
-fn disc() -> PersistentData {
-    let mut pd = PersistentData::default();
-    let circle = circle_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), 20.0);
-    add(&mut pd, BOX, ModelingOperation::Sketch(circle));
-    let extent = ExtrudeExtent::Blind { depth: 15.0 };
-    add(&mut pd, BOX + 1, extrude(BOX, extent, ExtrudeMode::Add));
-    pd
-}
-
-fn create(pd: &mut PersistentData, n: u128, before: Option<u128>, operation: ModelingOperation) {
-    pd.apply(ModelingTransaction::Create(Create {
-        id: id(n),
-        before: before.map(id),
-        name: format!("Step {n}"),
-        operation,
-        part_number: None,
-    }));
-}
-
-/// Cuts x `from` to `to` across the whole width, `depth` deep from the top or through all, see [`cut_box`].
-fn cut(pd: &mut PersistentData, base: u128, (from, to): (f64, f64), depth: Option<f64>) {
-    cut_box(pd, base, (from, -40.0), (to, 40.0), depth);
-}
-
-/// Cuts from `min` to `max`, `depth` deep from the top or through all, before the Shell if there is one.
-fn cut_box(
-    pd: &mut PersistentData,
-    base: u128,
-    min: (f64, f64),
-    max: (f64, f64),
-    depth: Option<f64>,
-) {
-    let sketch = rect_sketch(at(15.0), base * 1000, min, max);
-    cut_sketch(pd, base, sketch, depth);
-}
-
-/// Cuts a round hole of `radius` around `center`, `depth` deep from the top or through all, before the Shell if there is one.
-fn cut_round(
-    pd: &mut PersistentData,
-    base: u128,
-    center: (f64, f64),
-    radius: f64,
-    depth: Option<f64>,
-) {
-    let circle = circle_sketch(at(15.0), base * 1000, center, radius);
-    cut_sketch(pd, base, circle, depth);
-}
-
-fn cut_sketch(pd: &mut PersistentData, base: u128, sketch: Sketch, depth: Option<f64>) {
-    let before = before_shell(pd);
-    create(pd, base, before, ModelingOperation::Sketch(sketch));
-    let extent = depth.map_or(ExtrudeExtent::ThroughAll, |depth| ExtrudeExtent::Blind {
-        depth: -depth,
-    });
-    create(
-        pd,
-        base + 1,
-        before,
-        extrude(base, extent, ExtrudeMode::Subtract),
-    );
-}
-
-fn before_shell(pd: &PersistentData) -> Option<u128> {
-    pd.steps()
-        .iter()
-        .any(|s| s.id == id(SHELL))
-        .then_some(SHELL)
-}
-
-/// The flat faces of the model 15 above the ground, from left to right.
-fn tops(built: &BuiltModel) -> Vec<TopoRef> {
-    let mut tops: Vec<TopoRef> = built
-        .shape
-        .faces()
-        .filter(|face| matches!(face.surface_type(), Some(SurfaceType::Plane { .. })))
-        .filter_map(|face| {
-            built
-                .names
-                .reference(&Shape::from_face(&face), &built.shape)
-        })
-        .filter(|r| (r.fingerprint.centroid[2] - 15.0).abs() < 1e-9)
-        .collect();
-    tops.sort_by(|a, b| a.fingerprint.centroid[0].total_cmp(&b.fingerprint.centroid[0]));
-    tops
-}
 
 fn shell(pd: &mut PersistentData, faces: Vec<TopoRef>) {
     let shell = Shell {
         thickness: -3.0,
         faces,
     };
-    add(pd, SHELL, ModelingOperation::Shell(shell));
+    add(pd, PICKING, ModelingOperation::Shell(shell));
 }
 
 /// `pd` with a Shell opening its whole top.
@@ -187,59 +43,17 @@ fn shelled(mut pd: PersistentData) -> PersistentData {
 }
 
 fn shell_faces(pd: &PersistentData) -> Vec<TopoRef> {
-    let step = pd.steps().iter().find(|s| s.id == id(SHELL)).unwrap();
+    let step = pd.steps().iter().find(|s| s.id == id(PICKING)).unwrap();
     let ModelingOperation::Shell(shell) = &step.operation else {
         panic!("the step is a Shell");
     };
     shell.faces.clone()
 }
 
-fn volumes(built: &BuiltModel) -> Vec<f64> {
-    let mut volumes: Vec<f64> = built.bodies.iter().map(|b| b.shape.volume()).collect();
-    volumes.sort_by(f64::total_cmp);
-    volumes
-}
-
-#[track_caller]
-fn assert_volumes(built: &BuiltModel, expected: &[f64]) {
-    let volumes = volumes(built);
-    assert_eq!(volumes.len(), expected.len(), "{volumes:?}");
-    for (volume, expected) in volumes.iter().zip(expected) {
-        assert!((volume - expected).abs() < 1e-3, "{volumes:?}");
-    }
-}
-
+/// The one warning of a build, which the Shell gives.
 #[track_caller]
 fn only_warning(built: &BuiltModel) -> StepWarning {
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let [warning] = built.warnings.as_slice() else {
-        panic!("one warning, got {:?}", built.warnings);
-    };
-    assert_eq!(warning.step, id(SHELL));
-    assert_eq!(
-        warning.pick_again,
-        Some(WalkError::Shell(ShellError::MissingFace))
-    );
-    warning.clone()
-}
-
-#[track_caller]
-fn assert_silent(built: &BuiltModel) {
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-}
-
-/// Widens the box to the right, which changes the size of the right piece.
-fn widen(pd: &mut PersistentData, to: f64) {
-    for (point, y) in [(101, -20.0), (102, 30.0)] {
-        pd.apply(ModelingTransaction::Edit {
-            step_id: id(BOX),
-            change: ModelingChange::Sketch(SketchChange::MovePoint {
-                id: id(point),
-                pos: Point2D::new(to, y),
-            }),
-        });
-    }
+    split::only_warning(built, ShellError::MissingFace)
 }
 
 #[test]
@@ -275,7 +89,7 @@ fn picking_the_other_half_opens_it_and_ends_the_warning() {
     let mut faces = shell_faces(&pd);
     faces.push(left);
     pd.apply(ModelingTransaction::Edit {
-        step_id: id(SHELL),
+        step_id: id(PICKING),
         change: ModelingChange::Shell(modeling_module::operation::shell::ShellChange::SetFaces(
             faces,
         )),
@@ -499,7 +313,7 @@ fn a_chamfered_disc_cut_in_two_warns() {
 
 /// Subtracts a bar across the block at x 5 to 20 with a Combine before the Shell, `depth` deep.
 fn combine_cut(pd: &mut PersistentData, depth: f64) {
-    let before = before_shell(pd);
+    let before = before_picking(pd);
     let bar = rect_sketch(at(20.0), SLOT * 1000, (5.0, -40.0), (20.0, 40.0));
     create(pd, SLOT, before, ModelingOperation::Sketch(bar));
     let extent = ExtrudeExtent::Blind {
