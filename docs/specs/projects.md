@@ -265,7 +265,10 @@ Two search surfaces, as the mockups draw both:
 - Each document gets one tab: small thumbnail or document glyph, name
   truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
   close `✕` always visible (mockup), tooltip with full name and
-  `Collection / Project / Folder` path.
+  `Collection / Project / Folder` path. The name is cut only where it doesn't
+  fit the room before the close button, and tabs narrower than 150 px leave
+  out the thumbnail or glyph, so "Untitled 12" reads whole on the narrowest
+  tab.
 - Click: switch to that document. Its camera, selection, open draft and
   cursor position are kept per tab.
 - Close: `✕`, middle-click, or Ctrl/Cmd+W. Autosave means no save prompt,
