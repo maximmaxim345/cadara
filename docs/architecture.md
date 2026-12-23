@@ -1252,7 +1252,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   step's goal with them, so the shell knows no sketch or step and nothing
   goes into the project. What lasts is `LessonsState` in the library
   state. The card's size goes into `workspace::Layout::card`, one more
-  cover to `view_frame.rs`. Spec: `docs/specs/lessons.md`.
+  cover to `view_frame.rs`. `Show me` finds the control by the label the
+  text names: `icara::point_out` wraps the document page, looks for the
+  label among its widgets on each frame of a step, scrolls to it and draws
+  the ring, so no tool knows of the lessons. `icara::NO_CONTROL` marks a
+  container whose text is only a name and `icara::USER_NAMES` one holding
+  names the user gives, which are searched last. Spec:
+  `docs/specs/lessons.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
