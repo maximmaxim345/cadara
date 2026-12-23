@@ -24,6 +24,8 @@ const FIRST_RETRY_WAIT: Duration = Duration::from_millis(250);
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(5);
 
 struct State {
+    /// Names the tab, so what it asked storage for reports to it.
+    tab: u32,
     fs: MemoryFs,
     db: Option<IdbDatabase>,
     /// Message for the file error banner not shown yet.
@@ -107,8 +109,9 @@ impl GuardedWrite {
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(tab: u32) -> Self {
         Self {
+            tab,
             fs: MemoryFs::default(),
             db: None,
             failure: None,
@@ -131,20 +134,44 @@ impl State {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State::new());
+    static STATE: RefCell<State> = RefCell::new(State::new(0));
+}
+
+/// Runs `f` on the state of `tab`, whose request storage answered.
+fn in_tab<R>(tab: u32, f: impl FnOnce(&mut State) -> R) -> R {
+    #[cfg(debug_assertions)]
+    if STATE.with_borrow(|state| state.tab != tab) {
+        return PARKED.with_borrow_mut(|parked| {
+            f(parked
+                .get_mut(&tab)
+                .expect("a tab is current or parked for as long as the page lives"))
+        });
+    }
+    STATE.with_borrow_mut(f)
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// The states of the tabs that are not current.
+    static PARKED: RefCell<BTreeMap<u32, State>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// The storage of another tab, which a test swaps in to act as two tabs in one page.
 #[cfg(debug_assertions)]
 #[doc(hidden)]
-pub struct OtherTab(State);
+pub struct OtherTab(u32);
 
 #[cfg(debug_assertions)]
 impl OtherTab {
     /// A tab that has not loaded storage yet.
     #[must_use]
     pub fn new() -> Self {
-        Self(State::new())
+        PARKED.with_borrow_mut(|parked| {
+            // Every tab but the current one is parked.
+            let tab = u32::try_from(parked.len()).expect("a test opens few tabs") + 1;
+            parked.insert(tab, State::new(tab));
+            Self(tab)
+        })
     }
 }
 
@@ -155,13 +182,17 @@ impl Default for OtherTab {
     }
 }
 
-/// Makes `other` the tab storage calls act for, keeping the current one in its place.
-///
-/// Swap only while no write is in flight: a write lands in the tab current when it finishes.
+/// Makes `other` the tab storage calls act for, keeping the current one in its place. Writes in
+/// flight still report to the tab that issued them.
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub fn swap_tab(other: &mut OtherTab) {
-    STATE.with_borrow_mut(|state| std::mem::swap(state, &mut other.0));
+    let next = PARKED
+        .with_borrow_mut(|parked| parked.remove(&other.0))
+        .expect("a tab that is not current is parked");
+    let last = STATE.replace(next);
+    other.0 = last.tab;
+    PARKED.with_borrow_mut(|parked| parked.insert(last.tab, last));
 }
 
 fn describe(error: &JsValue) -> String {
@@ -225,7 +256,7 @@ async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
     request.result()
 }
 
-async fn open() -> Result<(IdbDatabase, MemoryFs), JsValue> {
+async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     if let Ok(promise) = window.navigator().storage().persist() {
         // Handles a refusal without waiting for the answer.
@@ -271,7 +302,7 @@ async fn open() -> Result<(IdbDatabase, MemoryFs), JsValue> {
     let closing = db.clone();
     let close = wasm_bindgen::closure::Closure::once_into_js(move || {
         closing.close();
-        STATE.with_borrow_mut(|state| {
+        in_tab(tab, |state| {
             state.db = None;
             state.failure = Some(
                 "Browser storage was upgraded in another tab. Reload this tab to keep saving."
@@ -295,8 +326,9 @@ async fn open() -> Result<(IdbDatabase, MemoryFs), JsValue> {
 
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
 async fn load() {
-    let opened = open().await;
-    STATE.with_borrow_mut(|state| match opened {
+    let tab = STATE.with_borrow(|state| state.tab);
+    let opened = open(tab).await;
+    in_tab(tab, |state| match opened {
         Ok((db, fs)) => {
             state.db = Some(db);
             state.fs = fs;
@@ -347,25 +379,11 @@ fn persist(state: &mut State, changes: &[Change], retry: bool) {
             return;
         }
     };
-    state.writes_in_flight += 1;
-    let watched = transaction.clone();
-    let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-        let error = (event.type_() != "complete").then(|| {
-            watched
-                .error()
-                .map_or_else(|| "The write was aborted.".into(), |e| e.message())
-        });
-        STATE.with_borrow_mut(|state| {
-            state.writes_in_flight -= 1;
-            match error {
-                Some(error) => failed(state, paths, &error, retry),
-                None if retry => retry_succeeded(state),
-                None => {}
-            }
-        });
+    when_over(state, &transaction, move |state, error| match error {
+        Some(error) => failed(state, paths, &error.message, retry),
+        None if retry => retry_succeeded(state),
+        None => {}
     });
-    transaction.set_oncomplete(Some(done.unchecked_ref()));
-    transaction.set_onabort(Some(done.unchecked_ref()));
 }
 
 fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
@@ -549,44 +567,32 @@ fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
             return;
         }
     };
-    state.writes_in_flight += 1;
-    let watched = transaction.clone();
-    let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-        let error = (event.type_() != "complete").then(|| {
-            watched
-                .error()
-                .map_or_else(|| "The write was aborted.".into(), |e| e.message())
-        });
-        STATE.with_borrow_mut(|state| {
-            state.writes_in_flight -= 1;
-            if let Some(error) = error {
-                blob_failed(state, path, value, &error, retry);
-                return;
+    when_over(state, &transaction, move |state, error| {
+        if let Some(error) = error {
+            blob_failed(state, path, value, &error.message, retry);
+            return;
+        }
+        state.unstored_blobs.remove(&path);
+        if state.unstored_blobs.is_empty() && !state.held.is_empty() {
+            let (rewritten, held): (BTreeSet<_>, BTreeSet<_>) = std::mem::take(&mut state.held)
+                .into_iter()
+                .partition(|path| state.rewrites.contains_key(path));
+            let changes: Vec<Change> = held
+                .into_iter()
+                .map(|path| current_change(&state.fs, path))
+                .collect();
+            persist(state, &changes, false);
+            for path in rewritten {
+                settle(state, path, false);
             }
-            state.unstored_blobs.remove(&path);
-            if state.unstored_blobs.is_empty() && !state.held.is_empty() {
-                let (rewritten, held): (BTreeSet<_>, BTreeSet<_>) = std::mem::take(&mut state.held)
-                    .into_iter()
-                    .partition(|path| state.rewrites.contains_key(path));
-                let changes: Vec<Change> = held
-                    .into_iter()
-                    .map(|path| current_change(&state.fs, path))
-                    .collect();
-                persist(state, &changes, false);
-                for path in rewritten {
-                    settle(state, path, false);
-                }
-            }
-            if state.unstored_blobs.is_empty() {
-                start_waiting_guarded(state);
-            }
-            if retry {
-                retry_succeeded(state);
-            }
-        });
+        }
+        if state.unstored_blobs.is_empty() {
+            start_waiting_guarded(state);
+        }
+        if retry {
+            retry_succeeded(state);
+        }
     });
-    transaction.set_oncomplete(Some(done.unchecked_ref()));
-    transaction.set_onabort(Some(done.unchecked_ref()));
 }
 
 fn blob_failed(state: &mut State, path: PathBuf, value: JsValue, error: &str, retry: bool) {
@@ -644,9 +650,10 @@ async fn read_blob(path: &Path) -> io::Result<Vec<u8>> {
 /// Starts reading the blob at `path`, which a later [`take_blobs`] returns.
 fn request_blob(path: &Path) {
     let path = path.to_path_buf();
+    let tab = STATE.with_borrow(|state| state.tab);
     wasm_bindgen_futures::spawn_local(async move {
         let read = read_blob(&path).await;
-        STATE.with_borrow_mut(|state| state.arrived.push((path, read)));
+        in_tab(tab, |state| state.arrived.push((path, read)));
     });
 }
 
@@ -694,9 +701,8 @@ fn create_file(
         let db = state.db.clone();
         let db = db.ok_or_else(|| io::Error::other("Browser storage is unavailable"))?;
         create
-            .issue(&db)
+            .issue(state, &db)
             .map_err(|e| io::Error::other(describe(&e)))?;
-        state.writes_in_flight += 1;
         state.creating.insert(path.to_path_buf(), None);
         Ok(None)
     })
@@ -710,7 +716,7 @@ struct Create {
 }
 
 impl Create {
-    fn issue(self, db: &IdbDatabase) -> Result<(), JsValue> {
+    fn issue(self, state: &mut State, db: &IdbDatabase) -> Result<(), JsValue> {
         let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
         let files = transaction.object_store(STORE)?;
         let stored = files.get(&key(&self.path))?;
@@ -732,30 +738,20 @@ impl Create {
             }
         });
         stored.set_onsuccess(Some(read.unchecked_ref()));
-        let watched = transaction.clone();
-        let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-            let error = (event.type_() != "complete").then(|| {
-                watched
-                    .error()
-                    .map_or_else(|| "The write was aborted.".into(), |e| e.message())
-            });
-            STATE.with_borrow_mut(|state| {
-                state.writes_in_flight -= 1;
-                if let Some(error) = error {
-                    state.creating.insert(create.path.clone(), Some(error));
-                    return;
+        when_over(state, &transaction, move |state, error| {
+            if let Some(error) = error {
+                let error = Some(error.message);
+                state.creating.insert(create.path.clone(), error);
+                return;
+            }
+            state.creating.remove(&create.path);
+            let now = crate::layout::now_secs();
+            for (path, bytes) in written.take() {
+                if let Err(e) = state.fs.write(&path, &bytes, now) {
+                    log::error!("mirroring a created file failed: {e}");
                 }
-                state.creating.remove(&create.path);
-                let now = crate::layout::now_secs();
-                for (path, bytes) in written.take() {
-                    if let Err(e) = state.fs.write(&path, &bytes, now) {
-                        log::error!("mirroring a created file failed: {e}");
-                    }
-                }
-            });
+            }
         });
-        transaction.set_oncomplete(Some(done.unchecked_ref()));
-        transaction.set_onabort(Some(done.unchecked_ref()));
         Ok(())
     }
 
@@ -872,7 +868,7 @@ fn put_rewritten(state: &mut State, path: PathBuf, expected: Option<Vec<u8>>) {
     };
     when_over(state, &transaction, move |state, error| {
         if let Some(error) = error {
-            failed(state, vec![path], &error, false);
+            failed(state, vec![path], &error.message, false);
             return;
         }
         let found = file_of(&stored).ok().flatten();
@@ -895,14 +891,14 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
     if retry {
         state.retries_in_flight += 1;
     }
+    let tab = state.tab;
     let issued = (|| {
         let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
         let files = transaction.object_store(STORE)?;
         let stored = files.get(&key(&path))?;
         let (reading, aborting, settling) = (stored.clone(), transaction.clone(), path.clone());
         let read = wasm_bindgen::closure::Closure::once_into_js(move || {
-            let settled =
-                STATE.with_borrow_mut(|state| settle_from(state, &files, &settling, &reading));
+            let settled = in_tab(tab, |state| settle_from(state, &files, &settling, &reading));
             if let Err(e) = settled {
                 log::error!("joining what another tab stored failed: {}", describe(&e));
                 let _ = aborting.abort();
@@ -925,7 +921,7 @@ fn settle(state: &mut State, path: PathBuf, retry: bool) {
             if let Some(rewriting) = state.rewrites.get_mut(&path) {
                 rewriting.missed.push(held);
             }
-            failed(state, vec![path], &error, retry);
+            failed(state, vec![path], &error.message, retry);
         }
         None if retry => retry_succeeded(state),
         None => {}
@@ -967,22 +963,41 @@ fn settle_from(
     Ok(())
 }
 
+/// Why a transaction failed.
+struct Failure {
+    /// The name of the `DOMException`, empty when storage named none.
+    name: String,
+    message: String,
+}
+
+impl From<Option<web_sys::DomException>> for Failure {
+    fn from(error: Option<web_sys::DomException>) -> Self {
+        error.map_or_else(
+            || Self {
+                name: String::new(),
+                message: "The write was aborted.".into(),
+            },
+            |e| Self {
+                name: e.name(),
+                message: e.message(),
+            },
+        )
+    }
+}
+
 /// Counts `transaction` as in flight and runs `then` once it is over, with the error of one that
 /// failed.
 fn when_over(
     state: &mut State,
     transaction: &web_sys::IdbTransaction,
-    then: impl FnOnce(&mut State, Option<String>) + 'static,
+    then: impl FnOnce(&mut State, Option<Failure>) + 'static,
 ) {
     state.writes_in_flight += 1;
+    let tab = state.tab;
     let watched = transaction.clone();
     let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-        let error = (event.type_() != "complete").then(|| {
-            watched
-                .error()
-                .map_or_else(|| "The write was aborted.".into(), |e| e.message())
-        });
-        STATE.with_borrow_mut(|state| {
+        let error = (event.type_() != "complete").then(|| watched.error().into());
+        in_tab(tab, |state| {
             state.writes_in_flight -= 1;
             then(state, error);
         });
@@ -1130,28 +1145,16 @@ fn start_guarded(state: &mut State, path: PathBuf) {
             return;
         }
     };
-    state.writes_in_flight += 1;
-    let watched = transaction.clone();
-    let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-        let error = (event.type_() != "complete").then(|| watched.error());
-        STATE.with_borrow_mut(|state| {
-            state.writes_in_flight -= 1;
-            if let Some(guard) = state.guarded.get_mut(&path) {
-                guard.in_flight = false;
-            }
-            match error {
-                None => start_guarded(state, path),
-                Some(Some(e)) if e.name() == "ConstraintError" => replaced(state, path, write),
-                Some(e) => {
-                    let message =
-                        e.map_or_else(|| "The write was aborted.".into(), |e| e.message());
-                    guarded_failed(state, &path, write, &message);
-                }
-            }
-        });
+    when_over(state, &transaction, move |state, error| {
+        if let Some(guard) = state.guarded.get_mut(&path) {
+            guard.in_flight = false;
+        }
+        match error {
+            None => start_guarded(state, path),
+            Some(e) if e.name == "ConstraintError" => replaced(state, path, write),
+            Some(e) => guarded_failed(state, &path, write, &e.message),
+        }
     });
-    transaction.set_oncomplete(Some(done.unchecked_ref()));
-    transaction.set_onabort(Some(done.unchecked_ref()));
 }
 
 /// Keeps `write` of `path`, which failed without reaching storage, for the next retry.
@@ -1175,9 +1178,10 @@ fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
     state.guarded.entry(path.clone()).or_default().refused = Some(Refused::Reading);
     // The write is not over until storage was read.
     state.writes_in_flight += 1;
+    let tab = state.tab;
     wasm_bindgen_futures::spawn_local(async move {
-        let stored = read_stored(&path).await;
-        STATE.with_borrow_mut(|state| {
+        let stored = read_stored(tab, &path).await;
+        in_tab(tab, |state| {
             state.writes_in_flight -= 1;
             match stored {
                 Ok(stored) if write.base == Some(Revision::of(&stored)) => {
@@ -1243,14 +1247,12 @@ fn retry_stale(state: &mut State, path: PathBuf, write: GuardedWrite) {
 }
 
 /// Reads the file at `path` from `IndexedDB`, past the mirror.
-async fn read_stored(path: &Path) -> io::Result<Vec<u8>> {
-    let request = STATE
-        .with_borrow(|state| {
-            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
-            db.transaction_with_str(STORE)?
-                .object_store(STORE)?
-                .get(&key(path))
-        })
+async fn read_stored(tab: u32, path: &Path) -> io::Result<Vec<u8>> {
+    let db = in_tab(tab, |state| state.db.clone())
+        .ok_or_else(|| io::Error::other("Browser storage is unavailable"))?;
+    let request = db
+        .transaction_with_str(STORE)
+        .and_then(|transaction| transaction.object_store(STORE)?.get(&key(path)))
         .map_err(|e| io::Error::other(describe(&e)))?;
     let record = finish(&request)
         .await
