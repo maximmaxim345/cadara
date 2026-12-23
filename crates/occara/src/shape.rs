@@ -929,7 +929,7 @@ pub enum OperationError {
 pub struct MeshError(#[from] KernelError);
 
 /// The shapes `list` holds, none when the kernel failed to list them.
-fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
+pub(crate) fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
     logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
 }
 

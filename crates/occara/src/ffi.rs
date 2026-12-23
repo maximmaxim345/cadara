@@ -264,6 +264,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ClosedLoft;
         #[namespace = "occara::shape"]
+        type FlatSides;
+        #[namespace = "occara::shape"]
         type TangentLoft;
         #[namespace = "occara::shape"]
         type SameDomainUnion;
@@ -427,6 +429,16 @@ pub mod ffi {
         fn ClosedLoft_shape(loft: &ClosedLoft) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ClosedLoft_generated(loft: &ClosedLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_of(solid: &Shape) -> Result<UniquePtr<FlatSides>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_shape(sides: &FlatSides) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_any(sides: &FlatSides) -> bool;
+        #[namespace = "occara::shape"]
+        fn FlatSides_modified(sides: &FlatSides, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FlatSides_is_deleted(sides: &FlatSides, sub: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn TangentLoft_through(
             sections: &ShapeList,

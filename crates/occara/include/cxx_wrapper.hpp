@@ -1,6 +1,7 @@
 #pragma once
 #include "closed_loft.hpp"
 #include "failure.hpp"
+#include "flat_sides.hpp"
 #include "geom.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
@@ -836,6 +837,26 @@ inline std::unique_ptr<Shape> TangentLoft_cap(const TangentLoft& l, bool end) {
 
 inline std::unique_ptr<ShapeList> TangentLoft_generated(const TangentLoft& l, const Shape& sub) {
     return std::make_unique<ShapeList>(l.generated(sub));
+}
+
+inline std::unique_ptr<FlatSides> FlatSides_of(const Shape& solid) {
+    return std::make_unique<FlatSides>(FlatSides::of(solid));
+}
+
+inline std::unique_ptr<Shape> FlatSides_shape(const FlatSides& s) {
+    return std::make_unique<Shape>(s.shape());
+}
+
+inline bool FlatSides_any(const FlatSides& s) {
+    return !s.swaps.IsEmpty();
+}
+
+inline std::unique_ptr<ShapeList> FlatSides_modified(const FlatSides& s, const Shape& sub) {
+    return std::make_unique<ShapeList>(s.modified(sub));
+}
+
+inline bool FlatSides_is_deleted(const FlatSides& s, const Shape& sub) {
+    return s.is_deleted(sub);
 }
 
 inline std::unique_ptr<ClosedLoft> ClosedLoft_through(const ShapeList& sections) {

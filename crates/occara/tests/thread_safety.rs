@@ -2,6 +2,7 @@ use std::{sync::Arc, thread};
 
 use occara::{
     closed_loft::ClosedLoft,
+    flat_sides::FlatSides,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{SameDomainUnion, Shape, ShapeOperation},
@@ -17,6 +18,7 @@ fn shape_history_types_are_send() {
     assert_send::<PipeShell>();
     assert_send::<ClosedLoft>();
     assert_send::<TangentLoft>();
+    assert_send::<FlatSides>();
 }
 
 #[test]

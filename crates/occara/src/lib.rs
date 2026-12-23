@@ -9,6 +9,7 @@
 pub mod closed_loft;
 mod error;
 mod ffi;
+pub mod flat_sides;
 
 pub use error::KernelError;
 pub mod geom;
