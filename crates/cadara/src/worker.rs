@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build, serve_compare, serve_read } from "GLUE";
+const SCRIPT: &str = r#"import init, { post_reads, serve_build, serve_compare, serve_read } from "GLUE";
 let ready;
 // Requests wait here in turn, so a file dropped before its turn is never read.
 const waiting = [];
@@ -36,7 +36,7 @@ const next = () => {
     // A build posted its parts itself.
     (reply) => reply ? self.postMessage({ id, reply }, [reply.buffer]) : self.postMessage({ id, answered: true }),
     (error) => self.postMessage({ id, failed: String(error) }),
-  );
+  ).then(() => request && post_reads());
 };
 self.onmessage = (event) => {
   const { module, drop } = event.data;
@@ -172,6 +172,14 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         });
         return;
     }
+    let bytes = |name| field(name).and_then(|b| b.dyn_into::<js_sys::Uint8Array>().ok());
+    if let Some(read) = bytes("read") {
+        let file = field("of").and_then(|id| id.as_string()?.parse().ok());
+        if let Some(file) = file {
+            keep_read(worker, file, read.to_vec());
+        }
+        return;
+    }
     let Some(id) = field("id").and_then(|id| id.as_f64()) else {
         return;
     };
@@ -206,7 +214,6 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         }
         return;
     }
-    let bytes = |name| field(name).and_then(|b| b.dyn_into::<js_sys::Uint8Array>().ok());
     if let Some(part) = bytes("part") {
         WORKERS.with(|w| {
             if let Some(slot) = w.borrow().get(&worker) {
@@ -238,6 +245,17 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
     restart(worker, &cache);
     cache.land(id, None);
     workspace_kit::background::wake();
+}
+
+/// Stores `read`, what the worker read from the imported file `id`, for the next session, and
+/// keeps it for the worker that may replace this one.
+fn keep_read(worker: u64, id: project::AttachmentId, read: Vec<u8>) {
+    let root = storage::layout::projects_root();
+    storage::layout::store_read(&root, id, &read);
+    let cache = WORKERS.with(|w| w.borrow().get(&worker).and_then(|s| s.cache.upgrade()));
+    if let Some(cache) = cache {
+        cache.keep_read(id, read);
+    }
 }
 
 /// How long the page takes in parts in one frame, in milliseconds. The last one may end later.
@@ -500,6 +518,31 @@ fn report_percent(percent: u8) {
 pub fn serve_read(id: f64, file: Vec<u8>, to_store: bool) -> Vec<u8> {
     SERVING.set(id);
     with_replica(|replica, _| replica.read(file, to_store, report_percent))
+}
+
+/// Posts what the worker read from the large files of its project, each once.
+#[wasm_bindgen]
+pub fn post_reads() {
+    for (id, read) in with_replica(|replica, _| replica.unkept_reads()) {
+        let read = match read.to_bytes() {
+            Ok(read) => js_sys::Uint8Array::from(read.as_slice()),
+            Err(e) => {
+                log::warn!("{e}");
+                continue;
+            }
+        };
+        let message = js_sys::Object::new();
+        let posted = js_sys::Reflect::set(&message, &"of".into(), &id.to_string().into())
+            .and_then(|_| js_sys::Reflect::set(&message, &"read".into(), &read))
+            .and_then(|_| {
+                js_sys::global()
+                    .unchecked_into::<web_sys::DedicatedWorkerGlobalScope>()
+                    .post_message_with_transfer(&message, &js_sys::Array::of1(&read.buffer()))
+            });
+        if let Err(e) = posted {
+            log::error!("posting what was read from a file failed: {e:?}");
+        }
+    }
 }
 
 /// Posts the step the worker walks to the page, `None` once the walk ended.

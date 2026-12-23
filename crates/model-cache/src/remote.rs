@@ -22,7 +22,8 @@ use modeling_module::step_error::ImportError;
 use modeling_module::transfer::{ReadError, Reader, Writer};
 use occara::step::ReadWatch;
 use project::{
-    Attachment, CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges,
+    Attachment, AttachmentId, CacheValidator, DataId, ModuleRegistry, ProjectView,
+    ReadChangesError, ViewChanges,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -345,6 +346,19 @@ impl ModelCache {
         } else {
             link.remote.drop_read(id);
         }
+    }
+
+    /// Keeps `read`, what the replica read from the attachment `id`, so a new replica need not
+    /// read it again.
+    pub fn keep_read(&self, id: AttachmentId, read: Vec<u8>) {
+        let Some(link) = &self.remote else {
+            return;
+        };
+        let sent = link.sent();
+        if let Some(file) = sent.as_ref().and_then(|view| view.attachment(id)) {
+            file.keep_read(read);
+        }
+        drop(sent);
     }
 
     /// The state `reply` brings the file of request `id` to, `None` when none is worked on for it.
@@ -832,6 +846,16 @@ impl Replica {
         self.view = Some(Arc::clone(&view));
         self.cache.retain(&view);
         Ok(view)
+    }
+
+    /// What this replica read from the large files of its view, each given out once, for
+    /// [`ModelCache::keep_read`] on the page.
+    #[must_use]
+    pub fn unkept_reads(&self) -> Vec<(AttachmentId, import::Unkept)> {
+        let files = self.view.iter().flat_map(|view| view.attachments());
+        files
+            .filter_map(|(id, file)| Some((id, import::unkept(file)?)))
+            .collect()
     }
 
     /// Applies the changes of `request` and builds what it asks for, handing `answer` each reply

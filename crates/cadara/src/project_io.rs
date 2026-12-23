@@ -244,6 +244,8 @@ impl App {
             );
         }
         self.receive_attachments();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.store_reads();
         self.receive_saves();
         for result in results {
             match result {
@@ -611,6 +613,28 @@ impl App {
                 self.report_file_error(format!("Opening failed. {e}"));
                 false
             }
+        }
+    }
+
+    /// Stores what this session read from the large imported files of the open projects, for the
+    /// next session.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn store_reads(&self) {
+        let shown = self.autosave.as_ref().map(|_| &self.project);
+        let open = self.open_projects.iter().map(|open| &open.project);
+        for (id, file) in shown
+            .into_iter()
+            .chain(open)
+            .flat_map(project::Project::attachments)
+        {
+            let Some(read) = modeling_module::operation::import::unkept(file) else {
+                continue;
+            };
+            let root = storage::layout::projects_root();
+            workspace_kit::background::spawn_kernel_work(move || match read.to_bytes() {
+                Ok(bytes) => storage::layout::store_read(&root, id, &bytes),
+                Err(e) => log::warn!("{e}"),
+            });
         }
     }
 

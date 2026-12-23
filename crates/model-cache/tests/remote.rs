@@ -7,7 +7,7 @@ use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::import::{compare, read_ahead, Import, Replacement};
+use modeling_module::operation::import::{compare, read_ahead, Import, Replacement, KEPT_FROM};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
@@ -986,9 +986,14 @@ fn a_cache_that_builds_here_reads_no_file_away() {
 
 /// A part whose first step imports the bracket.
 fn imported(f: &mut Fixture) -> (project::DataId, Replacement) {
+    importing(f, bracket())
+}
+
+/// A part whose first step imports `file`.
+fn importing(f: &mut Fixture, file: Arc<project::Attachment>) -> (project::DataId, Replacement) {
     let part = f.document::<ModelingModule>().1;
     let import = Import {
-        attachment: f.attach(bracket()),
+        attachment: f.attach(file),
         file_name: "bracket.step".into(),
         placed_as_written: true,
         part: None,
@@ -996,6 +1001,46 @@ fn imported(f: &mut Fixture) -> (project::DataId, Replacement) {
     };
     f.step(part, 1, ModelingOperation::Import(import.clone()));
     (part, Replacement { import, part: None })
+}
+
+#[test]
+fn a_new_replica_loads_what_the_one_before_read_from_a_large_file() {
+    let mut f = Fixture::new();
+    let mut large = bracket().to_vec();
+    large.resize(KEPT_FROM, b'\n');
+    let file = Arc::new(project::Attachment::new(large));
+    let id = file.id();
+    let part = importing(&mut f, file).0;
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let _ = replica.read(f.view().attachment(id).unwrap().to_vec(), true, |_| {});
+    assert!(
+        replica.unkept_reads().is_empty(),
+        "no project may ever hold the file"
+    );
+
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    serve(&f, &wire, &mut replica, &cache);
+    let [(of, read)] = replica.unkept_reads().try_into().ok().unwrap();
+    assert_eq!(of, id);
+    assert!(replica.unkept_reads().is_empty(), "it is given out once");
+    cache.keep_read(id, read.to_bytes().unwrap());
+
+    wire.restart();
+    cache.replica_died();
+    f.cube(part, 1000.0, 2);
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let mut new = Replica::new(modules::kinds());
+    serve(&f, &wire, &mut new, &cache);
+    let Soon::Built(Ok(built)) = cache.built_soon(&f.view(), part) else {
+        panic!("the new replica answered the build");
+    };
+    let direct = Arc::new(ModelCache::new(modules::kinds()));
+    let direct = direct.shown_ready(&f.view(), part).unwrap();
+    let faces = |model: &BuiltModel| model.shape.faces().count();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(faces(&built), faces(direct.model()));
+    assert!(new.unkept_reads().is_empty(), "it read nothing itself");
 }
 
 /// Takes the one comparison waiting to be made.
