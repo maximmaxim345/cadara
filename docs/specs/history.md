@@ -81,10 +81,10 @@ proposal: where the text below depends on one, it names the open point.
   point (open point 1). Only this tab hides them: a tab in the present
   shows its own as before. On Compact and Phone the drawer that `History`
   was opened from closes and stays closed after `Back to present`.
-- "Read only" shows in two places that stay visible: the timeline's top
-  row and a tag at the top left of the view (section 5). While the panels
-  show, the title box's small line reads "Read only" too, after the kind or
-  "in Table" where there is one.
+- "Read only" shows in a tag at the top left of the view (section 5), which
+  stays at every point and size. While the panels show, the title box's
+  small line reads "Read only" too, after the kind or "in Table" where there
+  is one.
 - History opens on the newest point, `Present`, showing the committed
   model of today (open point 5). Selecting a point shows the state right
   after that change.
@@ -113,7 +113,7 @@ proposal: where the text below depends on one, it names the open point.
 ```
  ┌──────────────────────────────────────────────────────────────────────┐
  │ Leg · Length 680 to 720 mm                         [‹] [›]  Back to  │
- │ Read only · 17 Dec, 10:38 · Change 14 of 32                 present  │
+ │ 17 Dec, 10:38 · Change 14 of 32                             present  │
  │ ──●────○──●──||||||──○───●──────○──┃──●──||||──○──●───────────○──●── │
  │ 16 Dec               17 Dec             18 Dec               Present │
  │ ● Table   ○ Used parts                                               │
@@ -152,7 +152,7 @@ proposal: where the text below depends on one, it names the open point.
 - Where the marks stand 96 px or more apart, each carries its change's name
   above it, without the numbers it set where the whole doesn't fit, and the
   selected one's in ink. A name that would run into another one's hides.
-- The top row names the selected change as a heading: what it did, then "Read only",
+- The top row names the selected change as a heading: what it did, then
   who made it, its date and time and "Change 14 of 32". Who made it shows
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`
@@ -402,11 +402,11 @@ proposal: where the text below depends on one, it names the open point.
 - Phone held upright: the timeline runs the full width at the bottom like
   a bottom sheet, with the floating buttons on its top edge and Undo and
   Redo greyed. The description takes one line and ends in an ellipsis,
-  "Read only", the date, time and place below it, and the legend hides.
+  the date, time and place below it, and the legend hides.
   `Tools` at the left, and `‹`, `›` and `Back to present` at the right stay
   in its top row, above the description.
 - Phone held sideways (open point 15): the timeline runs the full width at
-  the bottom with the description, "Read only", the date, time and place at
+  the bottom with the description, the date, time and place at
   the left of its top row and `Tools`, `‹`, `›` and `Back to present` at the
   right. The line below it has no dates and names. While a side sheet
   shows, the top row stays beside it.
@@ -510,7 +510,7 @@ the answer. The first seven block it.
 
 1. (blocks step 18) Side panels in History. Proposal: hidden with the
    title box, the panel button shows them read only, and "Read only"
-   shows in the timeline's top row and the view's tag (pick). Alternative:
+   shows in the view's tag (pick). Alternative:
    the title box stays in view alone, above the floating panel button,
    carrying "Read only".
 2. (blocks step 18) Tools on Phone. Proposal: the suggestion bar hides

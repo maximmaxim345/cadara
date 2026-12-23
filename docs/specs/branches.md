@@ -90,7 +90,7 @@ names the open point.
 ```
  ┌───────────────────────────────────────────────────────────────────────────┐
  │ Tall · Top · Thickness 24 to 48 mm                       [‹] [›]  Back to │
- │ Read only · Alex · 18 Dec, 10:14 · Change 9 of 12                 present │
+ │ Alex · 18 Dec, 10:14 · Change 9 of 12                             present │
  │ Preview only. The project is still on Main.                               │
  │ Main   ──●──○──◆──────●──────────────○──────────■──                       │
  │ Tall               ╰────────┃─────────○───────╯                           │

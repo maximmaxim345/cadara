@@ -23,6 +23,13 @@ fn has(dump: &[String], text: &str) -> bool {
     dump.iter().any(|line| line.contains(text))
 }
 
+/// Where the label of the button that leaves History stands.
+fn leave_button(shell: &ShellHarness) -> iced::Rectangle {
+    shell
+        .text_bounds("Back to present")
+        .expect("the timeline shows the button")
+}
+
 /// Adds an offset datum on the XY plane and accepts it.
 fn add_datum(shell: &mut ShellHarness) {
     shell.workspace_msg("add:datum");
@@ -838,7 +845,7 @@ fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
     shell.msg("history");
     shell.msg("historyzoom:8");
     let line = shell
-        .text_bounds("Read only · Present")
+        .text_bounds("Present")
         .expect("the description shows")
         .center()
         + iced::Vector::new(0.0, 40.0);
@@ -856,10 +863,8 @@ fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
     let mut shell = part_with_a_draft();
     shell.resize(844.0, 390.0);
     shell.msg("history");
-    let back = shell.text_bounds("Back to present").expect("the button");
-    let words = shell
-        .text_bounds("Read only · Present")
-        .expect("the description");
+    let back = leave_button(&shell);
+    let words = shell.text_bounds("Present").expect("the description");
     assert!(
         (words.y - back.y).abs() < 22.0,
         "in one row: {words:?} {back:?}"
@@ -1199,13 +1204,9 @@ fn a_drag_along_the_timeline_builds_only_the_point_it_ends_on() {
 /// Where change `number` of the document on screen lies on the timeline of a wide window, whose
 /// few marks start at the left, 240 px apart.
 fn on_timeline(shell: &ShellHarness, number: f32) -> iced::Point {
-    let words = shell
-        .text_bounds("Read only · Present")
-        .expect("the description");
-    let back = shell.text_bounds("Back to present").expect("the button");
     iced::Point::new(
-        240.0f32.mul_add(number - 1.0, words.x + 20.0),
-        back.center_y() + 50.0,
+        240.0f32.mul_add(number - 1.0, 48.0),
+        leave_button(shell).center_y() + 50.0,
     )
 }
 

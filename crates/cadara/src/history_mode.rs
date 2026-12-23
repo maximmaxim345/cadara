@@ -1283,25 +1283,21 @@ impl App {
         ))
     }
 
-    /// What the selected change did, "Read only" with its time and number, and the buttons, in
-    /// a row `room` px wide.
+    /// What the selected change did with its time and number, and the buttons, in a row `room` px
+    /// wide.
     fn top_row(page: Page, history: &HistoryMode, room: f32) -> iced::Element<'_, Message> {
         let point = &history.points[history.selected];
         let phone = page.class == SizeClass::Phone;
         let at_present = history.selected == history.present();
-        let mut place = vec!["Read only".to_owned()];
-        if at_present {
-            place.push("Present".into());
-            if history.separate_present() {
-                place.push("Includes later changes of other documents".into());
-            }
-        } else {
-            place.push(history.when(history.selected));
+        let mut place = vec![history.when(history.selected)];
+        if !at_present {
             place.push(format!(
                 "Change {} of {}",
                 history.selected + 1,
                 history.changes()
             ));
+        } else if history.separate_present() {
+            place.push("Includes later changes of other documents".into());
         }
         // On Phone held upright the description takes the width under the buttons.
         let room = match (upright(page), phone) {
