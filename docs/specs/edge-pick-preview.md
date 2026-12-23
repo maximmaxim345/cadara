@@ -62,7 +62,8 @@ its Radius adds a second set, like the edge sets of Fusion's Fillet.
   one go.
 - Each Radius takes parameters and expressions. The Parameters panel and
   errors call them "Set 2 radius".
-- Chamfer has one distance, so its button is greyed while a Fillet has sets.
+- A chamfer cuts all its edges alike, so its button is greyed while a Fillet
+  has sets.
 
 ## A radius that changes along its edge
 

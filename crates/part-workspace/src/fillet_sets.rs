@@ -170,12 +170,12 @@ impl PartWorkspace {
         };
         let several = !fillet.more_sets.is_empty();
         let no_chamfer = if several {
-            Some("A chamfer has one distance, so it takes no sets.")
+            Some("A chamfer cuts all its edges alike, so it takes no sets.")
         } else {
             fillet
                 .end
                 .is_some()
-                .then_some("A chamfer has one distance, so it can't change along the edge.")
+                .then_some("A chamfer can't change along the edge.")
         };
         let mut rows = column![].spacing(3);
         rows = rows.push(no_chamfer.map(|reason| {
