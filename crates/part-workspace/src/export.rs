@@ -5,6 +5,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 use workspace_kit::export::{
     DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+    Solids,
 };
 
 use modeling_module::body::PartId;
@@ -13,7 +14,6 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick};
-use occara::step::Product;
 use uuid::Uuid;
 
 /// The open Export dialog over the document's parts.
@@ -226,14 +226,14 @@ impl PartWorkspace {
     }
 
     /// Every part with its solid, for the Print dialog.
-    fn solids(&self, cx: &ViewCx<'_>) -> Result<Vec<(PartId, Product)>, ExportError> {
+    fn solids(&self, cx: &ViewCx<'_>) -> Result<Solids<PartId>, ExportError> {
         let built = workspace_kit::export::landed(Some(self.cache.built_now(cx.view, cx.data)))?;
         let products = workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies);
         let ids = built
             .bodies
             .iter()
             .map(|body| PartId::Body(body.id.clone()));
-        Ok(ids.zip(products).collect())
+        Ok(Solids::Bodies(ids.zip(products).collect()))
     }
 
     /// The checked parts, named as the Parts panel names them.

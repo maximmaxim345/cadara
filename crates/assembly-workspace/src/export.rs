@@ -10,6 +10,7 @@ use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::export::{
     DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
+    Solids,
 };
 
 /// The open Export dialog over the assembly's instances.
@@ -164,7 +165,7 @@ impl AssemblyWorkspace {
                     let product = instance.product.placed(&instance.location);
                     (instance.listed.id, product)
                 });
-                Ok(solids.collect())
+                Ok(Solids::Instances(solids.collect()))
             });
             self.export = Some(dialog);
         }

@@ -18,7 +18,7 @@ pub use job::{running, Job, Making, Progress};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
 pub use outline::{Outline, OutlineCache, OutlineError, Picked};
-pub use print::{laying, PrintMessage};
+pub use print::{laying, PrintMessage, Solids};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;

@@ -3,12 +3,15 @@
 use super::picture::{Picture, Standing};
 use super::ExportError;
 use crate::ui::library::{self, PrintSettings};
+use model_io::interlock::{held, WORK};
 use model_io::print::{arrange, Direction, Laid, Plate, Printable, Printer};
 use nalgebra::Matrix3;
 use occara::shape::Shape;
-use occara::step::{Content, Location, Product};
+use occara::step::{compose, Content, Location, Product, IDENTITY};
 use project::ProjectView;
 use std::collections::HashMap;
+#[cfg(debug_driver)]
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Weak};
@@ -44,8 +47,10 @@ const fn picture_height(place: workspace::DialogPlace) -> f32 {
 
 /// Most warnings the dialog lists before it counts the rest.
 const NAMED_WARNINGS: usize = 3;
+/// Most pieces with a line of their own, past that one line speaks for all.
+const NAMED_PIECES: usize = 3;
 
-/// The dialogs whose bodies are being laid flat, each landing with a wake of the app.
+/// How much of the open dialogs is being looked at, or waits for its dialog to take it.
 static LAYING: AtomicUsize = AtomicUsize::new(0);
 
 /// Counts the shapes that landed in any dialog.
@@ -63,6 +68,8 @@ pub enum PrintMessage {
     Face(usize, usize),
     /// Takes every chosen side back.
     LayFlat,
+    /// Lays these bodies, which hold each other, side by side, or again as one.
+    LayApart(Vec<usize>, bool),
     /// Has the kernel make no triangles of this body, like a broken one.
     #[cfg(debug_driver)]
     Break(usize),
@@ -82,6 +89,15 @@ pub enum PrintMessage {
     System(Option<PathBuf>),
 }
 
+/// The parts Print lists, with their solids.
+#[derive(Debug, Clone)]
+pub enum Solids<Id> {
+    /// The bodies of one part, which may hold each other.
+    Bodies(Vec<(Id, Product)>),
+    /// Placed parts, none of which holds another.
+    Instances(Vec<(Id, Product)>),
+}
+
 /// What was read of a body's shape for laying it.
 #[derive(Debug, Clone)]
 struct Sides {
@@ -91,8 +107,135 @@ struct Sides {
     laid: Laid,
 }
 
+impl Sides {
+    fn of(body: Arc<Printable>, turned: &Matrix3<f64>) -> Self {
+        let best = body.best_side(turned);
+        let laid = body.laid(turned, best);
+        Self { body, best, laid }
+    }
+}
+
 /// What was read of each shape, `None` of one the kernel makes no triangles of.
 type Landed = Vec<Option<Sides>>;
+
+/// Bodies that lie as one, since none comes out of the others.
+#[derive(Debug, Clone)]
+struct Piece {
+    /// Which of all bodies, in order.
+    bodies: Vec<usize>,
+    /// Of all of them, their faces one body after the other.
+    sides: Sides,
+}
+
+impl Piece {
+    /// The face put down last among those of the piece.
+    fn chosen<Id>(&self, bodies: &[Body<Id>]) -> Option<usize> {
+        let mut before = 0;
+        let mut last: Option<Chosen> = None;
+        for body in self.bodies.iter().map(|at| &bodies[*at]) {
+            if let Some(Chosen { face, click }) = body.chosen {
+                if last.is_none_or(|last| click > last.click) {
+                    let face = before + face;
+                    last = Some(Chosen { face, click });
+                }
+            }
+            before += body.sides().map_or(0, |sides| sides.body.face_count());
+        }
+        last.map(|chosen| chosen.face)
+    }
+
+    /// Whether the user laid its bodies side by side.
+    fn apart<Id>(&self, bodies: &[Body<Id>]) -> bool {
+        let choices = self.bodies.iter().map(|at| bodies[*at].apart);
+        choices.max().flatten().is_some_and(|(_, apart)| apart)
+    }
+
+    fn lay<Id>(&mut self, bodies: &[Body<Id>]) {
+        let turned = &bodies[self.bodies[0]].turned;
+        let face = self.chosen(bodies).or(self.sides.best);
+        self.sides.laid = self.sides.body.laid(turned, face);
+    }
+}
+
+/// The bodies of one part looked at together, and which of them lie as one.
+#[derive(Debug, Clone)]
+struct Together {
+    among: Vec<usize>,
+    pieces: Vec<Piece>,
+    /// Others of them may hold each other, which took too long to tell.
+    unchecked: bool,
+}
+
+/// The bodies of a document.
+#[derive(Debug, Clone)]
+struct Parts<Id> {
+    bodies: Vec<Body<Id>>,
+    together: Vec<Together>,
+}
+
+impl<Id> Default for Parts<Id> {
+    fn default() -> Self {
+        Self {
+            bodies: Vec::new(),
+            together: Vec::new(),
+        }
+    }
+}
+
+impl<Id> Parts<Id> {
+    /// The bodies of the parts `prints` that may hold each other, part by part.
+    fn among(&self, prints: impl Fn(&Id) -> bool) -> Vec<Vec<usize>> {
+        let mut among: Vec<(usize, Vec<usize>)> = Vec::new();
+        for (at, body) in self.bodies.iter().enumerate() {
+            if body.sides().is_none() || !prints(&body.part) {
+                continue;
+            }
+            match among.last_mut() {
+                Some((of, bodies)) if *of == body.of => bodies.push(at),
+                _ => among.push((body.of, vec![at])),
+            }
+        }
+        (among.into_iter().map(|(_, bodies)| bodies))
+            .filter(|bodies| bodies.len() > 1)
+            .collect()
+    }
+
+    fn known(&self, among: &[usize]) -> Option<&Together> {
+        self.together.iter().find(|known| known.among == among)
+    }
+
+    /// Puts the chosen sides of the bodies `at` down, or the ones found for them.
+    fn lay(&mut self, at: &[usize]) {
+        for body in at {
+            let body = &mut self.bodies[*body];
+            if let Read::Lies(sides) = &mut body.read {
+                let face = body.chosen.map(|chosen| chosen.face).or(sides.best);
+                sides.laid = sides.body.laid(&body.turned, face);
+            }
+        }
+        for piece in self.together.iter_mut().flat_map(|known| &mut known.pieces) {
+            if piece.bodies.iter().any(|body| at.contains(body)) {
+                piece.lay(&self.bodies);
+            }
+        }
+    }
+}
+
+/// A face the user put down.
+#[derive(Debug, Clone, Copy)]
+struct Chosen {
+    face: usize,
+    /// Counts the clicks, the last one tells for bodies that lie as one.
+    click: usize,
+}
+
+/// What the user chose for a body.
+#[derive(Debug, Clone)]
+struct Before {
+    body: Arc<Printable>,
+    chosen: Option<Chosen>,
+    apart: Option<(usize, bool)>,
+}
 
 /// What is known of a body's shape.
 #[derive(Debug, Clone)]
@@ -110,15 +253,21 @@ struct Body<Id> {
     part: Id,
     /// Which of the part's bodies.
     nth: usize,
+    /// Tells the bodies modeled as one part from the ones of others.
+    of: usize,
+    /// The placed part it is one of several bodies of.
+    instance: Option<String>,
     name: String,
     shape: Shape,
     /// How the document turns it.
     turned: Matrix3<f64>,
     read: Read,
-    /// The face the user put down.
-    chosen: Option<usize>,
-    /// What it was before the model was built again, with the face chosen then.
-    before: Option<(Arc<Printable>, usize)>,
+    chosen: Option<Chosen>,
+    /// The number of the click that laid it beside the bodies that hold it, or as one with them,
+    /// and whether beside. The last one tells for bodies that hold each other.
+    apart: Option<(usize, bool)>,
+    /// What it was before the model was built again.
+    before: Option<Before>,
 }
 
 impl<Id> Body<Id> {
@@ -129,21 +278,22 @@ impl<Id> Body<Id> {
         }
     }
 
-    /// Takes what was read of its shape. A shape built again the same way keeps its chosen side.
+    /// Takes what was read of its shape. A shape built again the same way keeps what was chosen.
     fn land(&mut self, sides: Option<Sides>) {
         let Some(sides) = sides else {
             self.read = Read::Broken;
             return;
         };
-        let kept = self.before.take().filter(|(body, _)| {
-            body.triangles == sides.body.triangles
-                && body.faces == sides.body.faces
-                && body.vertices == sides.body.vertices
+        let kept = self.before.take().filter(|before| {
+            before.body.triangles == sides.body.triangles
+                && before.body.faces == sides.body.faces
+                && before.body.vertices == sides.body.vertices
         });
-        self.chosen = kept.map(|(_, face)| face);
+        self.apart = kept.as_ref().and_then(|before| before.apart);
+        self.chosen = kept.and_then(|before| before.chosen);
         let laid = self
             .chosen
-            .map(|face| sides.body.laid(&self.turned, Some(face)));
+            .map(|chosen| sides.body.laid(&self.turned, Some(chosen.face)));
         self.read = Read::Lies(Sides {
             laid: laid.unwrap_or(sides.laid),
             ..sides
@@ -159,30 +309,93 @@ pub struct Print<Id> {
     /// The field typed into and its text, until it loses the focus.
     typing: Option<(Direction, String)>,
     common_sizes: bool,
-    bodies: Vec<Body<Id>>,
+    shown: Parts<Id>,
     /// The bodies of a changed document, until the checked ones are laid and take the place of the
     /// ones on show.
-    next: Option<Vec<Body<Id>>>,
+    next: Option<Parts<Id>>,
     /// The document the bodies are read from, none before its model is built.
     read: Weak<ProjectView>,
     /// The document changed and its model is not built yet, so the bodies are the ones before.
     building: bool,
     /// Tells the bodies on show from any shown before, also where memory is used again.
     revision: usize,
-    /// Which bodies are being laid, of the next ones when there are any.
-    laying: Option<(Vec<usize>, mpsc::Receiver<Landed>)>,
+    /// What is being looked at, of the next bodies when there are any.
+    laying: Option<Laying>,
     /// Why the bodies can't be shown.
     failed: Option<String>,
     /// The last click hit a curved face.
     missed: bool,
+    /// How many choices were made for bodies.
+    clicks: usize,
     /// Where the file goes, in the project's folder.
     folder: PathBuf,
 }
 
-/// The checked bodies and where each lies.
+/// Work in the background.
+#[derive(Debug)]
+enum Laying {
+    /// Reads these bodies.
+    Read(Vec<usize>, Landing<Landed>),
+    /// Finds which of these bodies lie as one, part by part.
+    Together(Vec<Vec<usize>>, Landing<Vec<(Vec<Piece>, bool)>>),
+}
+
+/// Where what was looked at lands, counted in [`LAYING`] until it is taken or its dialog closes.
+#[derive(Debug)]
+struct Landing<T>(mpsc::Receiver<T>);
+
+impl<T> Landing<T> {
+    fn new() -> (mpsc::Sender<T>, Self) {
+        LAYING.fetch_add(1, Ordering::SeqCst);
+        let (send, landing) = mpsc::channel();
+        (send, Self(landing))
+    }
+}
+
+impl<T> Drop for Landing<T> {
+    fn drop(&mut self) {
+        LAYING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A body, or several as one, where it lies.
+struct Lying<'a, Id> {
+    name: String,
+    /// Each with its place among all bodies.
+    bodies: Vec<(usize, &'a Body<Id>)>,
+    sides: &'a Sides,
+    /// The face the user put down, among those of `sides`.
+    chosen: Option<usize>,
+}
+
+/// What `piece` of `bodies` is called, like an object of an exported 3MF file.
+fn piece_name<Id>(piece: &Piece, bodies: &[Body<Id>]) -> String {
+    let first = &bodies[piece.bodies[0]];
+    let names = piece.bodies.iter().map(|at| bodies[*at].name.as_str());
+    let names = super::objects::named_after(&names.collect::<Vec<_>>());
+    let whole = bodies.iter().filter(|body| body.of == first.of).count() == piece.bodies.len();
+    match &first.instance {
+        None => names,
+        Some(instance) if whole => instance.clone(),
+        Some(instance) => format!("{instance}, {names}"),
+    }
+}
+
+/// Bodies that hold each other, which the user can lay apart.
+struct Holding<'a> {
+    name: String,
+    bodies: &'a [usize],
+    apart: bool,
+}
+
+/// What is checked and where it lies.
 struct Set<'a, Id> {
-    /// The ones that print, each with its place among all bodies.
-    bodies: Vec<(usize, &'a Body<Id>, &'a Sides)>,
+    /// What prints.
+    lying: Vec<Lying<'a, Id>>,
+    holding: Vec<Holding<'a>>,
+    /// The placed parts with bodies nobody knows to hold each other or not, `None` for the part
+    /// on screen.
+    unchecked: Vec<Option<&'a str>>,
     plate: Plate,
     /// Some are still being laid.
     waits: bool,
@@ -199,6 +412,36 @@ fn rotation(location: &Location) -> Matrix3<f64> {
 fn millimeters(value: f64) -> String {
     let rounded = (value * 10.0).round() / 10.0;
     format!("{rounded}")
+}
+
+/// A part where it is placed, with the names and shapes of its bodies.
+struct Modeled<'a> {
+    location: Location,
+    name: &'a str,
+    bodies: Vec<(&'a str, &'a Shape)>,
+}
+
+/// The parts in `product`, which lies at `at`.
+fn modeled<'a>(product: &'a Product, at: &Location) -> Vec<Modeled<'a>> {
+    match &product.content {
+        Content::Part(shape) => vec![Modeled {
+            location: *at,
+            name: &product.name,
+            bodies: vec![(&product.name, shape)],
+        }],
+        Content::Bodies { placed, bodies } => {
+            let bodies = bodies.iter().flat_map(Product::parts);
+            vec![Modeled {
+                location: placed.map_or(*at, |placed| compose(at, &placed)),
+                name: &product.name,
+                bodies: bodies.map(|(_, name, shape)| (name, shape)).collect(),
+            }]
+        }
+        Content::Assembly(components) => components
+            .iter()
+            .flat_map(|(inner, component)| modeled(component, &compose(at, inner)))
+            .collect(),
+    }
 }
 
 /// Reads each shape once however many bodies share it.
@@ -219,39 +462,68 @@ fn lay(shapes: &[(Shape, Matrix3<f64>)]) -> Landed {
                 same.push((shape, body.clone()));
                 body
             }?;
-            let best = body.best_side(turned);
-            let laid = body.laid(turned, best);
-            Some(Sides { body, best, laid })
+            Some(Sides::of(body, turned))
+        })
+        .collect()
+}
+
+/// Bodies of one part, each with its place among all, and how the document turns them.
+type Asked = (Vec<(usize, Arc<Printable>)>, Matrix3<f64>);
+
+/// The bodies of a part that hold each other with their faces as one, and whether some could not
+/// be checked.
+type Found = (Vec<(Vec<usize>, Arc<Printable>)>, bool);
+
+/// The pieces of the bodies of each part and whether some could not be checked, looked for once
+/// however many placed parts share them.
+fn pieces(parts: &[Asked]) -> Vec<(Vec<Piece>, bool)> {
+    let mut known: HashMap<Vec<*const Printable>, Found> = HashMap::new();
+    parts
+        .iter()
+        .map(|(among, turned)| {
+            let same = among.iter().map(|(_, body)| Arc::as_ptr(body)).collect();
+            let (found, unchecked) = known.entry(same).or_insert_with(|| {
+                let bodies: Vec<&Printable> = among.iter().map(|(_, body)| body.as_ref()).collect();
+                let held = held(&bodies, WORK);
+                let joined = held.pieces.into_iter().map(|piece| {
+                    let whole: Vec<_> = piece.iter().map(|at| bodies[*at]).collect();
+                    (piece, Arc::new(Printable::joined(&whole)))
+                });
+                (joined.collect(), held.unchecked)
+            });
+            let pieces = found.iter().map(|(piece, whole)| Piece {
+                bodies: piece.iter().map(|at| among[*at].0).collect(),
+                sides: Sides::of(Arc::clone(whole), turned),
+            });
+            (pieces.collect(), *unchecked)
         })
         .collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn start(shapes: Vec<(Shape, Matrix3<f64>)>) -> mpsc::Receiver<Landed> {
-    struct Runs;
-    impl Drop for Runs {
+fn start<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Landing<T> {
+    struct Wakes;
+    impl Drop for Wakes {
         fn drop(&mut self) {
-            LAYING.fetch_sub(1, Ordering::SeqCst);
             crate::background::wake();
         }
     }
-    let (send, landing) = mpsc::channel();
-    LAYING.fetch_add(1, Ordering::SeqCst);
-    let runs = Runs;
+    let (send, landing) = Landing::new();
     crate::background::spawn_kernel_work(move || {
-        let _runs = runs;
+        // Dropped after the sender, so what crashed is seen as well.
+        let _wakes = Wakes;
+        let send = send;
         // Nobody waits once the dialog closed.
-        let _ = send.send(lay(&shapes));
-        drop(send);
+        let _ = send.send(work());
     });
     landing
 }
 
 /// Here, since a page has no threads and the triangles are already made for the view.
 #[cfg(target_arch = "wasm32")]
-fn start(shapes: Vec<(Shape, Matrix3<f64>)>) -> mpsc::Receiver<Landed> {
-    let (send, landing) = mpsc::channel();
-    let _ = send.send(lay(&shapes));
+fn start<T>(work: impl FnOnce() -> T) -> Landing<T> {
+    let (send, landing) = Landing::new();
+    let _ = send.send(work());
     landing
 }
 
@@ -270,7 +542,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
             slicer: settings.slicer,
             typing: None,
             common_sizes: false,
-            bodies: Vec::new(),
+            shown: Parts::default(),
             next: None,
             read: Weak::new(),
             building: false,
@@ -278,6 +550,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
             laying: None,
             failed: None,
             missed: false,
+            clicks: 0,
             folder: project.join("prints"),
         }
     }
@@ -289,28 +562,36 @@ impl<Id: Clone + PartialEq> Print<Id> {
         }
         match message {
             // The bodies on show are about to go.
-            PrintMessage::Face(..) | PrintMessage::LayFlat if self.next.is_some() => {}
+            PrintMessage::Face(..) | PrintMessage::LayFlat | PrintMessage::LayApart(..)
+                if self.next.is_some() => {}
             PrintMessage::Face(body, face) => {
-                let body = self.bodies.get_mut(body)?;
-                let Read::Lies(sides) = &mut body.read else {
-                    return None;
-                };
+                let sides = self.shown.bodies.get(body)?.sides()?;
                 self.missed = !sides.body.is_flat(face);
                 if !self.missed {
-                    body.chosen = Some(face);
-                    sides.laid = sides.body.laid(&body.turned, body.chosen);
+                    self.clicks += 1;
+                    let click = self.clicks;
+                    self.shown.bodies[body].chosen = Some(Chosen { face, click });
+                    self.shown.lay(&[body]);
                 }
             }
             PrintMessage::LayFlat => {
-                for body in &mut self.bodies {
-                    if let (Some(_), Read::Lies(sides)) = (body.chosen.take(), &mut body.read) {
-                        sides.laid = sides.body.laid(&body.turned, sides.best);
+                let bodies = self.shown.bodies.iter_mut().enumerate();
+                let chosen: Vec<_> = bodies
+                    .filter_map(|(at, body)| body.chosen.take().map(|_| at))
+                    .collect();
+                self.shown.lay(&chosen);
+            }
+            PrintMessage::LayApart(bodies, apart) => {
+                self.clicks += 1;
+                for body in bodies {
+                    if let Some(body) = self.shown.bodies.get_mut(body) {
+                        body.apart = Some((self.clicks, apart));
                     }
                 }
             }
             #[cfg(debug_driver)]
             PrintMessage::Break(body) => {
-                let body = self.bodies.get_mut(body)?;
+                let body = self.shown.bodies.get_mut(body)?;
                 body.shape = occara::shape::Compound::builder().build();
                 body.read = Read::Waits;
             }
@@ -399,7 +680,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         &mut self,
         view: &Arc<ProjectView>,
         prints: impl Fn(&Id) -> bool,
-        parts: impl FnOnce() -> Result<Vec<(Id, Product)>, ExportError>,
+        parts: impl FnOnce() -> Result<Solids<Id>, ExportError>,
     ) {
         if !std::ptr::eq(self.read.as_ptr(), Arc::as_ptr(view)) {
             match parts() {
@@ -410,7 +691,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     self.read = Arc::downgrade(view);
                     self.failed = parts.as_ref().err().map(ToString::to_string);
                     self.laying = None;
-                    self.next = Some(self.taken(parts.unwrap_or_default()));
+                    self.next = Some(self.taken(parts.unwrap_or(Solids::Bodies(Vec::new()))));
                 }
             }
         }
@@ -419,58 +700,113 @@ impl<Id: Clone + PartialEq> Print<Id> {
             if self.laying.is_some() {
                 return;
             }
-            let bodies = self.next.as_ref().unwrap_or(&self.bodies);
+            let parts = self.next.as_ref().unwrap_or(&self.shown);
+            let bodies = &parts.bodies;
             let (waiting, shapes): (Vec<_>, Vec<_>) = (bodies.iter().enumerate())
                 .filter(|(_, body)| matches!(body.read, Read::Waits) && prints(&body.part))
                 .map(|(at, body)| (at, (body.shape.clone(), body.turned)))
                 .unzip();
-            if waiting.is_empty() {
-                if let Some(next) = self.next.take() {
-                    self.bodies = next;
-                    self.revision = LANDED.fetch_add(1, Ordering::Relaxed);
-                }
-                return;
+            if !waiting.is_empty() {
+                self.laying = Some(Laying::Read(waiting, start(move || lay(&shapes))));
+                continue;
             }
-            self.laying = Some((waiting, start(shapes)));
+            let mut asked = parts.among(&prints);
+            asked.retain(|among| parts.known(among).is_none());
+            if !asked.is_empty() {
+                let work: Vec<Asked> = (asked.iter())
+                    .map(|among| {
+                        let read = among.iter().filter_map(|&at| {
+                            let sides = bodies[at].sides()?;
+                            Some((at, Arc::clone(&sides.body)))
+                        });
+                        (read.collect(), bodies[among[0]].turned)
+                    })
+                    .collect();
+                let found = start(move || pieces(&work));
+                self.laying = Some(Laying::Together(asked, found));
+                continue;
+            }
+            if let Some(next) = self.next.take() {
+                self.shown = next;
+                self.revision = LANDED.fetch_add(1, Ordering::Relaxed);
+            }
+            return;
         }
     }
 
     /// Takes the bodies laid meanwhile.
     fn land(&mut self) {
-        let Some((waiting, landing)) = &self.laying else {
-            return;
-        };
-        let landed = match landing.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return,
-            Ok(landed) => landed,
-            // It crashed, and would again.
-            Err(mpsc::TryRecvError::Disconnected) => vec![None; waiting.len()],
-        };
-        let bodies = self.next.as_mut().unwrap_or(&mut self.bodies);
-        for (at, sides) in waiting.iter().zip(landed) {
-            bodies[*at].land(sides);
+        // A crashed one would crash again.
+        let crashed = mpsc::TryRecvError::Disconnected;
+        let parts = self.next.as_mut().unwrap_or(&mut self.shown);
+        match &self.laying {
+            None => return,
+            Some(Laying::Read(waiting, landing)) => {
+                let landed = match landing.0.try_recv() {
+                    Ok(landed) => landed,
+                    Err(e) if e == crashed => vec![None; waiting.len()],
+                    Err(_) => return,
+                };
+                for (at, sides) in waiting.iter().zip(landed) {
+                    parts.bodies[*at].land(sides);
+                }
+            }
+            Some(Laying::Together(asked, landing)) => {
+                let landed = match landing.0.try_recv() {
+                    Ok(landed) => landed,
+                    Err(e) if e == crashed => vec![(Vec::new(), true); asked.len()],
+                    Err(_) => return,
+                };
+                for (among, (mut pieces, unchecked)) in asked.iter().cloned().zip(landed) {
+                    for piece in &mut pieces {
+                        piece.lay(&parts.bodies);
+                    }
+                    parts.together.push(Together {
+                        among,
+                        pieces,
+                        unchecked,
+                    });
+                }
+            }
         }
         self.laying = None;
         self.revision = LANDED.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The bodies of `parts` with what is known of the ones before them.
-    fn taken(&mut self, parts: Vec<(Id, Product)>) -> Vec<Body<Id>> {
-        let mut before = (self.next.take()).unwrap_or_else(|| self.bodies.clone());
+    fn taken(&mut self, parts: Solids<Id>) -> Parts<Id> {
+        let mut before = (self.next.take())
+            .unwrap_or_else(|| self.shown.clone())
+            .bodies;
         let mut bodies = Vec::new();
+        let mut of = 0;
+        let (one_part, parts) = match parts {
+            Solids::Bodies(parts) => (true, parts),
+            Solids::Instances(parts) => (false, parts),
+        };
         for (part, product) in parts {
-            for (nth, (location, name, shape)) in product.parts().into_iter().enumerate() {
-                let turned = rotation(&location);
+            let modeled = modeled(&product, &IDENTITY);
+            let solids = modeled.iter().flat_map(|modeled| {
+                of += usize::from(!one_part);
+                let instance = (modeled.bodies.len() > 1).then_some(modeled.name);
+                let bodies = modeled.bodies.iter();
+                bodies.map(move |(name, shape)| (of, instance, &modeled.location, *name, *shape))
+            });
+            for (nth, (of, instance, location, name, shape)) in solids.enumerate() {
+                let turned = rotation(location);
                 let known = (before.iter()).position(|body| body.part == part && body.nth == nth);
                 let known = known.map(|at| before.swap_remove(at));
                 let mut body = Body {
                     part: part.clone(),
                     nth,
+                    of,
+                    instance: instance.map(ToOwned::to_owned),
                     name: name.to_owned(),
                     shape: shape.clone(),
                     turned,
                     read: Read::Waits,
                     chosen: None,
+                    apart: None,
                     before: None,
                 };
                 let Some(known) = known else {
@@ -480,39 +816,98 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 if known.shape.is_equal(shape) {
                     body.before = known.before;
                     body.chosen = known.chosen;
+                    body.apart = known.apart;
                     body.read = known.read;
                     if let Read::Lies(sides) = &mut body.read {
                         if known.turned != turned {
                             sides.best = sides.body.best_side(&turned);
-                            sides.laid = sides.body.laid(&turned, body.chosen.or(sides.best));
+                            sides.laid = {
+                                let face = body.chosen.map(|chosen| chosen.face);
+                                sides.body.laid(&turned, face.or(sides.best))
+                            };
                         }
                     }
                 } else {
-                    let read = known.sides().map(|sides| Arc::clone(&sides.body));
-                    body.before = read.zip(known.chosen).or(known.before);
+                    let read = known.sides().map(|sides| Before {
+                        body: Arc::clone(&sides.body),
+                        chosen: known.chosen,
+                        apart: known.apart,
+                    });
+                    body.before = read.or(known.before);
                 }
                 bodies.push(body);
             }
         }
-        bodies
+        Parts {
+            bodies,
+            together: Vec::new(),
+        }
     }
 
     /// The bodies of the parts `prints` on the plate.
     fn set(&self, prints: impl Fn(&Id) -> bool) -> Set<'_, Id> {
-        let checked = || (self.bodies.iter().enumerate()).filter(|(_, body)| prints(&body.part));
-        let bodies: Vec<_> = checked()
-            .filter_map(|(at, body)| Some((at, body, body.sides()?)))
+        let Parts { bodies, together } = &self.shown;
+        let checked = || (bodies.iter().enumerate()).filter(|(_, body)| prints(&body.part));
+        let mut pieces: Vec<&Piece> = Vec::new();
+        let mut holding = Vec::new();
+        let mut unchecked = Vec::new();
+        let mut waits = self.next.is_some();
+        for among in self.shown.among(&prints) {
+            let known = self.shown.known(&among);
+            waits |= known.is_none();
+            // Until it is known what lies together now, what did before.
+            let known = known.or_else(|| {
+                let mut before = together.iter().rev();
+                before.find(|known| bodies[known.among[0]].of == bodies[among[0]].of)
+            });
+            for piece in known.iter().flat_map(|known| &known.pieces) {
+                if !piece.bodies.iter().all(|at| among.contains(at)) {
+                    continue;
+                }
+                let apart = piece.apart(bodies);
+                holding.push(Holding {
+                    name: piece_name(piece, bodies),
+                    bodies: &piece.bodies,
+                    apart,
+                });
+                if !apart {
+                    pieces.push(piece);
+                }
+            }
+            if known.is_some_and(|known| known.unchecked) {
+                unchecked.push(bodies[among[0]].instance.as_deref());
+            }
+        }
+        let lying: Vec<_> = checked()
+            .filter_map(|(at, body)| {
+                let alone = || {
+                    Some(Lying {
+                        name: body.name.clone(),
+                        bodies: vec![(at, body)],
+                        sides: body.sides()?,
+                        chosen: body.chosen.map(|chosen| chosen.face),
+                    })
+                };
+                let Some(piece) = pieces.iter().find(|piece| piece.bodies.contains(&at)) else {
+                    return alone();
+                };
+                (piece.bodies[0] == at).then(|| Lying {
+                    name: piece_name(piece, bodies),
+                    bodies: piece.bodies.iter().map(|&at| (at, &bodies[at])).collect(),
+                    sides: &piece.sides,
+                    chosen: piece.chosen(bodies),
+                })
+            })
             .collect();
-        let sizes: Vec<_> = (bodies.iter())
-            .map(|(_, _, sides)| sides.laid.size)
-            .collect();
+        let sizes: Vec<_> = lying.iter().map(|lying| lying.sides.laid.size).collect();
         let broken = checked().filter(|(_, body)| matches!(body.read, Read::Broken));
         Set {
             plate: arrange(&sizes, &self.printer()),
-            waits: self.next.is_some()
-                || checked().any(|(_, body)| matches!(body.read, Read::Waits)),
+            waits: waits || checked().any(|(_, body)| matches!(body.read, Read::Waits)),
             broken: broken.map(|(_, body)| body.name.clone()).collect(),
-            bodies,
+            lying,
+            holding,
+            unchecked,
         }
     }
 
@@ -529,20 +924,32 @@ impl<Id: Clone + PartialEq> Print<Id> {
         if !std::ptr::eq(self.read.as_ptr(), Arc::as_ptr(view)) || set.waits {
             return Err(ExportError::Building);
         }
-        if set.bodies.is_empty() {
+        if set.lying.is_empty() {
             return Err(ExportError::Empty);
         }
-        let placed = set.bodies.iter().zip(&set.plate.places);
+        let placed = set.lying.iter().zip(&set.plate.places);
         Ok(Product {
             name: "Plate".into(),
             content: Content::Assembly(
                 placed
-                    .map(|((_, body, sides), place)| {
-                        let product = Product {
-                            name: body.name.clone(),
-                            content: Content::Part(body.shape.clone()),
+                    .map(|(lying, place)| {
+                        let mut bodies: Vec<_> = (lying.bodies.iter())
+                            .map(|(_, body)| Product {
+                                name: body.name.clone(),
+                                content: Content::Part(body.shape.clone()),
+                            })
+                            .collect();
+                        let product = match bodies.len() {
+                            1 => bodies.remove(0),
+                            _ => Product {
+                                name: lying.name.clone(),
+                                content: Content::Bodies {
+                                    placed: None,
+                                    bodies,
+                                },
+                            },
                         };
-                        (sides.laid.location(place), product)
+                        (lying.sides.laid.location(place), product)
                     })
                     .collect(),
             ),
@@ -566,7 +973,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         if self.failed.is_some() || set.waits {
             return Err(None);
         }
-        if set.bodies.is_empty() {
+        if set.lying.is_empty() {
             return Err(Some("None of the checked parts can be printed."));
         }
         Ok(())
@@ -587,8 +994,8 @@ impl<Id: Clone + PartialEq> Print<Id> {
         };
         let mut large: Vec<String> = left_out.into_iter().collect();
         let mut loose = Vec::new();
-        for (_, body, sides) in &set.bodies {
-            let name = &body.name;
+        for lying in &set.lying {
+            let (name, sides) = (&lying.name, lying.sides);
             if let Some(direction) = printer.too_large(sides.laid.size) {
                 let (at, how) = match direction {
                     Direction::Width => (0, "wide"),
@@ -601,7 +1008,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     millimeters(printer.along(direction))
                 ));
             }
-            let footing = body.chosen.and_then(|face| sides.body.footing(face));
+            let footing = lying.chosen.and_then(|face| sides.body.footing(face));
             match footing {
                 None if sides.best.is_none() => {
                     loose.push(format!("{name} has no flat side to stand on."));
@@ -623,18 +1030,51 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     .into(),
             );
         }
+        large.extend(set.unchecked.iter().map(|part| {
+            let bodies = part.map_or_else(|| "parts".into(), |name| format!("bodies of {name}"));
+            format!("Some {bodies} could not be checked for holding each other, so they lie apart.")
+        }));
         large.extend(loose);
         large
     }
 
+    /// What the dialog says of bodies that hold each other, with the bodies its button lays apart,
+    /// or together again.
+    fn held_lines(set: &Set<'_, Id>) -> Vec<(String, Vec<usize>, bool)> {
+        let said = |apart| if apart { "Laid apart" } else { "Kept together" };
+        if set.holding.len() <= NAMED_PIECES {
+            let pieces = set.holding.iter();
+            return pieces
+                .map(|piece| {
+                    let line = format!("{}: {}", said(piece.apart), piece.name);
+                    (line, piece.bodies.to_vec(), !piece.apart)
+                })
+                .collect();
+        }
+        [false, true]
+            .into_iter()
+            .filter_map(|apart| {
+                let pieces = || set.holding.iter().filter(|piece| piece.apart == apart);
+                let bodies: Vec<_> = pieces().flat_map(|piece| piece.bodies).copied().collect();
+                let count = match pieces().count() {
+                    0 => return None,
+                    1 => "1 piece".into(),
+                    count => format!("{count} pieces"),
+                };
+                Some((format!("{}: {count}", said(apart)), bodies, !apart))
+            })
+            .collect()
+    }
+
     fn picture(&self, set: &Set<'_, Id>, hovered: Option<&Id>) -> Picture {
         let printer = self.printer();
-        let bodies = set.bodies.iter().zip(&set.plate.places);
+        let lying = set.lying.iter().zip(&set.plate.places);
         Picture {
             revision: self.revision,
             printer,
-            bodies: bodies
-                .map(|((_, body, sides), place)| {
+            bodies: lying
+                .flat_map(|(lying, place)| {
+                    let sides = lying.sides;
                     let [width, depth, _] = sides.laid.size;
                     let (width, depth) = if place.quarter {
                         (depth, width)
@@ -643,14 +1083,18 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     };
                     let past =
                         |at: f64, size: f64, room: f64| at < -1e-3 || at + size > room + 1e-3;
-                    Standing {
-                        body: Arc::clone(&sides.body),
-                        location: sides.laid.location(place),
-                        beyond: printer.too_large(sides.laid.size).is_some()
-                            || past(place.at[0], width, printer.width)
-                            || past(place.at[1], depth, printer.depth),
-                        highlighted: hovered == Some(&body.part),
-                    }
+                    let beyond = printer.too_large(sides.laid.size).is_some()
+                        || past(place.at[0], width, printer.width)
+                        || past(place.at[1], depth, printer.depth);
+                    let location = sides.laid.location(place);
+                    lying.bodies.iter().filter_map(move |(_, body)| {
+                        Some(Standing {
+                            body: Arc::clone(&body.sides()?.body),
+                            location,
+                            beyond,
+                            highlighted: hovered == Some(&body.part),
+                        })
+                    })
                 })
                 .collect(),
         }
@@ -667,13 +1111,14 @@ impl<Id: Clone + PartialEq> Print<Id> {
         use iced::widget::{column, container, row, space, stack, text};
         let set = self.set(&prints);
         // The picture's faces count within the bodies that show.
-        let shown: Vec<usize> = set.bodies.iter().map(|(at, ..)| *at).collect();
+        let bodies = set.lying.iter().flat_map(|lying| &lying.bodies);
+        let shown: Vec<usize> = bodies.map(|(at, _)| *at).collect();
         let send_side = send.filter(|_| self.next.is_none());
         let put_down = send_side
             .map(|send| move |body: usize, face| send(PrintMessage::Face(shown[body], face)));
         let picture = self.picture(&set, hovered);
         let picture = picture.view(picture_height(place), put_down);
-        let lays = (set.waits && set.bodies.is_empty()).then(|| {
+        let lays = (set.waits && set.lying.is_empty()).then(|| {
             let line = text("Laying the parts flat…").size(icara::theme::TEXT_SMALL);
             container(line).center(iced::Length::Fill)
         });
@@ -698,7 +1143,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         } else {
             ("Click a face to put it down.", icara::theme::INK)
         };
-        let again = self.bodies.iter().any(|body| body.chosen.is_some());
+        let again = self.shown.bodies.iter().any(|body| body.chosen.is_some());
         let head = row![
             text(icara::pointer::tap_word(tip))
                 .size(icara::theme::TEXT_SMALL)
@@ -719,7 +1164,17 @@ impl<Id: Clone + PartialEq> Print<Id> {
         }
         let lines = (self.failed.iter())
             .map(icara::StatusLine::error)
-            .chain(warnings.into_iter().map(icara::StatusLine::warning));
+            .chain(warnings.into_iter().map(icara::StatusLine::warning))
+            .chain(
+                Self::held_lines(&set)
+                    .into_iter()
+                    .map(|(line, bodies, apart)| {
+                        let label = if apart { "Lay apart" } else { "Keep together" };
+                        let lay = PrintMessage::LayApart(bodies, apart);
+                        let lay = send_side.map(|send| send(lay));
+                        icara::StatusLine::info(line).action(label, lay)
+                    }),
+            );
         column![head, picture]
             .push(icara::status_block(lines))
             .spacing(4)
@@ -814,6 +1269,10 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 PrintMessage::Face(body.parse().ok()?, face.parse().ok()?)
             }
             "printflat" => PrintMessage::LayFlat,
+            "printapart" | "printtogether" => {
+                let bodies = arg.split(',').map(str::parse).collect::<Result<_, _>>();
+                PrintMessage::LayApart(bodies.ok()?, head == "printapart")
+            }
             "printbreak" => PrintMessage::Break(arg.parse().ok()?),
             "printsize" => {
                 let (label, text) = arg.split_once(':')?;
@@ -842,22 +1301,40 @@ impl<Id: Clone + PartialEq> Print<Id> {
         if set.waits {
             lines.push("debug dump print: laying".into());
         }
-        for ((_, body, sides), place) in set.bodies.iter().zip(&set.plate.places) {
-            let flat =
-                (0..).take_while(|face| *face <= sides.body.faces.last().copied().unwrap_or(0));
-            lines.push(format!(
-                "debug dump print body: {:?} down={:?} chosen={} size={} at={} quarter={} \
-                 flat={:?}",
-                body.name,
-                body.chosen.or(sides.best),
-                body.chosen.is_some(),
-                sides.laid.size.map(millimeters).join(" x "),
-                place.at.map(millimeters).join(", "),
-                place.quarter,
-                flat.filter(|face| sides.body.is_flat(*face))
-                    .collect::<Vec<usize>>(),
-            ));
+        for (lying, place) in set.lying.iter().zip(&set.plate.places) {
+            let sides = lying.sides;
+            let down = lying.chosen.or(sides.best);
+            let mut before = 0;
+            for (_, body) in &lying.bodies {
+                let Some(own) = body.sides() else { continue };
+                let faces = 0..own.body.face_count();
+                let down = down.and_then(|face| face.checked_sub(before));
+                before += faces.len();
+                let mut line = format!(
+                    "debug dump print body: {:?} down={:?} chosen={} size={} at={} quarter={} \
+                     flat={:?}",
+                    body.name,
+                    down.filter(|face| faces.contains(face)),
+                    body.chosen.is_some(),
+                    sides.laid.size.map(millimeters).join(" x "),
+                    place.at.map(millimeters).join(", "),
+                    place.quarter,
+                    faces
+                        .filter(|face| own.body.is_flat(*face))
+                        .collect::<Vec<usize>>(),
+                );
+                if lying.bodies.len() > 1 {
+                    let _ = write!(line, " in={:?}", lying.name);
+                }
+                lines.push(line);
+            }
         }
+        let held = Self::held_lines(&set).into_iter();
+        lines.extend(
+            held.map(|(line, bodies, _)| {
+                format!("debug dump print held: {line} bodies={bodies:?}")
+            }),
+        );
         lines.extend(
             (self.warnings(&set).into_iter())
                 .map(|warning| format!("debug dump print warning: {warning}")),

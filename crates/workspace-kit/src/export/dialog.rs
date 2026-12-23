@@ -2,7 +2,7 @@
 
 use super::files::{self, Replace};
 use super::job::{current, failed_line, made_line, Job, Making};
-use super::print::{Print, PrintMessage};
+use super::print::{Print, PrintMessage, Solids};
 use super::{Choices, ExportError, Files, Format, Outline, OutlineError, Picked};
 use model_io::mesh_export::Refinement;
 use occara::step::Product;
@@ -138,7 +138,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         &mut self,
         view: &std::sync::Arc<project::ProjectView>,
         listed: impl FnOnce() -> Vec<Listed<Id>>,
-        parts: impl FnOnce() -> Result<Vec<(Id, Product)>, ExportError>,
+        parts: impl FnOnce() -> Result<Solids<Id>, ExportError>,
     ) {
         if self.print.is_none() {
             return;
