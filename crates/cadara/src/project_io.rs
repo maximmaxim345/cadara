@@ -293,9 +293,11 @@ impl App {
 
     fn flush_open_projects(&mut self) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
+            a.check_drafts();
             a.flush(&self.project, &self.project_view, &self.reg)
         });
         for open in &mut self.open_projects {
+            open.autosave.check_drafts();
             let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
             if result.is_ok() {
                 result = flushed;
@@ -559,6 +561,7 @@ impl App {
                 let mut kept = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
+                        let read = storage::recovery::last_of_each_data(read);
                         kept.clone_from(&read);
                         let reopened = ui::recovery::reopen(
                             path,
@@ -758,6 +761,10 @@ impl App {
                 continue;
             }
             let open = &mut self.open_projects[index];
+            // In the browser the look is a transaction, which would hold the project open below.
+            if cfg!(not(target_arch = "wasm32")) {
+                open.autosave.check_drafts();
+            }
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
                 self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
                 index += 1;

@@ -39,12 +39,8 @@ pub fn install() {
     }
     listen(&window, "pagehide", |_| send(&HIDE));
     if let Some(document) = window.document() {
-        let hidden = document.clone();
-        listen(&document, "visibilitychange", move |_| {
-            if hidden.hidden() {
-                send(&HIDE);
-            }
-        });
+        // Also when it shows again, so the tab knows the drafts other tabs kept meanwhile.
+        listen(&document, "visibilitychange", |_| send(&HIDE));
     }
 }
 
@@ -57,7 +53,7 @@ pub fn keyboard_edits() -> iced::Subscription<Message> {
     })
 }
 
-/// Tells the app when the page hides or goes away, so it writes what waits to be saved.
+/// Tells the app when the page hides, shows or goes away, so it writes what waits to be saved.
 pub fn hides() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();

@@ -1,4 +1,4 @@
-//! Two windows of the app saving one project both keep their edits.
+//! Two windows of the app saving one project both keep their edits and their open drafts.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
@@ -123,4 +123,108 @@ fn an_older_window_meeting_an_upgraded_log_keeps_its_edits_as_a_copy() {
         .collect();
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket older"));
+}
+
+/// Two windows with the project `New project` open, each showing the part `parts` names for it.
+fn two_windows(parts: [&str; 2]) -> [ShellHarness; 2] {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.msg("newdoc");
+    first.msg("save");
+    first.quit();
+    first.restart();
+    let second = first.another_window();
+    let mut windows = [first, second];
+    for (window, part) in windows.iter_mut().zip(parts) {
+        open_part(window, part);
+    }
+    windows
+}
+
+fn open_part(window: &mut ShellHarness, part: &str) {
+    window.resize(1280.0, 800.0);
+    window.msg("openproject:0");
+    window.msg(&format!("opendoc:{part}"));
+}
+
+fn start_sketch(window: &mut ShellHarness, plane: &str) {
+    window.driver_msg("add:sketch");
+    window.driver_msg(&format!("plane:{plane}"));
+    window.msg("save");
+}
+
+/// The drafts in the recovery file of the project of `window`.
+fn kept(window: &ShellHarness) -> usize {
+    let project = window.projects_dir().join("New project");
+    storage::recovery::read(&project, &modules::registry())
+        .expect("the kept drafts read")
+        .len()
+}
+
+/// The sketches in the part `window` shows.
+fn sketches(window: &ShellHarness) -> usize {
+    let view = window.project_view().expect("a project is open");
+    let part = window.tab_data().expect("a part is on screen");
+    view.open_data_by_id::<modeling_module::ModelingModule>(part)
+        .expect("a part")
+        .persistent
+        .steps()
+        .len()
+}
+
+#[test]
+fn sketches_open_in_two_windows_both_reopen_after_the_windows_went() {
+    let [mut first, mut second] = two_windows(["0", "1"]);
+    start_sketch(&mut first, "xy");
+    start_sketch(&mut second, "xz");
+    assert_eq!(kept(&first), 2);
+    // One quits and one crashes, which writes nothing more.
+    first.quit();
+    second.restart();
+
+    let mut again = first.another_window();
+    for part in ["0", "1"] {
+        open_part(&mut again, part);
+        again.driver_msg("finish");
+        assert_eq!(sketches(&again), 1, "the sketch of part {part} was open");
+        again.msg("tab:0");
+    }
+    again.msg("save");
+    assert_eq!(kept(&again), 0);
+}
+
+#[test]
+fn finishing_a_sketch_keeps_the_one_open_in_another_window() {
+    let [mut first, mut second] = two_windows(["0", "1"]);
+    start_sketch(&mut first, "xy");
+    start_sketch(&mut second, "xz");
+    first.driver_msg("finish");
+    first.msg("save");
+    assert_eq!(kept(&first), 1);
+
+    second.restart();
+    open_part(&mut second, "1");
+    second.driver_msg("finish");
+    assert_eq!(sketches(&second), 1);
+}
+
+#[test]
+fn sketches_two_windows_had_open_in_one_part_reopen_one_after_the_other() {
+    let [mut first, mut second] = two_windows(["0", "0"]);
+    start_sketch(&mut first, "xy");
+    start_sketch(&mut second, "xz");
+    second.quit();
+    first.quit();
+
+    let mut again = first.another_window();
+    for finished in 1..=2 {
+        open_part(&mut again, "0");
+        again.driver_msg("finish");
+        assert_eq!(sketches(&again), finished);
+        again.quit();
+        assert_eq!(kept(&again), 2 - finished);
+        again.restart();
+    }
 }

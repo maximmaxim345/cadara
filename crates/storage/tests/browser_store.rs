@@ -1,5 +1,5 @@
 //! Two tabs of one browser writing one project across an upgrade keep both their edits and the
-//! old log once, in a real `IndexedDB`.
+//! old log once, and both their open drafts, in a real `IndexedDB`.
 #![cfg(target_arch = "wasm32")]
 
 use modeling_module::operation::sketch::Sketch;
@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, OtherTab};
-use storage::layout::{backups_dir, log_path};
-use storage::recovery::KeptDraft;
+use storage::layout::{backups_dir, log_path, recovery_path};
+use storage::recovery::{self, KeptDraft};
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -337,4 +337,139 @@ async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
     fs::store().load().await;
     assert_eq!(fs::store().read(&file).unwrap(), b"third");
     assert_eq!(fs::store().read(&kept).unwrap(), b"first");
+}
+
+thread_local! {
+    static OPEN: std::cell::RefCell<Vec<KeptDraft>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The drafts open in the tab that writes, standing in for the workspaces.
+fn open_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+    Ok(OPEN.with_borrow(Clone::clone))
+}
+
+/// A tab with a project open whose log it never changes.
+struct DraftTab {
+    project: Project,
+    view: Arc<project::ProjectView>,
+    autosave: Autosave,
+}
+
+impl DraftTab {
+    fn open(path: &Path) -> Self {
+        let reg = registry(false);
+        let stored = fs::store().read(&log_path(path)).unwrap();
+        let project = Project::load(&stored, &reg).unwrap().project;
+        let view = Arc::new(project.create_view(&reg).unwrap());
+        let autosave = Autosave::opened(path.to_path_buf(), &project, open_drafts, &stored, false);
+        Self {
+            project,
+            view,
+            autosave,
+        }
+    }
+
+    /// Issues the write that keeps `open`.
+    fn keep(&mut self, open: &[KeptDraft]) {
+        OPEN.with_borrow_mut(|drafts| *drafts = open.to_vec());
+        self.autosave.check_drafts();
+        self.autosave
+            .flush(&self.project, &self.view, &registry(false))
+            .unwrap();
+    }
+}
+
+/// The values of the drafts the current tab knows of at the project folder `path`.
+fn known(path: &Path) -> Vec<String> {
+    let mut values: Vec<String> = recovery::read(path, &registry(false))
+        .unwrap()
+        .iter()
+        .map(|kept| kept.draft["value"].as_str().unwrap().to_string())
+        .collect();
+    values.sort();
+    values
+}
+
+/// The values of the drafts storage holds at the project folder `path`.
+async fn kept_in_storage(path: &Path) -> Vec<String> {
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::store().load().await;
+    let values = known(path);
+    assert_eq!(fs::store().exists(&recovery_path(path)), !values.is_empty());
+    fs::swap_tab(&mut reader);
+    values
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_keep_both_their_open_drafts() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let path = PathBuf::from(format!("/Personal/Drafts {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let planned = view.create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap());
+    let data = planned.primary;
+    let document = project::DocumentId::from(planned);
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let draft = |value: &str| KeptDraft {
+        document,
+        data,
+        module: ModuleId::from_module::<ModelingModule>(),
+        draft: serde_json::json!({ "value": value }),
+    };
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    let mut second = DraftTab::open(&path);
+    fs::swap_tab(&mut other);
+    let mut first = DraftTab::open(&path);
+
+    first.keep(&[draft("first")]);
+    stored().await;
+    // The second tab still thinks there is no draft.
+    fs::swap_tab(&mut other);
+    assert!(known(&path).is_empty());
+    second.keep(&[draft("second")]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["first", "second"]);
+    assert_eq!(known(&path), ["first", "second"]);
+
+    // The first ends its draft, which the second then does not bring back.
+    fs::swap_tab(&mut other);
+    first.keep(&[]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["second"]);
+    fs::swap_tab(&mut other);
+    second.keep(&[draft("second, edited")]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["second, edited"]);
+
+    // Edits faster than storage answers.
+    fs::swap_tab(&mut other);
+    first.keep(&[draft("third")]);
+    stored().await;
+    fs::swap_tab(&mut other);
+    for value in ["a", "b", "c", "d"] {
+        second.keep(&[draft(value)]);
+    }
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["d", "third"]);
+
+    // A tab that lost its draft to one of the last build puts it back when it shows or hides.
+    recovery::write(&path, &[], &reg).unwrap();
+    stored().await;
+    assert!(kept_in_storage(&path).await.is_empty());
+    fs::swap_tab(&mut other);
+    first.keep(&[draft("third")]);
+    stored().await;
+    assert_eq!(kept_in_storage(&path).await, ["third"]);
+    first.keep(&[]);
+    stored().await;
+    assert!(kept_in_storage(&path).await.is_empty());
 }

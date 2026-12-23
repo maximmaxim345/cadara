@@ -187,8 +187,10 @@ pub struct Autosave {
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
-    /// Drafts in the recovery file.
-    kept: Vec<crate::recovery::KeptDraft>,
+    /// Drafts of this window in the recovery file.
+    drafts: crate::recovery::OpenDrafts,
+    /// The next write looks whether the recovery file still holds the drafts of this window.
+    check_drafts: bool,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -247,7 +249,8 @@ impl Autosave {
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
-            kept: Vec::new(),
+            drafts: crate::recovery::OpenDrafts::default(),
+            check_drafts: false,
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
@@ -311,9 +314,15 @@ impl Autosave {
         self.stored.insert(id);
     }
 
-    /// Notes the drafts read back from the recovery file, which need no write.
+    /// Notes the drafts reopened from the recovery file, which need no write.
     pub fn note_kept(&mut self, kept: Vec<crate::recovery::KeptDraft>) {
-        self.kept = kept;
+        self.drafts = crate::recovery::OpenDrafts::read_back(kept);
+    }
+
+    /// Has the next write look into the recovery file even if no draft changed, since another
+    /// window may have dropped one this window still has open.
+    pub const fn check_drafts(&mut self) {
+        self.check_drafts = true;
     }
 
     /// Changes seen by [`Self::poll`] still wait to be written.
@@ -402,16 +411,16 @@ impl Autosave {
         if log_changed {
             self.saved_len = project.log_len();
         }
-        let kept = (self.keep)(view)?;
-        let kept_changed = kept != self.kept;
-        if kept_changed {
-            crate::recovery::write(&self.path, &kept, registry)?;
-            self.kept = kept;
+        let open = (self.keep)(view)?;
+        let drafts_changed = self.drafts.changed(&open);
+        if drafts_changed || self.check_drafts {
+            self.drafts.write(&self.path, open, registry)?;
+            self.check_drafts = false;
         }
         self.seen_len = project.log_len();
         self.seen_view = std::sync::Arc::downgrade(view);
         self.changed = None;
         self.retry = None;
-        Ok(log_changed || kept_changed)
+        Ok(log_changed || drafts_changed)
     }
 }
