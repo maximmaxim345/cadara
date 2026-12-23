@@ -674,10 +674,7 @@ impl WalkState<'_> {
             }
             let started = self.sources.now();
             let contours = builder.contours();
-            if let Some(retry) = from_other_starts(&self.body, &parts, &contours) {
-                builder = retry;
-                built = builder.build(&self.body);
-            }
+            (builder, built) = retried(&self.body, &parts, &contours, builder);
             if built.is_none() {
                 let error = self.explain(started, |body, time_left| match sets {
                     [set] => in_set(
@@ -787,6 +784,26 @@ fn resolve_picks(names: &NameRegistry, refs: &[TopoRef]) -> (Vec<Edge>, Vec<Opti
     (edges, picks, unresolved)
 }
 
+/// Another builder of `parts` with what it builds, after `failed` did not. It is the one to explain when none builds.
+fn retried(
+    body: &Shape,
+    parts: &[Part<'_>],
+    contours: &[Vec<Shape>],
+    failed: EdgeBuilder,
+) -> (EdgeBuilder, Option<Shape>) {
+    let mut builder = failed;
+    if let Some(retry) = from_other_starts(body, parts, contours) {
+        builder = retry;
+        if let Some(result) = builder.build(body) {
+            return (builder, Some(result));
+        }
+    }
+    match smallest_first(body, parts) {
+        Some((retry, result)) => (retry, Some(result)),
+        None => (builder, None),
+    }
+}
+
 /// The builder of `parts` with their chains started from other edges, `None` when no chain has one.
 fn from_other_starts(
     body: &Shape,
@@ -816,6 +833,19 @@ fn from_other_starts(
         })
         .collect();
     builder(body, &restarted)
+}
+
+/// The builder of `parts` with the smallest size added first and what it builds, `None` when they come in that order already.
+/// The kernel can fail on a large radius beside a smaller one added after it, though their fillets lie apart.
+fn smallest_first(body: &Shape, parts: &[Part<'_>]) -> Option<(EdgeBuilder, Shape)> {
+    if parts.is_sorted_by(|(a, _), (b, _)| a.size() <= b.size()) {
+        return None;
+    }
+    let mut sorted = parts.to_vec();
+    sorted.sort_by(|(a, _), (b, _)| a.size().total_cmp(&b.size()));
+    let mut builder = builder(body, &sorted)?;
+    let result = builder.build(body)?;
+    Some((builder, result))
 }
 
 /// The picked edges with each chain of tangent edges started from another of its edges, `None` when no chain has one.

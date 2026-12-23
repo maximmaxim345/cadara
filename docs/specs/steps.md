@@ -190,7 +190,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   other face names the angle to stay under ("Try an angle below 90 deg.").
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
-- A handle drag skips that retry and the diagnosis until its release, and
+- A fillet with several radii the kernel refuses builds once more with the
+  smallest radius first, which it may take. The order of the sets in the
+  dialog stays.
+- A handle drag skips these retries and the diagnosis until its release, and
   the diagnosis starts no trial build 1 s after the failure
   (`DIAGNOSIS_TIME`).
 - A revolve whose profile crosses its axis is refused.
