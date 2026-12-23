@@ -1044,6 +1044,14 @@ point 13, stored form in `saved-format.md` section 14.9):
   line names the fork in its `seen`, so a list never names a branch its
   peer does not show yet. Two peers creating branches offline end with
   one list holding both.
+- Deleting a branch takes it off the list and leaves its entries in the
+  log. The deletion holds while its writer's history had every change made
+  on the branch: its edits, Undos, Redos and imports, but no session
+  start and no user state. A change a deletion had not seen, made apart or
+  later, lists the branch again with its name, so nobody's work leaves
+  the list unseen. A deletion is itself a change on the branch its writer
+  has open, so two peers that each delete the branch the other has open
+  keep both, and the list never empties.
 - The branch a user has open is that user's state of the branch list, so
   every branch shows each user's open branch, and it is never undone.
 

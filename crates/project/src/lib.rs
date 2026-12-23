@@ -222,7 +222,7 @@ pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
-    NoBranchState, OpenBranch, OpenBranchArgs,
+    DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;

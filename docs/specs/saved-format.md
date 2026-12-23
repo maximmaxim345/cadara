@@ -91,7 +91,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Versions of the Part and Assembly modules so far (section 14.9 has
+  those of Branches):
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -360,7 +361,8 @@ step would revert it.
   or moved, and on open each comes back on its branch. A switch of branches
   whose write fails doesn't happen (`branches.md` section 3), so no draft
   is left unwritten on a branch that isn't open. A draft whose document,
-  data or branch is gone is reported and dropped, the others open. It
+  data or branch is gone is reported and dropped, the others open. Deleting
+  a branch drops the drafts kept on it (`branches.md` section 2). It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
@@ -728,8 +730,12 @@ write checks that it replaces what its window read.
   the other window deleted close, as for any document that goes away. Undo
   starts over in the window that joined: a join ends its session
   (`history-semantics.md`), so edits from before it are no longer undone
-  there. When the joined log was saved at an older version, the write
-  keeps it as the copy of section 3 first.
+  there. The window stays on the branch it has open, whichever the other
+  window opened, and the next open of the project takes the branch opened
+  last. Its branch list shows what both windows created, renamed (the later
+  one holds) and deleted (`branches.md` section 2). When the joined log was
+  saved at an older version, the write keeps it as the copy of section 3
+  first.
 - When the window can't read the other log (a newer CADara saved it, it is
   damaged or it is another project), or can't take in every entry of it
   (14.11), it keeps its own version as a new
@@ -1004,8 +1010,11 @@ A new `Change` variant, in the project scope (10.2C, 2.3A):
 ### 14.9 The Branches module
 
 A module of the `project` crate, Branches
-(`ceff8557-a244-47a1-9f61-7e6e0cbfe813`), at version 1, registered in
-every registry. Its data is project wide (`history-semantics.md` section
+(`ceff8557-a244-47a1-9f61-7e6e0cbfe813`), at version 2,
+registered in every registry. A file names the module once the project has
+used branches, so an older build opens a project with only Main as before
+and refuses one whose branch list version 2 wrote as saved by a newer
+CADara. Its data is project wide (`history-semantics.md` section
 14): one data per project, the branch list, at the fixed id of `branch
 list`, without an owner.
 
@@ -1014,6 +1023,8 @@ list`, without an owner.
 /// Main is implicit, named "Main", until a `RenameBranch` names it.
 pub struct BranchList {
     lines: BTreeMap<BranchId, BranchLine>,
+    /// The branches a deletion named, since version 2. They keep their lines.
+    deleted: BTreeSet<BranchId>,
 }
 
 pub struct BranchLine {
@@ -1022,12 +1033,14 @@ pub struct BranchLine {
     pub parent: Option<BranchId>,
 }
 
-/// Version 1 of the persistent args.
+/// Version 2 of the persistent args.
 pub enum BranchListArgs {
     /// Adds a line, nothing when the branch has one.
     AddBranch { id: BranchId, name: String, parent: BranchId },
     /// Renames a branch with a line, or Main, nothing otherwise.
     RenameBranch { id: BranchId, name: String },
+    /// Takes a branch or Main off the list, since version 2.
+    DeleteBranch { id: BranchId },
 }
 
 /// The branch the user has open, `None` for Main.
@@ -1043,14 +1056,19 @@ pub enum OpenBranchArgs {
 
     {"AddBranch":{"id":"T","name":"Tall","parent":"<nil>"}}
     {"RenameBranch":{"id":"T","name":"Taller"}}
+    {"DeleteBranch":{"id":"T"}}
     {"Open":"T"}
 
 Creating a branch writes, after the fork, one entry in the list's scope:
 `EnsureData` of the list when the writer's history lacks it, then
-`AddBranch`. Switching writes `Open` as user state. Removing a branch is a
-later module version (step 26). The persistent data serializes as
-`{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, the user data as
-`{"branch":"T"}`, neither is ever stored.
+`AddBranch`. Switching writes `Open` as user state. A rename or a deletion
+is one entry in the list's scope. The entries of a deleted branch stay in the log, since other branches may
+hold them. A branch is gone while one of its deletions had every change made
+on it (`Changes`, `Undo`, `Redo` and imports in its sessions) in its
+writer's history (`history-semantics.md` section 14). The persistent data
+serializes as `{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, with
+`deleted` only once a branch was deleted, and the user data as
+`{"branch":"T"}`. Neither is ever stored.
 
 ### 14.10 User ids and display names
 

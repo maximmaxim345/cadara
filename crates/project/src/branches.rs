@@ -3,7 +3,7 @@
 use crate::branch::BranchId;
 use module::{DataSection, Module};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// The module of the branch list, registered in every [`crate::ModuleRegistry`].
@@ -25,7 +25,7 @@ impl Module for BranchesModule {
     }
 
     fn version() -> u32 {
-        1
+        2
     }
 }
 
@@ -34,6 +34,10 @@ impl Module for BranchesModule {
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchList {
     pub lines: BTreeMap<BranchId, BranchLine>,
+    /// The branches a [`BranchListArgs::DeleteBranch`] named, which keep their lines, so a merge
+    /// can still name them. [`crate::Project::branches`] tells which of them are gone.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub deleted: BTreeSet<BranchId>,
 }
 
 /// One branch of the list.
@@ -56,7 +60,7 @@ impl BranchList {
     }
 }
 
-/// Version 1 of the persistent args of the branch list.
+/// Version 2 of the persistent args of the branch list.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BranchListArgs {
     /// Adds a line, nothing when the branch has one.
@@ -67,6 +71,8 @@ pub enum BranchListArgs {
     },
     /// Renames a branch with a line, or Main, nothing otherwise.
     RenameBranch { id: BranchId, name: String },
+    /// Takes a branch or Main off the list, since version 2. Its entries stay in the log.
+    DeleteBranch { id: BranchId },
 }
 
 impl DataSection for BranchList {
@@ -87,6 +93,9 @@ impl DataSection for BranchList {
                     self.lines.insert(id, BranchLine { name, parent: None });
                 }
             }
+            BranchListArgs::DeleteBranch { id } => {
+                self.deleted.insert(id);
+            }
         }
     }
 
@@ -94,6 +103,7 @@ impl DataSection for BranchList {
         match args {
             BranchListArgs::AddBranch { name, .. } => format!("Create branch {name}"),
             BranchListArgs::RenameBranch { name, .. } => format!("Rename branch to {name}"),
+            BranchListArgs::DeleteBranch { .. } => "Delete branch".to_string(),
         }
     }
 }
@@ -149,6 +159,41 @@ pub enum CreateBranchError {
     Refused(#[from] crate::WriteRefusal),
     #[error(transparent)]
     View(#[from] crate::ProjectViewError),
+}
+
+/// Error of [`crate::Project::rename_branch`].
+#[derive(Debug, thiserror::Error)]
+pub enum RenameBranchError {
+    #[error("Enter a name no other branch of this project has.")]
+    Name,
+    #[error("This branch does not exist.")]
+    Missing,
+    #[error(transparent)]
+    Refused(#[from] crate::WriteRefusal),
+    #[error(transparent)]
+    View(#[from] crate::ProjectViewError),
+}
+
+/// Error of [`crate::Project::delete_branch`].
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteBranchError {
+    #[error("The open branch can not be deleted. Switch to another branch first.")]
+    Open,
+    #[error("This branch does not exist.")]
+    Missing,
+    #[error(transparent)]
+    Refused(#[from] crate::WriteRefusal),
+    #[error(transparent)]
+    View(#[from] crate::ProjectViewError),
+}
+
+/// Whether `name` is empty or a branch of `branches` other than `own` has it, ignoring case.
+fn name_refused(branches: &[Branch], name: &str, own: Option<BranchId>) -> bool {
+    let lower = name.to_lowercase();
+    name.is_empty()
+        || branches
+            .iter()
+            .any(|b| Some(b.id) != own && b.name.to_lowercase() == lower)
 }
 
 /// The session and shared data of the branch list, which hold nothing.
@@ -223,18 +268,36 @@ impl crate::Project {
         if branches.iter().any(|b| b.id == branch) {
             return Err(CreateBranchError::Exists);
         }
-        if name.is_empty()
-            || branches
-                .iter()
-                .any(|b| b.name.to_lowercase() == name.to_lowercase())
-        {
+        if name_refused(&branches, name, None) {
             return Err(CreateBranchError::Name);
         }
         let taken = self.check_taken(from, taken)?;
-        let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
-        let exists = self.create_view(reg)?.module_of(list).is_some();
+        let exists = self.has_branch_list(reg)?;
         self.switch_branch(branch);
         self.merge_branch_in(from, branch, taken, Some(crate::FORKS_SCOPE));
+        self.write_list(
+            exists,
+            BranchListArgs::AddBranch {
+                id: branch,
+                name: name.to_string(),
+                parent: from,
+            },
+        );
+        self.open_branch(branch);
+        Ok(())
+    }
+
+    fn has_branch_list(
+        &self,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<bool, crate::ProjectViewError> {
+        let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
+        Ok(self.create_view(reg)?.module_of(list).is_some())
+    }
+
+    /// Writes a change of the branch list in its scope, creating the list unless it `exists`.
+    fn write_list(&mut self, exists: bool, args: BranchListArgs) {
+        let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
         let mut changes = Vec::new();
         if !exists {
             changes.push(crate::Change::EnsureData {
@@ -244,22 +307,188 @@ impl crate::Project {
                 purpose: crate::fixed::BRANCH_LIST.to_string(),
             });
         }
-        changes.push(crate::Change::new_transaction::<BranchesModule>(
-            list,
-            BranchListArgs::AddBranch {
-                id: branch,
-                name: name.to_string(),
-                parent: from,
-            },
-        ));
+        changes.push(crate::Change::new_transaction::<BranchesModule>(list, args));
         self.write_entry(Some(list), crate::LogPayload::Changes(changes));
-        self.open_branch(branch);
+    }
+
+    /// Names `branch` `name`, nothing when it has that name. No Undo takes it back.
+    ///
+    /// # Errors
+    /// Returns [`RenameBranchError`] when the name is empty or another branch has it ignoring
+    /// case, the list lacks `branch`, the project takes no change now, or a module the log uses
+    /// is not registered.
+    pub fn rename_branch(
+        &mut self,
+        branch: BranchId,
+        name: &str,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<(), RenameBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        let name = name.trim();
+        let branches = self.branches(reg)?;
+        let Some(own) = branches.iter().find(|b| b.id == branch) else {
+            return Err(RenameBranchError::Missing);
+        };
+        if name_refused(&branches, name, Some(branch)) {
+            return Err(RenameBranchError::Name);
+        }
+        if own.name != name {
+            let exists = self.has_branch_list(reg)?;
+            let name = name.to_string();
+            self.write_list(exists, BranchListArgs::RenameBranch { id: branch, name });
+        }
         Ok(())
     }
 
-    /// Every branch of the project, Main first, then a line without a fork, then in the order
-    /// their forks were written (clock, then session), each with the user who made it: the
-    /// writer of its fork.
+    /// Takes `branch` off the list and drops its parked drafts and session here. Its entries
+    /// stay in the log, since other branches may hold them, and a change made on it without
+    /// knowing of this brings it back ([`crate::Project::branches`]). No Undo takes it back.
+    ///
+    /// # Errors
+    /// Returns [`DeleteBranchError`] when `branch` is the open one, the list lacks it, the
+    /// project takes no change now, or a module the log uses is not registered.
+    pub fn delete_branch(
+        &mut self,
+        branch: BranchId,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<(), DeleteBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        if branch == self.current_branch() {
+            return Err(DeleteBranchError::Open);
+        }
+        if !self.branches(reg)?.iter().any(|b| b.id == branch) {
+            return Err(DeleteBranchError::Missing);
+        }
+        let exists = self.has_branch_list(reg)?;
+        self.write_list(exists, BranchListArgs::DeleteBranch { id: branch });
+        self.keep_parked(|kept| kept != branch);
+        Ok(())
+    }
+
+    /// Drops the drafts and sessions parked on the branches `keep` refuses, after they were
+    /// deleted.
+    pub fn keep_parked(&mut self, keep: impl Fn(BranchId) -> bool) {
+        self.parked.retain(|branch, _| keep(*branch));
+        self.parked_data.retain(|branch, _| keep(*branch));
+    }
+
+    /// Brings `branch` back on the list after another window or peer deleted it, by a change
+    /// made on it that knows of the deletion. Nothing while the list holds it. The open branch
+    /// stays open. Returns its name, with the next free number behind it when another branch took
+    /// the name since.
+    ///
+    /// # Errors
+    /// Returns [`RenameBranchError`] when the project takes no change now or a module the log
+    /// uses is not registered.
+    pub fn keep_branch(
+        &mut self,
+        branch: BranchId,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<String, RenameBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        let branches = self.branches(reg)?;
+        if let Some(listed) = branches.iter().find(|b| b.id == branch) {
+            return Ok(listed.name.clone());
+        }
+        let list = self.branch_list(reg)?.unwrap_or_default();
+        let known = list.name(branch).ok_or(RenameBranchError::Missing)?;
+        let mut name = known.to_string();
+        let mut number = 1;
+        while name_refused(&branches, &name, None) {
+            number += 1;
+            name = format!("{known} {number}");
+        }
+        let open = self.current_branch();
+        // Only a change in a session of the branch itself brings it back.
+        self.switch_branch(branch);
+        self.write_list(
+            true,
+            BranchListArgs::RenameBranch {
+                id: branch,
+                name: name.clone(),
+            },
+        );
+        self.switch_branch(open);
+        Ok(name)
+    }
+
+    /// The heads of the history a view at `point` holds: every entry up to it in key order,
+    /// whatever its branch. A fork at them shows what the view showed, and an entry that arrives
+    /// later with a lower key stays out of it.
+    #[must_use]
+    pub fn heads_at(&self, point: crate::LogKey) -> Vec<crate::LogKey> {
+        let upto: Vec<crate::LogEntry> = self
+            .log
+            .iter()
+            .filter(|entry| entry.key() <= point)
+            .cloned()
+            .collect();
+        crate::graph::heads(&upto).into_iter().collect()
+    }
+
+    /// Those of `deleted` that are gone: some deletion of the branch had every change made on it
+    /// in its writer's history. A change made apart from the deletion or after it keeps the
+    /// branch, so nobody's work leaves the list unseen. A deletion is a change on the branch its
+    /// writer had open, so the list never empties.
+    fn gone(&self, deleted: &BTreeSet<BranchId>) -> BTreeSet<BranchId> {
+        if deleted.is_empty() {
+            return BTreeSet::new();
+        }
+        let index = crate::graph::Index::new(&self.log);
+        let mut branch_of = std::collections::HashMap::new();
+        for (key, entry) in &index.entries {
+            if let crate::LogPayload::NewSession { branch, .. } = entry.payload() {
+                branch_of.entry(key.session).or_insert(*branch);
+            }
+        }
+        let mut last: BTreeMap<BranchId, Vec<crate::LogKey>> = BTreeMap::new();
+        let mut deletions: Vec<(BranchId, crate::LogKey)> = Vec::new();
+        for (key, entry) in &index.entries {
+            let (crate::LogPayload::Changes(_)
+            | crate::LogPayload::Undo
+            | crate::LogPayload::Redo
+            | crate::LogPayload::MergeBranch { .. }) = entry.payload()
+            else {
+                continue;
+            };
+            if let Some(branch) = branch_of.get(&key.session) {
+                last.entry(*branch).or_default().push(*key);
+            }
+            if let crate::LogPayload::Changes(changes) = entry.payload() {
+                deletions.extend(changes.iter().filter_map(|change| {
+                    let crate::Change::Transaction { args, .. } = change else {
+                        return None;
+                    };
+                    match &args.downcast_ref::<BranchesModule>()?.0 {
+                        BranchListArgs::DeleteBranch { id } => Some((*id, *key)),
+                        _ => None,
+                    }
+                }));
+            }
+        }
+        deletions
+            .into_iter()
+            .filter(|(branch, _)| deleted.contains(branch))
+            .filter(|(branch, key)| {
+                let had = index.reached(&index.names(index.entries[key]));
+                last.get(branch)
+                    .is_none_or(|changes| changes.iter().all(|change| had.contains(change)))
+            })
+            .map(|(branch, _)| branch)
+            .collect()
+    }
+
+    /// Every branch of the project but the deleted ones, Main first, then a line without a fork,
+    /// then in the order their forks were written (clock, then session), each with the user who
+    /// made it: the writer of its fork.
+    ///
+    /// A deleted branch lists again once a change was made on it that its deletion did not know.
     ///
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
@@ -268,6 +497,7 @@ impl crate::Project {
         reg: &crate::ModuleRegistry,
     ) -> Result<Vec<Branch>, crate::ProjectViewError> {
         let list = self.branch_list(reg)?.unwrap_or_default();
+        let gone = self.gone(&list.deleted);
         let mut starts = std::collections::HashMap::new();
         let mut forks = std::collections::HashMap::new();
         for entry in &self.log {
@@ -316,11 +546,12 @@ impl crate::Project {
         others.sort_by_key(|(fork, branch)| (*fork, branch.id));
         Ok(std::iter::once(main)
             .chain(others.into_iter().map(|(_, b)| b))
+            .filter(|b| !gone.contains(&b.id))
             .collect())
     }
 
-    /// The branch the user of this project last opened, Main when none or when the list holds
-    /// no such branch.
+    /// The branch the user of this project last opened, the first of the list when none or when
+    /// the list holds no such branch.
     ///
     /// # Errors
     /// Returns an error if a module the log uses is not registered.
@@ -330,13 +561,16 @@ impl crate::Project {
     ) -> Result<BranchId, crate::ProjectViewError> {
         let id = self.fixed_id(None, crate::fixed::BRANCH_LIST);
         let view = self.create_view(reg)?;
-        Ok(view
-            .open_data_by_id::<BranchesModule>(id)
-            .and_then(|list| {
-                let open = list.persistent_user.branch?;
-                list.persistent.lines.contains_key(&open).then_some(open)
-            })
-            .unwrap_or(BranchId::main()))
+        let Some(list) = view.open_data_by_id::<BranchesModule>(id) else {
+            return Ok(BranchId::main());
+        };
+        let open = list.persistent_user.branch.unwrap_or(BranchId::main());
+        let branches = self.branches(reg)?;
+        Ok(branches
+            .iter()
+            .find(|b| b.id == open)
+            .or_else(|| branches.first())
+            .map_or(BranchId::main(), |b| b.id))
     }
 
     /// Opens `branch` as [`crate::Project::switch_branch`] does and records it as the branch this
