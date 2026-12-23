@@ -186,7 +186,7 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   `Its part is gone`. Undo brings it back. On a hidden part it is not shown.
 - The row of a placed part in the Parts panel counts the open comments in the
   part's own tab, with `2 comments on Leg` in its tip. A press on the count
-  opens that tab. Without any the row shows no count.
+  opens that tab with `All` on (5.4). Without any the row shows no count.
 
 ### 4.2 On a part edited in place
 
@@ -304,6 +304,16 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   built is grey and says so.
 - `Pins shown` hides and shows the pins of every Part for this session. The
   pin of an open card always shows.
+- `All` and `Mine` come once there is a thread the user wrote nothing in.
+  `Mine` lists the threads the user started or answered, also below
+  `Resolved`, and hides the pins of the others. The title says how many of
+  the open ones that are, `Comments (1 of 3)`, and with none a line says
+  `You wrote none of the comments here`.
+  - It holds for all tabs of the same kind until the app closes. It starts
+    at `All`, so nobody misses what others wrote.
+  - There is no choice for open ones, since `Resolved` is folded at first.
+  - A user is an install of the app. What somebody wrote on another
+    computer is somebody else's here.
 
 ### 5.5 On a phone
 
@@ -315,8 +325,25 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 
 ### 5.6 History
 
-An earlier state in History shows the comments as they were then. Threads
-open to read and `Look at` works, but nothing can be written.
+An earlier state in History shows the comments as they were then: one
+written later is not there, and one resolved later is open. The panel comes
+with the other side panels, `All` and `Mine` work, threads open to read and
+`Look at` works, but nothing can be written.
+
+### 5.7 On the project page
+
+- The row of a document counts its open comments before its edited time,
+  those on its inline parts too, so none is missed while the parts are
+  folded. The row of an inline part counts its own. Without any no count
+  shows, and a long name leaves the count its room.
+- A press on the count opens the tab that lists them with `All` on (5.4):
+  the document's, or that of its first commented part when only parts have
+  some. A tab left in History or editing a part in place stays so. The tip says
+  what they are on and that a press opens it (`3 comments on Table and its
+  parts`).
+- The count comes from the project the page has open and is not saved. The
+  project cards of the home page show none, since that would have to read
+  each project.
 
 ## 6. Tests
 
@@ -327,8 +354,9 @@ open to read and `Look at` works, but nothing can be written.
 - `crates/cadara/tests/comments.rs`: writing, answering, resolving, editing
   and deleting through the app, Undo and Redo, a dialog that picks, a
   removed face, an unsure pin, pins on one spot, signatures, what ends the
-  wait for a pick, History, the phone sheet, and that no comment builds a
-  model or renders a thumbnail. `crates/icara/tests/text_area.rs`: the field.
+  wait for a pick, `Mine`, an earlier point of History, the phone sheet, and
+  that no comment builds a model or renders a thumbnail.
+  `crates/icara/tests/text_area.rs`: the field.
 - `crates/modeling-workspace/tests/pins.rs`: which pins the model or a
   section hides, and where `Look at` moves the camera.
 - `crates/cadara/tests/assembly_comments.rs`: one leg of four, a moved, a
@@ -342,8 +370,9 @@ open to read and `Look at` works, but nothing can be written.
   and edge of a model with the same values.
 - `crates/cadara/tests/comments_in_place.rs`: a comment written in place and
   in the part's tab, also on a copy, a face only one placement has or lacks,
-  Esc, Undo and Back while writing, the counts on the rows, a part moved to
-  its own document, Undo of that move and the delete question.
+  Esc, Undo and Back while writing, the counts on the rows and on the
+  project page, a part moved to its own document, Undo of that move and the
+  delete question.
 - `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
   of the document, a copy of an Assembly and a merge that takes the part
   away, a part moved to its own document, Undo of the move, an older build,
