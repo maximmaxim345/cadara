@@ -563,7 +563,8 @@ message:
   (`tester-a`), the example project a fresh library got before the desk
   lamp (`example`) and the desk lamp it gets now (`example-desk-lamp`), a sweep along curves picked one by one out of order,
   closed lofts through three squares and through squares and circles
-  (`closed-loft`), a
+  (`closed-loft`), lofts tangent to a block, to the sides of another loft and
+  between two blocks (`tangent-loft`), a
   pin seated in its hole and a bushing on the pin by cylinder end snaps
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted

@@ -630,6 +630,7 @@ baselines! {
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
+    tangent_loft: "tangent-loft",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",

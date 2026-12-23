@@ -518,6 +518,11 @@ fn closed_lofts_build_as_recorded() {
 }
 
 #[test]
+fn tangent_lofts_build_as_recorded() {
+    check("tangent-loft");
+}
+
+#[test]
 fn coil_project_builds_as_recorded() {
     check("coil");
 }
