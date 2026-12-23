@@ -415,6 +415,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
 - `sketch-polygons.md`: regular polygons that stay editable
 - `sketch-splines.md`: splines through points, their arms and Tangent at their ends
+- `sketch-ellipses.md`: ellipses and elliptical arcs, their sizes and what takes them
 - `sketch-text.md`: texts on a line, their dialog, fonts and how their letters build
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types

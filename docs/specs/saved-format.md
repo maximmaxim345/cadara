@@ -116,6 +116,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     that is no line, circle or arc.
   - 6, Part module: texts in sketches (`docs/specs/sketch-text.md`). Args
     and drafts of older versions read unchanged.
+  - 7, Part module: ellipses and elliptical arcs in sketches
+    (`docs/specs/sketch-ellipses.md`), and a circle seen at a slant projects
+    as one. Args and drafts of older versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

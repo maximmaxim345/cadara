@@ -210,15 +210,15 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 
 | Constraint | Valid complete inputs | Valid partial (prefix) inputs |
 |---|---|---|
-| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs (becomes Concentric) | 1 point, 1 curve |
-| Concentric | 2 circles/arcs | 1 circle/arc |
+| Coincident | 2 points, point + curve (becomes point on curve), or 2 circles/arcs/ellipses (becomes Concentric) | 1 point, 1 curve |
+| Concentric | 2 circles/arcs/ellipses | 1 circle/arc/ellipse |
 | Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
 | Parallel / Perpendicular | 2 lines | 1 line |
-| Tangent | line + circle/arc, or 2 circles/arcs | 1 line, 1 circle/arc |
+| Tangent | line + circle/arc/ellipse, or 2 circles/arcs | 1 line, 1 circle/arc/ellipse |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |
-| Dimension | 1 line, 1 circle/arc, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
+| Dimension | 1 line, 1 circle/arc/ellipse, 2 points, point + line, 2 lines, 2 circles/arcs, line + circle/arc (to its center) (section 4) | 1 point |
 
 Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
@@ -750,12 +750,13 @@ Extrude flow B, tool first:
   `Faces to remove` field, all with the same rules.
 - In sketch mode, model faces and edges are pickable for Project and as
   dimension references, shown with the same hover tint.
-- A model edge projects as the line, circle or arc its projection onto the
-  sketch plane is, whatever curve the kernel stores: a fillet's spline rim
-  as an arc, a circle seen side on as its diameter, like Fusion. The curve
+- A model edge projects as the line, circle, arc, ellipse or elliptical arc
+  its projection onto the sketch plane is, whatever curve the kernel stores: a
+  fillet's spline rim as an arc, a circle seen side on as its diameter and one
+  seen at a slant as an ellipse, like Fusion. The curve
   is recognized from points sampled along the edge (`walk::sketch::recognize`).
-- An edge that projects to any other curve (a circle seen at a slant, a
-  spline, the rim of a hole through a round wall) becomes a fixed curve
+- An edge that projects to any other curve (a spline, the rim of a hole
+  through a round wall) becomes a fixed curve
   that follows the model like the rest. It is the edge's own curve in cubic
   pieces, exact for a spline and within 1e-6 mm for others
   (`walk/projected_curve.rs`). A closed one and a part of a circle or ellipse
@@ -804,7 +805,7 @@ and the Draw group gains Slot after Arc:
 | Button | Variants, the first one the default |
 |---|---|
 | Rect (R) | 2-point rectangle, Center rectangle, 3-point rectangle |
-| Circle (C) | Center circle, 2-point circle, 3-point circle |
+| Circle (C) | Center circle, 2-point circle, 3-point circle, Ellipse, Elliptical arc |
 | Arc (A) | 3-point arc, Center arc, Tangent arc |
 | Slot | Center-to-center slot (no key) |
 | Polygon | Inscribed polygon, Circumscribed polygon (no key, after Slot) |
@@ -858,6 +859,8 @@ ones stay automatic.
   on a line, circle or arc where the circle touches it adds Tangent with
   it, like the Center circle's rim click and the 3-point arc's third
   click (`drag-constrain.md` section 1).
+- Ellipse and Elliptical arc: the center, the end of an axis, how wide, and
+  for the arc its start and end (`sketch-ellipses.md`).
 - 3-point arc: start, end, then a point on the arc, as before. A start or
   end on another arc's end, leaving along that arc, adds Tangent with it,
   as does a center arc's start.
@@ -882,19 +885,21 @@ ones stay automatic.
   middle of a side. The sketch stores an editable polygon that owns its
   lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|ellipse|ellipse-arc|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`, `polygon`).
 
 ## 9. Live size while drawing
 
-The line, the 2-point rectangle, the center rectangle, the center circle
-and both polygons show their size while the shape follows the cursor
+The line, the 2-point rectangle, the center rectangle, the center circle,
+the ellipse, the elliptical arc and both polygons show their size while the
+shape follows the cursor
 (`ToolState::sizes`), and take a typed size, like Fusion 360. Other tools
 show no size yet, and the line shows no angle yet.
 
 - Values: a line shows its length, a rectangle its width and height, a circle its diameter,
+  an ellipse its length and width, an elliptical arc both radii (`sketch-ellipses.md`),
   a polygon its circle's diameter and its side count (`Sides 6`, below the
   center, without a unit or ruler, `sketch-polygons.md`), as grey rulers with value pills placed like a new dimension's (section
   4), clear of each other and of the panels where a side allows. A

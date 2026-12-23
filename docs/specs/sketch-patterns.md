@@ -445,8 +445,8 @@ projection moves and the copies follow.
   are they, under the same ids. "Delete lost projections"
   removes the source with its copies and their constraints, and the
   pattern when it copied nothing else.
-- Edges of other kinds: an edge that becomes an ellipse or a spline on the
-  sketch plane is copied by Mirror, Linear and Circular as the same curve in
+- Edges of other kinds: an edge that becomes an ellipse, an elliptical arc or
+  a spline on the sketch plane is copied by Mirror, Linear and Circular as the same curve in
   its new place. Offset refuses it. A source of an offset whose edge turns
   into such a curve later has no copy until the edge is a line, arc or circle
   again. An edge seen end on has no copy either.

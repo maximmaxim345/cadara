@@ -728,12 +728,12 @@ work budget (`conflicts.rs`). Profiles and regions come from
 out from its points and arms whenever a profile is built, their crossings
 from `src/curve_crossings.rs`, and its edits from
 `src/operation/sketch_spline.rs`. The walk turns a projected edge into a
-line, circle or arc where it is one (`src/walk/sketch.rs`, `recognize`),
+line, circle, arc or ellipse where it is one (`src/walk/sketch.rs`, `recognize`),
 else into the same cubic pieces (`src/walk/projected_curve.rs`,
-`SketchEntity::Curve`). A text is stored as its words on a line, and
+`SketchEntity::Curve`). The geometry of ellipses is in `src/oval.rs`. A text is stored as its words on a line, and
 `src/operation/sketch_text.rs` places the outlines `sketch-text` makes of them
 whenever a profile is built or the view draws. Specs: `docs/specs/sketch.md`,
-`drag-constrain.md`, `sketch-splines.md`, `sketch-text.md`, `sketch-patterns.md`,
+`drag-constrain.md`, `sketch-splines.md`, `sketch-ellipses.md`, `sketch-text.md`, `sketch-patterns.md`,
 `sketch-polygons.md`, `sketch-fillets.md`, `sketch-offset.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
