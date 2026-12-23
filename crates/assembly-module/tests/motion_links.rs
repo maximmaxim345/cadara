@@ -755,6 +755,67 @@ fn a_link_holds_nothing_while_the_joints_are_not_solved_together() {
 }
 
 #[test]
+fn a_typed_value_stops_at_the_limit_of_the_linked_joint() {
+    let f = gears()
+        .edit(SECOND, angle_limits(-45.0, 45.0))
+        .link(link((FIRST, Angle, 2.0), (SECOND, Angle, 1.0)));
+    let built = f.build_editing(FIRST, JointChange::SetAngle(120.0));
+    assert_built(&built);
+    assert_stand(&built, &[(FIRST, Angle, 90.0), (SECOND, Angle, 45.0)]);
+}
+
+#[test]
+fn a_limit_at_the_far_end_of_a_chain_stops_a_drag_of_the_first_part() {
+    let f = Fixture::new(&[GROUND, ONE, TWO, THREE])
+        .join(FIRST, (HINGE, Z), [ONE, GROUND], 20.0)
+        .join(SECOND, (HINGE, Z), [TWO, GROUND], 40.0)
+        .join(THIRD, (HINGE, Z), [THREE, GROUND], 60.0)
+        .edit(THIRD, angle_limits(-90.0, 90.0))
+        .link(named(51, (FIRST, Angle, 1.0), (SECOND, Angle, 2.0)))
+        .link(named(52, (SECOND, Angle, 1.0), (THIRD, Angle, 3.0)));
+    let mut drag = grab(&f.build(), ONE);
+    turn(&mut drag, 20.0, 70.0);
+    let (shown, _) = f.dragged(&drag);
+    assert_built(&shown);
+    let all = [
+        (FIRST, Angle, 15.0),
+        (SECOND, Angle, 30.0),
+        (THIRD, Angle, 90.0),
+    ];
+    assert_stand(&shown, &all);
+}
+
+#[test]
+fn a_link_and_the_delete_of_its_joint_go_together_in_both_orders() {
+    let delete = || AssemblyTransaction::RemoveJoint(id(SECOND));
+    let link = || link((FIRST, Angle, 360.0), (SECOND, Offset, 10.0));
+    let mut linked_first = rack().link(link());
+    linked_first.assembly.apply(delete());
+    assert!(linked_first.assembly.motion_links().is_empty());
+    assert_built(&linked_first.build());
+
+    let mut deleted_first = rack();
+    deleted_first.assembly.apply(delete());
+    let mut deleted_first = deleted_first.link(link());
+    let built = deleted_first.build();
+    assert_eq!(built.link_errors, [(id(LINK), LinkError::MissingJoint)]);
+    assert_stand(&built, &[(FIRST, Angle, 0.0)]);
+    let next = AssemblyTransaction::RemoveInstance(id(TWO));
+    deleted_first.assembly.apply(next);
+    assert!(deleted_first.assembly.motion_links().is_empty());
+}
+
+#[test]
+fn a_very_uneven_ratio_is_exact_from_both_sides() {
+    let f = gears().link(link((FIRST, Angle, 1000.0), (SECOND, Angle, 1.0)));
+    for (joint, typed) in [(FIRST, 12345.0), (SECOND, 12.345)] {
+        let built = f.build_editing(joint, JointChange::SetAngle(typed));
+        assert_built(&built);
+        assert_stand(&built, &[(FIRST, Angle, 12345.0), (SECOND, Angle, 12.345)]);
+    }
+}
+
+#[test]
 fn a_fine_thread_turns_exactly_in_a_large_assembly() {
     let f = Fixture::new(&[GROUND, ONE, TWO])
         .join(FIRST, (HINGE, Z), [ONE, GROUND], 20.0)
