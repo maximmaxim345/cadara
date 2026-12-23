@@ -1108,6 +1108,8 @@ part:<n>` and clicks on bodies add and remove bodies, and:
 - `msg materialnew` adds a material, `msg materialduplicate:<name>` copies
   one, `msg materialdelete:<name>` deletes one or asks first, `msg
   confirmdelete` answers.
+- `msg materialown` adds a material in the color the bodies show from their
+  imported file.
 - `msg accept` and `msg cancel` press the footer.
 
 `dump` logs the dialog, the listed materials and the open fields with what
@@ -1115,7 +1117,9 @@ they refuse: `debug dump material dialog: bodies=["Part 1"] chosen="PLA"
 changed=true accept=true deleting=false` (`chosen="open"` while the bodies
 have different ones), `debug dump listed material: "PLA" 1.24 g/cm³
 (project)`, `debug dump material fields: Name="PLA" Density="1.24" ...` and
-`debug dump material also used by: ["Part 2", "Lid"]`.
+`debug dump material also used by: ["Part 2", "Lid"]`. While the bodies show
+the color of their imported file, `debug dump material color: "From
+gearbox.step" #C81E1E` says so, with `several` for bodies of several colors.
 With Measure open on one body its `debug dump measure:` line holds the mass
 or why it is unknown, `mass=Some(Ok("1.24 g"))`.
 
@@ -1161,4 +1165,5 @@ On a Part tab `dump` logs one line per body before the library:
 the material being `no material` or `missing <id>` when the library lacks
 it, and the end `own`, `own none` for a body set to no material, `inherited
 from <body>` for a split piece or a copy that takes the material of the
-body it came from, or `none`.
+body it came from, or `none`. The color an imported file gives the body
+follows inside the brackets: `(none, #C81E1E from gearbox.step)`.
