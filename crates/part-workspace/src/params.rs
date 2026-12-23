@@ -18,7 +18,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
-    hole_size::{HoleFit, HoleSize},
+    hole_size::{HoleFit, HoleSize, HoleStandard},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
@@ -152,8 +152,8 @@ pub enum DraftMessage {
     /// Gives the hole an angled drill tip, or a flat one.
     SetHoleAngledTip(bool),
     FlipHole,
-    /// Sizes the hole for the metric screw, keeping its fit, or makes it a custom one.
-    SetHoleSize(Option<&'static str>),
+    /// Sizes the hole for the screw or insert, keeping the fit of a metric screw, or makes it a custom one.
+    SetHoleSize(Option<(HoleStandard, &'static str)>),
     SetHoleFit(HoleFit),
     /// Gives the hole the thread of its screw, or takes it away.
     SetHoleThreaded(bool),
@@ -284,7 +284,7 @@ impl PartWorkspace {
                     } if same(hole) => Some((sink_diameter, angle)),
                     _ => None,
                 });
-                let depth = Self::tool(&cx.read()).unchosen_depth();
+                let depth = Self::tool(&cx.read()).resting_depth();
                 self.edit_hole(cx, |hole| {
                     let diameter = hole.diameter();
                     hole.kind = match (kind, hole.kind, bore, sink) {
@@ -335,7 +335,7 @@ impl PartWorkspace {
                     *flipped = !*flipped;
                 }
             }),
-            DraftMessage::SetHoleSize(designation) => {
+            DraftMessage::SetHoleSize(size) => {
                 let fit = Self::drafted_hole(&cx.read()).map_or(HoleFit::Normal, |hole| {
                     let unsized_fit = if hole.thread.is_some() {
                         HoleFit::TapDrill
@@ -344,7 +344,7 @@ impl PartWorkspace {
                     };
                     hole.size.map_or(unsized_fit, |size| size.fit)
                 });
-                let size = designation.map(|name| HoleSize::metric(name, fit));
+                let size = size.map(|(standard, name)| HoleSize::new(standard, name, fit));
                 let edits = Self::tool(&cx.read()).size_edits(size);
                 self.size_hole(cx, edits);
             }
@@ -452,10 +452,15 @@ impl PartWorkspace {
             }
             (HoleExtentKind::Distance, extent @ ExtrudeExtent::Blind { .. }) => extent,
             (HoleExtentKind::Distance, _) => ExtrudeExtent::Blind {
-                depth: Self::drafted_before(&cx.read(), |hole| match hole.extent {
-                    ExtrudeExtent::Blind { depth } => Some(depth),
+                depth: Self::drafted_before(&cx.read(), |before| match before.extent {
+                    ExtrudeExtent::Blind { depth }
+                        if hole.size_depth().is_none() || before.size == hole.size =>
+                    {
+                        Some(depth)
+                    }
                     _ => None,
                 })
+                .or_else(|| hole.size_depth())
                 .unwrap_or_else(|| 2.0 * hole.diameter()),
             },
             (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,

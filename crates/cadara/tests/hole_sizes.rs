@@ -313,3 +313,66 @@ fn a_selected_hole_row_names_the_thread_of_the_hole() {
     let bar = dumped(&part, "debug dump suggestions:");
     assert!(bar.contains("detail=Some(\"M5 x 0.8 thread\")"), "{bar}");
 }
+
+#[test]
+fn an_insert_picked_from_its_tab_fills_the_hole_and_its_depth() {
+    let mut part = plate_with_hole_dialog();
+    click_text(&mut part, "Custom");
+    click_text(&mut part, "Insert");
+    assert!(part.ui_text("M36").is_none(), "only inserts are listed");
+    click_text(&mut part, "M3 x 4");
+    assert_eq!(size(&part), "M3 x 4 Normal");
+    let filled = numbers(&part);
+    assert!(filled.contains("Diameter=\"4\" Depth=\"5\""), "{filled}");
+    assert!(
+        part.ui_text("M3 x 4 insert").is_some(),
+        "the field names it"
+    );
+}
+
+#[test]
+fn tab_goes_through_the_groups_and_digits_find_a_size_in_them() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:list");
+    part.ui_key("Tab");
+    part.ui_key("Tab");
+    part.ui_key("4");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "4 mm Normal");
+    part.msg("hsize:list");
+    assert!(
+        part.ui_text("3.5 mm").is_some(),
+        "the list opens at the group of the size"
+    );
+}
+
+#[test]
+fn the_next_hole_starts_as_the_last_insert_or_wood_screw() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:m4x8.1");
+    part.msg("accept");
+    part.msg("add:hole");
+    let filled = numbers(&part);
+    assert!(
+        filled.contains("Diameter=\"5.65\" Depth=\"9.1\""),
+        "{filled}"
+    );
+    part.click_world([25.0, 10.0, 20.0]);
+    part.msg("hsize:5mm");
+    part.msg("accept");
+    part.msg("add:hole");
+    let filled = numbers(&part);
+    assert!(filled.contains("Countersink diameter=\"10\""), "{filled}");
+}
+
+#[test]
+fn an_insert_picked_through_all_has_its_depth_once_drilled_to_one() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hextent:all");
+    part.msg("hsize:m3x5.7");
+    part.msg("hextent:distance");
+    let filled = numbers(&part);
+    assert!(filled.contains("Depth=\"6.7\""), "{filled}");
+}

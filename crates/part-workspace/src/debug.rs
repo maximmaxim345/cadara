@@ -16,7 +16,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
-    hole_size::{HoleFit, ISO_METRIC},
+    hole_size::{HoleFit, HoleStandard},
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
@@ -944,13 +944,21 @@ impl PartWorkspace {
             "hsize" if arg == "list" => Message::ToggleSizeList,
             "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
                 "custom" => None,
-                _ => Some(
-                    ISO_METRIC
-                        .iter()
-                        .find(|row| row.designation.eq_ignore_ascii_case(arg))?
-                        .designation,
-                ),
+                _ => Some(HoleStandard::ALL.into_iter().find_map(|standard| {
+                    let typed = arg.replace(' ', "");
+                    let names = standard.designations();
+                    let name = names
+                        .into_iter()
+                        .find(|name| name.replace(' ', "").eq_ignore_ascii_case(&typed))?;
+                    Some((standard, name))
+                })?),
             })),
+            "hsizes" => Message::ListSizes(match arg {
+                "screw" => HoleStandard::IsoMetric,
+                "insert" => HoleStandard::HeatSetInsert,
+                "wood" => HoleStandard::WoodScrew,
+                _ => return None,
+            }),
             "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {
                 "close" => HoleFit::Close,
                 "normal" => HoleFit::Normal,

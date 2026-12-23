@@ -118,6 +118,8 @@ pub enum Message {
     Draft(params::DraftMessage),
     /// Opens or closes the list of the Hole dialog's Size field.
     ToggleSizeList,
+    /// Lists the sizes of one group in the open list of the Size field.
+    ListSizes(modeling_module::operation::hole_size::HoleStandard),
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
@@ -265,6 +267,7 @@ impl PartWorkspace {
                 return self.pick_reference_image(cx);
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
+            Message::ListSizes(standard) => return self.list_sizes(&cx.read(), standard),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),

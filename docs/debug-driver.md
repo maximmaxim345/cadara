@@ -575,10 +575,11 @@ presses its Flip.
 options (`toface` then picks its End face), `msg flip` presses its Flip,
 `msg field:centers` takes the face or sketch points clicked next,
 `msg field:references` its edges and `msg field:endface` the face it drills
-to. `msg hsize:<m5|...|custom>` picks its Size, `msg hsize:list` opens or
-closes the list of sizes, and `msg hfit:<close|normal|loose|tap>` sets its
+to. `msg hsize:<m5|m3x5.7|4mm|...|custom>` picks its Size, `msg hsize:list`
+opens or closes the list of sizes, `msg hsizes:<screw|insert|wood>` presses
+one of its tabs, and `msg hfit:<close|normal|loose|tap>` sets its
 Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
-(`debug dump size: M5 Normal`, `custom`) and the thread
+(`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts

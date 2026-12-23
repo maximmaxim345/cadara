@@ -281,8 +281,8 @@ impl PartWorkspace {
             ModelingOperation::Hole(hole) => {
                 if let Some(last) = &cx.shared.last_sizes.hole {
                     *hole = Hole::new(last.diameter);
-                    hole.size.clone_from(&last.size);
                     hole.thread.clone_from(&last.thread);
+                    hole.pick_size(last.size.clone());
                 }
             }
             _ => {}
@@ -447,7 +447,7 @@ pub struct LastSizes {
     pub(crate) shell: Option<f64>,
 }
 
-/// The diameter of the last hole, with the screw size it was picked for and its thread.
+/// The diameter of the last hole, with the size it was picked for and its thread.
 #[derive(Debug)]
 pub struct LastHole {
     pub(crate) diameter: f64,
