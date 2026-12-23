@@ -149,6 +149,16 @@ fn main() {
             }
         }
     }
+    let name = "log two writers 10000 one drawing";
+    if wanted(&filter, name) {
+        two_writers(&mut table, name, &renamed_parameter(), one_draws, 10_000, 1);
+    }
+    for entries in [2_500, 5_000, 10_000] {
+        let name = format!("log two writers {entries} undone apart");
+        if wanted(&filter, &name) {
+            undone_apart(&mut table, &name, entries);
+        }
+    }
     let name = "log two writers 5000 on 200 parameters";
     if wanted(&filter, name) {
         two_writers(
@@ -1161,6 +1171,30 @@ fn long_session(n: u32) -> ModelingTransaction {
     }
 }
 
+/// The edit `n` where one of two writers draws and the other sets a depth.
+fn one_draws(n: u32) -> ModelingTransaction {
+    if n % 2 == 1 {
+        return long_session(1);
+    }
+    let point = SketchPoint {
+        pos: Point2D::new(f64::from(n % 50), 0.0),
+        fixed: false,
+    };
+    ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(match n {
+            0 => SketchChange::AddPoint {
+                id: Uuid::from_u128(100),
+                point,
+            },
+            _ => SketchChange::MovePoint {
+                id: Uuid::from_u128(100),
+                pos: point.pos,
+            },
+        }),
+    }
+}
+
 /// A part with 200 parameters.
 fn many_parameters() -> (Project, DataId) {
     let (mut project, part) = renamed_parameter();
@@ -1273,6 +1307,30 @@ fn two_writers(
     open_log(table, name, &peers[0], &reg);
 }
 
+/// Opens a log of `entries` entries in which two writers offline moved the point of one sketch
+/// again and again, one of them taking every move back.
+fn undone_apart(table: &mut Table, name: &str, entries: u32) {
+    let reg = modules::registry();
+    let (mut first, part) = renamed_parameter();
+    let view = first.create_view(&reg).expect("the part replays");
+    write_entry(&mut first, &view, part, &reg, one_draws(0));
+    let view = first.create_view(&reg).expect("the point replays");
+    let [mut merged, mut other] = [1, 2].map(|user| {
+        let mut peer = first.fork_replica(UserId::from_uuid(Uuid::from_u128(user)));
+        peer.start_session();
+        peer
+    });
+    for n in 1..=entries / 4 {
+        write_entry(&mut other, &view, part, &reg, one_draws(2 * n));
+        other.undo_in(part);
+        for turn in 0..2 {
+            write_entry(&mut merged, &view, part, &reg, one_draws(4 * n + 2 * turn));
+        }
+    }
+    merged.receive(other.log(), &reg);
+    open_log(table, name, &merged, &reg);
+}
+
 fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
     let generated = generate(kind, curves);
     let sketch = &generated.sketch;
@@ -1330,6 +1388,48 @@ fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
     table.add(format!("{name}: typed value (solver part)"), typed);
 
     let (project, data) = sketch_project(&name.replace(' ', "-"), sketch);
+    if curves == 200 {
+        let merged = edited_apart(&project, data, sketch);
+        sketch_scene(table, &format!("{name} merged"), &generated, merged, data);
+    }
+    sketch_scene(table, name, &generated, project, data);
+}
+
+/// `project` once two people moved a point of its sketch apart to where it is, so every build
+/// solves the sketch.
+fn edited_apart(project: &Project, data: DataId, sketch: &Sketch) -> Project {
+    let reg = modules::registry();
+    let view = project.create_view(&reg).expect("the part replays");
+    let (id, point) = &sketch.points[0];
+    let stays = ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(1),
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
+            id: *id,
+            pos: point.pos,
+        }),
+    };
+    let [mut merged, other] = [1, 2].map(|user| {
+        let mut peer = project.fork_replica(UserId::from_uuid(Uuid::from_u128(user)));
+        peer.start_session();
+        write_entry(&mut peer, &view, data, &reg, stays.clone());
+        peer
+    });
+    merged.receive(other.log(), &reg);
+    let view = merged.create_view(&reg).expect("the entries replay");
+    assert!(persistent(&view, data).steps()[0].merged);
+    merged
+}
+
+/// Opens the sketch of `project`, drags its point and types its dimension.
+fn sketch_scene(
+    table: &mut Table,
+    name: &str,
+    generated: &Generated,
+    project: Project,
+    data: DataId,
+) {
+    let (sketch, curves) = (&generated.sketch, generated.sketch.entities.len());
+    let (dimension, value) = generated.dimension;
     let mut scene = Scene::new(project, data);
     let mut opens = Vec::new();
     for round in 0..3 {
