@@ -2443,6 +2443,7 @@ dependencies = [
 name = "model-io"
 version = "0.1.0"
 dependencies = [
+ "assembly-module",
  "flate2",
  "glam 0.33.1",
  "model-cache",
