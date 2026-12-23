@@ -64,9 +64,24 @@ impl Player {
         }
     }
 
+    /// Settles only after both presses, so a slow machine doesn't make them two single ones.
     fn press_twice(&mut self, at: Point) {
-        self.press(at);
-        self.press(at);
+        use iced::mouse::{Button::Left, Event as Mouse};
+        let mouse = |event| iced::Event::Mouse(event);
+        if !self.touch {
+            self.shell
+                .page_event(&mouse(Mouse::CursorMoved { position: at }));
+        }
+        for _ in 0..2 {
+            if self.touch {
+                self.finger(1, at, FingerIs::Down);
+                self.finger(1, at, FingerIs::Up);
+            } else {
+                self.shell.page_event(&mouse(Mouse::ButtonPressed(Left)));
+                self.shell.page_event(&mouse(Mouse::ButtonReleased(Left)));
+            }
+        }
+        self.shell.settle_page();
     }
 
     fn text_at(&self, label: &str) -> Point {
