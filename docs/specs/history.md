@@ -94,10 +94,12 @@ proposal: where the text below depends on one, it names the open point.
   point, today's included. Opening History never accepts or cancels it.
 - The camera stays where it was when History opened. Opening and leaving
   History never frame the scene.
-- `Back to present` in the timeline's top row leaves History. So does Esc
-  once nothing else takes it (open point 14): the Esc ladder of `steps.md`
-  first drops Measure's picks, closes Measure and Section and clears the
-  selection, as in the present.
+- `Back to present` in the timeline's top row leaves History. It reads
+  `Close History` while the view shows `Present`, where it leads nowhere
+  back, and keeps its width. The entry in the title menu reads the same.
+  Esc leaves too once nothing else takes it (open point 14): the Esc ladder
+  of `steps.md` first drops Measure's picks, closes Measure and Section and
+  clears the selection, as in the present.
 - Back in the present the tab is as it was before History: the camera from
   before History, the open draft with its dialog, values, picks and its
   own undo, the selection where it still exists, the shown and hidden

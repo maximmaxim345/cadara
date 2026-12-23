@@ -25,8 +25,9 @@ fn has(dump: &[String], text: &str) -> bool {
 
 /// Where the label of the button that leaves History stands.
 fn leave_button(shell: &ShellHarness) -> iced::Rectangle {
-    shell
-        .text_bounds("Back to present")
+    ["Close History", "Back to present"]
+        .iter()
+        .find_map(|label| shell.text_bounds(label))
         .expect("the timeline shows the button")
 }
 
@@ -816,7 +817,7 @@ fn a_drag_held_past_an_end_of_the_line_goes_on() {
     let selected = |shell: &ShellHarness| shell.history_dump()[0].clone();
     assert!(selected(&shell).contains("selected present"));
     let line = shell
-        .text_bounds("Back to present")
+        .text_bounds("Close History")
         .expect("the button shows")
         .center()
         + iced::Vector::new(0.0, 50.0);
@@ -851,6 +852,20 @@ fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
         shell.history_dump()[0].clone()
     };
     assert_ne!(reached(1.0), reached(45.0));
+}
+
+#[test]
+fn the_button_that_leaves_history_leads_back_only_from_an_earlier_point() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    assert!(shell.shows_text("Close History"));
+    assert!(!shell.shows_text("Back to present"));
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert!(!shell.shows_text("Close History"));
+    shell.click_text("Back to present");
+    assert!(shell.history_dump().is_empty());
 }
 
 #[test]
@@ -927,7 +942,7 @@ fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
     let mut shell = part_with_a_draft();
     shell.resize(844.0, 390.0);
     shell.msg("history");
-    let back = leave_button(&shell);
+    let back = shell.text_bounds("Close History").expect("the button");
     let words = shell.text_bounds("Present").expect("the description");
     assert!(
         (words.y - back.y).abs() < 22.0,
@@ -935,7 +950,7 @@ fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
     );
     shell.workspace_msg("section");
     let beside = shell
-        .text_bounds("Back to present")
+        .text_bounds("Close History")
         .expect("beside the sheet");
     assert!(beside.x > 320.0, "{beside:?}");
     assert!(beside.y > back.y, "only the top row stays: {beside:?}");

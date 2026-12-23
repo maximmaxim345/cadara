@@ -47,8 +47,10 @@ const LEGEND_NAME: f32 = 120.0;
 const WORDS_LEAST: f32 = 220.0;
 /// Gap beside an arrow that steps.
 const STEP_GAP: f32 = 6.0;
-/// Width `Back to present` takes.
+/// Most width the button that leaves History takes.
 const LEAVE: f32 = 126.0;
+/// The labels of the button that leaves History, at an earlier point and at `Present`.
+const LEAVE_LABELS: [&str; 2] = ["Back to present", "Close History"];
 /// Width the tag takes beside the view cube at least, else it goes below it.
 const TAG_ROOM: f32 = 160.0;
 
@@ -283,6 +285,11 @@ impl HistoryMode {
     /// Whether the view shows or waits for an earlier state than `Present`.
     const fn in_past(&self) -> bool {
         self.on_screen != self.present() || self.selected != self.present()
+    }
+
+    /// What leaving History is called: at `Present` it leads nowhere back.
+    pub const fn leave_label(&self) -> &'static str {
+        LEAVE_LABELS[if self.in_past() { 0 } else { 1 }]
     }
 
     /// The tag naming the point on screen, then the selected one while its model is not.
@@ -743,8 +750,10 @@ fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> 
 
 /// The button that leaves History, in ink while an earlier state shows.
 fn leave_button(history: &HistoryMode) -> icara::Button<'_, Message> {
-    let leave = icara::pill_button(
-        "Back to present",
+    // As wide at `Present`, so the arrows beside it stay under the pointer.
+    let leave = icara::steady_pill_button(
+        history.leave_label(),
+        &LEAVE_LABELS,
         Some(Message::History(HistoryMessage::Close)),
     );
     if history.in_past() {
