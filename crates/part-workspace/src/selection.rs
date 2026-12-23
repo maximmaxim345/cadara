@@ -2623,8 +2623,8 @@ impl PartWorkspace {
             AxisRef::Edge(edge) => built.names.resolve_single(edge)?.as_edge()?.circle_radius(),
             AxisRef::Face(face) => built
                 .names
-                .resolve_single(face)?
-                .as_face()?
+                .faces_around_axis(face)
+                .first()?
                 .cylinder_radius(),
             _ => None,
         }?;

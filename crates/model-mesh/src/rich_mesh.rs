@@ -278,6 +278,14 @@ fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
     })
 }
 
+/// The middle of the axis of the wall `name`, of which a thread left a strip per turn.
+fn wall_anchor(built: &BuiltModel, name: &TopoName) -> Option<Anchor> {
+    let strips = built.names.resolve(name).iter();
+    let strips: Vec<_> = strips.filter_map(|strip| strip.shape.as_face()).collect();
+    let (at, _) = modeling_module::snap::axis_around(&strips)?;
+    Some(Anchor::Face(SnapKind::CylinderAxis, at.into()))
+}
+
 /// A planar face's center, or the middle of a cylindrical or conical face's axis.
 fn face_anchor(face: &occara::shape::Face, planar: bool) -> Option<Anchor> {
     if planar {
@@ -694,6 +702,10 @@ impl SourceMesh {
             .collect();
         let around = built.names.neighbors(&built.shape);
         let mut unnamed = 0;
+        let threaded = built.shape.faces().any(|face| {
+            let name = built.names.name_of(&Shape::from_face(&face));
+            name.is_some_and(|name| name.thread_face().is_some())
+        });
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
         let bodies = node_bodies(built, &spans, &indices, nodes.len());
@@ -723,7 +735,11 @@ impl SourceMesh {
                         start: span.start,
                         count: span.count,
                     },
-                    face_anchor(&face, planar),
+                    if threaded && !planar && built.names.is_threaded(&face) {
+                        wall_anchor(built, name)
+                    } else {
+                        face_anchor(&face, planar)
+                    },
                 ));
             } else {
                 unnamed += 1;

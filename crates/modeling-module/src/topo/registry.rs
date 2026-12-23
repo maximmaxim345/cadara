@@ -4,7 +4,7 @@ use super::name::{
     sort_by_fingerprint, untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector,
     SubshapeKind, TopoName, TopoRef,
 };
-use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
+use occara::shape::{CurveType, Face, Shape, ShapeHistory, SurfaceType};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -54,6 +54,51 @@ impl NameRegistry {
             })
             .min_by_key(|(index, ..)| *index)
             .map(|(_, name, fingerprint)| (name, fingerprint))
+    }
+
+    /// Every name holding `sub`, in registration order.
+    #[must_use]
+    pub fn names_of(&self, sub: &Shape) -> Vec<&TopoName> {
+        let holders = self.by_shape.get(&sub.identity_hash());
+        let mut holders = holders.cloned().unwrap_or_default();
+        holders.sort_unstable();
+        holders
+            .into_iter()
+            .map(|index| &self.entries[index])
+            .filter(|(_, live)| live.iter().any(|s| s.shape.is_same(sub)))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    /// The faces whose common axis `r` reads: every piece a thread left of the wall `r` names, the pieces
+    /// of one cylinder `r` can't tell apart, else the face `r` resolves to.
+    #[must_use]
+    pub fn faces_around_axis(&self, r: &TopoRef) -> Vec<Face> {
+        let single = self.resolve_single(r).and_then(Shape::as_face);
+        let faces: Vec<Face> = self
+            .resolve_or_twins(&r.name)
+            .iter()
+            .filter_map(|live| live.shape.as_face())
+            .collect();
+        // A thread turns the wall down only where it runs, so its pieces may differ in radius.
+        let threaded = faces.len() > 1 && self.is_threaded(&faces[0]);
+        let whole = faces.iter().all(|face| {
+            around_one_axis(&faces[0], face).is_some_and(|wider| threaded || wider.abs() < 1e-6)
+        });
+        if faces.len() > 1 && (threaded || single.is_none()) && whole {
+            faces
+        } else {
+            single.into_iter().collect()
+        }
+    }
+
+    /// Whether `face` is a piece a thread left of its wall.
+    #[must_use]
+    pub fn is_threaded(&self, face: &Face) -> bool {
+        let walls = self.names_of(&Shape::from_face(face));
+        self.entries
+            .iter()
+            .any(|(name, _)| walls.iter().any(|wall| name.is_cut_into(wall)))
     }
 
     /// Registers a subshape created by the current step. Ignores duplicates under
@@ -1045,4 +1090,17 @@ impl Measured {
             .collect();
         sort_by_fingerprint(live, |l| l.fingerprint)
     }
+}
+
+/// How much wider the cylinder of `b` is than that of `a`, `None` unless they share an axis.
+fn around_one_axis(a: &Face, b: &Face) -> Option<f64> {
+    let of = |face: &Face| {
+        let span = face.cylinder_span()?;
+        let [start, end] = [span.start, span.end].map(nalgebra::Point3::from);
+        Some((face.cylinder_radius()?, start, end))
+    };
+    let ((radius, start, end), (other, from, to)) = (of(a)?, of(b)?);
+    let along = (end - start).normalize();
+    let off = |p: nalgebra::Point3<f64>| (p - start).cross(&along).norm();
+    (off(from) < 1e-6 && off(to) < 1e-6).then_some(other - radius)
 }
