@@ -74,6 +74,8 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// Two meshing gears, for joints that move together.
+    MotionLink,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -197,6 +199,7 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::MotionLink => outlines::MOTION_LINK,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,

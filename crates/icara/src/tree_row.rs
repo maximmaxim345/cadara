@@ -79,6 +79,7 @@ pub fn tree_row<'a, Message>(
         error: false,
         warning: false,
         selected: false,
+        indent: 0.0,
         on_press: None,
         on_double_click: None,
         on_right_press: None,
@@ -91,6 +92,7 @@ fn row_content<'a, Message: Clone + 'a>(
     trailing: Option<Element<'a, Message>>,
     state: RowState,
     badge: Option<Element<'a, Message>>,
+    indent: f32,
 ) -> Element<'a, Message> {
     let ink = if matches!(name, NameCell::Struck(_)) && state == RowState::Normal {
         DISABLED_INK
@@ -174,7 +176,7 @@ fn row_content<'a, Message: Clone + 'a>(
     }
     container(content.push(space().width(2)))
         .padding(iced::Padding {
-            left: ICON_INSET,
+            left: ICON_INSET + indent,
             right: 4.0,
             ..iced::Padding::ZERO
         })
@@ -215,6 +217,7 @@ pub struct TreeRow<'a, Message> {
     error: bool,
     warning: bool,
     selected: bool,
+    indent: f32,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
     on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
@@ -251,6 +254,13 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Starts the row where the name of the row it belongs to does.
+    #[must_use]
+    pub const fn child(mut self) -> Self {
+        self.indent = NAME_INSET - ICON_INSET;
         self
     }
 
@@ -550,6 +560,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
                 } else {
                     row.warning.then(warning_badge)
                 },
+                row.indent,
             ),
             selected: row.selected,
             on_press: row.on_press,
