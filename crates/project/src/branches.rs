@@ -219,11 +219,29 @@ impl crate::Project {
         &self,
         reg: &crate::ModuleRegistry,
     ) -> Result<Option<BranchList>, crate::ProjectViewError> {
+        Ok(self.branch_list_in(&self.create_view(reg)?))
+    }
+
+    /// The branch list as `view`, one of this project, holds it.
+    #[must_use]
+    pub fn branch_list_in(&self, view: &crate::ProjectView) -> Option<BranchList> {
         let id = self.fixed_id(None, crate::fixed::BRANCH_LIST);
-        let view = self.create_view(reg)?;
-        Ok(view
-            .open_data_by_id::<BranchesModule>(id)
-            .map(|list| list.persistent.clone()))
+        view.open_data_by_id::<BranchesModule>(id)
+            .map(|list| list.persistent.clone())
+    }
+
+    /// Whether a new branch, or the branch `own`, can take `name`: it isn't empty and no other
+    /// branch has it, ignoring case.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn branch_name_free(
+        &self,
+        name: &str,
+        own: Option<BranchId>,
+        reg: &crate::ModuleRegistry,
+    ) -> Result<bool, crate::ProjectViewError> {
+        Ok(!name_refused(&self.branches(reg)?, name.trim(), own))
     }
 
     /// Creates `branch` named `name` from the open branch at its newest point and opens it

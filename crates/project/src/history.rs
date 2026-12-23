@@ -1,8 +1,10 @@
 //! What each entry of the log did, which entries the history of one data shows, and where a
 //! wall clock time falls in the log, see [`History`].
 
+mod lines;
 mod marks;
 
+pub use lines::{Fork, LinePoint, PointKind};
 pub use marks::{Mark, Relation};
 
 use crate::branch::BranchId;
@@ -71,6 +73,9 @@ pub struct History {
     shapes: HashMap<BranchId, Vec<Arc<Shape>>>,
     /// The positions of the edits each merge brought, by the merge's position.
     brought: HashMap<usize, Vec<usize>>,
+    forks: HashMap<BranchId, Fork>,
+    /// The scope of the branch list's own changes.
+    list: DataId,
     branch: BranchId,
 }
 
@@ -314,20 +319,16 @@ impl Project {
                 Some(*latest)
             })
             .collect();
-        let brought = (0..log.len())
-            .filter_map(|position| match log[position].payload {
-                LogPayload::MergeBranch { into, .. } => {
-                    Some((position, marks::brought(&log, position, into, branch_of)))
-                }
-                _ => None,
-            })
-            .collect();
+        let brought = marks::brought(&log, reg);
+        let forks = lines::forks(&log);
         Ok(History {
             entries,
             log,
             latest,
             shapes,
             brought,
+            forks,
+            list: self.fixed_id(None, crate::fixed::BRANCH_LIST),
             branch: self.branch,
         })
     }

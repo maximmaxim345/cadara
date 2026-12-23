@@ -238,7 +238,8 @@ pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
 pub use history::{
-    ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
+    ChangeDescription, EntryDescription, EntryKind, Fork, History, HistoryError, LinePoint, LogKey,
+    Mark, PointKind, Relation,
 };
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
