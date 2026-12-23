@@ -78,8 +78,7 @@
 //!
 //! # What a renderer implements
 //!
-//! To draw the scene: every occurrence's source mesh (or its run of the world mesh, also where
-//! a source mesh is empty because the mesh a part arrived with does not read), each
+//! To draw the scene: every occurrence's source mesh (or its run of the world mesh), each
 //! body in its slot's look, clipped by every plane of [`Scene::clip`] with the inside of a cut
 //! drawn as a cap, seen through [`Scene::view`] at the aspect of its own target. To carry the
 //! overlay layer: a [`depth::DepthImage`] of the visible surface by the convention of
