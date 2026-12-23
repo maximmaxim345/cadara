@@ -1,5 +1,8 @@
 //! Real threads: a groove swept around a round wall, with a lead in where the wall ends free
 //! and a run out where it doesn't (`docs/specs/thread.md`, How it builds).
+//!
+//! The lead in, run out and step, their share of the pitch, and the constants marked final shape every
+//! saved thread, so they stay as they are (`docs/specs/thread.md`, What stays).
 
 use super::{kernel_direction, kernel_point, point3, Check, WalkState};
 use crate::operation::thread_step::{ThreadLength, ThreadProfile, ThreadStep};
@@ -10,6 +13,7 @@ use nalgebra::{Point3, Vector3};
 use occara::geom::{Axis, PlaneAxis, Point, Transformation};
 use occara::pipe_shell::PipeShell;
 use occara::shape::{AddableToWire, Edge, Face, PointState, Shape, ShapeHistory, Wire};
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -23,14 +27,17 @@ const MANY_TURNS: f64 = 30.0;
 const FINEST: f64 = 6.0;
 /// The play that leaves two halves too little to hold on to, in pitches.
 const MOST_PLAY: f64 = 0.2;
-/// How much of a full turn a wall must cover, above half so that the ends of a slot are none.
+/// How much of a full turn a wall must cover, above half so that the ends of a slot are none. Final.
 const MIN_COVER: f64 = 0.55;
-/// Walls nearer to the crest than this, in mm, keep their diameter.
+/// Walls nearer to the crest than this, in mm, keep their diameter. Final.
 const SAME_RADIUS: f64 = 2e-3;
-/// Where the turned faces close around the axis, in radians from the groove's start.
+/// Where the turned faces close around the axis, in radians from the groove's start. Final.
 ///
 /// The wall and every turn of the groove have an edge at 0, and one more there makes some cuts invalid.
 const SEAM: f64 = 0.5;
+/// How much a face must look away from the wall above it to be one below the wall, 1 for the bore of a tube.
+/// The corner of a hexagon socket has 0.87, the side of a cross hole half as wide as the rod 0.5.
+const FACES_AWAY: f64 = 0.6;
 /// Points spread through each tool for the checks of its cut.
 const SAMPLES: usize = 384;
 
@@ -66,6 +73,10 @@ struct Wall {
     boss: bool,
     start: End,
     end: End,
+    /// The names of the faces the wall is made of, the picked one's first.
+    names: Vec<TopoName>,
+    /// The names of the faces beside the wall.
+    beside: HashSet<TopoName>,
 }
 
 /// A point of a half plane through the axis: how far along it, and how deep below the crest.
@@ -94,44 +105,77 @@ impl WalkState<'_> {
         if thread.faces.is_empty() {
             return;
         }
-        let faces: Vec<(Face, Option<TopoName>)> = thread
+        let faces: Vec<Face> = thread
             .faces
             .iter()
             .flat_map(|reference| self.names.resolve_all(reference))
-            .filter_map(|shape| Some((shape.as_face()?, self.names.name_of(shape).cloned())))
+            .filter_map(Shape::as_face)
             .collect();
         let (_, unresolved) = self.names.resolve_each(&thread.faces, Shape::as_face);
         if unresolved {
             self.fail(step, ThreadError::MissingFace);
             return;
         }
-        let mut names = NameRegistry::default();
         let mut walls: Vec<Wall> = Vec::new();
+        for face in &faces {
+            match self.thread_wall(thread, face) {
+                Ok(wall) if walls.iter().any(|other| other.is_same(&wall)) => {}
+                Ok(wall) => walls.push(wall),
+                Err(e) => return self.fail(step, e),
+            }
+        }
+        let before = (
+            self.names.clone(),
+            self.body.clone(),
+            self.measured_volume.clone(),
+        );
+        // Each solid only meets the tools of its own walls, so a screw and its nut stay apart.
+        let mut left: Vec<&Wall> = walls.iter().collect();
+        while let Some(first) = left.first().copied() {
+            let (own, others): (Vec<&Wall>, Vec<&Wall>) = left
+                .into_iter()
+                .partition(|wall| wall.solid.is_same(&first.solid));
+            if let Err(e) = self.cut_threads(step, thread, &own) {
+                (self.names, self.body, self.measured_volume) = before;
+                return self.fail(step, e);
+            }
+            left = others;
+        }
+        for message in advice(thread, &walls) {
+            self.notes.push(StepNote { step, message });
+        }
+    }
+
+    /// Cuts the thread into `walls`, which all belong to one solid.
+    fn cut_threads(
+        &mut self,
+        step: Uuid,
+        thread: &ThreadStep,
+        walls: &[&Wall],
+    ) -> Result<(), ThreadError> {
         let mut tools = Vec::new();
         let mut check = Check {
             volume: 0.0,
             samples: Vec::new(),
         };
-        for (face, name) in &faces {
-            let wall = match self.thread_wall(thread, face) {
-                Ok(wall) => wall,
-                Err(e) => return self.fail(step, e),
-            };
-            if walls.iter().any(|other| other.is_same(&wall)) {
-                continue;
+        for wall in walls {
+            let cut = Cut::of(thread, wall)?;
+            let mut names = NameRegistry::default();
+            let tool = cut
+                .tool(wall, thread.left_handed, step, &mut names)
+                .ok_or(ThreadError::Kernel)?;
+            // What is left of a turned wall takes all of its names, which join the ones there.
+            for (name, live) in names.entries() {
+                let crest = wall.names.first() == Some(name);
+                let others = wall.names.iter().skip(1).filter(|_| crest);
+                for name in std::iter::once(name).chain(others) {
+                    for sub in live {
+                        self.names.insert_live(name.clone(), sub.clone());
+                    }
+                }
             }
-            let tool = Cut::of(thread, &wall).and_then(|cut| {
-                let shape = cut
-                    .tool(&wall, thread.left_handed, step, name.as_ref(), &mut names)
-                    .ok_or(ThreadError::Kernel)?;
-                Ok((cut, shape))
-            });
-            let (cut, tool) = match tool {
-                Ok(made) => made,
-                Err(e) => return self.fail(step, e),
-            };
             let volume = tool.volume();
-            let samples = cut.samples(&wall, thread.left_handed);
+            let samples = cut.samples(wall, thread.left_handed);
             // The samples of every tool weigh in proportion to its volume.
             let total: f64 = samples.iter().map(|(_, weight)| weight).sum();
             check.volume += volume;
@@ -140,35 +184,100 @@ impl WalkState<'_> {
                     .into_iter()
                     .map(|(point, weight)| (point, weight / total * volume)),
             );
-            walls.push(wall);
             tools.push(tool);
         }
         let solids: Vec<Shape> = walls.iter().map(|wall| wall.solid.clone()).collect();
-        let kept = self.names.clone();
-        // A turned wall leaves its name to what is left of it between the turns, so the names join the ones there.
-        for (name, live) in names.entries() {
-            for sub in live {
-                self.names.insert_live(name.clone(), sub.clone());
+        self.subtract_from_solids(
+            step,
+            &tools,
+            NameRegistry::default(),
+            Some(check),
+            Some(&solids),
+        )
+        .map_err(|_| ThreadError::Kernel)?;
+        self.judge_threads(step, walls)
+    }
+
+    /// Whether the threads just cut into `walls` took only what lies on the walls.
+    fn judge_threads(&self, step: Uuid, walls: &[&Wall]) -> Result<(), ThreadError> {
+        let faces: Vec<Face> = self.body.faces().collect();
+        // The sides of the tools without a name lie clear of the wall, so only what stands on it keeps a face of one.
+        if faces
+            .iter()
+            .any(|face| self.names.name_of(&Shape::from_face(face)).is_none())
+        {
+            return Err(ThreadError::Blocked);
+        }
+        let mut around: HashMap<u64, Vec<&Face>> = HashMap::new();
+        for face in &faces {
+            for edge in face.edges() {
+                around
+                    .entry(Shape::from_edge(&edge).identity_hash())
+                    .or_default()
+                    .push(face);
             }
         }
-        if self
-            .subtract_from_solids(
-                step,
-                &tools,
-                NameRegistry::default(),
-                Some(check),
-                Some(&solids),
-            )
-            .is_err()
-        {
-            self.names = kept;
-            self.fail(step, ThreadError::Kernel);
-            return;
+        let whole = walls.iter().all(|wall| {
+            let groove: Vec<&Face> = faces
+                .iter()
+                .filter(|face| self.in_groove_of(face, step, wall))
+                .collect();
+            let opens = groove.iter().flat_map(|face| face.edges()).any(|edge| {
+                let beside = around.get(&Shape::from_edge(&edge).identity_hash());
+                beside
+                    .into_iter()
+                    .flatten()
+                    .any(|face| self.lies_under(face, &edge, wall))
+            });
+            !groove.is_empty() && !opens
+        });
+        if whole {
+            Ok(())
+        } else {
+            Err(ThreadError::CutThrough)
         }
-        let turns = walls.iter().map(|wall| thread.turns(wall.length));
-        for message in advice(thread, turns.fold(0.0, f64::max)) {
-            self.notes.push(StepNote { step, message });
+    }
+
+    /// Whether `face` belongs to the groove `step` cut into `wall`.
+    fn in_groove_of(&self, face: &Face, step: Uuid, wall: &Wall) -> bool {
+        self.names
+            .name_of(&Shape::from_face(face))
+            .is_some_and(|name| {
+                name.step == step
+                    && name.parents.first() == wall.names.first()
+                    && matches!(name.tag, NameTag::Thread { face, .. } if face.in_groove())
+            })
+    }
+
+    /// Whether `face` closes the material below `wall` at `edge`, like the bore of a tube, rather than cross the wall.
+    fn lies_under(&self, face: &Face, edge: &Edge, wall: &Wall) -> bool {
+        let own = self.names.names_of(&Shape::from_face(face));
+        let crosses = own.iter().any(|name| {
+            // The flanks of a thread below lean too little to tell, but its other faces meet the groove as well.
+            matches!(
+                name.tag,
+                NameTag::Thread {
+                    face: ThreadFace::Flank { .. },
+                    ..
+                }
+            ) || wall.names.contains(name)
+                || wall.beside.contains(name)
+        });
+        if crosses {
+            return false;
         }
+        edge.endpoints().is_some_and(|(point, _)| {
+            let at = point3(&point.point());
+            let from = at - wall.origin;
+            let out = from - wall.along * from.dot(&wall.along);
+            let to_wall = if wall.boss { out } else { -out };
+            face.normal_at(&point.point())
+                .zip(to_wall.try_normalize(1e-9))
+                .is_some_and(|(normal, to_wall)| {
+                    let (x, y, z) = normal.get_components();
+                    Vector3::new(x, y, z).dot(&to_wall) < -FACES_AWAY
+                })
+        })
     }
 
     /// The wall `face` lies on and how it ends.
@@ -195,11 +304,10 @@ impl WalkState<'_> {
             .into_iter()
             .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
             .ok_or(ThreadError::MissingFace)?;
-        let covered: f64 = solid
+        let (own, others): (Vec<Face>, Vec<Face>) = solid
             .faces()
-            .filter(|other| same_wall(other, radius, span.boss, &low, &up, length))
-            .filter_map(|other| other.area())
-            .sum();
+            .partition(|other| same_wall(other, radius, span.boss, &low, &up, length));
+        let covered: f64 = own.iter().filter_map(Face::area).sum();
         if covered < TAU * radius * length * MIN_COVER {
             return Err(ThreadError::PartOfTurn);
         }
@@ -220,7 +328,28 @@ impl WalkState<'_> {
         } else {
             (high + up * high_past, -up, at_high, at_low)
         };
+        let mut names: Vec<TopoName> = Vec::new();
+        for face in std::iter::once(face).chain(&own) {
+            for name in self.names.names_of(&Shape::from_face(face)) {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        let edges = |face: &Face| {
+            let edges = face.edges();
+            edges.map(|edge| Shape::from_edge(&edge).identity_hash())
+        };
+        let rim: HashSet<u64> = own.iter().flat_map(edges).collect();
+        let beside = others
+            .iter()
+            .filter(|face| edges(face).any(|edge| rim.contains(&edge)))
+            .flat_map(|face| self.names.names_of(&Shape::from_face(face)))
+            .cloned()
+            .collect();
         Ok(Wall {
+            names,
+            beside,
             out: start_side(&along),
             solid,
             origin,
@@ -235,8 +364,25 @@ impl WalkState<'_> {
 }
 
 /// What to know about a thread that builds but may not print or hold.
-fn advice(thread: &ThreadStep, turns: f64) -> Vec<String> {
+fn advice(thread: &ThreadStep, walls: &[Wall]) -> Vec<String> {
+    let turns = walls.iter().map(|wall| thread.turns(wall.length));
+    let turns = turns.fold(0.0, f64::max);
     let mut lines = Vec::new();
+    let far = walls.iter().find_map(|wall| {
+        let profile = thread.profile(wall.boss);
+        let off = (wall.radius - profile.crest).abs();
+        (off > profile.depth).then_some((wall.boss, wall.radius * 2.0, off * 2.0))
+    });
+    if let Some((boss, across, off)) = far {
+        let [across, off] = [across, off].map(|v| (v * 100.0).round() / 100.0);
+        let size = thread.size.as_ref();
+        let size = size.map_or_else(|| thread.label(), |size| size.designation.clone());
+        lines.push(if boss {
+            format!("This face is {across} mm wide, so {off} mm is turned off for {size}.")
+        } else {
+            format!("This hole is {across} mm wide, so it is widened by {off} mm for {size}.")
+        });
+    }
     if thread.diameter < FINEST {
         lines.push(
             "Too fine for most printers. Use M6 or larger, or a heat-set insert.".to_string(),
@@ -263,7 +409,7 @@ fn points_up(v: &Vector3<f64>) -> bool {
         .is_none_or(|c| c > 0.0)
 }
 
-/// Where a thread along `along` starts around its axis, which every saved thread depends on.
+/// Where a thread along `along` starts around its axis. Final.
 fn start_side(along: &Vector3<f64>) -> Vector3<f64> {
     let reference = if along.x.abs() > 0.9 {
         Vector3::y()
@@ -402,7 +548,7 @@ impl Probe<'_> {
 /// How far the tools reach past a free end, in pitches.
 const LEAD_PAST: f64 = 0.1;
 
-/// How deep the lead in goes below the crest at the end of the part, a little deeper than the groove.
+/// How deep the lead in goes below the crest at the end of the part, a little deeper than the groove. Final.
 const fn lead_depth(profile: &ThreadProfile) -> f64 {
     0.05_f64.mul_add(profile.pitch, profile.depth)
 }
@@ -600,9 +746,9 @@ impl Cut {
         wall: &Wall,
         left_handed: bool,
         step: Uuid,
-        wall_name: Option<&TopoName>,
         names: &mut NameRegistry,
     ) -> Option<Shape> {
+        let wall_name = wall.names.first();
         let name = |face: ThreadFace, turn: u32| match (face, wall_name) {
             (ThreadFace::Crest, Some(wall)) => wall.clone(),
             _ => TopoName {

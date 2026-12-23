@@ -670,6 +670,10 @@ pub enum ThreadError {
     TooShort,
     #[error("The thread has more than 100 turns. Make it shorter or enter a larger pitch.")]
     TooLong,
+    #[error("Something stands on the face where the thread runs, like a rib or a key. Set a Distance that ends before it, or put this step before the one that adds it.")]
+    Blocked,
+    #[error("The groove cuts through the material behind the face. Pick a smaller size, or leave more material there.")]
+    CutThrough,
     #[error("The thread could not be built. Try another length or play.")]
     Kernel,
 }
