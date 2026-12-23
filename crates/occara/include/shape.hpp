@@ -28,6 +28,7 @@
 #include "TopoDS_Vertex.hxx"
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
+#include <vector>
 
 namespace occara::shape {
 
@@ -183,10 +184,15 @@ struct Edge {
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
+  // The center and the ends of two axes of a circle or an ellipse in `places`, `false` for other curves.
+  bool ellipse_axes(double *places) const;
   // Curve kind (0 other, 1 line, 2 circle) with its direction or axis and radius in `out`.
   int32_t curve_type(double *out) const;
   // `count` points evenly spaced in the curve's parameter, as x, y, z in `out`.
   bool sample(double *out, size_t count) const;
+  // Cubic Bezier pieces within `gap` of the edge from its curve's first parameter to its last, each as
+  // four control points and the parameter it takes. Empty for an edge without a curve.
+  std::vector<double> cubics(double gap) const;
 };
 
 // Iterators deduplicate with a seen-set: TopExp_Explorer visits shared

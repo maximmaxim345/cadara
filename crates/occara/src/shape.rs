@@ -1424,6 +1424,16 @@ impl Edge {
         ))
     }
 
+    /// The center of the circle or ellipse the edge lies on and the ends of two axes at a right angle, `None` for another curve.
+    #[must_use]
+    pub fn ellipse_axes(&self) -> Option<[geom::Point; 3]> {
+        let places = logged(ffi::Edge_ellipse_axes(&self.0))?;
+        let [a, b, c] = places.as_chunks::<3>().0 else {
+            return None;
+        };
+        Some([a, b, c].map(|&[x, y, z]| geom::Point::new(x, y, z)))
+    }
+
     /// # Errors
     /// Returns [`EdgeError`] when the points coincide.
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {
@@ -1513,6 +1523,23 @@ impl Edge {
                 .map(|&[x, y, z]| geom::Point::new(x, y, z))
                 .collect()
         })
+    }
+
+    /// Cubic Bezier pieces within `gap` of the edge, joined end to end from its curve's first parameter to its last, as [`Edge::spline`] takes them.
+    ///
+    /// A curve of cubic pieces comes back as it is. Empty when the edge has no curve of finite length.
+    #[must_use]
+    pub fn cubics(&self, gap: f64) -> Vec<([geom::Point; 4], f64)> {
+        logged(ffi::Edge_cubics(&self.0, gap))
+            .unwrap_or_default()
+            .as_chunks::<13>()
+            .0
+            .iter()
+            .map(|piece| {
+                let point = |i: usize| geom::Point::new(piece[i], piece[i + 1], piece[i + 2]);
+                ([point(0), point(3), point(6), point(9)], piece[12])
+            })
+            .collect()
     }
 
     /// `None` when the edge has no vertex at an end, like an unbounded edge.

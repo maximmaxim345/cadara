@@ -945,6 +945,17 @@ inline std::unique_ptr<Edge> Edge_from_cubics(rust::Slice<const double> controls
     return std::make_unique<Edge>(Edge::from_cubics(controls.data(), spans.data(), spans.size()));
 }
 
+inline rust::Vec<double> Edge_ellipse_axes(const Edge& e) {
+    rust::Vec<double> out;
+    double places[9];
+    if (e.ellipse_axes(places)) {
+        for (const double value : places) {
+            out.push_back(value);
+        }
+    }
+    return out;
+}
+
 inline std::unique_ptr<Edge> Edge_clone(const Edge& e) {
     return std::make_unique<Edge>(e.clone());
 }
@@ -992,6 +1003,17 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
         throw std::invalid_argument("Edge_sample takes whole points");
     }
     return e.sample(out.data(), out.size() / 3);
+}
+
+inline rust::Vec<double> Edge_cubics(const Edge& e, double gap) {
+    if (!(gap > 0.0)) {
+        throw std::invalid_argument("Edge_cubics takes a gap above zero");
+    }
+    rust::Vec<double> out;
+    for (const double value : e.cubics(gap)) {
+        out.push_back(value);
+    }
+    return out;
 }
 
 inline bool Edge_circle_radius(const Edge& e, double& radius) {

@@ -643,6 +643,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_from_cubics(controls: &[f64], spans: &[f64]) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
+        fn Edge_ellipse_axes(edge: &Edge) -> Result<Vec<f64>>;
+        #[namespace = "occara::shape"]
         fn Edge_from_2d_curve(curve: &Curve2D, surface: &Surface) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> Result<UniquePtr<Edge>>;
@@ -668,6 +670,8 @@ pub mod ffi {
         fn Edge_curve_type(edge: &Edge, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Edge_cubics(edge: &Edge, gap: f64) -> Result<Vec<f64>>;
         #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]
