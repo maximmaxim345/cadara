@@ -582,6 +582,10 @@ impl ToolState {
                         changes: vec![],
                         inferred: vec![],
                     }];
+                    // A finger moves on to no place that would measure them anew.
+                    for size in &mut self.sizes {
+                        (size.value, size.ruler, size.origin) = (0.0, None, pos);
+                    }
                     return;
                 }
             }
