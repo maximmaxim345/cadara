@@ -193,7 +193,7 @@ Read at ff8cdea23.
   stays and the delivery carries on. The peer keeps its key and a hash of
   its content beside the project file, outside the format,
   reports it once, and lists it in the summary of what it holds, so no
-  peer sends it again (step 28). The same entry arriving again is a
+  peer sends it again (`sync.md`). The same entry arriving again is a
   duplicate. An entry naming a refused entry in its `seen` waits aside
   like any entry whose history has not arrived.
 - After an exchange that left nothing missing on either side, the peer

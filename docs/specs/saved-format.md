@@ -118,7 +118,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   no conversion script for them. Projects from that build on keep
   opening (section 11).
 
-## 3. Migration after 0.1 (the load pass and backups are built, the handshake is not)
+## 3. Migration after 0.1 (built, no session uses the handshake yet)
 
 - On open, an older file is upgraded in memory: the body is parsed into a
   `serde_json::Value`, `project` upgrades its own structure one format version
@@ -189,7 +189,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   ids sit in old entries of every branch. A module that reads a file format
   differently later handles that when it decodes the bytes.
 - Peers: the sync handshake exchanges the format version and the module
-  versions of the project's modules. A live session needs them equal. The
+  versions of every module the build can write (`sync.md` section 3). A live
+  session needs them equal. The
   older peer is refused with "Update CADara to join this session", since it
   cannot read newer entries and nothing writes older ones. Equality is on
   these versions, not the app version, so releases without a format change

@@ -146,6 +146,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
+- **`sync`**: What peers of one project send each other over a transport the caller lends: the version handshake, summaries, entries, attachments by hash and unsaved values, without a transport or a UI crate (`docs/specs/sync.md`). Nothing in the app uses it yet
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
@@ -269,7 +270,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **Tests** live in `tests/` integration directories, split by concern (`caching.rs`, `thread_safety.rs`, `undo_redo.rs`). Do **not** add inline `#[cfg(test)] mod tests`: `ci/check-inline-tests.sh` fails on a test in `src/`. Shared fixtures go in `tests/common/`. Runnable doctests in crate-level `//!` docs are encouraged.
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
 - **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
-- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `scene`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
+- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `scene`, `sync`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
 
@@ -417,6 +418,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
+- `sync.md`: what peers of one project send each other, how a lost connection carries on and the bounds on what a peer accepts
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
 - `web.md`: what is particular to the app in a browser
 

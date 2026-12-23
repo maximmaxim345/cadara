@@ -1,8 +1,10 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
 Status: draft for the owner's review (step 31 of the foundations plan).
-Built so far is only what a viewer may write and what they keep to
-themselves (section 3), in the `project` crate and without any UI.
+Built so far, without any UI: what a viewer may write and what they keep
+to themselves (section 3) in the `project` crate, and the exchange of
+entries, files and unsaved values between peers in memory in the `sync`
+crate (`sync.md`).
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -15,7 +17,8 @@ Builds on: the project log and its merge rule (`saved-format.md`),
 branches and the merge review (planned, steps 24 to 26 of the plan),
 what each change records about what its writer had seen and frozen
 history (`history-semantics.md`, plan step 16a), drafts and the recovery
-file (`saved-format.md` section 7, `steps.md`),
+file (`saved-format.md` section 7, `steps.md`), what peers send each other
+(`sync.md`),
 the per user camera, sections and visibility (`saved-format.md`
 section 6), attachments (`attachments-and-step-import.md`), screen sizes
 and touch (`ux-core.md` section 5), the web app (`web.md`).
@@ -268,7 +271,7 @@ the guest at any time from the session list.
   reachable (open point 7). Reconnecting goes in this order:
   1. The host establishes that it is the same person (open point 1) and
      both sides check versions.
-  2. Both sides compare what they hold (the sync crate, plan step 28). A
+  2. Both sides compare what they hold (`sync.md` section 3). A
      waiting change the host already holds was accepted before the
      connection dropped: it is not sent or checked again, it counts as
      accepted whatever the guest's role is now, since a changed role
@@ -435,8 +438,7 @@ waiting changes and the drafts shown.
 
 ## Left to the implementation
 
-The rate at which a draft preview updates, how a transfer is split and
-resumed, how the session list sorts, and the wording of progress for very
+The rate at which a draft preview updates, how the session list sorts, and the wording of progress for very
 large files.
 
 ## Left out

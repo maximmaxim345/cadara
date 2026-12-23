@@ -29,9 +29,9 @@ Contents:
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
-`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
-`crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
+`crates/sync/tests/` and `crates/model-io/tests/step_import.rs` also run
+as `#[wasm_bindgen_test]` in the browser.
 
 | Crate | Owns |
 |---|---|
@@ -49,6 +49,7 @@ the browser.
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
+| `sync` | What peers of one project send each other: versions, entries, files by hash and unsaved values, without a transport or a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
@@ -150,6 +151,7 @@ flowchart TD
     model-cache --> occara
     model-cache --> model-mesh
     storage --> project
+    sync --> project
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -577,6 +579,14 @@ the file format.
   real but is not the multi-user replica its name suggests: it serializes
   view deltas for the web worker (`ViewChanges`), sending every data some
   section of which changed, whole.
+- Sync (`crates/sync`, spec `docs/specs/sync.md`): a `Peer` holds the state
+  of every connection of one open project and has no clock, thread or
+  network of its own. `Peer::pump` reads what a `Transport` brought, hands
+  entries to `Project::receive` and sends what the other side lacks. The
+  caller lends it the project, the count of entries stored on the device
+  and its `Files` for each call, so the project stays the only owner of the
+  log. Nothing in the app calls it yet, only its tests, which connect
+  devices in memory.
 
 ### 3.2 Module system (`crates/module`)
 
@@ -1708,7 +1718,7 @@ baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver` and
+`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `sync` and
 `occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
 only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
