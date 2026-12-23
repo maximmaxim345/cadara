@@ -663,7 +663,7 @@ row and `msg hoverrow:off` takes it away again, `msg eye:<n>` clicks its eye, `m
 or `msg edit:<n>` opens its step like Edit in its menu (a sketch in sketch
 mode), `msg menu:<n>` opens its context menu, `msg rename:<n>`, `msg renametext:<text>` and
 `msg renamecommit` rename it, and `msg treekey:<up|down|enter|f2|delete|h>`
-sends a tree key. `msg delete` deletes the selected row. `msg suppress:<n>`
+sends a tree key. `msg delete` deletes the selected row, `msg confirmstep` answers its question. `msg suppress:<n>`
 and `msg unsuppress:<n>` suppress or unsuppress step `n` like its menu,
 and `dump` lists the suppressed steps. `msg title_menu`
 opens the document title menu, `msg docrename`, `msg docname:<text>` and
