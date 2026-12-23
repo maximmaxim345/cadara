@@ -58,7 +58,7 @@ the browser.
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
-| `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `replay-check` | Tests only: on every target the baseline projects replay as recorded natively and a printable screw fits its nut |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -609,7 +609,8 @@ Owns what a part is and how it builds.
 `ModelingOperation`, part number, typed expressions, suppressed flag),
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
-Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil.
+Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil,
+Thread.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces

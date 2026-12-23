@@ -152,7 +152,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
-- **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
+- **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, and a printable screw fits its nut, on every platform and on the web (`cargo make test-wasm`)
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
@@ -417,6 +417,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
+- `thread.md`: the Thread step, real screw threads on rods and in holes for printing, and their play
 - `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
 - `web.md`: what is particular to the app in a browser
 

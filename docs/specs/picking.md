@@ -227,6 +227,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   press elsewhere or Esc ends it).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
+- A Thread takes the round faces of the selection and fits its numbers to
+  the first (`thread.md`).
 - Datum picks its Type from the selection before filling its fields
   (`steps.md`, Datum planes), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).

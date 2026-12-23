@@ -372,7 +372,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - Extrude, Revolve, Sweep, Loft, Coil, Pattern, Hole and Combine record
   their tool, every other step (Fillet, Chamfer, Shell, Move) records the
   difference of the body before and after it, and when those volumes don't add up its faces
-  are tinted instead.
+  are tinted instead. The faces of a Thread are always tinted, since what it
+  removes would cover it (`thread.md`).
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.
 - While a handle drags, the faces are tinted and the difference shows on
@@ -382,7 +383,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - The Parts panel lists the parts the previewed step makes, also while
   editing a step, unless it adds more than once like a pattern's copies.
 - Fillet and Chamfer keep their preview on while their Edges field picks
-  (`edge-pick-preview.md`).
+  (`edge-pick-preview.md`), and Thread while its Faces field does.
 
 ## Pattern and Fillet specifics
 

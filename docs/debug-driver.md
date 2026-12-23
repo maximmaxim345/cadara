@@ -560,7 +560,7 @@ edited, so a set shot on another day can differ there.
 
 ## Steps
 
-`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
+`msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`, `thread`,
 `datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -581,6 +581,12 @@ Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
 (`debug dump size: M5 Normal`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+`msg tsize:<m5|...|custom>` picks a Thread's Size and `msg tsize:list` opens or
+closes its list, `msg tlength:<whole|distance>` sets its Extent,
+`msg tleft` presses Left hand and `msg flip` its Flip. `msg field:faces` takes the
+round faces clicked next, and its numbers type by label, such as
+`msg value:play=0.2`. `dump` logs its size (`debug dump size: M10`, `custom`) and
+the thread (`debug dump thread: M10 x 1.5`, `M10 x 1.5 left hand`).
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail
