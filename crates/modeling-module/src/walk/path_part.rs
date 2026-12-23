@@ -117,6 +117,26 @@ impl Stretch {
     }
 }
 
+/// Whether each curve, given by its two ends in the order the curves join, runs toward its first end.
+fn runs_backward(ends: &[[Point3<f64>; 2]]) -> Vec<bool> {
+    let mut at: Option<Point3<f64>> = None;
+    ends.iter()
+        .enumerate()
+        .map(|(curve, &[first, last])| {
+            let backward = match (at, ends.get(curve + 1)) {
+                (Some(at), _) => (last - at).norm() < (first - at).norm(),
+                (None, Some(next)) => {
+                    let away = |p: Point3<f64>| (next[0] - p).norm().min((next[1] - p).norm());
+                    away(first) < away(last)
+                }
+                (None, None) => false,
+            };
+            at = Some(if backward { first } else { last });
+            backward
+        })
+        .collect()
+}
+
 /// A path as the sweep runs along it, from its start to its far end.
 struct Route<'a> {
     edges: &'a [Edge],
@@ -136,18 +156,7 @@ impl<'a> Route<'a> {
             .map(|edge| edge.ends().map(|ends| ends.map(|end| end.point.into())))
             .collect::<Option<_>>()?;
         let mut stretches = Vec::with_capacity(edges.len());
-        let mut at: Option<Point3<f64>> = None;
-        for (curve, edge) in edges.iter().enumerate() {
-            let [first, last] = ends[curve];
-            let backward = match (at, ends.get(curve + 1)) {
-                (Some(at), _) => (last - at).norm() < (first - at).norm(),
-                (None, Some(next)) => {
-                    let away = |p: Point3<f64>| (next[0] - p).norm().min((next[1] - p).norm());
-                    away(first) < away(last)
-                }
-                (None, None) => false,
-            };
-            at = Some(if backward { first } else { last });
+        for ((curve, edge), backward) in edges.iter().enumerate().zip(runs_backward(&ends)) {
             stretches.push(Stretch {
                 curve,
                 span: 0.0..edge.length()?,
@@ -162,7 +171,7 @@ impl<'a> Route<'a> {
             length,
             from: None,
         };
-        let [start, end] = [route.start()?, at?];
+        let [start, end] = [route.start()?, route.end()?];
         let gap = (end - start).norm();
         if gap <= SHORTEST * 10.0 || path.closed_in_space && gap <= LOOSEST_JOIN {
             route.start_loop(path, near, flipped)?;
@@ -321,6 +330,16 @@ impl<'a> Route<'a> {
             first.span.start
         };
         self.at(first.curve, at)
+    }
+
+    fn end(&self) -> Option<Point3<f64>> {
+        let last = self.stretches.last()?;
+        let at = if last.backward {
+            last.span.start
+        } else {
+            last.span.end
+        };
+        self.at(last.curve, at)
     }
 
     /// Points along the path from its start, each with the length there.
