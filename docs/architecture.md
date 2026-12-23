@@ -1183,15 +1183,17 @@ through the parts (`overlay_layer/ghosts.rs`).
   cache then drops the placed meshes no view holds (`MeshCache::drop_placed`).
   The next frame of the tab places the kept source meshes again, or on the web
   reads the mesh the worker sent, with the camera and selection of the view
-  state. The memory of a wasm instance never shrinks, so on the web the freed
-  part only serves what is made next. A hidden Part keeps its scene: it takes
-  5 MB on the largest baseline part, whose mesh takes 75 ms to make again. A
-  Part edited in place lets its scene go with that of its assembly, which its
-  view draws around it. The GPU buffers are not per tab (section 3.13). A tab
-  catches up with the project when it shows again. Closing a tab drops its
-  `Tab` (`App::close_tab`), but not its data's model cache entries or walk
-  cache: those belong to the project and stay while the data does, until the
-  project is released once no tab and no Projects page shows it
+  state. On Linux the app then also gives the memory freed so far back to the
+  system (`background::return_freed_memory`), which glibc otherwise keeps for
+  its threads. The memory of a wasm instance never shrinks, so on the web the
+  freed part only serves what is made next. A hidden Part keeps its scene: it
+  takes 5 MB on the largest baseline part, whose mesh takes 75 ms to make
+  again. A Part edited in place lets its scene go with that of its assembly,
+  which its view draws around it. The GPU buffers are not per tab (section
+  3.13). A tab catches up with the project when it shows again. Closing a tab
+  drops its `Tab` (`App::close_tab`), but not its data's model cache entries
+  or walk cache: those belong to the project and stay while the data does,
+  until the project is released once no tab and no Projects page shows it
   (`release_unused_projects`, `project_io.rs`), which drops its model cache
   and, on the web, ends its worker. An open draft also survives the closed tab
   in session data.

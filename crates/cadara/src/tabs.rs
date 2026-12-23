@@ -238,7 +238,11 @@ impl App {
         for viewport in host.chain([&tab.viewport]) {
             viewport.state.drop_scene();
         }
-        cache.attached::<MeshCache>().drop_placed()
+        let dropped = cache.attached::<MeshCache>().drop_placed();
+        if dropped {
+            workspace_kit::background::return_freed_memory();
+        }
+        dropped
     }
 
     /// Whether a tab off screen may still let its scene go.
