@@ -383,7 +383,14 @@ impl ValueHandle {
             .map(|p| to_screen(camera, bounds, *p))
             .collect::<Option<Vec<_>>>()?;
         let tip = *screen.last()?;
-        let direction = (tip - screen[screen.len().saturating_sub(2)]).normalize_or_zero();
+        let direction = (tip - screen[screen.len().saturating_sub(2)])
+            .try_normalize()
+            // An arc turned by 0 has no length, so it points where a turn goes.
+            .or_else(|| {
+                let ahead = to_screen(camera, bounds, self.at(value + 1.0))?;
+                (ahead - tip).try_normalize()
+            })
+            .unwrap_or_default();
         Some((tip, direction))
     }
 
