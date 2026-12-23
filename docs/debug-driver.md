@@ -891,8 +891,8 @@ text resets it).
 `msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
 or rigid again. `msg partpositions:<n>` opens the Positions dialog of a
 flexible one, `msg position:<joint>=<text>` types into the field of the
-joint of that name (`_` for a space, `Hinge/offset` for its offset when it
-has an angle too, empty text resets it) and `msg positionreset:<joint>`
+joint of that name (`_` for a space, `Hinge/offset` or `Hinge/x_offset` for
+one of several numbers, else the first, empty text resets it) and `msg positionreset:<joint>`
 clicks its `Reset`. `dump` logs a line per flexible instance with each
 position and the document's (`debug dump positions: Door 2 ["Hinge
 angle=90 in document=0"] note=Some("flexible, 90°") fails=None`), what the

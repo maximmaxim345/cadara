@@ -949,7 +949,9 @@ Where the user sets it:
 - `Positions` in the row menu, greyed with "Make it flexible first" while
   the instance is rigid, opens "Positions of Door 2", the instance's draft
   like `Parameters of Leg 2`. It has one group per joint that can move,
-  with an `Angle`, an `Offset` or both. A value that differs from the
+  with the numbers its motion leaves free, named as in the Joint dialog:
+  `Angle`, `Offset`, the two offsets across the axis of a Planar joint and
+  the `Tilt` and `Direction` of a Ball joint. A value that differs from the
   document's notes it, "In Door: 0°", with `Reset` beside it. Clearing a
   field resets it too. A number past a limit says "Held at the maximum,
   110°.". A joint that closes a loop shows the values the others give it,
@@ -1001,8 +1003,8 @@ How it behaves:
 
 What is stored: `Instance::flexible`, `None` for a rigid instance, else a
 list of positions (`crates/assembly-module/src/flexible.rs`): the instances
-leading to the joint's assembly, the joint's id, and its angle, its offset
-or both. `InstanceChange::SetFlexible` makes an instance flexible, which
+leading to the joint's assembly, the joint's id, and each of its numbers
+that has a position. `InstanceChange::SetFlexible` makes an instance flexible, which
 changes nothing on one that is, or rigid, which drops its positions.
 `InstanceChange::SetPosition` gives one number of one joint a value or
 takes it away, and does nothing on a rigid instance. A drag and the dialog
@@ -1035,7 +1037,8 @@ one part.
 Debug driver: `msg partflexible:N` makes the Nth instance flexible or
 rigid, `msg partpositions:N` opens its `Positions` dialog, `msg
 position:Hinge=90` types into the field of a joint (`Hinge/offset` for its
-offset, `_` for a space, empty text resets it) and `msg
+offset, `Hinge/x_offset` for the one along X, `_` for a space, empty text
+resets it) and `msg
 positionreset:Hinge` is its `Reset`. `dump` logs the positions of each
 flexible instance and how the parts in it drag.
 
