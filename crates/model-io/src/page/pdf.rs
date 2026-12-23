@@ -101,8 +101,12 @@ fn drawn(page: &Page, letters: &mut Letters) -> Result<Vec<u8>, NotFinite> {
             content.stroke();
         }
     }
+    for arrow in &page.arrows {
+        straight(&mut content, arrow)?;
+        content.fill_nonzero();
+    }
     for text in &page.texts {
-        if !(text.height.is_finite() && text.at.iter().all(|at| at.is_finite())) {
+        if !((text.height + text.turn).is_finite() && text.at.iter().all(|at| at.is_finite())) {
             return Err(NotFinite);
         }
         let mut shown = Vec::new();
@@ -117,7 +121,14 @@ fn drawn(page: &Page, letters: &mut Letters) -> Result<Vec<u8>, NotFinite> {
         let [x, y] = text.at.map(single);
         content.begin_text();
         content.set_font(FONT, single(font::size(text.height)));
-        content.next_line(x, y).show(Str(&shown));
+        if text.turn == 0.0 {
+            content.next_line(x, y);
+        } else {
+            let (sin, cos) = text.turn.sin_cos();
+            let (sin, cos) = (single(sin), single(cos));
+            content.set_text_matrix([cos, sin, -sin, cos, x, y]);
+        }
+        content.show(Str(&shown));
         content.end_text();
     }
     Ok(content.finish().to_vec())
