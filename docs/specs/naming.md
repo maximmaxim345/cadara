@@ -472,13 +472,12 @@ without saying so. Shell and Extrude of faces follow these rules
   "part of this" when only some of them pass a piece or turn round. Looks
   right stores the piece it ends on. It is offered only when every face or
   region ends on that one piece, since one pick can't store several.
+- The **End face** of a Hole, which must be flat, gives the same plane without
+  a warning. A pick that fits none best fails as if the face were gone when its
+  pieces lie on different planes, as after a Move of one part.
 - Saved format: none.
-- Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`.
-
-Not covered yet: the End face of a Hole with a drill. Of a flat face in
-several pieces in one body it fails as if the face were gone when none is
-much nearer to the pick. A Hole saved without a drill ends on the plane of
-the pieces.
+- Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`,
+  `tests/hole_split_face.rs`.
 
 ## 14. Extrude ends on a curved face
 

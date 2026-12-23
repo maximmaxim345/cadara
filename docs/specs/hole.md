@@ -70,7 +70,8 @@ frames (sketch.md).
    dialog opens with. Each hole then runs from its center along the
    drilling direction to where its axis meets that face's or datum's plane
    and ends flat there, so a hole drills to the floor of a pocket or
-   through to a face behind a gap. Pressing To face before a face is picked
+   through to a face behind a gap. An End face an earlier step split into
+   pieces still gives its plane (`naming.md` section 13). Pressing To face before a face is picked
    keeps the old extent until the pick, and Finish waits for it ("Pick the
    face or plane to drill to."), like Extrude's To face. All goes through
    every body in the drilling direction and greys the Tip row, Depth
