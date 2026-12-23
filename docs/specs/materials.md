@@ -136,8 +136,10 @@ nothing is selected, once the part has a body.
   deleted. A deleted material a picked body still uses lists in "In this
   project" as "PLA (deleted)". Both sort by name, with the materials added
   in the open dialog first, the newest on top. The search field filters
-  both by name, and Enter in it chooses the first one found. The list opens
-  scrolled to the material the bodies have.
+  both by name. Enter in it chooses the one with the shortest name of those
+  that start with the typed text, so "steel" gives Steel and "stainless"
+  Stainless steel 304, and without such a name the first one found. The list
+  opens scrolled to the material the bodies have.
 - Every row shows a swatch, the name, and the density with its unit, or
   "No density" for a material without one. The unit follows the same
   rule as the Density field below.
