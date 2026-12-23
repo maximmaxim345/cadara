@@ -7,8 +7,9 @@ of section 2 and the built in list of section 4 are built (step 38,
 section 3 (step 39, `crates/modeling-module`). The view and the thumbnails draw the
 materials (step 40). The Parts panel's `Material…`, the Material dialog and
 the mass in Measure are built (step 41), and so are the colors in 3MF and
-STEP files (step 42). Each open question left in section 8 names the step
-that builds it.
+STEP files (step 42). Bodies of an imported STEP file show the colors of
+the file (section 1, Import). Each open question left in section 8 names the
+step that builds it.
 
 Scope: what a body is made of and how it looks. The material library of a
 project, the built in materials, assigning a material to a body of a Part,
@@ -67,6 +68,7 @@ names the material and its density.
  ■ Bracket                     👁     tip: "PLA, 1.24 g/cm³"
  ■ Lid                         👁     tip: "Aluminium 6061, 2.70 g/cm³"
  □ Part 3                      👁     tip: "No material"
+ ■ Pin                         👁     tip: "No material, color from gearbox.step"
 ```
 
 - The row menu gains `Material…` after `Rename`: `Rename`, `Material…`,
@@ -131,6 +133,14 @@ nothing is selected, once the part has a body.
   view previews the bodies in it at once. `No material` gives them no
   material on purpose, also a body that would take one from the body it
   came from (section 3).
+- While the picked bodies have no material and an imported file gives each
+  of them a color (Import below), a line under `No material` says where the
+  color comes from: `■ From gearbox.step   [ Use my own ]`. It says "From
+  their files" for bodies of several files, and shows a cube in place of the
+  swatch for bodies of several colors. `Use my own` adds "Material 1" in that
+  color, the one of the first body, chooses it for the bodies and opens its
+  fields, so the color becomes one like any other: it can change, get a
+  density and be used for more bodies.
 - "In this project" lists the project's materials that are not deleted,
   "Built in" the app's list without those the project holds and has not
   deleted. A deleted material a picked body still uses lists in "In this
@@ -261,12 +271,14 @@ nothing is selected, once the part has a body.
 ### The view, thumbnails and the web
 
 - Each body draws in its base color, shaded with its metalness and
-  roughness as well as the rasterizer can. A body without a material keeps
-  today's blue gray. A near black material draws a little lighter than it
+  roughness as well as the rasterizer can. A body without a material draws in
+  the color its imported file gives it (Import below), else in today's blue
+  gray. A near black material draws a little lighter than it
   is, so the faces, the ink edges and the tints of such a body stay
   readable.
 - The ray traced view draws the same materials. There the preview finish of
-  the View menu is the look of the bodies without one.
+  the View menu is the look of the bodies without a material or a color of
+  their file.
 - Hover, selection and preview tints draw over it as today. On a body whose
   color nearly is the orange of a selected face or the blue of a hovered
   one, the face turns a pale orange or a pale blue in its place, which also
@@ -291,11 +303,13 @@ nothing is selected, once the part has a body.
   per material used (two of the same name and color share one), under the
   name the user gave it, without the "(2)" or "(deleted)" a list adds.
   Its `displaycolor` is the base color turned to 8 bit sRGB (`#RRGGBB`,
-  rounded). Each object of a body with a material carries `pid` and `pindex` of its base. A body without a
+  rounded). Each object of a body with a material carries `pid` and `pindex` of its base. A body
+  without a material that shows a color of its imported file gets a base of
+  that color, named after its code ("#C81E1E"), and any other body without a
   material has neither. Metalness, roughness and density are not written
   (open question 10).
-- STEP: each body's solid carries its base color as a surface color
-  through XCAF. OCCT writes `colour_rgb` sRGB encoded from a linear color
+- STEP: each body's solid carries its base color, or the color of its
+  imported file it shows, as a surface color through XCAF. OCCT writes `colour_rgb` sRGB encoded from a linear color
   (`STEPConstruct_Styles.cxx` uses `Quantity_TOC_sRGB`). Material name and
   density are not written in this version (open question 9).
 - A file holds the materials last accepted. What an open Material dialog
@@ -306,11 +320,38 @@ nothing is selected, once the part has a body.
 
 ### Import
 
-- STEP import keeps reading without colors in this version. An imported
-  body has no material until the user sets one.
-- When import colors come (plan "Later"), they are read from the
-  attachment at build time, keyed by the imported names, below the user's
-  assignment, never stored, and they change no mass.
+- A body imported from a STEP file shows the color the file gives it until
+  the user gives it a material. `No material` shows the color of the file
+  again. The color is no material: the library doesn't list it, and the body
+  has no density and no mass.
+- The first of these the file has is the color of a body:
+  1. The color of the placement of its part. Among placements in one another
+     the outermost one with a color counts. So two placements of one part can
+     differ, and the part's own document shows the part's own color. A
+     placement colors the bodies from its file, their pieces and copies. A
+     body modeled in the part keeps no color, as in the part's own document.
+  2. The color of the solid.
+  3. The color of its part.
+  4. The color most of its surface has, when only faces have one. Faces
+     without a color count as well: a casting with one red face stays
+     without one. Between two of equal area the first face decides. A body
+     with a face whose area can't be measured gets no color.
+- A file imported as one Part and as an Assembly shows the same colors.
+- A color is rounded to 8 bits per channel in sRGB when the file is read, so
+  every platform shows the same one. It draws not metal and with roughness
+  0.3, like a new material.
+- A piece cut from an imported body and a copy of it take its color, and a
+  joined body that of the body it stays (section 3).
+- The colors are read from the attached file when the model is built, by its
+  Import steps, so a stopped Import reads nothing (`pending-nodes.md`), and
+  never stored, so projects saved before show them too, and a later version
+  can read more of the file.
+- Left out: colors of single faces, transparency, and a color a file gives
+  one part inside one placement of an assembly but not inside the others. A
+  color set on an assembly itself, not on where it is placed, is left out as
+  well. A part edited in place shows its own color, not that of its
+  placement. The kernel finds no color in a file that only colors whole parts
+  by their representation, and no solid and no face.
 
 ## 2. Data
 
@@ -549,7 +590,8 @@ Part's assignments and the library:
    get names of the step that point back to it. A copy came from the body
    holding the face its first copied face was made from
    (`BuiltModel::came_from`).
-3. Else no material.
+3. Else no material. The body then shows the color of its imported file, of
+   the instance placing it first (section 1, Import), if it has one.
 
 An assignment naming a material missing from the library resolves as no
 material, and the Parts row tip says "Its material is missing". A deleted
@@ -568,7 +610,8 @@ material still resolves.
 | A pinned instance (plan step 36) | The pin freezes which material each body has and the library as the pinned history holds it, since the library lies in the same log (plan decision 28): editing PLA later changes neither the pinned part's look nor its mass until the pin is updated (open question 16). |
 | A document is duplicated (when built) | The copy's Part holds the same assignments and uses the same library. |
 | A project is copied, exported as `.cadara` or opened on another machine | The library travels in the log. The other app's built in list changes nothing in it. |
-| An imported STEP body with a color | No material in this version (section 1, Import). |
+| An imported STEP body with a color | No material, and it shows the color of the file (section 1, Import). |
+| An imported body with a color is split or copied | The pieces and the copies show the color of the body they came from. |
 | A material is deleted while bodies use it | After the confirm, the Delete sets every stored assignment naming it to no material in the same entry, also those of bodies not in the model now. A body that a merge or an Undo elsewhere leaves pointing at it still draws and weighs with it, and its Material dialog lists it as "PLA (deleted)" so the user can keep or change it. |
 | A split piece or copy of a body that gets a material later | Follows it, unless the piece has its own entry (section 3, rule 2). |
 | Two users work offline and merge | See the table below. |
@@ -682,7 +725,8 @@ this, and only this:
 
 - Per body of what the view shows, the scene description (plan step 13,
   `Scene::materials` in `crates/scene`) gives either no material or one resolved material: its `id`, `name`,
-  `look` and nothing else. Resolution is the one of section 3, done before
+  `look` and nothing else. A body in the color of its imported file has one
+  with the nil `id` and an empty `name`. Resolution is the one of section 3, done before
   the renderer sees it. Density never matters to a renderer.
 - The look is an OpenPBR Surface (v1.1, checked against v1.1.2 of
   2026-10-28) with `base_color`, `base_metalness` and `specular_roughness`
@@ -713,7 +757,7 @@ this, and only this:
 - A material change changes no mesh, no occurrence and no body index. The
   renderer keeps its acceleration structures and restarts accumulation. A
   landed build replaces the meshes of what it rebuilt.
-- A body without a material has no look in the data. Each renderer draws
+- A body without a material or a color of its file has no look in the data. Each renderer draws
   it in its own default, today's blue gray in the rasterizer.
 - Promised: the stored values and their meaning above. Not promised, and
   free to change in any version: lighting, environment, exposure, tone
@@ -748,7 +792,7 @@ When this is accepted and built:
 - The module doc of `crates/modeling-module/src/body.rs:1` said a split's
   largest piece keeps the identity, while the code keeps the piece with
   the oldest names. It says so since step 39.
-- `attachments-and-step-import.md`: colors stay out of import for now.
+- `attachments-and-step-import.md`: bodies show the colors of the file.
 - `docs/debug-driver.md`: the messages of the acceptance items.
 
 ## 7. Acceptance
@@ -803,11 +847,19 @@ the colors of STEP solids through XCAF natively and on the web
 (`crates/cadara/tests/material_dialog.rs`) and an Assembly with a placed
 assembly (`crates/cadara/tests/export.rs`).
 
+Built with the colors of imported files: tests check each step of the order
+in section 1 on files with styles written into them, also on the web
+(`crates/occara/tests/step_colors.rs`), a Part and an Assembly of one file,
+a material over the color and a mirrored copy
+(`crates/model-io/tests/file_colors.rs`), and `Use my own` and the exports
+(`crates/cadara/tests/file_colors.rs`).
+
 Messages of the dialog: `msg material` opens the Material dialog on the
 selection, `msg material:<name>` chooses a material in it (a built in or a
 project material by name, `none` for No material), `msg materialedit`
 opens the chosen material's fields, `msg materialname:<name>` types its
 name (`_` types a space), `msg materialcolor:<#RRGGBB>` sets its color,
+`msg materialown` presses `Use my own`,
 `msg value:density=<number>`, `msg value:metalness=<number>` and
 `msg value:roughness=<number>` type the numbers,
 `msg densityunit:<g/cm3|kg/m3|lb/in3>` picks the unit,
@@ -886,6 +938,11 @@ it came from (own, own none, inherited from which body, none).
     assignments.
 23. In the web build, items 2 and 19 give the same result, and the
     screenshot shows the body in its color.
+
+24. A STEP file with a colored part placed twice, once in a color of its
+    own, imported as an Assembly: both placements show their colors, the
+    part's tab its own, and the STEP and 3MF files exported from it hold
+    them. `Use my own` on one of its bodies gives a material in its color.
 
 ## 8. Open questions for the owner
 
