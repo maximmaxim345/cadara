@@ -670,6 +670,13 @@ impl NameRegistry {
         self.resolve_or_twins(&r.name).is_empty()
     }
 
+    /// Whether `r` resolves to a subshape near the picked one that does not lie on its place.
+    pub(crate) fn is_guess(&self, r: &TopoRef) -> bool {
+        matches!(r.selector, RefSelector::Near(_))
+            && self.is_gone(r)
+            && self.repair(r).1 != RepairedBy::Place
+    }
+
     /// Repairs only the names of `steps` from now on, every name with `None`.
     pub(crate) fn repair_only(&mut self, steps: Option<HashSet<Uuid>>) {
         self.repairable = steps;

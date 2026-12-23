@@ -530,7 +530,23 @@ fn resolve_picks(names: &NameRegistry, refs: &[TopoRef]) -> (Vec<Edge>, Vec<Opti
     let mut edges = Vec::new();
     let mut picks = Vec::new();
     let mut unresolved = false;
+    let (guessed, known): (Vec<&TopoRef>, Vec<&TopoRef>) =
+        refs.iter().partition(|r| names.is_guess(r));
+    let mut taken: Vec<&Shape> = if guessed.is_empty() {
+        Vec::new()
+    } else {
+        known.iter().flat_map(|r| names.resolve_all(r)).collect()
+    };
     for (index, r) in refs.iter().enumerate() {
+        // An edge near a lost pick that another pick holds is not the one that was picked.
+        if guessed.contains(&r) {
+            let found = names.resolve_all(r);
+            if found.iter().any(|f| taken.iter().any(|t| t.is_same(f))) {
+                unresolved = true;
+                continue;
+            }
+            taken.extend(found);
+        }
         let (resolved, missing) = names.resolve_each(std::slice::from_ref(r), Shape::as_edge);
         unresolved |= missing;
         picks.extend(std::iter::repeat_n(Some(index), resolved.len()));
