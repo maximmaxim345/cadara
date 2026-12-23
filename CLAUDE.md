@@ -392,6 +392,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
 - `export.md`: STEP, STL, 3MF and OBJ export of Parts and Assemblies, DXF export of a flat face or a sketch
 - `flat-pattern.md`: the Flat pattern tool, which lays a bent sheet flat, its warnings and its DXF file
+- `flange.md`: the Flange step, walls bent up from the edges of a sheet with their reliefs and corners
 - `framing.md`: when the camera frames the scene on its own, and the free area
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
