@@ -94,8 +94,20 @@ pub fn replaced(
     let mut ordered = Vec::new();
     while !left.is_empty() {
         let free = |(_, to): &(String, String)| left.iter().all(|(from, _)| from != to);
-        let next = left.iter().position(free).unwrap_or(0);
-        ordered.push(left.remove(next));
+        if let Some(next) = left.iter().position(free) {
+            ordered.push(left.remove(next));
+            continue;
+        }
+        // Parameters that swapped names: one of them waits under a name nothing has.
+        let mut waiting = format!("{}_swapped", left[0].0);
+        while [was, now, scope]
+            .iter()
+            .any(|all| all.iter().any(|p| p.name == waiting))
+        {
+            waiting.push('_');
+        }
+        let from = std::mem::replace(&mut left[0].0, waiting.clone());
+        ordered.push((from, waiting));
     }
     ordered
 }
