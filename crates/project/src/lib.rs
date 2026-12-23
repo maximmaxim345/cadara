@@ -857,18 +857,7 @@ impl Project {
     /// Ids of every attachment the log adds, also in undone or invisible entries.
     #[must_use]
     pub fn attachment_ids(&self) -> BTreeSet<AttachmentId> {
-        self.log
-            .iter()
-            .filter_map(|entry| match &entry.payload {
-                LogPayload::Changes(changes) => Some(changes),
-                _ => None,
-            })
-            .flatten()
-            .filter_map(|change| match change {
-                Change::AddAttachment(id) => Some(*id),
-                _ => None,
-            })
-            .collect()
+        self.log.iter().flat_map(LogEntry::attachments).collect()
     }
 
     /// Ids the log adds whose bytes this replica does not hold.
@@ -882,6 +871,12 @@ impl Project {
     /// The attachments this replica holds.
     pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
         self.attachments.iter().map(|(id, a)| (*id, a))
+    }
+
+    /// The attachment `id` when this replica holds it.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.attachments.get(&id)
     }
 
     /// Stores the bytes of an attachment the log adds without logging anything.

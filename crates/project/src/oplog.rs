@@ -58,6 +58,29 @@ impl LogEntry {
         }
     }
 
+    /// The entries of `json`, an array as the log of a file of this build holds them.
+    ///
+    /// # Errors
+    /// Returns the [`serde_json::Error`] of a malformed entry or one of a module `reg` lacks.
+    pub fn read_all(
+        json: &[u8],
+        reg: &crate::ModuleRegistry,
+    ) -> Result<Vec<Self>, serde_json::Error> {
+        crate::saved::with_registry(reg, || serde_json::from_slice(json))
+    }
+
+    /// The attachments this entry adds to the project, which it needs to show.
+    pub fn attachments(&self) -> impl Iterator<Item = AttachmentId> + '_ {
+        let changes = match &self.payload {
+            LogPayload::Changes(changes) => changes.as_slice(),
+            _ => &[],
+        };
+        changes.iter().filter_map(|change| match change {
+            Change::AddAttachment(id) => Some(*id),
+            _ => None,
+        })
+    }
+
     /// The rule of the stored form this entry breaks on its own (`docs/specs/saved-format.md`
     /// section 14.11). Whether its fixed ids derive from the root of its history is judged once
     /// that history is known.
