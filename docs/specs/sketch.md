@@ -103,8 +103,8 @@ In sketch mode the header replaces the Document and Create groups with:
 ```
  Draw                                             Modify                      Constrain
 ┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Select Line Rect Circle Arc Slot Poly Point  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
+│ Select Line Rect Circle Arc Spline Slot ...  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Esc     L    R     C    A                    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym            │
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -115,7 +115,9 @@ In sketch mode the header replaces the Document and Create groups with:
   joined to the line (drawn with other tools too), closes the loop
   (`sketch_mode::closes_loop`): the chain ends and the tool hands back to
   Select.
-- The last point of a running Line chain draws a check dot
+- `Spline` draws a smooth curve through the clicked points with the rules of
+  `Line`, and a click on its first point closes it (`sketch-splines.md`).
+- The last point of a running Line chain or spline draws a check dot
   (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
@@ -752,7 +754,7 @@ Extrude flow B, tool first:
   that projects to another curve (a circle seen at a slant, a free-form
   spline) neither projects nor snaps, and the Project tool says why in a
   notice. The curve is recognized from points sampled along the edge
-  (`walk::sketch::recognize`). Sketches hold no splines.
+  (`walk::sketch::recognize`).
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
@@ -868,7 +870,7 @@ ones stay automatic.
   middle of a side. The sketch stores an editable polygon that owns its
   lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`, `polygon`).
@@ -1024,7 +1026,7 @@ switching per document, expressions and named parameters, driven (reference)
 dimensions in parentheses (SolidWorks), a context mini toolbar of valid
 constraints next to the selection.
 
-Out of scope: splines, text, 3D sketches.
+Out of scope: text, 3D sketches.
 
 ## Acceptance criteria
 

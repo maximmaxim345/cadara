@@ -99,7 +99,9 @@ impl Curve {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
                 [start, end]
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => return None,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => return None,
         };
         let projection = projected.resolves(id, &entity);
         match entity {
@@ -150,7 +152,9 @@ impl Curve {
                     ],
                 })
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => None,
         }
     }
 
@@ -495,7 +499,9 @@ pub fn turned_source(
         SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
             Some((copy(start)?, copy(end)?))
         }
-        SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+        SketchEntity::Circle { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Projected { .. } => None,
     };
     sources.iter().copied().find(|id| match sketch.entity(*id) {
         Some(line @ SketchEntity::Line { start, end }) => {

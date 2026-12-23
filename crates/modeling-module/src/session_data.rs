@@ -35,6 +35,8 @@ pub enum SketchTool {
     Polygon,
     /// A regular polygon from its center and the middle of a side.
     CircumscribedPolygon,
+    /// A smooth curve through every clicked point.
+    Spline,
     /// A lone point at each click.
     Point,
     Trim,

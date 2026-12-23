@@ -35,6 +35,20 @@ pub fn first_dimension_scale(
         }),
         _ => None,
     });
+    let arms = sketch.entities.iter().flat_map(|(id, e)| {
+        let through = match e {
+            SketchEntity::Spline { through, .. } => through.as_slice(),
+            _ => &[],
+        };
+        through.iter().filter_map(|p| {
+            Some(SketchChange::SetSplineHandle {
+                entity: *id,
+                point: p.point,
+                handle: p.handle,
+                back: Some(p.back? * factor),
+            })
+        })
+    });
     let labels = sketch
         .dimension_labels
         .iter()
@@ -42,7 +56,10 @@ pub fn first_dimension_scale(
             id: *id,
             at: scaled(*at, factor),
         });
-    Some((factor, moves.chain(radii).chain(labels).collect()))
+    Some((
+        factor,
+        moves.chain(radii).chain(arms).chain(labels).collect(),
+    ))
 }
 
 /// Whether the part around the sketch `draft` edits fixes its size: the sketch lies on a face, an earlier step built a body, or a reference image lies on its plane.

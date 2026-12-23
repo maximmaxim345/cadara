@@ -1,4 +1,4 @@
-//! A curve drag: a line moved whole or a circle or arc resized by its rim, and the automatic constraints it breaks.
+//! A curve drag: a line or spline moved whole or a circle or arc resized by its rim, and the automatic constraints it breaks.
 
 use modeling_module::operation::sketch::{
     projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
@@ -82,12 +82,12 @@ impl CurveDrag {
         let (_, entity) = sketch.entities.iter().find(|(id, _)| *id == curve)?;
         let free = |point: &Uuid| !is_fixed(sketch, *point);
         let rim = match entity {
-            SketchEntity::Line { .. } | SketchEntity::Arc { .. }
+            SketchEntity::Line { .. } | SketchEntity::Arc { .. } | SketchEntity::Spline { .. }
                 if !entity.points().iter().any(free) =>
             {
                 return None;
             }
-            SketchEntity::Line { .. } => None,
+            SketchEntity::Line { .. } | SketchEntity::Spline { .. } => None,
             SketchEntity::Circle { center, radius } => {
                 if *center == projected_point_ids(curve)[2] {
                     return None;

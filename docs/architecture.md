@@ -722,9 +722,12 @@ with its owner. `sketch_solve.rs` maps a sketch onto
 Levenberg-Marquardt solver with numeric Jacobians (`jacobian.rs`), rank
 analysis for what is defined (`rank.rs`) and a conflict search with a fixed
 work budget (`conflicts.rs`). Profiles and regions come from
-`src/profile.rs`. Specs: `docs/specs/sketch.md`, `drag-constrain.md`,
-`sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
-`sketch-offset.md`.
+`src/profile.rs`. A spline's pieces come from `src/free_curve.rs`, worked
+out from its points and arms whenever a profile is built, their crossings
+from `src/curve_crossings.rs`, and its edits from
+`src/operation/sketch_spline.rs`. Specs: `docs/specs/sketch.md`,
+`drag-constrain.md`, `sketch-splines.md`, `sketch-patterns.md`,
+`sketch-polygons.md`, `sketch-fillets.md`, `sketch-offset.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
 plus JSON, so the web worker can hand them to the page with shared

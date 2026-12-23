@@ -21,8 +21,8 @@ use super::{
     rendering::RenderPrimitive,
     selection_handle::selection_handle,
     sketch_input::{
-        drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at, start_drag,
-        TOUCH_LIFT_PX,
+        add_point_at, drag_to, handle_left_release, hover_at, lift_line, sketch_empty_at,
+        start_drag, TOUCH_LIFT_PX,
     },
     sketch_mode::{drag_draws, tessellate_entity, SketchPick, ToolState},
     sketch_overlay::{resolved_sketch, SketchDrawData},
@@ -552,6 +552,22 @@ pub fn run(
                 });
             if let Some(shape) = shape {
                 state.outbox.replace(ViewRequest::OpenShape(shape));
+                continue;
+            }
+            // A field that picks regions or curves takes the two taps.
+            let edits = tool == SketchTool::Select
+                && state.inbox.pick_mode == PickMode::Normal
+                && state.inbox.sketch_region_curves.is_none();
+            if edits
+                && add_point_at(
+                    &mut state,
+                    active_sketch.as_ref(),
+                    gesture.position,
+                    event.bounds,
+                )
+            {
+                state.view.press_position = None;
+                state.view.dragging = false;
                 continue;
             }
         }

@@ -1,6 +1,8 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::free_curve::Chain;
+use modeling_module::operation::sketch_spline::named_by_curves;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::dimension;
@@ -67,14 +69,22 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::Spline { .. } => "Spline",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
         SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
         SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
         SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
+        SketchPick::Point(id) | SketchPick::Entity(id) if sketch.arm_of(id).is_some() => {
+            let own = sketch.arm_of(id).and_then(|arm| {
+                let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
+                Some(element_name(sketch, SketchPick::Point(point)))
+            });
+            format!("Arm of {}", own.unwrap_or_default())
+        }
         SketchPick::Point(id) => {
-            let number = sketch.points.iter().take_while(|(i, _)| *i != id).count() + 1;
+            let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
         }
         SketchPick::Entity(id) => {
@@ -113,6 +123,12 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
             Some(Point2D::new(c.x - half, c.y + half))
         }
         SketchEntity::Arc { center, .. } => sketch.point_position(center),
+        SketchEntity::Spline { .. } => {
+            let chain = Chain::of_spline(sketch, id)?;
+            #[allow(clippy::cast_precision_loss)]
+            let middle = chain.pieces().len() as f64 / 2.0;
+            Some(chain.at(middle))
+        }
         SketchEntity::Projected { .. } => None,
     }
 }
@@ -211,6 +227,7 @@ impl PartWorkspace {
                 continue;
             }
             let automatic = sketch.is_automatic(*id);
+            let constraint = &named_by_curves(&sketch, constraint);
             let Some((plate, beside)) = glyph_of(&sketch, constraint, automatic) else {
                 continue;
             };
@@ -402,7 +419,10 @@ impl PartWorkspace {
             .and_then(|id| {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
-                    Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
+                    Some((_, constraint)) => Some(constraint_picks(
+                        &sketch,
+                        &named_by_curves(&sketch, constraint),
+                    )),
                     None if sketch.fillet(id).is_some() => Some(fillet_picks(&sketch, id)),
                     None => Some(pattern_picks(&sketch, id)),
                 }

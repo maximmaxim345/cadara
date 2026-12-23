@@ -107,6 +107,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     version 1 and 2 args and drafts read unchanged, but an older build
     drops such a source from its pattern when it replays the change. No
     older build stored one: each refused projected edges as sources.
+  - 4, Part module: splines in sketches with their points and both ends of
+    their arms (`docs/specs/sketch-splines.md`). Args and drafts of older
+    versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

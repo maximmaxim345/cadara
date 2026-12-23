@@ -550,8 +550,8 @@ Each step in its own command file with a short sleep, coordinates from a
 
 ## Scenario tests
 
-`crates/cadara/tests/drag_scenarios/` runs the 28 drag scenarios (`s01` to
-`s25`, `x01` to `x03`) through the Part workspace without a window: each
+`crates/cadara/tests/drag_scenarios/` runs the 29 drag scenarios (`s01` to
+`s25`, `x01` to `x04`) through the Part workspace without a window: each
 draws its sketch with the tools and drags with the Select tool like a hand on
 a touchpad, on a clock the test steps, and checks what is stored, what moved,
 Undo and Esc. `crates/modeling-workspace/tests/point_drag.rs` checks the drag

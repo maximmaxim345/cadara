@@ -10,6 +10,7 @@ use super::sketch_solve::{
     classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
     implying_automatic, polygon_moves, solve_typed, taking_freedom, typed_moves, Addition,
 };
+use super::sketch_spline::held_by_arms;
 use super::Operation;
 use crate::session_data::ConstraintKind;
 use sketch_solver::math;
@@ -261,6 +262,24 @@ pub fn add_constraints(
 ) -> Result<Adding, AddError> {
     if let Some(point) = constraints.iter().find_map(|c| on_mirror_line(sketch, c)) {
         return Err(AddError::OnMirrorLine(point));
+    }
+    let (arms, constraints) = held_by_arms(sketch, constraints);
+    if !arms.is_empty() {
+        if constraints.iter().all(|c| sketch.has_equivalent(c)) {
+            return add_constraints(sketch, kind, constraints, placement, scale);
+        }
+        let mut armed = sketch.clone();
+        for change in &arms {
+            armed.apply_change(change.clone());
+        }
+        let adding = add_constraints(&armed, kind, constraints, placement, scale)?;
+        return Ok(match adding {
+            Adding::Constrains { changes, added } => Adding::Constrains {
+                changes: arms.into_iter().chain(changes).collect(),
+                added,
+            },
+            keeps @ Adding::Keeps(_) => keeps,
+        });
     }
     let kept = keep_changes(sketch, &constraints);
     let added: Vec<SketchChange> = constraints

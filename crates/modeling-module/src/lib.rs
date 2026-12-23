@@ -5,8 +5,10 @@
 
 pub mod body;
 mod built_model;
+mod curve_crossings;
 mod dependencies;
 pub mod expression;
+pub mod free_curve;
 pub mod inputs;
 pub mod number;
 pub mod occurrence;
@@ -48,8 +50,8 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Version 2 only added fields with defaults and variants, version 3 lets a sketch pattern copy projected edges, so older args and drafts read unchanged.
+    // Version 2 only added fields with defaults and variants, version 3 lets a sketch pattern copy projected edges and version 4 adds splines, so older args and drafts read unchanged.
     fn version() -> u32 {
-        3
+        4
     }
 }

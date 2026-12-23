@@ -1,7 +1,8 @@
 //! Tangent chains and paths: drawn curves joined end to end.
 
-use super::sketch::{Point2D, Sketch, SketchEntity};
+use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use super::sketch_polygon::PolygonPart;
+use crate::free_curve::Chain;
 use crate::step_error::PathError;
 use sketch_solver::math;
 use std::collections::VecDeque;
@@ -16,7 +17,7 @@ const TANGENT_COS: f64 = 1.0 - 1e-6;
 type End = (Point2D, (f64, f64));
 
 impl Sketch {
-    /// `entity` and the drawn lines and arcs joined to it end to end tangentially, in order
+    /// `entity` and the drawn lines, arcs and splines joined to it end to end tangentially, in order
     /// along the chain. A chain stops at a corner, at an end shared by more than one other
     /// tangent curve, and where it closes.
     #[must_use]
@@ -24,7 +25,7 @@ impl Sketch {
         self.chain(entity, true)
     }
 
-    /// `entity` and the drawn lines and arcs joined to it end to end, corners included, in
+    /// `entity` and the drawn lines, arcs and splines joined to it end to end, corners included, in
     /// order along the chain. A chain stops at an end shared by more than one other curve
     /// and where it closes. A chain from a polygon's side runs along that polygon's sides only.
     #[must_use]
@@ -81,7 +82,7 @@ impl Sketch {
         chain.into()
     }
 
-    /// Whether another drawn line or arc meets a free end of `chain` at a corner.
+    /// Whether another drawn curve meets a free end of `chain` at a corner.
     #[must_use]
     pub fn stops_at_corner(&self, chain: &[Uuid]) -> bool {
         let own: Vec<End> = chain
@@ -166,7 +167,53 @@ impl Sketch {
         }
     }
 
-    /// The start and end of a line or arc, `None` for other entities.
+    /// The points an open curve starts and ends at, `None` for closed curves and projections.
+    #[must_use]
+    pub fn end_points(&self, id: Uuid) -> Option<[Uuid; 2]> {
+        match self.entity(id)? {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
+                Some([start, end])
+            }
+            SketchEntity::Spline { through, closed } => {
+                let [first, .., last] = through.as_slice() else {
+                    return None;
+                };
+                (!closed).then_some([first.point, last.point])
+            }
+            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+        }
+    }
+
+    /// The end points of an open curve, each with the direction pointing out of the curve there.
+    pub(super) fn open_ends(&self, id: Uuid) -> Option<[(Uuid, (f64, f64)); 2]> {
+        let ([start, end], [(_, first), (_, last)]) = (self.end_points(id)?, self.curve_ends(id)?);
+        Some([(start, first), (end, last)])
+    }
+
+    /// Whether `a` and `b` are one point, or made coincident, also through others.
+    #[must_use]
+    pub fn joined_points(&self, a: Uuid, b: Uuid) -> bool {
+        let mut reached = vec![a];
+        let mut next = 0;
+        while let Some(&at) = reached.get(next) {
+            if at == b {
+                return true;
+            }
+            next += 1;
+            for (_, constraint) in &self.constraints {
+                if let SketchConstraint::Coincident { a, b } = *constraint {
+                    for (from, to) in [(a, b), (b, a)] {
+                        if from == at && !reached.contains(&to) {
+                            reached.push(to);
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The start and end of an open curve, `None` for other entities.
     fn curve_ends(&self, id: Uuid) -> Option<[End; 2]> {
         let pos = |id: Uuid| self.point_position(id);
         let unit = |x: f64, y: f64| {
@@ -185,6 +232,15 @@ impl Sketch {
                 let (sx, sy) = unit(s.x - c.x, s.y - c.y)?;
                 let (ex, ey) = unit(e.x - c.x, e.y - c.y)?;
                 Some([(s, (sy, -sx)), (e, (-ey, ex))])
+            }
+            entity @ SketchEntity::Spline { .. } => {
+                let chain = Chain::of(self, &entity).filter(|chain| !chain.is_closed())?;
+                let (from, to) = (chain.direction(0.0), chain.direction(chain.end()));
+                let (sx, sy) = unit(from.x, from.y)?;
+                Some([
+                    (chain.at(0.0), (-sx, -sy)),
+                    (chain.at(chain.end()), unit(to.x, to.y)?),
+                ])
             }
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }

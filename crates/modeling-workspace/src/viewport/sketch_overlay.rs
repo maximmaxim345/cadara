@@ -161,7 +161,7 @@ fn run(
             Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
             None => regions_hidden.push(step.id),
         }
-        for (point_id, point) in &sk.points {
+        for (point_id, point) in sk.drawn_points() {
             idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));
@@ -268,6 +268,15 @@ impl ActiveSketchDraw {
     #[must_use]
     pub fn freedom(&self) -> &SketchFreedom {
         self.freedom.get_or_init(|| sketch_freedom(&self.sketch))
+    }
+
+    /// This sketch with the arm a drag pulls, which it stores at its release.
+    #[must_use]
+    pub fn with_arm(&self, drag: &super::point_drag::PointDrag) -> Self {
+        Self {
+            sketch: drag.with_arm(&self.sketch).into_owned(),
+            ..self.clone()
+        }
     }
 
     /// This sketch with the projections of `model` resolved in it, drawn like projected geometry.

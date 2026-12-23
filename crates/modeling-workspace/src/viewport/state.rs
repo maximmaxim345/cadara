@@ -285,6 +285,10 @@ pub struct Tools {
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
+    /// The spline arm end under the cursor.
+    pub arm_hover: Option<super::spline_arms::ArmEnd>,
+    /// The spline picked last and where, which `Add point` adds one at.
+    pub spline_pick: Option<(Uuid, Point2D)>,
     /// The curve a Trim or Extend click at the cursor acts on.
     pub edit_hit: Option<Uuid>,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.
@@ -740,6 +744,7 @@ impl ModelingViewportState {
         self.view.plane_hover = None;
         self.view.axis_hover = None;
         self.tools.sketch_hover = None;
+        self.tools.arm_hover = None;
         self.tools.sketch_region_hover.clear();
         self.tools.manipulator_hover = None;
         self.tools.value_handle_hover = false;

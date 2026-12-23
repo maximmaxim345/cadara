@@ -1,5 +1,6 @@
 //! Pure sketch-mode logic: tessellation, plane math, snapping, tools.
 
+use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -19,10 +20,23 @@ pub(crate) fn point_pos(
     sketch.point_position(id)
 }
 
+/// The curve of `entity` with its points at `overrides`, `None` for one that is no spline.
+pub(crate) fn spline_chain(
+    sketch: &Sketch,
+    entity: &SketchEntity,
+    overrides: &[(Uuid, Point2D)],
+) -> Option<Chain> {
+    let SketchEntity::Spline { through, closed } = entity else {
+        return None;
+    };
+    Chain::placed(through, *closed, |id| point_pos(sketch, id, overrides))
+}
+
 /// Polyline for one entity, 2D sketch coordinates. Circles and arcs use 64
 /// segments. `overrides` replace stored point positions and `radii` stored
 /// circle radii (drag previews).
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn tessellate_entity(
     sketch: &Sketch,
     id: Uuid,
@@ -51,6 +65,10 @@ pub fn tessellate_entity(
             let end_angle = (e.y - c.y).atan2(e.x - c.x);
             let sweep = (end_angle - start_angle).rem_euclid(TAU);
             Some(arc_polyline(c, radius, start_angle, sweep))
+        }
+        SketchEntity::Spline { .. } => {
+            let chain = spline_chain(sketch, entity, overrides)?;
+            Some(sampled(chain.pieces(), CIRCLE_SEGMENTS as usize))
         }
         // Projected edges coincide with the model edges already drawn.
         SketchEntity::Projected { .. } => None,
@@ -180,6 +198,10 @@ pub(super) fn closest_on_entity(
                 radius.mul_add(cursor_angle.sin(), c.y),
             ))
         }
+        SketchEntity::Spline { .. } => {
+            let chain = spline_chain(sketch, entity, &[])?;
+            Some(chain.at(chain.nearest(cursor).0))
+        }
         SketchEntity::Projected { .. } => None,
     }
 }
@@ -243,8 +265,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
     let px_per_world = px_per_world.max(1e-9);
     let point_radius = POINT_SNAP_PX / px_per_world;
     let best_point = sketch
-        .points
-        .iter()
+        .drawn_points()
         .map(|(id, p)| (*id, p.pos, dist2d(cursor, p.pos)))
         .filter(|(_, _, d)| *d <= point_radius)
         .min_by(|a, b| a.2.total_cmp(&b.2));
@@ -338,7 +359,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
             | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
-            SketchEntity::Projected { .. } => false,
+            SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;
@@ -349,10 +370,56 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .map_or(Snap::Free(cursor), |(id, pos, _)| Snap::OnEntity(id, pos))
 }
 
+/// Why Trim and Extend leave the spline alone that lies nearest under `cursor`, `None` over every other curve.
+#[must_use]
+pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
+    let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
+        return None;
+    };
+    sketch.spline_points(id)?;
+    match tool {
+        SketchTool::Trim => Some("Trim can't cut a spline yet. Its regions still work: finish the sketch and pick only the area you need."),
+        SketchTool::Extend => Some("Extend can't lengthen a spline yet. Drag its last point instead."),
+        _ => None,
+    }
+}
+
+/// Changes adding a point to spline `id` at `at`, else in the middle of its longest piece. `None` for other curves and copies.
+///
+/// A place the curve no longer runs through, or where it has a point already, doesn't count.
+#[must_use]
+pub fn spline_point_changes(
+    sketch: &Sketch,
+    id: Uuid,
+    at: Option<Point2D>,
+) -> Option<Vec<SketchChange>> {
+    let chain = Chain::of_spline(sketch, id)?;
+    if sketch.pattern_copy(id).is_some() {
+        return None;
+    }
+    let there = at
+        .map(|at| chain.nearest(at))
+        .filter(|(_, distance)| *distance < 1e-6)
+        .and_then(|(param, _)| add_point_changes(sketch, id, param, Uuid::new_v4));
+    there.or_else(|| {
+        let length = |i: usize| {
+            let [a, .., b] = chain.pieces()[i].control;
+            dist2d(a, b)
+        };
+        let longest = (0..chain.pieces().len())
+            .max_by(|a, b| length(*a).total_cmp(&length(*b)))
+            .unwrap_or(0);
+        #[allow(clippy::cast_precision_loss)]
+        let middle = longest as f64 + 0.5;
+        add_point_changes(sketch, id, middle, Uuid::new_v4)
+    })
+}
+
 use modeling_module::operation::sketch::{
     projected_point_ids, SketchChange, SketchConstraint, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_polygon::{PolygonPart, DEFAULT_SIDES};
+use modeling_module::operation::sketch_spline::add_point_changes;
 use modeling_module::operation::Operation;
 
 use super::inference::{
@@ -362,6 +429,7 @@ use super::inference::{
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 mod sizes;
+mod spline;
 mod variants;
 
 pub use sizes::{size_names, LiveSize};
@@ -383,6 +451,7 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
             | SketchTool::Slot
             | SketchTool::Polygon
             | SketchTool::CircumscribedPolygon
+            | SketchTool::Spline
             | SketchTool::Point
     )
 }
@@ -401,7 +470,8 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         ) => "Click the center",
         (SketchTool::ThreePointRectangle, 0) => "Click the side's start",
         (SketchTool::TwoPointCircle, 0) => "Click the diameter's start",
-        (SketchTool::ThreePointCircle, 0) => "Click a first point",
+        (SketchTool::ThreePointCircle | SketchTool::Spline, 0) => "Click a first point",
+        (SketchTool::Spline, _) => "Click the next point",
         (SketchTool::CenterArc, 0) => "Click the arc's center",
         (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
         (SketchTool::Slot, 0) => "Click the first center",
@@ -484,6 +554,8 @@ pub struct ToolState {
     pub preview: Vec<(PreviewLine, Vec<Point2D>)>,
     /// First point of the line chain being drawn.
     pub chain_start: Option<Uuid>,
+    /// The spline the clicks so far drew, which the next one extends.
+    pub drawing: Option<Uuid>,
     /// Points the line chain passed before its pending end, oldest first.
     chain: Vec<Uuid>,
     /// Constraints the next click adds, for the glyphs beside the cursor.
@@ -556,6 +628,9 @@ impl ToolState {
     /// Moves a line chain's pending end back to the last of its points `sketch`
     /// still has, as after an undo, and drops the shape when none is left.
     pub fn forget_missing(&mut self, sketch: &Sketch) {
+        self.drawing = self
+            .drawing
+            .filter(|id| sketch.spline_points(*id).is_some());
         let position = |id: Uuid| {
             sketch
                 .points
@@ -732,6 +807,10 @@ fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: Uuid) -> bo
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
                 Some([*start, *end])
             }
+            SketchEntity::Spline {
+                through,
+                closed: false,
+            } => Some([through.first()?.point, through.last()?.point]),
             _ => None,
         })
         .collect();
@@ -799,6 +878,8 @@ struct Proposal {
     /// Points placed toward the shape after the click.
     pending: Vec<Placed>,
     chain_start: Option<Uuid>,
+    /// The spline the next click extends.
+    drawing: Option<Uuid>,
     /// Constraints the click adds.
     hints: Vec<SketchConstraint>,
     /// Where the click lands.
@@ -829,6 +910,7 @@ fn propose(
         output: ToolOutput::default(),
         pending: state.pending.clone(),
         chain_start: state.chain_start,
+        drawing: state.drawing,
         hints: vec![],
         pos: cursor.pos,
         guide: vec![],
@@ -853,6 +935,9 @@ fn propose(
         SketchTool::Point => point(state, ids, classified, cursor, sketch, &mut proposal),
         SketchTool::Line | SketchTool::Rectangle | SketchTool::Circle | SketchTool::Arc => {
             draw(tool, state, ids, classified, cursor, sketch, &mut proposal);
+        }
+        SketchTool::Spline => {
+            spline::draw(state, ids, classified, cursor, sketch, &mut proposal);
         }
         SketchTool::CenterRectangle
         | SketchTool::ThreePointRectangle
@@ -1228,6 +1313,12 @@ fn add_inferred(
     kept
 }
 
+/// Whether each click of `tool` goes on from the last one until a click on its check dot.
+#[must_use]
+pub const fn draws_chain(tool: SketchTool) -> bool {
+    matches!(tool, SketchTool::Line | SketchTool::Spline)
+}
+
 /// Whether a line click lands on the chain end's check dot: it snaps onto the end, or lies
 /// within the dot while nothing snaps, so a nearer point or a closing click draws instead.
 fn on_check_dot(state: &ToolState, proposal: &Proposal, px_per_world: f64) -> bool {
@@ -1277,7 +1368,7 @@ pub fn tool_click(
         sketch,
     );
     state.classified = classified;
-    if tool == SketchTool::Line && on_check_dot(state, &proposal, cursor.px_per_world) {
+    if draws_chain(tool) && on_check_dot(state, &proposal, cursor.px_per_world) {
         state.end_chain();
         return ToolOutput {
             finished: true,
@@ -1301,6 +1392,7 @@ pub fn tool_click(
     }
     state.pending = proposal.pending;
     state.chain_start = proposal.chain_start;
+    state.drawing = proposal.drawing;
     if state.pending.len() != 2 {
         state.sweep = 0.0;
     }
@@ -1334,7 +1426,7 @@ pub fn tool_click(
     let at = state.pending.first().map_or(cursor.pos, |p| p.pos);
     state.sizes = sizes::live(tool, state, at, &[], None);
     out.finished |=
-        out.committed && drag_draws(tool) && !matches!(tool, SketchTool::Line | SketchTool::Point);
+        out.committed && drag_draws(tool) && !draws_chain(tool) && tool != SketchTool::Point;
     out
 }
 
@@ -1479,7 +1571,7 @@ pub fn tool_hover(
     );
     state.classified = classified;
     state.ids = pool;
-    if tool == SketchTool::Line && on_check_dot(state, &proposal, cursor.px_per_world) {
+    if draws_chain(tool) && on_check_dot(state, &proposal, cursor.px_per_world) {
         state.hints.clear();
         state.preview.clear();
         state.sizes.clear();
@@ -1512,7 +1604,9 @@ pub fn tool_hover(
             .changes
             .iter()
             .flat_map(|change| match change {
-                SketchChange::AddEntity { id, .. } => vec![*id],
+                SketchChange::AddEntity { id, .. }
+                | SketchChange::AddSplinePoint { entity: id, .. }
+                | SketchChange::SetSplineClosed { entity: id, .. } => vec![*id],
                 SketchChange::SetPolygon { id, polygon } => polygon
                     .parts(*id)
                     .into_iter()
@@ -1645,11 +1739,15 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
             .iter()
             .any(|(other, _)| *other != entity && projected_point_ids(*other).contains(point))
     };
-    // A deleted point takes the entities built on it along.
+    // A deleted point takes the entities built on it along, a spline goes on without it while two are left.
     let entities: Vec<Uuid> = sketch
         .entities
         .iter()
         .filter(|(id, entity)| {
+            if let SketchEntity::Spline { through, .. } = entity {
+                let left = through.iter().filter(|p| !points.contains(&p.point));
+                return picks.contains(&SketchPick::Entity(*id)) || left.count() < 2;
+            }
             picks.contains(&SketchPick::Entity(*id))
                 || entity
                     .points()
