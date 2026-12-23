@@ -88,12 +88,17 @@ fn frame_from(origin: Point3<f64>, z: Vector3<f64>, x: Vector3<f64>) -> Isometry
 /// A frame at `origin` with Z along `z` and X along the part's X axis laid across it.
 fn frame(origin: Point3<f64>, z: Vector3<f64>) -> Isometry3<f64> {
     let z = z.normalize();
+    frame_from(origin, z, across(z))
+}
+
+/// The part's X axis laid across the unit vector `z`, its Y axis where `z` runs close to X.
+pub(crate) fn across(z: Vector3<f64>) -> Vector3<f64> {
     let reference = if z.x.abs() > 0.9 {
         Vector3::y()
     } else {
         Vector3::x()
     };
-    frame_from(origin, z, reference - z * reference.dot(&z))
+    reference - z * reference.dot(&z)
 }
 
 fn point(p: &occara::geom::Point) -> Point3<f64> {
