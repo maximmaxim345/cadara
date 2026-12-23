@@ -642,13 +642,13 @@ generic part. The inputs of the other kinds still live in
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
-errors, warnings and notes per step, sketch frames and solved sketches, datum
-frames, images, bodies and a draft preview. A `Plan` lists the steps to
-apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
-draft in and stops after it, `Role::Trial` builds a hidden draft aside only
-for its errors). One `WalkState` holds the whole model as one compound
-`body`, the name registry, the bodies, errors, warnings, notes and a
-snapshot of the body after every step. `WalkState::apply` checks a step's inputs and
+errors, warnings, notes and lost picks per step, sketch frames and solved
+sketches, datum frames, images, bodies and a draft preview. A `Plan` lists
+the steps to apply (`Plan::until` stops at the rollback bar, `Plan::drafted`
+splices the draft in and stops after it, `Role::Trial` builds a hidden draft
+aside only for its errors). One `WalkState` holds the whole model as one
+compound `body`, the name registry, the bodies, errors, warnings, notes,
+lost picks and a snapshot of the body after every step. `WalkState::apply` checks a step's inputs and
 halts, dispatches to `walk/<kind>.rs`, then names what the operation left
 unnamed. Operations that add material go through `fuse_into_body`, which
 fuses only with the solids it touches, follows kernel history, then merges

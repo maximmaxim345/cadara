@@ -1,6 +1,9 @@
+use crate::body::BodyId;
 use crate::expression::ExpressionError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
+use crate::profile::RegionRef;
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -38,6 +41,27 @@ pub struct StepWarning {
     pub accept: Option<ModelingTransaction>,
     /// A failure naming the input that picking again repairs.
     pub pick_again: Option<WalkError>,
+}
+
+/// An entry of a list a step picks into that the step found nothing for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LostPick {
+    pub step: Uuid,
+    pub pick: ListPick,
+    /// Whether it lies on a suppressed step, so unsuppressing that brings it back.
+    pub suppressed: bool,
+}
+
+/// An entry of a list a step picks into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListPick {
+    Subshape(Box<TopoRef>),
+    Region(Box<RegionRef>),
+    Body(BodyId),
+    /// A feature of a Pattern or the sketch of a Loft section.
+    Step(Uuid),
+    /// A curve of a path or a point of a Hole's sketch.
+    SketchItem(Uuid),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

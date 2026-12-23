@@ -3,7 +3,7 @@ use super::WalkState;
 use crate::operation::chamfer::{Chamfer, ChamferTarget};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{
-    ChamferError, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
+    ChamferError, Corner, FilletError, Length, ListPick, PickedEdge, StepWarning, WalkError,
 };
 use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -335,16 +335,19 @@ impl WalkState<'_> {
         error: impl Into<WalkError>,
     ) {
         let error = error.into();
-        if picks.is_empty() {
-            self.fail(step, error);
-            return;
-        }
         let lost: Vec<&TopoRef> = picked
             .iter()
             .enumerate()
             .filter(|(index, _)| !picks.contains(&Some(*index)))
             .map(|(_, r)| r)
             .collect();
+        for reference in &lost {
+            self.lose(step, ListPick::Subshape(Box::new((*reference).clone())));
+        }
+        if picks.is_empty() {
+            self.fail(step, error);
+            return;
+        }
         let suppressed = lost.iter().find_map(|r| self.suppressed.get(&r.name.step));
         let total = picked.len();
         let message = suppressed.map_or_else(
@@ -360,6 +363,12 @@ impl WalkState<'_> {
                     .iter()
                     .filter(|r| self.suppressed.contains_key(&r.name.step))
                     .count();
+                if on < lost.len() {
+                    return format!(
+                        "{} of {total} picked edges were lost, {on} of them on {name}, which is suppressed.",
+                        lost.len()
+                    );
+                }
                 let is = if on == 1 { "is" } else { "are" };
                 format!("{on} of {total} picked edges {is} on {name}, which is suppressed.")
             },

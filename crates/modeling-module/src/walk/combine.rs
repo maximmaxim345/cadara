@@ -119,12 +119,12 @@ impl WalkState<'_> {
             self.fail(step, CombineError::MissingTarget);
             return None;
         };
+        if self.lose_bodies(step, &c.tools) {
+            self.fail(step, CombineError::MissingTool);
+            return None;
+        }
         let mut tools: Vec<Body> = Vec::new();
-        for id in &c.tools {
-            let Some(tool) = self.bodies.body(id) else {
-                self.fail(step, CombineError::MissingTool);
-                return None;
-            };
+        for tool in c.tools.iter().filter_map(|id| self.bodies.body(id)) {
             if tool.id != target.id && !tools.iter().any(|t| t.id == tool.id) {
                 tools.push(tool.clone());
             }

@@ -1,13 +1,15 @@
 // Builds run this, replay never does, so it may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
-use crate::body::PartId;
+use crate::body::{BodyId, PartId};
 use crate::built_model::{BuiltModel, ToolPreview};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
+use crate::step_error::{
+    InputError, ListPick, LostPick, ProfileError, StepError, StepNote, StepWarning, WalkError,
+};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -237,6 +239,7 @@ impl PersistentData {
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
+                    state.lost_picks = trial.lost_picks;
                 }
             }
         }
@@ -290,7 +293,7 @@ impl PersistentData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Apply,
-    /// Applied aside, keeping only its errors, warnings and notes.
+    /// Applied aside, keeping only its errors, warnings, notes and lost picks.
     Trial,
 }
 
@@ -375,6 +378,7 @@ struct WalkState<'a> {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
@@ -412,6 +416,7 @@ impl<'a> WalkState<'a> {
             errors: Vec::new(),
             warnings: Vec::new(),
             notes: Vec::new(),
+            lost_picks: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             images: Vec::new(),
@@ -505,6 +510,7 @@ impl<'a> WalkState<'a> {
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,
+            lost_picks: self.lost_picks,
             sketch_frames: self
                 .sketch_outputs
                 .iter()
@@ -534,6 +540,50 @@ impl<'a> WalkState<'a> {
             error: error.into(),
             suppressed: None,
         });
+    }
+
+    /// Notes that `step` found nothing for `pick`.
+    fn lose(&mut self, step: Uuid, pick: ListPick) {
+        let on = match &pick {
+            ListPick::Subshape(reference) => Some(reference.name.step),
+            ListPick::Body(body) => Some(body.step),
+            ListPick::Step(step) => Some(*step),
+            ListPick::Region(_) | ListPick::SketchItem(_) => None,
+        };
+        self.lost_picks.push(LostPick {
+            step,
+            pick,
+            suppressed: on.is_some_and(|on| self.suppressed.contains_key(&on)),
+        });
+    }
+
+    /// Notes the `bodies` of `step` that are gone, `true` when one is.
+    fn lose_bodies(&mut self, step: Uuid, bodies: &[BodyId]) -> bool {
+        let gone: Vec<BodyId> = bodies
+            .iter()
+            .filter(|id| self.bodies.body(id).is_none())
+            .cloned()
+            .collect();
+        let any = !gone.is_empty();
+        for body in gone {
+            self.lose(step, ListPick::Body(body));
+        }
+        any
+    }
+
+    /// Notes the `curves` of `step` the walked `sketch` no longer has.
+    fn lose_curves(&mut self, step: Uuid, sketch: Uuid, curves: &[Uuid]) {
+        let Some(output) = self.sketch_outputs.get(&sketch) else {
+            return;
+        };
+        let gone: Vec<Uuid> = curves
+            .iter()
+            .copied()
+            .filter(|curve| !output.entity_edges.contains_key(curve))
+            .collect();
+        for curve in gone {
+            self.lose(step, ListPick::SketchItem(curve));
+        }
     }
 
     /// Fuses `tool` with its `names` into the body, or makes it the body when there is none.

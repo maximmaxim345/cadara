@@ -33,6 +33,7 @@ impl WalkState<'_> {
             .iter()
             .any(|entity| !path.entity_edges.contains_key(entity))
         {
+            self.lose_curves(step, s.path_sketch, &s.path);
             self.fail(step, ProfileError::MissingPath);
             return;
         }
@@ -47,6 +48,9 @@ impl WalkState<'_> {
             Ok(guide) => guide,
             Err(error) => {
                 let rail = s.guide.as_ref().map_or(s.path_sketch, |g| g.rail.sketch);
+                if let Some(guide) = &s.guide {
+                    self.lose_curves(step, rail, &guide.rail.curves);
+                }
                 self.fail_without(step, rail, error);
                 return;
             }

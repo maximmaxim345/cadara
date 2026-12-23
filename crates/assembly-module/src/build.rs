@@ -563,6 +563,7 @@ impl BuildState {
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),
+                lost_picks: Vec::new(),
                 sketch_frames: Vec::new(),
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),

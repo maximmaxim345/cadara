@@ -1,7 +1,7 @@
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
-use crate::step_error::{PatternError, StepNote, StepWarning};
+use crate::step_error::{ListPick, PatternError, StepNote, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
@@ -98,14 +98,14 @@ impl WalkState<'_> {
         if ids.is_empty() {
             return;
         }
-        let mut sources = Vec::new();
-        for id in ids {
-            let Some(body) = self.bodies.body(id) else {
-                self.fail(step, PatternError::MissingBody);
-                return;
-            };
-            sources.push(body.shape.clone());
+        if self.lose_bodies(step, ids) {
+            self.fail(step, PatternError::MissingBody);
+            return;
         }
+        let sources: Vec<Shape> = ids
+            .iter()
+            .filter_map(|id| Some(self.bodies.body(id)?.shape.clone()))
+            .collect();
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
@@ -235,17 +235,24 @@ impl WalkState<'_> {
             return;
         }
         let mut indices: Vec<usize> = Vec::new();
+        let mut gone: Vec<Uuid> = Vec::new();
         for id in sources {
-            let Some(i) = self.snapshots.iter().position(|(s, _)| s == id) else {
-                let error = if self.step_names.contains_key(id) {
-                    PatternError::MissingSource
-                } else {
-                    PatternError::DeletedSource
-                };
-                self.fail(step, error);
-                return;
+            match self.snapshots.iter().position(|(s, _)| s == id) {
+                Some(i) => indices.push(i),
+                None => gone.push(*id),
+            }
+        }
+        if let Some(first) = gone.first() {
+            let error = if self.step_names.contains_key(first) {
+                PatternError::MissingSource
+            } else {
+                PatternError::DeletedSource
             };
-            indices.push(i);
+            self.fail(step, error);
+            for id in gone {
+                self.lose(step, ListPick::Step(id));
+            }
+            return;
         }
         let Some(deltas) = self.feature_deltas(step, &indices) else {
             return;

@@ -10,7 +10,7 @@ use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPre
 use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
-use crate::step_error::{StepError, StepNote, StepWarning};
+use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
@@ -84,6 +84,7 @@ impl Writer {
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
+            lost_picks: model.lost_picks.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
@@ -285,6 +286,7 @@ impl Reader {
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
+            lost_picks: model.lost_picks,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
@@ -315,6 +317,7 @@ struct Model {
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
+    lost_picks: Vec<LostPick>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,

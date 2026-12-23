@@ -1,10 +1,11 @@
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Delete, ModelingTransaction, PersistentData};
+use modeling_module::step_error::{ListPick, LostPick};
 use modeling_module::topo::name::TopoRef;
 use module::DataSection;
 use occara::shape::Shape;
@@ -248,6 +249,7 @@ fn a_fillet_with_one_edge_on_a_suppressed_step_names_it_and_rounds_the_rest() {
         long_edge(&built, 50.0, 30.0),
         long_edge(&built, 50.0, 0.0),
     ];
+    let on_slab = edges[0].clone();
     assert_eq!(edges[1].name.step, Uuid::from_u128(BOX));
     add(
         &mut pd,
@@ -274,8 +276,35 @@ fn a_fillet_with_one_edge_on_a_suppressed_step_names_it_and_rounds_the_rest() {
             "1 of 3 picked edges is on Step 4, which is suppressed."
         )]
     );
+    let lost = |pick: &TopoRef, suppressed| LostPick {
+        step: Uuid::from_u128(FEATURE),
+        pick: ListPick::Subshape(Box::new(pick.clone())),
+        suppressed,
+    };
+    assert_eq!(suppressed.lost_picks, [lost(&on_slab, true)]);
     assert!(
         suppressed.shape.volume() < box_volume() - 1.0,
         "the two edges of the box are rounded"
+    );
+
+    let mut deleted = on_slab.clone();
+    deleted.name.step = Uuid::from_u128(99);
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(FEATURE),
+        change: ModelingChange::Fillet(FilletChange::SetTarget(FilletTarget::Edges(vec![
+            deleted.clone(),
+            long_edge(&built, 50.0, 30.0),
+            on_slab.clone(),
+        ]))),
+    });
+    let both = pd.build();
+    let messages: Vec<_> = both.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["2 of 3 picked edges were lost, 1 of them on Step 4, which is suppressed."]
+    );
+    assert_eq!(
+        both.lost_picks,
+        [lost(&deleted, false), lost(&on_slab, true)]
     );
 }

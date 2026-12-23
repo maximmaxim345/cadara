@@ -153,11 +153,14 @@ pub(super) struct ChosenRegions {
     pub chosen: Vec<(SketchRegion, RegionKey)>,
     /// Whether some picked region is gone.
     pub missing: bool,
+    /// The picks that find no region at all.
+    pub lost: Vec<RegionRef>,
     /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
     pub found_again: Option<Vec<RegionRef>>,
 }
 
 /// The regions `selection` picks.
+#[allow(clippy::too_many_lines)]
 pub(super) fn choose_regions(
     sketch_id: Uuid,
     regions: &[SketchRegion],
@@ -169,12 +172,14 @@ pub(super) fn choose_regions(
         return ChosenRegions {
             chosen,
             missing: false,
+            lost: Vec::new(),
             found_again: None,
         };
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
     let mut profile: Option<Profile> = None;
     let mut missing = false;
+    let mut gone: Vec<RegionRef> = Vec::new();
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
     for r in refs {
@@ -212,7 +217,10 @@ pub(super) fn choose_regions(
                         .boundary
                         .iter()
                         .any(|k| sketch.removed_copy_of(k.entity) == Some(pattern));
-                missing |= !dropped;
+                if !dropped {
+                    missing = true;
+                    gone.push(r.clone());
+                }
                 now.push(r.clone());
                 continue;
             }
@@ -251,6 +259,7 @@ pub(super) fn choose_regions(
         };
         if covered.is_empty() {
             missing = true;
+            gone.push(r.clone());
         }
         for key in covered {
             let Some(hit) = regions.iter().find(|reg| reg.key == key) else {
@@ -265,6 +274,7 @@ pub(super) fn choose_regions(
     ChosenRegions {
         chosen,
         missing,
+        lost: gone,
         found_again: found_again.then_some(now),
     }
 }

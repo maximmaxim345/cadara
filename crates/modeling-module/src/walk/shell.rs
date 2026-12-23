@@ -1,6 +1,6 @@
 use super::{body_is_empty, WalkState};
 use crate::operation::shell::Shell;
-use crate::step_error::ShellError;
+use crate::step_error::{ListPick, ShellError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
 use uuid::Uuid;
@@ -16,6 +16,12 @@ impl WalkState<'_> {
         }
         let (chosen, unresolved) = self.names.resolve_each(&shell.faces, Shape::as_face);
         if unresolved {
+            for face in &shell.faces {
+                let one = std::slice::from_ref(face);
+                if self.names.resolve_each(one, Shape::as_face).1 {
+                    self.lose(step, ListPick::Subshape(Box::new(face.clone())));
+                }
+            }
             self.fail(step, ShellError::MissingFace);
         }
         if chosen.is_empty() {

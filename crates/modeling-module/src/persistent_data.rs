@@ -18,7 +18,7 @@ mod transaction;
 pub use crate::built_model::{
     BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
 };
-pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};

@@ -19,7 +19,7 @@ use crate::persistent_data::ModelingTransaction;
 use crate::profile::too_busy_for_regions;
 use crate::snap::FaceNormal;
 use crate::step_error::{
-    ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
+    ExtentError, ListPick, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
     sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
@@ -125,6 +125,7 @@ impl WalkState<'_> {
         for reference in &e.faces {
             let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
             else {
+                self.lose(step, ListPick::Subshape(Box::new(reference.clone())));
                 self.fail(step, ProfileError::MissingFace);
                 continue;
             };
@@ -610,6 +611,7 @@ impl WalkState<'_> {
         let ChosenRegions {
             chosen,
             missing,
+            lost,
             found_again,
         } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
         // Adjacent picks union into one profile: no interior seams to
@@ -650,6 +652,9 @@ impl WalkState<'_> {
         }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
+        for region in lost {
+            self.lose(step, ListPick::Region(Box::new(region)));
+        }
         if missing {
             self.fail(step, ProfileError::MissingRegion(feature));
         }

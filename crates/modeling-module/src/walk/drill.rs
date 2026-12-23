@@ -5,7 +5,7 @@ use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::{held_center, Drill, EdgeLine, Hole, HoleKind, HoleTip};
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::persistent_data::StepWarning;
-use crate::step_error::HoleError;
+use crate::step_error::{HoleError, ListPick};
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
@@ -30,16 +30,27 @@ impl WalkState<'_> {
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
+                if e == HoleError::MissingEdge {
+                    self.lose_references(step, hole);
+                }
+                if let (HoleError::MissingPoint, Some(points)) = (&e, &hole.points) {
+                    for point in &points.points {
+                        self.lose(step, ListPick::SketchItem(*point));
+                    }
+                }
                 self.fail(step, e);
                 return;
             }
         };
-        if lost > 0 {
-            let message = if lost == 1 {
+        if !lost.is_empty() {
+            let message = if lost.len() == 1 {
                 "1 hole lost its sketch point.".to_string()
             } else {
-                format!("{lost} holes lost their sketch points.")
+                format!("{} holes lost their sketch points.", lost.len())
             };
+            for point in lost {
+                self.lose(step, ListPick::SketchItem(point));
+            }
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -162,6 +173,18 @@ impl WalkState<'_> {
             })
     }
 
+    /// Notes the reference edges of `hole` that are gone.
+    fn lose_references(&mut self, step: Uuid, hole: &Hole) {
+        let Ok(frame) = self.resolve_sketch_plane(&hole.plane) else {
+            return;
+        };
+        for reference in &hole.references {
+            if edge_line(&self.names, &reference.edge, &frame) == Err(HoleError::MissingEdge) {
+                self.lose(step, ListPick::Subshape(Box::new(reference.edge.clone())));
+            }
+        }
+    }
+
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.
     fn hole_centers(&self, hole: &Hole) -> Result<Placed, HoleError> {
         if let Some(points) = &hole.points {
@@ -169,24 +192,20 @@ impl WalkState<'_> {
                 .sketch_outputs
                 .get(&points.sketch)
                 .ok_or(HoleError::MissingSketch)?;
-            let centers: Vec<Point2D> = points
-                .points
-                .iter()
-                .filter_map(|id| {
-                    output
-                        .sketch
-                        .points
-                        .iter()
-                        .find(|(point, _)| point == id)
-                        .map(|(_, p)| p.pos)
-                })
-                .collect();
+            let mut centers: Vec<Point2D> = Vec::new();
+            let mut lost: Vec<Uuid> = Vec::new();
+            for id in &points.points {
+                match output.sketch.points.iter().find(|(point, _)| point == id) {
+                    Some((_, p)) => centers.push(p.pos),
+                    None => lost.push(*id),
+                }
+            }
             if centers.is_empty() {
                 return Err(HoleError::MissingPoint);
             }
             return Ok(Placed {
                 frame: output.frame.clone(),
-                lost: points.points.len() - centers.len(),
+                lost,
                 centers,
                 feet: Vec::new(),
             });
@@ -208,7 +227,7 @@ impl WalkState<'_> {
             frame,
             centers,
             feet,
-            lost: 0,
+            lost: Vec::new(),
         })
     }
 
@@ -327,12 +346,12 @@ impl WalkState<'_> {
     }
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges and how many sketch points are gone.
+/// Where a hole drills: its plane, its centers, the feet of its reference edges and the sketch points that are gone.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
-    lost: usize,
+    lost: Vec<Uuid>,
 }
 
 /// How deep a countersink of `sink` across reaches before it narrows to the hole's `diameter`.
