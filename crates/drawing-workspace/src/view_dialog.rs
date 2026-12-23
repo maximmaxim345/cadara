@@ -495,6 +495,7 @@ impl DrawingWorkspace {
             scale: choice.scale,
             hidden: choice.hidden,
             smooth: choice.smooth,
+            centers: false,
         };
         changes.push(DrawingTransaction::AddView { sheet, view });
         changes
