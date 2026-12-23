@@ -43,6 +43,19 @@ fn rod_with_thread_dialog(diameter: f64, height: f64) -> WorkspaceHarness {
     part
 }
 
+/// A Part with a round 10 mm plate, a hole `diameter` mm wide in its middle and an open Thread dialog.
+fn plate_with_thread_dialog(diameter: f64) -> WorkspaceHarness {
+    let mut part = rod_with_thread_dialog(diameter * 2.0, 10.0);
+    part.msg("cancel");
+    part.msg("add:hole");
+    part.msg(&format!("value:diameter={diameter}"));
+    part.click_world([0.0, 0.0, 10.0]);
+    part.msg("accept");
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    part.msg("add:thread");
+    part
+}
+
 /// Clicks the side of the rod, 6 mm up where the starting view sees it.
 fn click_side(part: &mut WorkspaceHarness, diameter: f64) {
     let across = diameter / 2.0 * std::f64::consts::FRAC_1_SQRT_2;
@@ -130,6 +143,58 @@ fn a_size_picked_first_stays_when_the_face_is_picked() {
     part.msg("tsize:m8");
     click_side(&mut part, 10.0);
     assert_eq!(size(&part), "M8");
+}
+
+#[test]
+fn play_and_left_hand_chosen_first_leave_the_fit_to_the_face() {
+    let mut part = rod_with_thread_dialog(10.0, 50.0);
+    part.msg("value:play=0.2");
+    part.msg("tleft");
+    click_side(&mut part, 10.0);
+    assert_eq!(size(&part), "M10");
+    assert!(thread(&part).contains("left"), "{}", thread(&part));
+    let filled = numbers(&part);
+    assert!(filled.contains("Length=\"20\""), "{filled}");
+    assert!(filled.contains("Play=\"0.2\""), "{filled}");
+}
+
+#[test]
+fn a_size_picked_first_leaves_the_length_to_the_face() {
+    let mut part = rod_with_thread_dialog(10.0, 50.0);
+    part.msg("tsize:m8");
+    click_side(&mut part, 10.0);
+    assert_eq!(size(&part), "M8");
+    assert!(
+        numbers(&part).contains("Length=\"16\""),
+        "{}",
+        numbers(&part)
+    );
+}
+
+#[test]
+fn a_length_typed_first_leaves_the_size_to_the_face() {
+    let mut part = rod_with_thread_dialog(12.0, 50.0);
+    part.msg("tlength:distance");
+    part.msg("value:length=7");
+    click_side(&mut part, 12.0);
+    assert_eq!(size(&part), "M12");
+    assert!(
+        numbers(&part).contains("Length=\"7\""),
+        "{}",
+        numbers(&part)
+    );
+}
+
+#[test]
+fn a_hole_as_wide_as_a_screw_tells_the_size_it_takes() {
+    let hint = "A 10 mm hole fits M12. M10 needs 8.5 mm.";
+    let mut part = plate_with_thread_dialog(10.0);
+    // The far wall of the hole, where the starting view looks into it.
+    part.click_world([-3.5355, 3.5355, 9.0]);
+    assert_eq!(size(&part), "M12");
+    assert!(shows(&mut part, hint));
+    part.msg("tsize:m14");
+    assert!(!shows(&mut part, hint));
 }
 
 #[test]

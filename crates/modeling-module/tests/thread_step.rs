@@ -13,7 +13,7 @@ use modeling_module::operation::import::Import;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::sketch::{Plane, Sketch, SketchPlane};
 use modeling_module::operation::thread_step::{
-    RoundWall, ThreadChange, ThreadLength, ThreadSize, ThreadStep,
+    ByHand, RoundWall, ThreadChange, ThreadLength, ThreadSize, ThreadStep,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
@@ -895,10 +895,38 @@ fn the_edges_of_a_thread_and_of_its_copy_take_no_fillet() {
 }
 
 #[test]
+fn a_hole_as_wide_as_a_screw_says_what_that_screw_needs() {
+    let hint = |diameter, boss, size: Option<&str>| {
+        let wall = RoundWall {
+            diameter,
+            length: 12.0,
+            boss,
+            marked: None,
+        };
+        let mut step = ThreadStep::default();
+        step.fit_wall(&wall, ByHand::default());
+        if let Some(size) = size {
+            step.pick_size(Some(ThreadSize::metric(size)));
+        }
+        step.wide_hole_hint(&wall).unwrap_or_default()
+    };
+    let m12 = "A 10 mm hole fits M12. M10 needs 8.5 mm.";
+    assert_eq!(hint(10.0, false, None), m12);
+    assert_eq!(
+        hint(8.0, false, None),
+        "An 8 mm hole fits no size in the list. M8 needs 6.8 mm."
+    );
+    // It goes once another size is chosen, and a rod or a tap drill needs none.
+    assert_eq!(hint(10.0, false, Some("M8")), "");
+    assert_eq!(hint(10.0, true, None), "");
+    assert_eq!(hint(8.5, false, None), "");
+}
+
+#[test]
 fn a_new_thread_fits_the_wall_it_is_put_on() {
     let fitted = |wall: RoundWall| {
         let mut step = ThreadStep::default();
-        step.fit_wall(&wall);
+        step.fit_wall(&wall, ByHand::default());
         let size = step.size.map(|size| size.designation);
         (
             size.unwrap_or_default(),

@@ -9,7 +9,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::hole_size::{HoleFit, HoleSize, MetricSize, ISO_METRIC};
-use modeling_module::operation::thread_step::{ThreadSize, ThreadStep};
+use modeling_module::operation::thread_step::ThreadSize;
 use modeling_module::operation::ModelingOperation;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
@@ -111,10 +111,14 @@ impl PartWorkspace {
             .collect();
         let hint = match operation {
             ModelingOperation::Hole(hole) => size_hint(hole),
-            ModelingOperation::Thread(ThreadStep { size: None, .. }) => {
-                "Pick a screw size, or enter the numbers below.".into()
+            ModelingOperation::Thread(thread) => {
+                self.wide_hole_hint(cx, thread).unwrap_or_else(|| {
+                    let sized = "Coarse pitch, as on bought screws and nuts.";
+                    let custom = "Pick a screw size, or enter the numbers below.";
+                    thread.size.as_ref().map_or(custom, |_| sized).into()
+                })
             }
-            _ => "Coarse pitch, as on bought screws and nuts.".into(),
+            _ => String::new(),
         };
         icara::choice_field(
             "Size",

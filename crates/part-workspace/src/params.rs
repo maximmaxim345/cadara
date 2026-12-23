@@ -644,6 +644,11 @@ impl PartWorkspace {
         let expression = Self::typed_expression(&cx.read(), &text);
         self.numbers.insert(number, text);
         self.numbers_edited = true;
+        match number {
+            Number::Diameter | Number::Pitch => self.dialog.thread_by_hand.size = true,
+            Number::ThreadLength => self.dialog.thread_by_hand.length = true,
+            _ => {}
+        }
         let held = Self::preview_held(&cx.read());
         // Preview the typed value while the field keeps picking.
         let preview_typed = |app: &Self, cx: &ViewCx<'_>| {

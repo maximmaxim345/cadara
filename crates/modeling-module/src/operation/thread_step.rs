@@ -53,6 +53,14 @@ pub struct RoundWall {
     pub marked: Option<[f64; 2]>,
 }
 
+/// The numbers of a new thread the user chose, which a fit to its wall leaves alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ByHand {
+    /// The size, or the diameter or pitch of a custom one.
+    pub size: bool,
+    pub length: bool,
+}
+
 /// How far a thread runs from the end it starts at.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum ThreadLength {
@@ -197,9 +205,25 @@ impl ThreadStep {
         self.size = size;
     }
 
-    /// Fits a new thread to `wall`: the thread it is marked with, else the screw or the tap
-    /// drill nearest to it, else numbers of its own. A long wall gets a short thread.
-    pub fn fit_wall(&mut self, wall: &RoundWall) {
+    /// Fits what is not chosen `by_hand` to `wall`. A long wall gets a short thread.
+    pub fn fit_wall(&mut self, wall: &RoundWall, by_hand: ByHand) {
+        if !by_hand.size {
+            self.fit_size(wall);
+        }
+        let longest = 2.0 * self.diameter;
+        if by_hand.length {
+            return;
+        }
+        self.length = if wall.length > longest {
+            ThreadLength::Distance { length: longest }
+        } else {
+            ThreadLength::WholeFace
+        };
+    }
+
+    /// Takes the thread `wall` is marked with, else the screw or the tap drill nearest to it, else
+    /// numbers of its own.
+    fn fit_size(&mut self, wall: &RoundWall) {
         let nearest = |of: fn(&MetricSize) -> f64| {
             ISO_METRIC
                 .iter()
@@ -227,12 +251,32 @@ impl ThreadStep {
                 [((wall.diameter + across) * 100.0).round() / 100.0, pitch]
             });
         }
-        let longest = 2.0 * self.diameter;
-        self.length = if wall.length > longest {
-            ThreadLength::Distance { length: longest }
+    }
+
+    /// What to know about a hole as wide as a screw, which takes a larger one, while the thread has the size
+    /// it was fitted to.
+    #[must_use]
+    pub fn wide_hole_hint(&self, wall: &RoundWall) -> Option<String> {
+        let as_wide = |row: &&MetricSize| (row.thread().diameter - wall.diameter).abs() < 0.05;
+        let row = ISO_METRIC.iter().find(as_wide)?;
+        let mut fitted = self.clone();
+        fitted.fit_size(wall);
+        if wall.boss || wall.marked.is_some() || fitted != *self {
+            return None;
+        }
+        let across = row.thread().diameter;
+        let article = if [8.0, 18.0].contains(&across) {
+            "An"
         } else {
-            ThreadLength::WholeFace
+            "A"
         };
+        let fits = self.size.as_ref();
+        let fits = fits.map_or("no size in the list", |size| size.designation.as_str());
+        Some(format!(
+            "{article} {across} mm hole fits {fits}. {} needs {} mm.",
+            row.designation,
+            row.diameter(HoleFit::TapDrill)
+        ))
     }
 
     /// The screw and the pitch, like `M10 x 1.5`.

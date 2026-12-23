@@ -35,9 +35,11 @@ impl PartWorkspace {
         match edit {
             ThreadEdit::Size(size) => {
                 self.size_list = None;
+                self.dialog.thread_by_hand.size = true;
                 thread.pick_size(size.map(ThreadSize::metric));
             }
             ThreadEdit::WholeFace(whole) => {
+                self.dialog.thread_by_hand.length = true;
                 let distance = matches!(thread.length, ThreadLength::Distance { .. });
                 if whole {
                     thread.length = ThreadLength::WholeFace;
@@ -51,10 +53,17 @@ impl PartWorkspace {
             ThreadEdit::Flip => thread.flipped = !thread.flipped,
             ThreadEdit::LeftHand => thread.left_handed = !thread.left_handed,
         }
-        // What was chosen by hand stays when the first face is picked after it.
-        self.numbers_edited = true;
         self.edit_draft(cx, |op| *op = ModelingOperation::Thread(thread));
         self.load_numbers();
+    }
+
+    /// The line under Size for a hole that looks like another size than it takes.
+    pub(crate) fn wide_hole_hint(&self, cx: &ViewCx<'_>, thread: &ThreadStep) -> Option<String> {
+        // The thread in the view has cut up the wall.
+        let model = self
+            .cache
+            .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx))?;
+        thread.wide_hole_hint(&model.round_wall(thread.faces.first()?)?)
     }
 
     /// The newest distance the open draft had, so switching to the whole face and back keeps it.

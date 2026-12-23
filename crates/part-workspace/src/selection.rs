@@ -17,7 +17,7 @@ use modeling_module::operation::{
     shell::Shell,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
-    thread_step::ThreadStep,
+    thread_step::{ByHand, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -2039,6 +2039,14 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     }
 }
 
+/// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`.
+fn fit_thread(model: &BuiltModel, thread: &mut ThreadStep, by_hand: ByHand) {
+    let wall = thread.faces.first().and_then(|face| model.round_wall(face));
+    if let Some(wall) = wall {
+        thread.fit_wall(&wall, by_hand);
+    }
+}
+
 /// The lines from a face hole's reference edges to the center they hold, in the world.
 fn hole_guides(hole: &Hole, model: &BuiltModel) -> Vec<[glam::Vec3; 2]> {
     let (
@@ -2914,14 +2922,18 @@ impl PartWorkspace {
         // Fillet and chamfer keep the size their dialog shows, like Fusion.
         let first_pick = (field.summary(&draft.item.operation).is_none()
             && matches!(draft.origin, DraftOrigin::New(_))
-            && !self.numbers_edited
+            && (!self.numbers_edited || matches!(operation, ModelingOperation::Thread(_)))
             && !matches!(
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
             ))
             || self.wraps_coil(&cx.read());
         if first_pick {
-            Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+            if let ModelingOperation::Thread(thread) = &mut operation {
+                fit_thread(&built, thread, self.dialog.thread_by_hand);
+            } else {
+                Self::size_to_first_pick(&cx.read(), &built, &mut operation);
+            }
         }
         self.edit_draft(cx, |op| *op = operation);
         if first_pick {
@@ -2956,10 +2968,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Thread(thread) => {
-                let wall = thread.faces.first().and_then(|face| model.round_wall(face));
-                if let Some(wall) = wall {
-                    thread.fit_wall(&wall);
-                }
+                fit_thread(model, thread, ByHand::default());
             }
             ModelingOperation::Extrude(e) => {
                 let sketch = Self::step(cx, e.sketch_id).and_then(|s| match s.operation {

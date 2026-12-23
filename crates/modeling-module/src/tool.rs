@@ -84,6 +84,8 @@ pub struct StepDialog {
     /// The extent waits for its End face: To face was chosen and nothing picked yet, while
     /// builds keep the extent from before.
     pub end_face_pending: bool,
+    /// What the user chose for a new thread, which its first face leaves alone.
+    pub thread_by_hand: crate::operation::thread_step::ByHand,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
