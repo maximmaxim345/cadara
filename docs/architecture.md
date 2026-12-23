@@ -1406,7 +1406,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the last walk that kept its steps, so it grows with steps times model
-  size. Dropped with the part's data (`retain`) and on Stop (`ModelCache::stop`).
+  size. Most of a state is its names: a step that changes none, such as a
+  sketch, shares them with the step before it, and one that does copies the
+  table but shares each name (`NameRegistry`). The baseline parts take at
+  most 3 MB, a plate of 202 steps and 100 bosses 122 MB. Dropped with the
+  part's data (`retain`) and on Stop (`ModelCache::stop`).
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, and of
@@ -1774,9 +1778,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    gives the same bits natively and on the web (section 4), while builds
    (the walk, regions) still use the platform's math library, so code that
    moves from a build into `apply` has to switch to `sketch_solver::math`.
-7. **The memory of the walk cache.** (user-visible, performance) Every link
-   keeps a full walk state, so memory grows with steps times model size
-   (`Link::after`).
+7. **The memory of the walk cache.** (user-visible on parts of 200 steps and
+   more) Every link keeps a full walk state (`Link::after`), and the names of
+   a step that changes any still take a table of their own, so memory grows
+   with steps times model size (section 3.13). Keeping every fourth state
+   would save about half of it, and an edit would walk up to three more
+   steps, which on the baseline parts take up to 0.6 s each.
 8. **Shape sharing is safe by a rule nothing checks.** (maintainer) The rule
    is "triangulate once before publishing, copy before writing"
    (section 4). A new path that meshes or edits a shared shape without
