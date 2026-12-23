@@ -1424,6 +1424,27 @@ impl Edge {
         ))
     }
 
+    /// The part of an ellipse between two angles, whose axes end at `first` and `second` at a right angle, either the longer.
+    ///
+    /// The angles are those of the circle it is squeezed from, 0 at `first` and a quarter turn at `second`. A full turn makes one closed edge.
+    ///
+    /// # Errors
+    /// Returns [`EdgeError`] when an axis has no length or the second angle does not lie past the first.
+    pub fn ellipse(
+        center: &geom::Point,
+        first: &geom::Point,
+        second: &geom::Point,
+        [from, to]: [f64; 2],
+    ) -> Result<Self, EdgeError> {
+        let places: Vec<f64> = [center, first, second]
+            .iter()
+            .flat_map(|p| [p.x(), p.y(), p.z()])
+            .collect();
+        Ok(Self(
+            ffi::Edge_from_ellipse(&places, from, to).map_err(KernelError::from)?,
+        ))
+    }
+
     /// The center of the circle or ellipse the edge lies on and the ends of two axes at a right angle, `None` for another curve.
     #[must_use]
     pub fn ellipse_axes(&self) -> Option<[geom::Point; 3]> {

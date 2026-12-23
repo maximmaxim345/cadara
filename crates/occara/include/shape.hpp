@@ -172,6 +172,9 @@ struct Edge {
   // Cubic Bezier pieces joined end to end, 3 * `count` + 1 control points as x, y, z and the
   // parameter length of each piece.
   static Edge from_cubics(const double *controls, const double *spans, size_t count);
+  // The ellipse around a center through the ends of two axes at right angles, nine numbers in `places`,
+  // between two angles before it is squeezed from a circle, 0 at the first end.
+  static Edge from_ellipse(const double *places, double from, double to);
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);

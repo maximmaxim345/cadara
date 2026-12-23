@@ -945,6 +945,13 @@ inline std::unique_ptr<Edge> Edge_from_cubics(rust::Slice<const double> controls
     return std::make_unique<Edge>(Edge::from_cubics(controls.data(), spans.data(), spans.size()));
 }
 
+inline std::unique_ptr<Edge> Edge_from_ellipse(rust::Slice<const double> places, double from, double to) {
+    if (places.size() != 9 || !(to > from)) {
+        throw std::invalid_argument("Edge_from_ellipse takes a center, the ends of two axes and a range");
+    }
+    return std::make_unique<Edge>(Edge::from_ellipse(places.data(), from, to));
+}
+
 inline rust::Vec<double> Edge_ellipse_axes(const Edge& e) {
     rust::Vec<double> out;
     double places[9];

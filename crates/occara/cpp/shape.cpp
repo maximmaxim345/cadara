@@ -34,6 +34,7 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Curve.hxx>
+#include <Geom_Ellipse.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -1212,6 +1213,27 @@ Edge Edge::from_cubics(const double *controls, const double *spans, size_t count
     }
   }
   BRepBuilderAPI_MakeEdge maker(curve);
+  return edge_of(maker);
+}
+
+Edge Edge::from_ellipse(const double *places, double from, double to) {
+  const auto place = [&](int i) { return gp_Pnt(places[3 * i], places[3 * i + 1], places[3 * i + 2]); };
+  const gp_Pnt center = place(0);
+  gp_Vec x(center, place(1)), y(center, place(2));
+  // The kernel takes the longer axis first.
+  if (y.Magnitude() > x.Magnitude()) {
+    const gp_Vec first = x;
+    x = y;
+    y = first.Reversed();
+    from -= M_PI_2;
+    to -= M_PI_2;
+  }
+  if (y.Magnitude() <= gp::Resolution()) {
+    throw Standard_ConstructionError("Geom_Ellipse got an axis without length");
+  }
+  const gp_Ax2 axes(center, gp_Dir(x.Crossed(y)), gp_Dir(x));
+  Handle(Geom_Ellipse) curve = new Geom_Ellipse(axes, x.Magnitude(), y.Magnitude());
+  BRepBuilderAPI_MakeEdge maker(curve, from, to);
   return edge_of(maker);
 }
 
