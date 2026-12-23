@@ -20,6 +20,9 @@ fn serial() -> MutexGuard<'static, ()> {
 
 const READ_ONLY: &str = "Viewing history. Back to present to edit.";
 
+const OF_OTHER_DOCUMENTS: &str = "Includes later changes of other documents";
+const WITHOUT_A_MARK: &str = "Includes later changes without a mark here";
+
 fn has(dump: &[String], text: &str) -> bool {
     dump.iter().any(|line| line.contains(text))
 }
@@ -169,6 +172,39 @@ fn present_is_a_point_of_its_own_after_a_change_of_another_document() {
     let dump = shell.history_dump();
     assert!(has(&dump, "separate true"), "{dump:?}");
     assert!(has(&dump, "mark 5: Present"), "{dump:?}");
+}
+
+#[test]
+fn present_names_other_documents_only_when_one_changed() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("newfolder:Fixtures");
+    shell.msg("tab:1");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate true"), "{dump:?}");
+    assert!(has(&dump, WITHOUT_A_MARK), "{dump:?}");
+    shell.msg("newdoc");
+    shell.msg("tab:1");
+    let dump = shell.history_dump();
+    assert!(has(&dump, OF_OTHER_DOCUMENTS), "{dump:?}");
+}
+
+#[test]
+fn a_change_of_the_assembly_around_an_inline_part_is_not_one_of_another_document() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.msg("tab:1");
+    shell.workspace_msg("addparam:width=10 mm");
+    shell.msg("tab:2");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate true"), "{dump:?}");
+    assert!(has(&dump, WITHOUT_A_MARK), "{dump:?}");
 }
 
 /// The entries of the log saved for the only project of the collection `History test`.
