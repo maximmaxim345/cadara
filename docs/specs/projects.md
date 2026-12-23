@@ -192,8 +192,7 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   0.5 s opens it, Esc cancels the drag. A document or folder dropped
   where its name is taken stays where it was, and the page says "Moving
   failed. A document or folder with this name already exists here."
-  Moving is undoable with Ctrl/Cmd+Z
-  while on the page (phase 2, see decision 3).
+  Moving is undoable, see "Undo on the page" below.
 - Each tree level draws a faint guide line under its parent's chevron,
   inline parts included.
 - A finger drag on a row or card scrolls the page, a long press opens its
@@ -207,7 +206,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
   (`duplicate.md`), `Move to ▸`, `Delete`. On folders: `New document
   here`, `New folder here`, `Rename`, `Delete`. On empty space: `New
-  document`, `New folder`.
+  document`, `New folder` and, last after a line, `Undo <what>`
+  and `Redo <what>`.
 - Rename: inline, same rules as the design tree (Enter commits, Esc reverts).
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
@@ -223,6 +223,40 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   creates it. A new folder's name gets a numeric suffix when taken.
 - Empty project: centered empty state "This project has no documents yet.
   Start with a part." with `New part` and `New assembly` pills.
+
+### Undo on the page
+
+What was done on the page in this session is undone there, step by step:
+creating, renaming, moving and deleting documents and folders, and
+renaming, deleting and moving out inline parts. Changes inside a document
+belong to that document's own Undo.
+
+- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+- A tap of two fingers anywhere on the page undoes, as on the view of a
+  document (`ux-core.md` section 1.4), and presses nothing under the
+  fingers. It does nothing while a menu, a question, a name field, a
+  dropdown or the drawer is open. With nothing left the notice reads
+  "Nothing to undo".
+- The menu of empty space ends with `Undo <what>`, such as `Undo deleting
+  Block (2)`, `Undo moving Block`, `Undo renaming to Bracket` or `Undo
+  creating Parts`. With nothing left it is a greyed `Undo`. While
+  something can be brought back, `Redo <what>` follows it, so a finger gets
+  back what an Undo took also once the notice is gone.
+- What takes something away or moves it says so at the bottom of the page,
+  with an `Undo` button: "Deleted Block (2).", "Moved Block to Parts.",
+  "Moved Block to the top level.", "Moved Leg to its own document.".
+- Every undo and redo on the page names itself the same way, "Undid
+  deleting Block (2)" or "Redid deleting Block (2)", with a button for the
+  way back, `Redo` or `Undo`.
+- A notice with a button shows for 5 s, and goes at once when anything
+  else changes in the project. Its button never takes back a later change.
+  It shows on every page of its project, above the floating buttons on
+  Compact and Phone, and under an open menu or question.
+- An undone or redone move or rename of the folder on screen keeps showing
+  that folder. When the folder on screen is gone, the page above it shows.
+- The first page and the collection pages have no Undo: a deleted project
+  or collection lies in the Trash, and on the web its question says that it
+  can't be undone.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a
@@ -368,7 +402,8 @@ Every recommendation below was accepted.
 3. Should explorer operations (move, rename, delete) be undoable? They live
    outside a document's history. Recommendation: rename and move undoable
    within the Projects tab session, delete confirmed instead of undoable until
-   a trash exists.
+   a trash exists. Built further since: a delete on the project page is
+   confirmed and undoable, see "Undo on the page".
 4. Should the tab or explorer row mark documents that contain inserted parts
    (a small assembly badge), even though there is one type? Recommendation:
    no badge in phase 1, the thumbnail already shows it. Add a filter
