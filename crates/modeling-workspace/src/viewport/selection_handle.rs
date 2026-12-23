@@ -58,7 +58,7 @@ fn last_pick(state: &ModelingViewportState) -> Option<&SelectedPick> {
         .selected
         .iter()
         .find(|p| state.view.last_pick.as_ref() == Some(&p.name))
-        .or_else(|| state.view.selected.iter().next_back())
+        .or_else(|| state.view.selected.last())
 }
 
 /// The face's center, else the middle of its triangle nearest to it, and its outward normal.

@@ -499,9 +499,12 @@ impl BuiltModel {
         face_frame(&self.names, reference, hint)
     }
 
-    /// Semantic references to the boundary edges of the given faces, without the smooth ones of a face that has sharp ones.
+    /// Semantic references to the boundary edges of each of `faces`, without the smooth ones of a face that has sharp ones.
     #[must_use]
-    pub fn face_boundary_edges(&self, faces: &[crate::topo::name::Fingerprint]) -> Vec<TopoRef> {
+    pub fn face_boundary_edges(
+        &self,
+        faces: &[crate::topo::name::Fingerprint],
+    ) -> Vec<Vec<TopoRef>> {
         let around = self.names.neighbors(&self.shape);
         let smooth: std::collections::HashSet<u64> = self
             .shape
@@ -509,16 +512,17 @@ impl BuiltModel {
             .iter()
             .map(Shape::identity_hash)
             .collect();
-        let mut refs: Vec<TopoRef> = Vec::new();
+        let mut refs: Vec<Vec<TopoRef>> = vec![Vec::new(); faces.len()];
         for face in self.shape.faces() {
             let sub = Shape::from_face(&face);
-            if !self
+            let Some(of_face) = self
                 .names
                 .live_of(&sub)
-                .is_some_and(|(_, fingerprint)| faces.contains(&fingerprint))
-            {
+                .and_then(|(_, fingerprint)| faces.iter().position(|f| *f == fingerprint))
+                .map(|index| &mut refs[index])
+            else {
                 continue;
-            }
+            };
             let edges: Vec<_> = sub.edges().filter(|e| !face.is_seam(e)).collect();
             let sharp: Vec<_> = edges
                 .iter()
@@ -533,8 +537,11 @@ impl BuiltModel {
                 let Some(reference) = around.reference(&Shape::from_edge(edge)) else {
                     continue;
                 };
-                if refs.iter().all(|r| r.fingerprint != reference.fingerprint) {
-                    refs.push(reference);
+                if of_face
+                    .iter()
+                    .all(|r| r.fingerprint != reference.fingerprint)
+                {
+                    of_face.push(reference);
                 }
             }
         }

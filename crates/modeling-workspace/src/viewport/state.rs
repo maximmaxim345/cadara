@@ -8,6 +8,7 @@ use super::point_drag::PointDrag;
 use super::shared::Shared;
 use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
+use indexmap::IndexSet;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
@@ -25,9 +26,12 @@ use occara::shape::Shape;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
+/// The selected faces and edges in the order they were picked, which the tools they seed keep.
+pub type Picks = IndexSet<SelectedPick>;
+
 /// One selected pickable: the semantic name plus the picked fragment's
 /// fingerprint, enough to build a `TopoRef` later without re-querying the mesh.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SelectedPick {
     pub name: TopoName,
     pub kind: SubshapeKind,
@@ -174,7 +178,7 @@ pub struct ViewState {
     pub hovered_piece: Option<(TopoName, Fingerprint)>,
     /// The faces of the body the hovered pick list entry stands for, whose edges draw hovered.
     pub hovered_body_faces: BTreeSet<TopoName>,
-    pub selected: Shared<BTreeSet<SelectedPick>>,
+    pub selected: Shared<Picks>,
     /// Datum steps picked in plain selection or Measure, in the order they were picked.
     pub selected_datums: Vec<Uuid>,
     /// The instances selected as whole parts, in the order they were selected.

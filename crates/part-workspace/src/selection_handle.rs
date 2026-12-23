@@ -10,16 +10,15 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::shared::Shared;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, Picks};
 use modeling_workspace::viewport::value_handle::SelectionTool;
-use std::collections::BTreeSet;
 use uuid::Uuid;
 use workspace::Read;
 
 /// A drag on the selection's handle, with the selection it started from.
 #[derive(Debug)]
 pub struct SelectionDrag {
-    selected: Shared<BTreeSet<SelectedPick>>,
+    selected: Shared<Picks>,
     regions: Vec<(Uuid, RegionRef)>,
     /// The drag rests at zero, so its release drops the draft.
     at_zero: bool,

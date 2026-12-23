@@ -245,7 +245,7 @@ impl Analysis {
                     for pick in &dropped {
                         match pick {
                             Pick::Entity(entity) => {
-                                s.view.selected.remove(entity);
+                                s.view.selected.shift_remove(entity.as_ref());
                             }
                             Pick::Point(point) => {
                                 s.view.picked_snaps.retain(|p| p != point.as_ref());
