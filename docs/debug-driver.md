@@ -758,7 +758,8 @@ point, then `move`s in separate files) `debug dump drag:` logs the dragged
 point, where the preview put it, `gap_px` to the cursor, the `tentative`
 snaps, the constraints `broken` so far, the one `holding` the point and the
 tentative snaps a release now drops (`dropping`: outside their catch zone
-or held under 120 ms). During a curve drag (`press` on a line, circle or
+or held under 120 ms) and whether a dimension keeps the pulled end of a
+spline's arm from the cursor (`locked`). During a curve drag (`press` on a line, circle or
 arc away from its points) `debug dump curve drag:` logs the curve,
 `gap_px`, the constraints `broken` so far and the one `holding` it.
 `key Escape` cancels the drag. `msg selcon:<n>` on an automatic constraint
@@ -789,7 +790,8 @@ section 2), or unticks it while the free geometry shows. `dump`
 logs `debug dump free:` with `shown=` and every free point of the active
 sketch with where it slides (`along (x, y)` or `anywhere`), then each group
 of points that only move together with where it slides (`still` when it
-only turns) and `turns`.
+only turns) and `turns`, then the arm ends of splines marked as free in the
+view (`arms=`).
 
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.
