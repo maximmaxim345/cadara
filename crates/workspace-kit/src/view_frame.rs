@@ -64,6 +64,14 @@ fn safe_size(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced:
     )
 }
 
+/// Whether `layout` lays the panels out for the size the view has. A resized window draws the
+/// view at its new size before the shell hears of it.
+fn laid_out(viewport: &viewport::Viewport, layout: &workspace::Layout) -> bool {
+    let size = safe_size(viewport, layout);
+    (size.width - layout.window.width).abs() <= 1.0
+        && (size.height - layout.window.height).abs() <= 1.0
+}
+
 /// Margins beside the view cube, or below it and its buttons when that leaves more of the view,
 /// as in a window held upright.
 fn safe_column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
@@ -620,7 +628,7 @@ impl<K: PartialEq> DialogFrame<K> {
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
         }
-        if self.resized(viewport.bounds().size()) && !self.pending {
+        if laid_out(viewport, layout) && self.resized(viewport.bounds().size()) && !self.pending {
             let covers = if self.framing {
                 let bar = bar.then(|| suggestion_bar_cover(viewport, layout, Some(dialog_height)));
                 let mut covers = covers(viewport, layout, dialog_height);
