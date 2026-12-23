@@ -981,7 +981,7 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 
 `msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
 drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
-(open the View dialog for a new view), `msg viewlist:<sources|views|scales>`
+(open the View dialog for a new view), `msg viewlist:<sources|views|scales|papers>`
 (toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
 n-th by name), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
@@ -989,10 +989,21 @@ n-th by name), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `msg tangent:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
 the sheet or the view it belongs to), `msg typescale:<text>` and
 `msg submitscale` (Enter in the field of a typed scale), `msg editsheet`
-(opens the Sheet dialog, which takes `scale` too), `msg angle:<first|third>`,
+(opens the Sheet dialog, which takes `scale` too), `msg paper:<name>` (`A4`,
+`ANSI B`, `custom`), `msg landscape:<on|off>`, `msg typewidth:<text>` and
+`msg typeheight:<text>` for custom paper, `msg angle:<first|third>`,
+`msg edittitle` (opens the Title block dialog),
+`msg typetitle:<title|number|author|date|material>=<text>`,
 `msg accept`, `msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
 `msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
 all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
+
+`msg export` opens the Export dialog of a drawing and `msg cancel` closes it.
+`msg exportformat:<pdf|dxf>`, `msg exportlist` (toggles the list of contents),
+`msg exportcontents:<sheet|n>` (the n-th view at full size) and
+`msg exporttext:<text|lines>` set its choices, and `msg export:<pdf|dxf>:<path>`
+writes the file right away with them. Put a `wait` before it, since it refuses a
+sheet whose lines are still worked out.
 
 `dump` prints the number of sheets, the size of the one on screen in
 millimeters, the zoom in pixels per millimeter, how often the tab asked for
@@ -1001,9 +1012,14 @@ keeps, one per view on screen:
 
     sheets=1 shown=[297.0, 210.0] zoom=3.271 line asks=1 pictures=1
 
+the texts of the title block and beside the border as the sheet shows them:
+
+    texts=["Author", "Date", "Material", "Number", "Scale", "1:1", ...]
+
 and a line per view of that sheet with its scale, its middle and size in
 millimeters of paper, its number of strokes, where its middle shows in the
-window, and `side of`, `selected` or `trouble=` where they apply:
+window, and `label=` (its scale written below it), `side of`, `selected` or
+`trouble=` where they apply:
 
     view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
 

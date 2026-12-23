@@ -50,7 +50,7 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `drawing-module` | Drawing data: sheets and their views |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, PDF and DXF of the sheets of a drawing with the font they are written in, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -123,6 +123,7 @@ flowchart TD
     drawing-workspace --> modeling-module
     drawing-workspace --> assembly-module
     drawing-workspace --> view-lines
+    drawing-workspace --> model-io
     drawing-workspace --> icara
     drawing-workspace --> viewport
     drawing-workspace --> computegraph
@@ -175,6 +176,7 @@ flowchart TD
     model-io --> occara
     model-io --> project
     model-io --> view-lines
+    model-io --> drawing-module
     scene --> model-mesh
     scene --> modeling-module
     model-mesh --> modeling-module
@@ -1210,6 +1212,17 @@ What each view looks at and where it lies is worked out in `drawing-module`
 line depends on the angle. The open dialog (`dialog.rs`) is a list of changes:
 the sheet on screen is the saved drawing with them applied, and Accept writes the
 same ones.
+
+What stands on a sheet is one list of lines and texts in millimeters of paper,
+`model_io::page::Page`, which the screen, a PDF and a DXF file all draw, so they
+agree. `model_io::sheet` makes it: `frame` the border and the title block, whose
+places `Sheet::border` and `Sheet::title_block` of `drawing-module` give, and
+`view` the lines of a view. `Pen` says how wide each line is. The writers are
+`page/pdf.rs` (`pdf-writer`, with `subsetter` for the letters used) and
+`page/dxf.rs` on `dxf.rs`. `font.rs` holds the one font, Fira Sans, which the app
+shows too. No letter is kerned anywhere, so a text is as wide on screen
+(`words.rs`, a canvas over the sheet) as in the files. `export.rs` refuses a view
+without lines and hands the finished file to `workspace_kit::save`.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
 of what a view shows, kept by data and how it is turned, and again only once the

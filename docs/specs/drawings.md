@@ -2,9 +2,10 @@
 
 Scope: Drawing documents, sheets of paper with views of the parts and
 assemblies of a project (#224). Built are the data
-(`crates/drawing-module`) and a workspace that shows a sheet and lays out
-base views and side views (`crates/drawing-workspace`). "Not built yet" lists
-the rest.
+(`crates/drawing-module`), a workspace that shows a sheet, lays out base
+views and side views and fills in the title block
+(`crates/drawing-workspace`), and PDF and DXF files of the sheet. "Not built
+yet" lists the rest.
 
 ## Making a drawing
 
@@ -13,9 +14,10 @@ the rest.
   it in a tab. A name that is taken gets the next number ("Bracket
   drawing 2"). One undo entry holds the sheet and its first view.
 - The sheet is A4, landscape, in first angle, with one Front view in the
-  middle. Its scale is the largest of 10:1, 5:1, 2:1, 1:1, 1:2, 1:5, 1:10,
-  1:20, 1:50 and 1:100 at which this view, with one beside it and one below
-  it, fills at most 70 % of the sheet's width and height.
+  middle of the room above the title block. Its scale is the largest of 10:1,
+  5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50 and 1:100 at which this view, with
+  one beside it and one below it, fills at most 80 % of the width and height of
+  that room.
 - The entry is greyed with its reason while the model is being built, also
   again after a change, when it could not be built, when nothing is modeled
   yet, and for an inline part. A failed step that leaves a shape doesn't grey
@@ -33,7 +35,22 @@ the rest.
   edge and 10 mm from the others. Visible lines are 0.5 mm wide on A4 and
   A3 and 0.7 mm on larger paper, all others half of that, and none is thinner
   than a pixel on screen. Hidden lines are gray, 3 mm drawn and 1 mm left out.
-  ANSI B (431.8 mm wide) counts as A3.
+  ANSI B (431.8 mm wide) counts as A3. On paper less than four times as wide as
+  a margin the margin is a quarter of it.
+- The title block lies in the lower right corner of the border, 180 mm wide as
+  in ISO 7200 and 22 mm high. Where the border is narrower, or less than twice
+  as high, the block is smaller as a whole. It holds the title, author, date,
+  material and number, the scale of the sheet, which sheet it is of how many
+  ("1/1"), the unit of lengths and the sign of ISO 5456-2 for the projection
+  angle. The name of a standard paper stands below the border.
+- A view with another scale than the title block names has its own written below
+  it ("1:2"), 2.5 mm high as ISO 5455 asks, and so do its side views that take
+  that scale. The label moves with the view and stands in the PDF and the DXF of
+  the sheet too.
+- A long title takes smaller letters, then two lines. Any other text that is too
+  long gets smaller down to 1.8 mm and is then cut off with "…".
+- Text is in Fira Sans, 1.8 mm high for the names of the fields, 2.5 mm for their
+  texts and 5 mm for the title. A letter the font lacks shows as an empty box.
 - It opens fitted into the free part of the window, beside the panels and
   above the suggestion bar, at every window size. The View dialog moves it
   only where the dialog takes an edge of the window (a phone).
@@ -66,6 +83,7 @@ the rest.
 | Wheel, pinch | Zooms at the pointer |
 | Swipe with two fingers on a touchpad | Pans |
 | Double click a view | Opens its dialog |
+| Double click the title block | Opens its dialog |
 | Double click paper, F | Fits the sheet |
 | B, S | Base view, Side view |
 | Delete, Backspace | Deletes the selected view |
@@ -90,7 +108,6 @@ the rest.
   something else.
 - At an earlier point of History the sheet shows as it was, with the models of
   that point, and nothing on it moves (`history.md`).
-- `Export` is not offered for a drawing.
 
 ## The View dialog
 
@@ -114,8 +131,8 @@ the rest.
   open. The other views stay where they are.
 - A new view that wasn't dragged goes right of the last one. When it doesn't
   fit there it goes below it, then to the nearest free place, and with none
-  left to the middle of the sheet. It keeps 10 mm from the other views and 5 mm
-  from the border.
+  left to the middle of the room above the title block. It keeps 10 mm from the
+  other views and 5 mm from the border and the title block.
 - `Accept` or Enter writes one change. Undo and Redo step through the choices
   while the dialog is open, `Cancel` drops them, and Esc closes the dialog only
   while nothing was changed. The recovery file doesn't keep an open dialog, and
@@ -123,8 +140,8 @@ the rest.
 - Undo and Redo without a choice to step to say to press Accept or Cancel first
   while the drawing has a step for them, else "Nothing to undo" and "Nothing to
   redo".
-- The dialog says when the view passes the border of the sheet, and names its
-  first side view that does.
+- The dialog says when the view passes the border of the sheet or lies on the
+  title block, and names its first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
@@ -140,7 +157,8 @@ the rest.
   that view or turns it to Iso.
 - `Seen from` is Right, Above, Left or Below, as the view it belongs to lies on
   the sheet. A new one takes the first of them that is free and, 20 mm from
-  its view, lies inside the border and on no other view, with the hidden lines
+  its view, lies inside the border and on no other view nor the title block, with
+  the hidden lines
   and tangent edges of its view. After Accept that view is selected, so
   `Side view` again adds the next side.
 - It is always in line with its view and has its scale unless it gets one of its
@@ -152,13 +170,61 @@ the rest.
 
 ## The Sheet dialog
 
-- `Sheet` in the toolbar opens it. `Scale` sets the scale of every view without
+- `Sheet` in the toolbar opens it. `Paper` offers A4 to A0, ANSI A to E and
+  `Custom`, and `Orientation` landscape or portrait.
+- `Custom` starts from the size the sheet has and takes a width and a height from
+  50 to 5000 mm, 5080 being the most a PDF page can have. While a side is refused
+  the sheet keeps the one before, the field says why and `Accept` waits. The
+  typing of one side is one step to undo.
+- On other paper each view keeps its share of the room above the title block, and
+  a side view keeps its gap. The scale stays.
+- `Scale` sets the scale of every view without
   one of its own, as in the View dialog.
 - `Side views` picks first or third angle for the whole drawing and says on
-  which side the view from the right lies. Neither asks for any lines.
-- Both are previewed, and Accept writes them as one change. Views don't move
-  while the dialog is open.
-- The dialog names the first view that passes the border of the sheet.
+  which side the view from the right lies. Other paper leaves it as it is, also
+  between A and ANSI. Neither asks for any lines.
+- All of it is previewed, and Accept writes it as one change. Views can't be
+  dragged while the dialog is open.
+- The dialog names the first view that passes the border of the sheet or lies on
+  its title block.
+
+## The Title block dialog
+
+- `Title block` in the toolbar or a double click on the block opens it. It has the
+  texts `Title`, `Number`, `Author`, `Date` and `Material`, each free to type.
+- An empty title is the name of the document, which the field shows in gray. Any
+  other empty text stays blank.
+- The sheet follows each key. The typing in one field is one step to undo, and
+  `Accept` or Enter writes all of them as one change.
+- A text takes up to 100 letters, more than its place shows. The dialog says so
+  once one is full.
+- The dialog names letters the font of drawings lacks.
+
+## Export
+
+- `Export` in the toolbar opens the dialog for the sheet on screen. It is greyed
+  with its reason without a view and while another dialog is open. It works at an
+  earlier point of History too, whose date and time then end the file name.
+- `PDF` is the sheet at its paper size with everything as on screen, except that
+  hidden lines are black, since their gray on screen only keeps dashes apart from
+  afar. Lines are curves of the exact pen width, and text can be searched and
+  copied. The file holds only the letters it uses, and is named after the
+  document, also in its title.
+- `DXF` has `Contents`: the sheet in millimeters of paper, or one of its views at
+  full size, whatever its scale, for a laser cutter or another CAD tool.
+- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `BORDER`, `TITLE` and
+  `TEXT` with their pen widths. `Text` is written `As text`, which the program
+  opening the file draws in a font of its own, or `As lines`, the outlines of its
+  letters.
+- A view has `VISIBLE`, and `HIDDEN` when it shows hidden lines. Tangent edges
+  are left out, since a cutter would follow them.
+- The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
+  above that what to know first: a failed step in what a view shows, a view on the
+  border or the title block, and letters the font lacks.
+- Esc closes the open list of `Contents` first, then the dialog.
+- While lines are worked out `Export` waits. A view that shows no lines, for one
+  whose part was deleted, keeps the sheet from being written, and the dialog names
+  it and says why, a failed step by its name as in the Sheets panel. A drawing that misses a view without saying so would be worse.
 
 ## The data
 
@@ -238,8 +304,8 @@ project with a drawing, and opens every other one.
 
 ## Not built yet
 
-- More than one sheet, other paper, and the title block.
-- PDF and DXF of a sheet.
+- More than one sheet, and renaming one.
+- Lengths in inches. The title block always says mm.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:
