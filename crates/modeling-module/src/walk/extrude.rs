@@ -4,8 +4,8 @@ use super::naming::{
 };
 use super::references::{choose_regions, ChosenRegions};
 use super::{
-    body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, united, Check,
-    CutError, WalkState,
+    body_is_empty, kernel_point, overlaps, point3, scaled_vector, settled_volume, solid_volume,
+    united, Check, CutError, WalkState,
 };
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
@@ -292,7 +292,7 @@ impl WalkState<'_> {
             return;
         }
         let check = samples.map(|samples| Check {
-            volume: tool.volume(),
+            volume: settled_volume(&tool),
             samples,
         });
         let checked_volume = check.as_ref().map(|check| check.volume);
@@ -308,7 +308,7 @@ impl WalkState<'_> {
             ExtrudeMode::Add => {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
-                    let added = checked_volume.unwrap_or_else(|| tool.volume());
+                    let added = checked_volume.unwrap_or_else(|| settled_volume(&tool));
                     let volume = self.volume_of(&body);
                     (body.solids(), volume, added)
                 });

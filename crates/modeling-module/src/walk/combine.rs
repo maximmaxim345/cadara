@@ -1,4 +1,4 @@
-use super::{overlaps, touches, unify_same_domain, WalkState};
+use super::{overlaps, settled_volume, touches, unify_same_domain, WalkState};
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
 use crate::step_error::{CombineError, StepWarning};
@@ -81,9 +81,9 @@ impl WalkState<'_> {
         }
         match c.mode {
             CombineMode::Join => {
-                let tools_volume: f64 = operands.iter().map(Shape::volume).sum();
+                let tools_volume: f64 = operands.iter().map(settled_volume).sum();
                 let added =
-                    pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(&target.shape);
+                    pieces.iter().map(settled_volume).sum::<f64>() - self.volume_of(&target.shape);
                 let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
                     Some("A tool doesn't touch the target, so it stays a separate part.")
                 } else if added <= tools_volume * 1e-6 {

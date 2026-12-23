@@ -262,7 +262,7 @@ fn errors(built: &BuiltModel) -> Vec<WalkError> {
 }
 
 fn volume(shape: &Shape) -> f64 {
-    shape.solids().iter().map(Shape::volume).sum()
+    shape.measures().expect("the body can be measured").volume
 }
 
 /// Asserts the coil changed the volume of `before` by `expected` within a tenth of a percent of `scale`.

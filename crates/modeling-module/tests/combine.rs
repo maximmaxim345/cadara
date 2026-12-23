@@ -2,6 +2,7 @@ mod common;
 use common::{add, rect_sketch};
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::inputs::{NoProject, ProjectInputs};
+use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::combine::{Combine, CombineMode};
 use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
@@ -9,6 +10,7 @@ use modeling_module::operation::extrude::{
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::import::Import;
 use modeling_module::operation::move_body::MoveBody;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Reorder};
@@ -555,6 +557,67 @@ fn a_join_of_a_tool_inside_the_target_adds_nothing() {
     );
     assert_eq!(built.bodies.len(), 1);
     assert_eq!(built.bodies[0].id, target);
+}
+
+/// The model after joining the block from `min` to `max`, 0.3 mm tall, to a spring of 2 mm wire around a circle of 20 mm,
+/// cut flat 2.5 mm above its start, and the volume the join adds.
+fn joined_to_a_cut_spring(pitch: f64, min: (f64, f64), max: (f64, f64)) -> (BuiltModel, f64) {
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Coil(Coil {
+            axis: Some(Axis::world(WorldAxis::Z)),
+            diameter: 20.0,
+            revolutions: 3.0,
+            size: CoilSize::Pitch { pitch },
+            section: CoilSection::Circle,
+            section_size: 2.0,
+            mode: ExtrudeMode::NewBody,
+            profile: None,
+        }),
+    );
+    block(&mut pd, 2, (-20.0, -20.0), (20.0, 20.0), 2.5);
+    let volume = |built: &BuiltModel| built.shape.measures().unwrap().volume;
+    let combine = |pd: &mut PersistentData, step, mode| {
+        let bodies = pd.build().bodies;
+        assert_eq!(bodies.len(), 2);
+        add(
+            pd,
+            step,
+            ModelingOperation::Combine(Combine {
+                target: Some(bodies[0].id.clone()),
+                tools: vec![bodies[1].id.clone()],
+                mode,
+                keep_tools: false,
+            }),
+        );
+    };
+    combine(&mut pd, 10, CombineMode::Intersect);
+    let spring = volume(&pd.build());
+    block(&mut pd, 5, min, max, 0.3);
+    combine(&mut pd, COMBINE, CombineMode::Join);
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 1);
+    let added = volume(&built) - spring;
+    (built, added)
+}
+
+#[test]
+fn a_join_of_a_tool_inside_a_cut_spring_adds_nothing() {
+    let (built, added) = joined_to_a_cut_spring(4.0, (9.9, 0.1), (10.1, 0.3));
+    assert!(added.abs() < 1e-6, "{added}");
+    let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(messages, ["This adds nothing."]);
+}
+
+#[test]
+fn a_join_of_a_tool_sticking_out_of_a_cut_spring_says_nothing() {
+    let (built, added) = joined_to_a_cut_spring(5.0, (10.8, 0.3), (11.1, 0.6));
+    // The tool has 0.027 mm³, more than half of it inside the wire.
+    assert!((0.01..0.0135).contains(&added), "{added}");
+    assert_eq!(built.warnings, []);
 }
 
 #[test]

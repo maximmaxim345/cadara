@@ -444,7 +444,7 @@ impl<'a> WalkState<'a> {
                 return *volume;
             }
         }
-        let volume = shape.volume();
+        let volume = settled_volume(shape);
         self.measured_volume = Some((shape.clone(), volume));
         volume
     }
@@ -741,7 +741,7 @@ impl<'a> WalkState<'a> {
                 let volume = if let Some(arguments) = &arguments {
                     let pieces = changed_solids(made, &untouched);
                     if pieces.is_empty() {
-                        untouched.iter().map(Shape::volume).sum()
+                        untouched.iter().map(settled_volume).sum()
                     } else {
                         united_volume(&arguments.united(&pieces)?, &untouched)?
                     }
@@ -1041,10 +1041,18 @@ impl<'a> ToolSamples<'a> {
     }
 }
 
+/// The volume of `shape`, right also where a boolean cut a coil across its wire. [`Shape::volume`] misses
+/// more there than a sound boolean may be off, and serves only a shape that can't be measured.
+fn settled_volume(shape: &Shape) -> f64 {
+    shape
+        .measures()
+        .map_or_else(|| shape.volume(), |m| m.volume)
+}
+
 /// The summed volume of the solids of `shape`, `None` when it has none or one without volume.
 /// The kernel's checks can crash on a solid without volume, so they run only after this.
 fn solid_volume(shape: &Shape) -> Option<f64> {
-    let volumes: Vec<f64> = shape.solids().iter().map(Shape::volume).collect();
+    let volumes: Vec<f64> = shape.solids().iter().map(settled_volume).collect();
     (!volumes.is_empty() && volumes.iter().all(|volume| *volume > 0.0))
         .then(|| volumes.iter().sum())
 }
@@ -1292,7 +1300,7 @@ fn united(solids: &[Shape]) -> Option<Shape> {
 
 /// The volume of `united` and the `untouched` solids beside it.
 fn united_volume(united: &Shape, untouched: &[Shape]) -> Option<f64> {
-    let rest: f64 = untouched.iter().map(Shape::volume).sum();
+    let rest: f64 = untouched.iter().map(settled_volume).sum();
     solid_volume(united).map(|volume| volume + rest)
 }
 
