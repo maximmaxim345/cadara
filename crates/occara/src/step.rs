@@ -5,6 +5,10 @@ use crate::shape::Shape;
 use crate::{ffi, KernelError};
 use std::pin::Pin;
 
+/// Changes with the kernel and the code that reads a STEP file, so what an earlier version read
+/// can be told from what this one reads.
+pub const READER: &str = env!("STEP_READER");
+
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
 pub struct StepModel {
