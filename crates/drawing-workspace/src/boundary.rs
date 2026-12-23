@@ -368,8 +368,7 @@ impl Workspace for DrawingWorkspace {
                     base.key("B")
                         .search_names(&["add view", "insert view", "standard view"])
                         .tip(busy),
-                    side.key("S")
-                        .search_names(&["projected view", "projection view"])
+                    side.search_names(&["projected view", "projection view"])
                         .tip(busy.or(no_parent)),
                 ],
             ),
@@ -436,7 +435,6 @@ impl Workspace for DrawingWorkspace {
                 Self::selected(cx).map(Message::DeleteView)
             }
             Key::Character("b") if plain => Some(Message::AddView),
-            Key::Character("s") if plain => Some(Message::AddSide),
             Key::Character("f") if plain => Some(Message::Fit),
             _ => None,
         }

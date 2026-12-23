@@ -1311,3 +1311,13 @@ fn a_failed_step_marks_a_view_and_its_sides_and_moves_neither() {
         assert!(marked.contains("trouble=Part(Step"), "{marked}");
     }
 }
+
+#[test]
+fn s_opens_the_search_in_a_drawing_too() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let fields = shell.field_count();
+    shell.key("s");
+    assert_eq!(shell.field_count(), fields + 1, "the search has a field");
+    assert!(!shell.shows_text("Seen from"), "no Side view dialog opens");
+}
