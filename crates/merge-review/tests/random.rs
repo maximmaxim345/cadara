@@ -206,7 +206,7 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
             .persistent
             .clone();
         let open = proposal.left().count();
-        proposal.accept(&mut first.project, &reg).unwrap();
+        proposal.accept(&mut first.project).unwrap();
         assert_eq!(first.data(&reg), shown, "seed {seed}: as the review showed");
         let left = review_left(&first.project, &reg).unwrap();
         assert_eq!(left.left(), open, "seed {seed}");

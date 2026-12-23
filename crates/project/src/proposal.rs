@@ -429,16 +429,13 @@ impl MergeProposal {
     }
 
     /// Writes the merge to `project` as one step of its Undo, then each choice as a change of the
-    /// data holding its field.
+    /// data holding its field. The changes are those the result was made with, so nothing is
+    /// replayed.
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
     /// [`MergeProposal::refresh`], and writes nothing then.
-    pub fn accept(
-        &self,
-        project: &mut Project,
-        reg: &ModuleRegistry,
-    ) -> Result<Merged, AcceptMergeError> {
+    pub fn accept(&self, project: &mut Project) -> Result<Merged, AcceptMergeError> {
         if let Some(refusal) = project.write_refusal() {
             return Err(MergeBranchError::Refused(refusal).into());
         }
@@ -446,13 +443,13 @@ impl MergeProposal {
             return Err(AcceptMergeError::Moved);
         }
         project.merge_branch_at(self.from, self.into, self.taken.clone())?;
-        if self.choices.is_empty() {
-            return Ok(Merged { settled: 0 });
+        for entry in &self.result.log[self.merged.project.log.len()..] {
+            if matches!(entry.payload, LogPayload::Changes(_)) {
+                project.write_entry(entry.scope, entry.payload.clone());
+            }
         }
-        let reviewed = project.review(reg, self.into);
-        let settled = reviewed.and_then(|r| project.settle(reg, r, self.choices.clone()));
         Ok(Merged {
-            settled: settled.map_or(0, |settled| settled.kept.len()),
+            settled: self.choices.len(),
         })
     }
 }
