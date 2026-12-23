@@ -126,7 +126,9 @@ pub enum Message {
     AcceptRepair(usize),
     /// The pointer entered or left a status line naming a picked edge.
     HoverNamed(Option<modeling_module::topo::name::TopoName>),
-    DialogResized(iced::Size),
+    /// The dialog's size, with whether the Interference panel was drawn showing the first
+    /// result of its opening.
+    DialogResized(iced::Size, Option<bool>),
     Export(export::ExportMessage),
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
@@ -192,7 +194,7 @@ impl PartWorkspace {
                     | Message::Analysis(_)
                     | Message::Escape
                     | Message::HoverNamed(_)
-                    | Message::DialogResized(_)
+                    | Message::DialogResized(..)
                     | Message::Export(_)
                     | Message::Select
             ),
@@ -236,11 +238,11 @@ impl PartWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
-                self.update_analysis(&cx.read(), message);
                 if let workspace_kit::analysis::AnalysisMessage::ForceTouchDensity(forced) = message
                 {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
+                self.update_analysis(&cx.read(), message);
             }
             Message::Constraint(message) => return self.update_constraints(cx, &message),
             Message::SketchPattern(PatternMessage::EditBox(value)) => {
@@ -267,7 +269,7 @@ impl PartWorkspace {
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
-            Message::DialogResized(size) => cx.shared.dialog_height = size.height,
+            Message::DialogResized(size, framed) => self.dialog_resized(cx, size, framed),
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
@@ -299,11 +301,9 @@ impl PartWorkspace {
             .export_dialog(cx)
             .or_else(|| {
                 self.param_dialog(cx).or_else(section).map(|content| {
-                    workspace::Dialog::measured(
-                        content,
-                        &self.dialog_key(cx),
-                        Message::DialogResized,
-                    )
+                    workspace::Dialog::measured(content, &self.dialog_key(cx), |size| {
+                        Message::DialogResized(size, None)
+                    })
                 })
             })
             .or_else(|| {
@@ -315,7 +315,8 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
-            });
+            })
+            .or_else(|| self.interference_dialog(cx));
         let overlays: [Option<iced::Element<'a, Message>>; 11] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
@@ -339,12 +340,7 @@ impl PartWorkspace {
                     .height(Fill)
                     .into(),
                 container(Self::chain_end_mark(cx)).into(),
-                container(
-                    self.analysis
-                        .measure_overlay(cx.viewport, Self::units(cx))
-                        .map(|overlay| overlay.map(Message::Analysis)),
-                )
-                .into(),
+                container(self.inspect_overlay(cx)).into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
             ],
             empty_state: None,

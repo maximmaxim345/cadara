@@ -11,6 +11,7 @@ use workspace_kit::history::Cancelled;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointChange};
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
 use assembly_module::tool::joint::JointDialog;
@@ -102,6 +103,14 @@ impl AssemblyWorkspace {
             return instance_name(cx.view, &Self::instances(cx), id);
         }
         instance_name(cx.view, Self::assembly(cx).instances(), id)
+    }
+
+    /// The name of what an Interference check compares, which in an Assembly are its instances.
+    pub(crate) fn piece_name(cx: &ViewCx<'_>, piece: &PieceId) -> String {
+        match piece {
+            PieceId::Instance(id) => Self::instance_name(cx, *id),
+            PieceId::Body(_) => "Part".into(),
+        }
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.

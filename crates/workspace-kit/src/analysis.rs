@@ -37,11 +37,12 @@ pub struct Analysis {
     interference: Option<interference::InterferenceTool>,
     /// What earlier Interference checks found, reused while the parts stay the same.
     interference_kept: assembly_module::interference::Kept,
+    interference_limit: interference::Limit,
     /// The `View` menu is open.
     view_menu: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum AnalysisMessage {
     Section(SectionMessage),
     /// Opens or closes the Measure panel.
@@ -83,10 +84,10 @@ impl Analysis {
         let state = |change: fn(&mut ModelingViewportState)| {
             viewport.state.with_plugin_state_mut(change);
         };
-        if self.opens(message) {
+        if self.opens(&message) {
             state(|s| s.inbox.box_next = false);
         }
-        self.view_menu = match message {
+        self.view_menu = match &message {
             AnalysisMessage::ToggleViewMenu => !self.view_menu,
             AnalysisMessage::HoverViewMenu => self.view_menu,
             _ => false,
@@ -145,7 +146,7 @@ impl Analysis {
             AnalysisMessage::ToggleMeasure => self.toggle_measure(viewport),
             AnalysisMessage::ToggleInterference => self.toggle_interference(viewport),
             AnalysisMessage::Interference(message) => {
-                self.update_interference(viewport, message);
+                self.update_interference(units, message);
             }
             AnalysisMessage::FitView => state(ModelingViewportState::fit_all),
             AnalysisMessage::LookAt => state(ModelingViewportState::look_at_sketch),
@@ -163,7 +164,7 @@ impl Analysis {
 
     /// Whether `message` opens the Section or Measure panel.
     #[must_use]
-    pub const fn opens(&self, message: AnalysisMessage) -> bool {
+    pub const fn opens(&self, message: &AnalysisMessage) -> bool {
         match message {
             AnalysisMessage::Section(SectionMessage::Toggle | SectionMessage::Edit(_)) => {
                 !self.section_shown()
@@ -209,25 +210,24 @@ impl Analysis {
         ]
     }
 
-    /// The Interference tool of an Assembly holding `instances` instances, greyed with `blocker` as its tip while it is set.
+    /// The Interference tool of a document with `parts` parts, greyed with `blocker` as its tip
+    /// while it is set and with `too_few` while there are fewer than two.
     #[must_use]
     pub fn interference_tool(
         &self,
-        instances: usize,
+        parts: usize,
+        too_few: &'static str,
         blocker: Option<&'static str>,
     ) -> icara::Tool<AnalysisMessage> {
-        let web =
-            cfg!(target_arch = "wasm32").then_some("Interference runs only in the desktop app");
-        let blocker = web.or(blocker);
-        let free = blocker.is_none() && instances > 1;
+        let tip = blocker.or_else(|| (parts < 2).then_some(too_few));
         icara::Tool::new(
             icara::Icon::Interference,
             "Interference",
             self.interfering(),
-            free.then_some(AnalysisMessage::ToggleInterference),
+            tip.is_none().then_some(AnalysisMessage::ToggleInterference),
         )
-        .tip(blocker.or_else(|| (instances < 2).then_some("Insert two parts to check them")))
-        .search_names(&["collision", "clash", "overlap"])
+        .tip(tip)
+        .search_names(&["collision", "clash", "overlap", "gap", "clearance", "fit"])
         .fit(icara::Fit::Partial)
     }
 

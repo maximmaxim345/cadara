@@ -1,11 +1,13 @@
-//! Which placed parts of an assembly overlap, and how much they share
+//! Which parts of an assembly or bodies of a part overlap, touch or nearly do, and where
 //! (`docs/specs/interference.md`).
 
-use modeling_module::occurrence::Occurrence;
+use modeling_module::body::{BodyId, PartId};
+use modeling_module::occurrence::{placed_shape, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Isometry3, Point3};
-use occara::shape::Shape;
+use occara::shape::{Closest, Shape};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use uuid::Uuid;
@@ -13,13 +15,80 @@ use uuid::Uuid;
 /// Parts sharing a solid thinner than this, or closer than it, touch, in millimeters.
 pub const CONTACT_TOLERANCE: f64 = 0.001;
 
+/// Names what a check compares.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PieceId {
+    Instance(Uuid),
+    Body(BodyId),
+}
+
+/// What a check compares: an instance of an assembly or a body of a part.
+#[derive(Debug, Clone)]
+pub struct Piece {
+    pub id: PieceId,
+    /// In its own frame.
+    shape: Shape,
+    placement: Isometry3<f64>,
+    /// The model the shape is of, whose results are kept while it lives.
+    source: Arc<BuiltModel>,
+}
+
+impl From<&Occurrence> for Piece {
+    fn from(part: &Occurrence) -> Self {
+        Self {
+            id: PieceId::Instance(part.id),
+            shape: part.source.shape.clone(),
+            placement: part.placement,
+            source: Arc::clone(&part.source),
+        }
+    }
+}
+
+impl Piece {
+    /// The instances `model` shows, or its bodies without the `hidden` ones.
+    #[must_use]
+    pub fn shown(model: &Arc<BuiltModel>, hidden: &BTreeSet<PartId>) -> Vec<Self> {
+        let instances = model.occurrences.iter().filter(|o| o.shown).map(Self::from);
+        let bodies = model
+            .bodies
+            .iter()
+            .filter(|body| model.parts_of(hidden, &body.id).next().is_none())
+            .map(|body| Self {
+                id: PieceId::Body(body.id.clone()),
+                shape: body.shape.clone(),
+                placement: Isometry3::identity(),
+                source: Arc::clone(model),
+            });
+        instances.chain(bodies).collect()
+    }
+
+    /// The corners of the box around it where it is placed, none for an empty shape.
+    #[must_use]
+    pub fn corners(&self) -> Vec<[f64; 3]> {
+        self.shape
+            .bounding_box()
+            .map_or_default(|bounds| corners(bounds, &self.placement).to_vec())
+    }
+}
+
+/// Where two parts that don't touch are closest, in the frame they are placed in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gap {
+    pub distance: f64,
+    /// The parts are nowhere closer than this. Below `distance` only when the search gave up
+    /// before it was sure of it, so they can lie closer than `distance`.
+    pub least: f64,
+    /// On the first and on the second part.
+    pub ends: [[f64; 3]; 2],
+}
+
 /// What two placed parts share.
 #[derive(Debug, Clone)]
 pub enum Overlap {
     /// Farther apart than [`CONTACT_TOLERANCE`].
-    Clear,
-    /// Touching, or sharing a solid thinner than [`CONTACT_TOLERANCE`].
-    Contact,
+    Clear(Gap),
+    /// Touching at this point among others, or sharing a solid thinner than [`CONTACT_TOLERANCE`].
+    Contact([f64; 3]),
     /// Sharing `solid`, placed and triangulated for the view, of `volume` cubic millimeters.
     Interference { volume: f64, solid: Shape },
     /// The kernel can't compare them.
@@ -28,12 +97,25 @@ pub enum Overlap {
 
 /// What `a` and `b` share where they are placed.
 #[must_use]
-pub fn compare(a: &Occurrence, b: &Occurrence) -> Overlap {
+pub fn compare(a: &Piece, b: &Piece) -> Overlap {
+    compare_placed(&a.shape, &a.placement, &b.shape, &b.placement)
+}
+
+fn compare_placed(a: &Shape, a_at: &Isometry3<f64>, b: &Shape, b_at: &Isometry3<f64>) -> Overlap {
     // The kernel writes into the shapes it compares and meshes, and other threads read the built models.
-    let copy = |part: &Occurrence| part.placed_shape()?.deep_copy().ok();
-    let (Some(a), Some(b)) = (copy(a), copy(b)) else {
+    let copy = |shape, placement| placed_shape(shape, placement)?.deep_copy().ok();
+    let (Some(a), Some(b)) = (copy(a, a_at), copy(b, b_at)) else {
         return Overlap::Failed;
     };
+    // The boolean of freeform faces takes seconds and their distance a fraction of one, so it runs
+    // only for those that meet.
+    let apart = (a.has_freeform_face() || b.has_freeform_face())
+        .then(|| closest(&a, &b))
+        .flatten()
+        .filter(|found| matches!(found, Overlap::Clear(_)));
+    if let Some(clear) = apart {
+        return clear;
+    }
     if !a.solids().is_empty() && !b.solids().is_empty() {
         let Ok(solid) = a.common(&b) else {
             return Overlap::Failed;
@@ -48,20 +130,32 @@ pub fn compare(a: &Occurrence, b: &Occurrence) -> Overlap {
             return Overlap::Interference { volume, solid };
         }
     }
-    match a.distance(&b) {
-        Some(distance) if distance.value <= CONTACT_TOLERANCE => Overlap::Contact,
-        Some(_) => Overlap::Clear,
-        None => Overlap::Failed,
-    }
+    closest(&a, &b).unwrap_or(Overlap::Failed)
+}
+
+/// Whether two placed shapes that share no solid touch, and how far apart they are if not.
+fn closest(a: &Shape, b: &Shape) -> Option<Overlap> {
+    let Closest {
+        distance: closest,
+        least,
+    } = a.closest(b)?;
+    Some(if closest.value <= CONTACT_TOLERANCE {
+        Overlap::Contact(closest.on_self)
+    } else {
+        Overlap::Clear(Gap {
+            distance: closest.value,
+            least,
+            ends: [closest.on_self, closest.on_other],
+        })
+    })
 }
 
 /// Minimum and maximum corner of a box.
 pub type Bounds = ([f64; 3], [f64; 3]);
 
-/// The box around a box of a part's own frame where `placement` puts it.
-fn placed_bounds((min, max): Bounds, placement: &Isometry3<f64>) -> Bounds {
-    let mut placed = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for corner in 0..8 {
+/// The corners of a box of a part's own frame where `placement` puts them.
+fn corners((min, max): Bounds, placement: &Isometry3<f64>) -> [[f64; 3]; 8] {
+    std::array::from_fn(|corner| {
         let pick = |axis: usize| {
             if corner >> axis & 1 == 0 {
                 min[axis]
@@ -69,7 +163,14 @@ fn placed_bounds((min, max): Bounds, placement: &Isometry3<f64>) -> Bounds {
                 max[axis]
             }
         };
-        let world = placement * Point3::new(pick(0), pick(1), pick(2));
+        (placement * Point3::new(pick(0), pick(1), pick(2))).into()
+    })
+}
+
+/// The box around a box of a part's own frame where `placement` puts it.
+fn placed_bounds(bounds: Bounds, placement: &Isometry3<f64>) -> Bounds {
+    let mut placed = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for world in corners(bounds, placement) {
         for axis in 0..3 {
             placed.0[axis] = placed.0[axis].min(world[axis]);
             placed.1[axis] = placed.1[axis].max(world[axis]);
@@ -78,10 +179,10 @@ fn placed_bounds((min, max): Bounds, placement: &Isometry3<f64>) -> Bounds {
     placed
 }
 
-/// The pairs of `boxes` that come within [`CONTACT_TOLERANCE`] of each other, each as
+/// The pairs of `boxes` that come within `reach` of each other, each as
 /// indices with the smaller first, in order. A part without a box is in no pair.
 #[must_use]
-pub fn near_pairs(boxes: &[Option<Bounds>]) -> Vec<(usize, usize)> {
+pub fn near_pairs(boxes: &[Option<Bounds>], reach: f64) -> Vec<(usize, usize)> {
     let mut order: Vec<(usize, Bounds)> = boxes
         .iter()
         .enumerate()
@@ -91,12 +192,11 @@ pub fn near_pairs(boxes: &[Option<Bounds>]) -> Vec<(usize, usize)> {
     let mut pairs = Vec::new();
     for (n, (i, (min, max))) in order.iter().enumerate() {
         for (j, (other_min, other_max)) in &order[n + 1..] {
-            if other_min[0] > max[0] + CONTACT_TOLERANCE {
+            if other_min[0] > max[0] + reach {
                 break;
             }
             let near = (1..3).all(|axis| {
-                other_min[axis] <= max[axis] + CONTACT_TOLERANCE
-                    && min[axis] <= other_max[axis] + CONTACT_TOLERANCE
+                other_min[axis] <= max[axis] + reach && min[axis] <= other_max[axis] + reach
             });
             if near {
                 pairs.push((*i.min(j), *i.max(j)));
@@ -107,50 +207,78 @@ pub fn near_pairs(boxes: &[Option<Bounds>]) -> Vec<(usize, usize)> {
     pairs
 }
 
-/// How many compared pairs [`Kept`] holds at most, the latest first.
+/// How many compared pairs [`Kept`] holds at most, the latest first, unless the last check had more.
 const KEPT_PAIRS: usize = 1000;
 
 /// How many models' boxes [`Kept`] holds at most.
 const KEPT_BOXES: usize = 1000;
 
-/// Whether `kept` points at the model `source` points at. A `Weak` keeps the address from being reused.
-fn same_model(kept: &Weak<BuiltModel>, source: &Arc<BuiltModel>) -> bool {
-    std::ptr::eq(kept.as_ptr(), Arc::as_ptr(source))
+/// A shape in its own frame, known again while the model it is of lives.
+#[derive(Debug, Clone)]
+struct Origin {
+    source: Weak<BuiltModel>,
+    /// The body of `source` it is, `None` for all of it.
+    body: Option<BodyId>,
+    /// The shape, which knows a body again in a new build that left it alone. Dropped with the panel.
+    shape: Option<Shape>,
+}
+
+impl Origin {
+    fn of(part: &Piece) -> Self {
+        Self {
+            source: Arc::downgrade(&part.source),
+            body: match &part.id {
+                PieceId::Instance(_) => None,
+                PieceId::Body(body) => Some(body.clone()),
+            },
+            shape: Some(part.shape.clone()),
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        (self.source.ptr_eq(&other.source) && self.body == other.body)
+            || matches!((&self.shape, &other.shape), (Some(a), Some(b)) if a.is_same(b))
+    }
+
+    fn alive(&self) -> bool {
+        self.source.strong_count() > 0
+    }
 }
 
 /// A pair as its parts are placed.
 #[derive(Debug, Clone)]
 struct PairKey {
-    sources: [Weak<BuiltModel>; 2],
+    origins: [Origin; 2],
     placements: [Isometry3<f64>; 2],
 }
 
 impl PairKey {
-    fn of(a: &Occurrence, b: &Occurrence) -> Self {
+    fn of(a: &Piece, b: &Piece) -> Self {
         Self {
-            sources: [Arc::downgrade(&a.source), Arc::downgrade(&b.source)],
+            origins: [Origin::of(a), Origin::of(b)],
             placements: [a.placement, b.placement],
         }
     }
 
-    fn side(&self, side: usize, part: &Occurrence) -> bool {
-        same_model(&self.sources[side], &part.source) && self.placements[side] == part.placement
-    }
-
-    fn holds(&self, a: &Occurrence, b: &Occurrence) -> bool {
-        (self.side(0, a) && self.side(1, b)) || (self.side(0, b) && self.side(1, a))
-    }
-
+    /// Whether `other` holds the same parts, either one first.
     fn same(&self, other: &Self) -> bool {
         let side = |i: usize, j: usize| {
-            Weak::ptr_eq(&self.sources[i], &other.sources[j])
-                && self.placements[i] == other.placements[j]
+            self.placements[i] == other.placements[j] && self.origins[i].same(&other.origins[j])
         };
         (side(0, 0) && side(1, 1)) || (side(0, 1) && side(1, 0))
     }
 
     fn alive(&self) -> bool {
-        self.sources.iter().all(|source| source.strong_count() > 0)
+        self.origins.iter().all(Origin::alive)
+    }
+
+    /// The same for keys that are [`Self::same`], to look them up by.
+    fn hash(&self) -> [[u64; 3]; 2] {
+        let mut places = self
+            .placements
+            .map(|p| <[f64; 3]>::from(p.translation.vector).map(f64::to_bits));
+        places.sort_unstable();
+        places
     }
 }
 
@@ -198,36 +326,57 @@ type Comparisons = Arc<Mutex<Vec<Arc<Comparing>>>>;
 #[derive(Debug, Clone, Default)]
 pub struct Kept {
     compared: Vec<Compared>,
-    boxes: Vec<(Weak<BuiltModel>, Option<Bounds>)>,
+    boxes: Vec<(Origin, Option<Bounds>)>,
     comparing: Comparisons,
 }
 
 impl Kept {
-    /// The box of `source` in its own frame, found once per model.
-    fn local_box(&mut self, source: &Arc<BuiltModel>) -> Option<Bounds> {
-        if let Some((_, local)) = self.boxes.iter().find(|(s, _)| same_model(s, source)) {
+    /// Lets go of the shapes, so a model that goes takes them along. What was found stays known while it lives.
+    pub fn release(&mut self) {
+        self.compared.retain(|c| c.key.alive());
+        self.boxes.retain(|(origin, _)| origin.alive());
+        let boxes = self.boxes.iter_mut().map(|(origin, _)| origin);
+        let compared = self.compared.iter_mut().flat_map(|c| &mut c.key.origins);
+        for origin in boxes.chain(compared) {
+            origin.shape = None;
+        }
+    }
+
+    /// The box of `part` in its own frame, found once per shape.
+    fn local_box(&mut self, part: &Piece) -> Option<Bounds> {
+        let own = Origin::of(part);
+        if let Some((_, local)) = self.boxes.iter().find(|(origin, _)| origin.same(&own)) {
             return *local;
         }
-        let local = source.shape.enclosing_box();
-        self.boxes.retain(|(s, _)| s.strong_count() > 0);
+        let local = part.shape.enclosing_box();
+        self.boxes.retain(|(origin, _)| origin.alive());
         self.boxes.truncate(KEPT_BOXES - 1);
-        self.boxes.insert(0, (Arc::downgrade(source), local));
+        self.boxes.insert(0, (own, local));
         local
     }
+}
+
+/// `compared` by [`PairKey::hash`].
+fn by_place(compared: &[Compared]) -> HashMap<[[u64; 3]; 2], Vec<&Compared>> {
+    let mut known: HashMap<_, Vec<&Compared>> = HashMap::new();
+    for one in compared {
+        known.entry(one.key.hash()).or_default().push(one);
+    }
+    known
 }
 
 /// One pair of a check.
 #[derive(Debug, Clone)]
 pub struct Pair {
-    pub parts: [Uuid; 2],
+    pub parts: [PieceId; 2],
     /// `None` until compared.
     pub overlap: Option<Overlap>,
 }
 
-/// A check of placed parts against each other, whose pairs a thread compares one at a time.
+/// A check of parts against each other, whose pairs a thread compares one at a time.
 #[derive(Debug)]
 pub struct Check {
-    parts: Vec<Occurrence>,
+    parts: Vec<Piece>,
     pairs: Vec<(usize, usize)>,
     overlaps: Mutex<Vec<Option<Overlap>>>,
     /// The pairs no earlier check compared, in turn.
@@ -242,29 +391,27 @@ pub struct Check {
 
 impl Check {
     /// Checks `parts` against each other, or only the pairs with the part `against`. Pairs
-    /// whose boxes stay apart are clear without a comparison, and pairs `kept` holds keep
-    /// their overlap.
+    /// whose boxes stay `reach` millimeters apart are left out without a comparison, and
+    /// pairs `kept` holds keep their overlap.
     #[must_use]
-    pub fn new(parts: Vec<Occurrence>, against: Option<Uuid>, kept: &mut Kept) -> Self {
+    pub fn new(parts: Vec<Piece>, against: Option<&PieceId>, reach: f64, kept: &mut Kept) -> Self {
         let boxes: Vec<Option<Bounds>> = parts
             .iter()
-            .map(|part| {
-                Some(placed_bounds(
-                    kept.local_box(&part.source)?,
-                    &part.placement,
-                ))
-            })
+            .map(|part| Some(placed_bounds(kept.local_box(part)?, &part.placement)))
             .collect();
-        let pairs: Vec<(usize, usize)> = near_pairs(&boxes)
+        let pairs: Vec<(usize, usize)> = near_pairs(&boxes, reach.max(CONTACT_TOLERANCE))
             .into_iter()
-            .filter(|&(a, b)| against.is_none_or(|id| parts[a].id == id || parts[b].id == id))
+            .filter(|&(a, b)| against.is_none_or(|id| parts[a].id == *id || parts[b].id == *id))
             .collect();
+        let known = by_place(&kept.compared);
         let overlaps: Vec<Option<Overlap>> = pairs
             .iter()
             .map(|&(a, b)| {
-                kept.compared
+                let key = PairKey::of(&parts[a], &parts[b]);
+                known
+                    .get(&key.hash())?
                     .iter()
-                    .find(|c| c.key.holds(&parts[a], &parts[b]))
+                    .find(|c| c.key.same(&key))
                     .map(|c| c.overlap.clone())
             })
             .collect();
@@ -299,7 +446,7 @@ impl Check {
     }
 
     /// Compares `a` and `b`, or waits for the comparison of them another check already runs.
-    fn compare_once(&self, a: &Occurrence, b: &Occurrence) -> Overlap {
+    fn compare_once(&self, a: &Piece, b: &Piece) -> Overlap {
         let key = PairKey::of(a, b);
         let mut comparing = self.comparing();
         if let Some(other) = comparing.iter().find(|c| c.key.same(&key)).cloned() {
@@ -363,7 +510,7 @@ impl Check {
 
     /// The parts checked.
     #[must_use]
-    pub fn parts(&self) -> &[Occurrence] {
+    pub fn parts(&self) -> &[Piece] {
         &self.parts
     }
 
@@ -375,7 +522,7 @@ impl Check {
             .iter()
             .zip(overlaps)
             .map(|(&(a, b), overlap)| Pair {
-                parts: [self.parts[a].id, self.parts[b].id],
+                parts: [self.parts[a].id.clone(), self.parts[b].id.clone()],
                 overlap,
             })
             .collect()
@@ -401,12 +548,14 @@ impl Check {
                 })
             })
             .collect();
-        let older: Vec<Compared> = std::mem::take(&mut kept.compared)
-            .into_iter()
-            .filter(|old| old.key.alive() && !compared.iter().any(|new| new.key.same(&old.key)))
-            .collect();
+        let mut older = std::mem::take(&mut kept.compared);
+        let known = by_place(&compared);
+        older.retain(|old| {
+            let again = known.get(&old.key.hash());
+            old.key.alive() && !again.is_some_and(|new| new.iter().any(|n| n.key.same(&old.key)))
+        });
+        older.truncate(KEPT_PAIRS.saturating_sub(compared.len()));
         compared.extend(older);
-        compared.truncate(KEPT_PAIRS);
         kept.compared = compared;
     }
 }

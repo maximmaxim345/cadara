@@ -196,6 +196,11 @@ impl PartWorkspace {
             self.analysis
                 .tools(open_tip)
                 .into_iter()
+                .chain([self.analysis.interference_tool(
+                    Self::parts(cx).len(),
+                    "Make two parts to check them",
+                    open_tip,
+                )])
                 .map(|tool| tool.map(Message::Analysis))
                 .collect(),
         );

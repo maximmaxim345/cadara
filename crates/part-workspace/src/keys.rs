@@ -270,7 +270,8 @@ impl PartWorkspace {
     }
 
     /// Escape backs out one level per press: the Measure
-    /// panel closes (its picks first), a running line chain ends, a drawing
+    /// panel closes (its picks first), the Interference panel closes (its
+    /// selected row first), a running line chain ends, a drawing
     /// tool ends, then selections clear, then the free sketch geometry stops
     /// showing, then an active pick field stops, then an unchanged draft or
     /// the open dialog closes. Only Cancel
@@ -280,6 +281,9 @@ impl PartWorkspace {
             if !self.analysis.measuring() {
                 self.release_fields(&cx.read());
             }
+            return true;
+        }
+        if self.interfering(&cx.read()) && self.analysis.escape_interference(cx.viewport) {
             return true;
         }
         if self.calibration.is_some() {

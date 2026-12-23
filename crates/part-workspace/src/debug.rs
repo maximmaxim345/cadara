@@ -747,6 +747,10 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                lines.extend(
+                    self.analysis
+                        .interference_dump(|piece| Self::piece_name(cx, piece)),
+                );
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
@@ -808,6 +812,9 @@ impl PartWorkspace {
         }
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
+        }
+        if head == "interference" {
+            return self.analysis.interference_debug(arg).map(Message::Analysis);
         }
         if let Some(message) =
             workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
