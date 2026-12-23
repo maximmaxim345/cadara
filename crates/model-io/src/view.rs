@@ -71,7 +71,8 @@ impl ViewDrawing {
     }
 }
 
-fn curve(curve: &view_lines::Curve2) -> Curve2 {
+/// `curve` as a DXF file holds it.
+pub(crate) fn curve(curve: &view_lines::Curve2) -> Curve2 {
     match curve {
         view_lines::Curve2::Line(ends) => Curve2::Line(*ends),
         &view_lines::Curve2::Arc {
