@@ -30,7 +30,7 @@ impl WalkState<'_> {
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
-                self.fail(step, e);
+                self.fail_hole(step, hole, e);
                 return;
             }
         };
@@ -204,6 +204,7 @@ impl WalkState<'_> {
         } else {
             Vec::new()
         };
+        self.check_found_face(hole, &frame, &centers)?;
         Ok(Placed {
             frame,
             centers,

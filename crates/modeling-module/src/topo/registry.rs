@@ -666,7 +666,7 @@ impl NameRegistry {
     }
 
     /// Whether `r`'s name is gone, so only a repair can find it.
-    fn is_gone(&self, r: &TopoRef) -> bool {
+    pub(crate) fn is_gone(&self, r: &TopoRef) -> bool {
         self.resolve_or_twins(&r.name).is_empty()
     }
 
