@@ -1110,6 +1110,17 @@ impl WorkspaceHarness {
         self.cache.checks()
     }
 
+    /// The model of the open tab built to its end, the same one until it is built again.
+    ///
+    /// # Panics
+    /// Panics when no kind builds the data.
+    #[must_use]
+    pub fn built(&self) -> Arc<modeling_module::persistent_data::BuiltModel> {
+        self.cache
+            .built(&self.view, self.data)
+            .expect("the kind of the tab builds its data")
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {
@@ -1773,6 +1784,12 @@ impl ShellHarness {
         if !on {
             icara::density::set_touched(false);
         }
+    }
+
+    /// Whether the thumbnail of the data on screen waits to be rendered again.
+    #[must_use]
+    pub fn thumbnail_outdated(&self) -> bool {
+        self.app.thumbnail_outdated()
     }
 
     /// Whether the shell builds its widgets at touch density.
