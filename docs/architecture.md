@@ -1267,7 +1267,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   guarded write of a log with its base `Revision` and backup (`take_changed`
   reports refusals, `found_missing` that the log was deleted meanwhile), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`,
-  and `storage::unused`, which removes those no saved file names),
+  and `storage::unused`, which removes those no saved file names), beside each
+  large one what was read from it (`store_read`, a cache no save waits for,
+  written with `write_cached`),
   and `poll_writes` and `busy` for writes that land later. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
@@ -2476,7 +2478,8 @@ tools.
   or an unknown module too (`ModuleRegistry::check_versions`), so a tool
   built against an older CADara cannot open newer projects.
 - Attachments are named by the BLAKE3 hash of their bytes and stored
-  deflated in `.library/attachments/` of the projects root.
+  deflated in `.library/attachments/` of the projects root. What
+  `.library/reads/` holds is a cache a tool can leave alone.
 
 **Exercise.**
 `an_archive_edited_and_saved_as_a_copy_keeps_its_attachment_history_and_picks`

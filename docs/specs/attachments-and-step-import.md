@@ -107,6 +107,37 @@ How projects were stored and read before, with the names of that time.
   writing the archive.
 - The Projects listing never reads blobs.
 
+### What was read from a large file
+
+Reading a STEP file of 49 MB takes 9 s, and loading what was read from it as
+the kernel's own bytes 0.2 s. So a session keeps what it read, and the next
+one that opens the project loads it (`import::unkept`, `kept.rs` of
+`modeling-module`):
+
+- It lies in `<projects root>/.library/reads/<hash>`, named like the file. In
+  the browser it is a record of a database of its own, `cadara-cache`.
+- It is written like a thumbnail (`Store::write_cached`): once, and a failed
+  write is logged and lost, for example when the space the page may use is
+  full. No save, no import and no closing page waits for it, and since
+  another database holds it, not even while it hangs. A project waits at most
+  2 s for what was kept of its files.
+- Files of 1 MB or more get one, once a project holds them. A smaller file
+  reads in a fraction of a second.
+- It is a cache. It starts with its format and a hash of the reader's own
+  source and the kernel's commit (`occara::step::READER`) and the hash of the
+  file, then a hash of the rest. One of another version of the reader, of
+  another file or a damaged one is dropped, the file is read as before, and a
+  new one takes its place. Nothing tells the
+  user, and deleting the folder only costs time.
+- `Store::request_blob` reads it with the file, `Attachment::keep_read` holds
+  it until a step asks for the file, and `ViewChanges` carries it to the web
+  worker with the file. The worker posts what it read back once it answered
+  the build, so the page stores it and hands it to a worker that replaces
+  this one.
+- Neither the log nor a `.cadara` archive holds it. The first session with an
+  imported archive reads its files.
+- The sweep below deletes it when its file is gone from the store.
+
 ### Files nothing uses
 
 A log is never shortened, so a blob is unused only when its project was

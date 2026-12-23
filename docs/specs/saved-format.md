@@ -61,6 +61,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   attachments, so sharing and putting away go through `.cadara`. Those of a
   deleted project stay until a sweep removes them 30 days after it first
   found them unused.
+- `.library/reads/<blake3>` holds what was read from a large attachment, so
+  the next session need not read it. It is a cache outside the compatibility
+  promise: any version may drop it and read the file again
+  (`attachments-and-step-import.md`, What was read from a large file).
 - The store deflates each attachment with the same codec as `project.log`
   (a zlib stream, no prefix), since STEP files are text and shrink a lot.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
