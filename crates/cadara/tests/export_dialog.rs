@@ -444,3 +444,45 @@ fn a_low_window_keeps_what_export_writes_over_the_footer() {
         }
     }
 }
+
+/// A saved assembly placing a part twice, opened while its builds are held back.
+fn opened_while_it_builds() -> cadara_lib::harness::ShellHarness {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.settle();
+    shell.hold_first_builds();
+    shell.msg("opendoc:1");
+    shell
+}
+
+#[test]
+fn export_of_an_assembly_says_its_first_model_builds() {
+    let mut shell = opened_while_it_builds();
+    assert_eq!(shell.export_tip(), Some("The model is building"));
+    assert_eq!(shell.found_tools("Export"), [("Export".into(), false)]);
+    shell.workspace_msg("export");
+    assert!(!shell.shows_text("Cancel"), "{:#?}", shell.texts());
+
+    shell.land_builds();
+    assert_eq!(shell.export_tip(), None);
+    assert!(!shell.shows_text("Cancel"), "a press while it built waits");
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("Parts, 2 of 2"), "{:#?}", shell.texts());
+}
+
+#[test]
+fn export_of_an_assembly_says_its_first_placed_part_builds() {
+    let mut shell = opened_while_it_builds();
+    shell.land_builds();
+    shell.msg("newassembly");
+    shell.land_builds();
+    assert_eq!(shell.export_tip(), Some("Insert a part first"));
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    assert_eq!(shell.export_tip(), Some("The model is building"));
+    shell.land_builds();
+    assert_eq!(shell.export_tip(), None);
+}

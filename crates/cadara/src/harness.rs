@@ -96,6 +96,8 @@ struct HeldWork {
     work: std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// Where the next landing of a build waits for the harness, once to say so and once to go on.
     landing: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
+    /// Whether the first build of a data is held too, an empty model standing in.
+    first: bool,
 }
 
 impl std::fmt::Debug for HeldWork {
@@ -113,6 +115,10 @@ impl computegraph::Spawn for HeldWork {
 impl model_cache::Background for HeldWork {
     fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
         self.work.lock().expect("no held work panics").push(build);
+    }
+
+    fn first_away(&self) -> bool {
+        self.first
     }
 
     fn landed(&self) {
@@ -1581,7 +1587,20 @@ impl ShellHarness {
     /// which needs one open already, wait for [`Self::land_builds`]. The first build of each
     /// data runs at once, as no other model can stand in.
     pub fn hold_builds(&mut self) {
-        let held = Arc::new(HeldWork::default());
+        self.hold(HeldWork::default());
+    }
+
+    /// Like [`Self::hold_builds`], but the first build of each data waits too, as in the app
+    /// when it takes longer than a moment.
+    pub fn hold_first_builds(&mut self) {
+        self.hold(HeldWork {
+            first: true,
+            ..HeldWork::default()
+        });
+    }
+
+    fn hold(&mut self, held: HeldWork) {
+        let held = Arc::new(held);
         self.app.model_cache = Arc::new(model_cache::ModelCache::in_background(
             modules::kinds(),
             held.clone(),
@@ -1864,6 +1883,13 @@ impl ShellHarness {
             &mut renderer,
         );
         ui.operate(&renderer, operation);
+    }
+
+    /// Why Export is greyed on the tab on screen, `None` while it takes a press.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        let (workspace, show) = self.app.shown_workspace()?;
+        workspace.history(show).export_tip
     }
 
     /// The tools the tool search lists for `text`, each with whether it takes a press.

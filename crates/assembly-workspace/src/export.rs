@@ -10,6 +10,9 @@ use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
 /// The open Export dialog over the assembly's instances.
 pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
 
+/// Why Export waits while no model with a body is built yet.
+const BUILDING: &str = "The model is building";
+
 #[derive(Debug, Clone)]
 pub enum ExportMessage {
     /// Opens the dialog with the selected instances checked.
@@ -26,6 +29,9 @@ impl AssemblyWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
             ExportMessage::Open => {
+                if self.export_blocker(&cx.read()).is_some() {
+                    return;
+                }
                 self.menu = None;
                 self.picker = None;
                 self.export = Some(ExportDialog::new(
@@ -159,10 +165,7 @@ impl AssemblyWorkspace {
 
     /// Whether no placed part has a body to export, hidden ones counted.
     pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
-        Self::assembly(cx).instances().is_empty()
-            || self
-                .built(cx)
-                .is_some_and(|built| !built.model.occurrences.iter().any(|o| has_body(&o.source)))
+        !matches!(self.export_blocker(cx), None | Some(BUILDING))
     }
 
     /// Why the assembly has nothing to export.
@@ -170,8 +173,16 @@ impl AssemblyWorkspace {
         if Self::assembly(cx).instances().is_empty() {
             return Some("Insert a part first");
         }
-        self.nothing_to_export(cx)
-            .then_some("Model a placed part first")
+        let built = self.built(cx)?;
+        if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+            return None;
+        }
+        // The model without a body may stand in for the one that builds.
+        Some(if self.cache.building(cx.data) {
+            BUILDING
+        } else {
+            "Model a placed part first"
+        })
     }
 
     pub(crate) fn export_dialog<'a>(

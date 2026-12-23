@@ -205,8 +205,9 @@ What the user sees:
 - A first build runs away from the page too (natively after 0.1 s, an empty
   model standing in), so a document whose saved
   steps never finish building opens, shows the notice and can be stopped.
-  Until its model lands, the Parts panel and the tip of a greyed Export
-  say "The model is building".
+  Until its model lands, the Parts panel of a Part and the tip of a greyed
+  Export say "The model is building", in an Assembly also while its parts
+  get their first body.
 - On macOS and Linux, quitting while a stopped build still runs in the
   kernel ends the app at once, after it wrote what it keeps.
 
