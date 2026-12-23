@@ -99,28 +99,36 @@ fn script_url() -> Option<String> {
 }
 
 fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
-    let url = SCRIPT_URL.with(Clone::clone)?;
-    let options = web_sys::WorkerOptions::new();
-    options.set_type(web_sys::WorkerType::Module);
-    let handle = web_sys::Worker::new_with_options(&url, &options)
-        .inspect_err(|e| log::error!("starting the build worker failed: {e:?}"))
-        .ok()?;
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event| {
         reply(worker, &event);
     });
-    handle.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     let on_error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| died(worker));
-    handle.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-    let start = js_sys::Object::new();
-    js_sys::Reflect::set(&start, &"module".into(), &wasm_bindgen::module()).ok()?;
-    handle.post_message(&start).ok()?;
     Some(Slot {
-        worker: handle,
+        worker: launch(&on_message, &on_error)?,
         cache,
         ready: Cell::new(false),
         _on_message: on_message,
         _on_error: on_error,
     })
+}
+
+/// A worker loading this program, which answers through the handlers given.
+fn launch(
+    on_message: &Closure<dyn FnMut(web_sys::MessageEvent)>,
+    on_error: &Closure<dyn FnMut(web_sys::Event)>,
+) -> Option<web_sys::Worker> {
+    let url = SCRIPT_URL.with(Clone::clone)?;
+    let options = web_sys::WorkerOptions::new();
+    options.set_type(web_sys::WorkerType::Module);
+    let worker = web_sys::Worker::new_with_options(&url, &options)
+        .inspect_err(|e| log::error!("starting a worker failed: {e:?}"))
+        .ok()?;
+    worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+    worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+    let start = js_sys::Object::new();
+    js_sys::Reflect::set(&start, &"module".into(), &wasm_bindgen::module()).ok()?;
+    worker.post_message(&start).ok()?;
+    Some(worker)
 }
 
 /// Lands the worker's reply, after replacing a worker that failed on a build.
