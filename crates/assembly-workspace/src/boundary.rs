@@ -22,7 +22,7 @@ use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
-use workspace_kit::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
+use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
 
@@ -1117,15 +1117,18 @@ impl AssemblyWorkspace {
         self.sync_joint_draft(cx);
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
-        let drafting = Self::draft(&cx.read()).is_some();
         let dragging = Self::session(&cx.read()).drag.is_some()
             || cx
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
                 .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
-        self.analysis
-            .sync_interference(cx.viewport, dragging, drafting);
+        let hold = if Self::draft(&cx.read()).is_some() {
+            Some(Hold::Drafting)
+        } else {
+            dragging.then_some(Hold::Dragging)
+        };
+        self.analysis.sync_interference(cx.viewport, hold);
         let key = (
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),

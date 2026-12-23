@@ -33,6 +33,17 @@ pub enum InterferenceMessage {
     Again,
 }
 
+/// What holds a check back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// A dialog is open in place of the panel.
+    Drafting,
+    /// A part or a joint handle is being dragged.
+    Dragging,
+    /// The view still draws the parts of an exploded view apart.
+    Apart,
+}
+
 /// The open Interference panel.
 #[derive(Debug, Clone, Default)]
 pub struct InterferenceTool {
@@ -41,8 +52,7 @@ pub struct InterferenceTool {
     check: Option<Arc<Check>>,
     /// The model `check` runs on.
     checked: Option<SharedModel>,
-    /// A drag holds the check back until it ends.
-    held: bool,
+    held: Option<Hold>,
     hovered: Option<[Uuid; 2]>,
     selected: Option<[Uuid; 2]>,
     /// How many pairs of `check` were compared when its overlaps were last drawn.
@@ -220,7 +230,7 @@ impl Analysis {
     #[must_use]
     pub fn interference_layout(&self) -> Option<(usize, bool)> {
         let tool = self.interference.as_ref()?;
-        if tool.held {
+        if tool.held.is_some() {
             return Some((0, false));
         }
         Some((
@@ -259,20 +269,14 @@ impl Analysis {
                     check.keep(&mut self.interference_kept);
                 }
                 tool.checked = None;
-                self.sync_interference(viewport, false, false);
+                self.sync_interference(viewport, None);
             }
         }
     }
 
-    /// Checks again once the model `viewport` shows changed, unless `dragging` or `drafting`,
-    /// and draws the overlaps found.
-    pub fn sync_interference(
-        &mut self,
-        viewport: &viewport::Viewport,
-        dragging: bool,
-        drafting: bool,
-    ) {
-        let dragging = dragging || drafting;
+    /// Checks again once the model `viewport` shows changed, unless `held`, and draws the
+    /// overlaps found.
+    pub fn sync_interference(&mut self, viewport: &viewport::Viewport, held: Option<Hold>) {
         let Some(tool) = &mut self.interference else {
             return;
         };
@@ -283,8 +287,8 @@ impl Analysis {
         else {
             return;
         };
-        tool.held = dragging;
-        if !dragging && model != tool.checked {
+        tool.held = held;
+        if held.is_none() && model != tool.checked {
             if let Some(check) = tool.check.take() {
                 check.stop();
                 check.keep(&mut self.interference_kept);
@@ -296,16 +300,16 @@ impl Analysis {
             tool.drawn = None;
         }
         let landed = tool.check.as_ref().is_some_and(|c| c.done() || c.stopped());
-        tool.framed = !drafting && (tool.framed || (!dragging && landed));
+        tool.framed = held != Some(Hold::Drafting) && (tool.framed || (held.is_none() && landed));
         let Some(check) = &tool.check else {
             return;
         };
-        let drawn = (!dragging).then(|| check.compared());
+        let drawn = held.is_none().then(|| check.compared());
         if drawn == tool.drawn {
             return;
         }
         tool.drawn = drawn;
-        let solids: Vec<occara::shape::Shape> = if dragging {
+        let solids: Vec<occara::shape::Shape> = if held.is_some() {
             Vec::new()
         } else {
             check
@@ -317,7 +321,7 @@ impl Analysis {
                 })
                 .collect()
         };
-        if check.done() && !dragging {
+        if check.done() && held.is_none() {
             let rows = tool.rows();
             tool.selected = tool
                 .selected
@@ -342,6 +346,10 @@ impl Analysis {
                 .size(icara::theme::TEXT_SMALL)
                 .color(icara::theme::DISABLED_INK)
         };
+        if tool.held == Some(Hold::Apart) {
+            let line = "Checks once the parts stand together again.";
+            return Some(dialog(column![note(line.into())].spacing(6), None));
+        }
         let check = tool.check.as_deref();
         let scope = check.and_then(|c| scope_line(c, &tool.chosen, &part_name));
         let mut body = column![].spacing(6);
@@ -352,7 +360,7 @@ impl Analysis {
         body = body.push(note(scope));
         let (done, total) = check.progress();
         let running = !check.done() && !check.stopped();
-        let status = if tool.held {
+        let status = if tool.held.is_some() {
             Some("Checks again when the part is let go.".to_string())
         } else if running {
             Some(format!("Checking pair {} of {total}.", done + 1))
@@ -361,7 +369,11 @@ impl Analysis {
         } else {
             None
         };
-        let rows = if tool.held { Vec::new() } else { tool.rows() };
+        let rows = if tool.held.is_some() {
+            Vec::new()
+        } else {
+            tool.rows()
+        };
         if let Some(status) = status {
             body = body.push(note(status));
         } else {
@@ -387,7 +399,7 @@ impl Analysis {
         }
         let action = if running {
             Some(("Stop", InterferenceMessage::Stop))
-        } else if !check.done() && !tool.held {
+        } else if !check.done() && tool.held.is_none() {
             Some(("Check again", InterferenceMessage::Again))
         } else {
             None
@@ -444,7 +456,7 @@ impl Analysis {
             check.map_or(0, Check::compared),
             check.is_some_and(|c| !c.done() && !c.stopped()),
             check.is_some_and(Check::stopped),
-            tool.held,
+            tool.held.is_some(),
             rows.join(", "),
             tool.hovered.is_some(),
             tool.selected.is_some(),
