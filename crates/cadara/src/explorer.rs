@@ -676,7 +676,9 @@ impl App {
                         workspace_kit::documents::and_list(users)
                     ),
                 };
-                workspace_kit::documents::with_draft_note(view, document.data(), question)
+                let question =
+                    workspace_kit::documents::with_draft_note(view, document.data(), question);
+                workspace_kit::documents::with_comments_note(view, &[*id], question)
             }
             Item::Part(part) => {
                 let (host, _) = workspace_kit::documents::inline_host(view, *part)?;
@@ -696,14 +698,15 @@ impl App {
                         folder.get_name()
                     ),
                 };
-                match users_outside(view, &inside).as_slice() {
+                let question = match users_outside(view, &inside).as_slice() {
                     [] => question,
                     [user] => format!("{question} {user} uses documents in it."),
                     users => format!(
                         "{question} {} use documents in it.",
                         workspace_kit::documents::and_list(users)
                     ),
-                }
+                };
+                workspace_kit::documents::with_comments_note(view, &inside, question)
             }
         };
         Some(delete_confirm(

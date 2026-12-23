@@ -92,6 +92,45 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
     with_draft_note(view, &[part], question)
 }
 
+/// `question` followed by the comments on other parts that `documents` hold and that go with them,
+/// like "Also deletes 2 comments on Bracket.", and whether other comments there count anew then.
+#[must_use]
+pub fn with_comments_note(
+    view: &ProjectView,
+    documents: &[project::DocumentId],
+    question: String,
+) -> String {
+    let lost = annotations::lost_with(view, documents);
+    let left = lost.iter().any(|(data, _)| {
+        annotations::threads_about(view, *data).iter().any(|left| {
+            let owner = view.owner_of(left.saved_in);
+            owner.is_none_or(|owner| !documents.contains(&owner))
+        })
+    });
+    let mut lost: Vec<_> = lost
+        .into_iter()
+        .map(|(data, count)| (source_name(view, data), count))
+        .collect();
+    lost.sort();
+    let lost: Vec<String> = lost
+        .into_iter()
+        .map(|(name, count)| {
+            let plural = if count == 1 { "" } else { "s" };
+            format!("{count} comment{plural} on {name}")
+        })
+        .collect();
+    if lost.is_empty() {
+        question
+    } else {
+        let renumbered = if left {
+            " Later ones get new numbers."
+        } else {
+            ""
+        };
+        format!("{question} Also deletes {}.{renumbered}", and_list(&lost))
+    }
+}
+
 /// `question` followed by "Its unfinished edit goes too." when one of the parts `data` has an
 /// open draft, which goes with them.
 #[must_use]
