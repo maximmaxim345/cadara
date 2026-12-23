@@ -1,4 +1,4 @@
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
@@ -1506,25 +1506,41 @@ fn an_animated_joint_shows_the_played_offset_over_its_expression() {
 
 /// Deletes joint `id` with the changes that keep its parts where `built` shows them, and how many.
 fn delete_keeping(f: &mut Fixture, id: u128, built: &BuiltAssembly) -> usize {
-    let kept = f.assembly.kept_without_joint(Uuid::from_u128(id), built);
+    remove_keeping(
+        f,
+        &[AssemblyTransaction::RemoveJoint(Uuid::from_u128(id))],
+        built,
+    )
+}
+
+/// Deletes the instances `ids` at once with the changes that keep the parts joined to them where
+/// `built` shows them, and how many.
+fn delete_parts_keeping(f: &mut Fixture, ids: &[u128], built: &BuiltAssembly) -> usize {
+    let removed: Vec<AssemblyTransaction> = ids
+        .iter()
+        .map(|id| AssemblyTransaction::RemoveInstance(Uuid::from_u128(*id)))
+        .collect();
+    remove_keeping(f, &removed, built)
+}
+
+fn remove_keeping(
+    f: &mut Fixture,
+    removed: &[AssemblyTransaction],
+    built: &BuiltAssembly,
+) -> usize {
+    let kept = f.assembly.kept_without(removed, built);
     let count = kept.len();
-    f.assembly
-        .apply(AssemblyTransaction::RemoveJoint(Uuid::from_u128(id)));
-    for tx in kept {
+    for tx in removed.iter().cloned().chain(kept) {
         f.assembly.apply(tx);
     }
     count
 }
 
-/// Checks that `after` places every part within 1e-9 mm and rad of where `before` does.
+/// Checks that `after` places every part it still has within 1e-9 mm and rad of where `before` does.
 fn assert_kept(before: &BuiltAssembly, after: &BuiltAssembly, deleted: &str) {
     assert!(after.joint_errors.is_empty(), "{:?}", after.joint_errors);
-    for (old, new) in before
-        .model
-        .occurrences
-        .iter()
-        .zip(&after.model.occurrences)
-    {
+    for new in &after.model.occurrences {
+        let old = occurrence(before, new.id.as_u128());
         let step = old.placement.inv_mul(&new.placement);
         let (shift, turn) = (step.translation.vector.norm(), step.rotation.angle());
         assert!(
@@ -1944,4 +1960,152 @@ fn deleting_a_joint_leaves_the_values_of_one_that_failed_beside_it() {
     assert_eq!(delete_keeping(&mut f, JOINT, &built), 0);
 
     assert!(f.build().joint_errors.is_empty(), "the joint holds now");
+}
+
+#[test]
+fn deleting_a_part_in_a_chain_keeps_the_part_on_it_and_the_part_under_it() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false), (C, 9.0, false)]);
+    f.join(JOINT, stack(&f.source, B, A));
+    f.join(SECOND_JOINT, stack(&f.source, C, B));
+    let built = f.build();
+    assert_near(placed(&built, C, [0.0, 0.0, 0.0]), [0.0, 0.0, 2.0]);
+
+    assert_eq!(delete_parts_keeping(&mut f, &[B], &built), 1);
+
+    let after = f.build();
+    assert_eq!(after.model.occurrences.len(), 2);
+    assert!(f.assembly.joints().is_empty());
+    assert_kept(&built, &after, "the part between them");
+}
+
+#[test]
+fn deleting_the_grounded_part_keeps_every_branch_joined_to_it() {
+    let mut f = Fixture::cubes(&[
+        (A, 0.0, true),
+        (B, 5.0, false),
+        (C, 9.0, false),
+        (911, 13.0, false),
+        (912, 17.0, false),
+    ]);
+    let turned = |joint: Joint| Joint {
+        kind: JointKind::Revolute,
+        angle_deg: 35.0,
+        ..joint
+    };
+    f.join(JOINT, turned(stack(&f.source, B, A)));
+    f.join(SECOND_JOINT, turned(stack(&f.source, C, B)));
+    let side = Joint {
+        first: snap(911, face_at(&f.source, BOTTOM)),
+        second: snap(A, face_at(&f.source, SIDE)),
+        ..Joint::default()
+    };
+    f.join(THIRD_JOINT, side);
+    let built = f.build();
+
+    delete_parts_keeping(&mut f, &[A], &built);
+
+    let after = f.build();
+    assert_eq!(
+        after.joint_moves.len(),
+        1,
+        "only the hinge of B and C is left"
+    );
+    assert_kept(&built, &after, "the grounded part");
+    assert_eq!(
+        after.freedom(Uuid::from_u128(B)),
+        Freedom::Free {
+            root: Uuid::from_u128(B)
+        }
+    );
+    let loose = f.assembly.instance(Uuid::from_u128(912)).unwrap();
+    assert_eq!(loose.placement, common::at(17.0), "it was never joined");
+}
+
+#[test]
+fn deleting_several_parts_at_once_keeps_the_parts_joined_to_any_of_them() {
+    let chain = latched_chain(&[HINGE; 4], false);
+    let built = chain.build();
+    for deleted in [[911, 913], [911, 912], [A, 912], [913, B]] {
+        let mut f = chain.clone();
+        delete_parts_keeping(&mut f, &deleted, &built);
+        let after = f.build();
+        assert_eq!(after.model.occurrences.len(), 4);
+        assert_kept(&built, &after, &format!("parts {deleted:?}"));
+    }
+}
+
+#[test]
+fn deleting_any_part_of_a_latched_chain_or_linkage_keeps_the_others() {
+    let slide = Link {
+        kind: JointKind::Slider,
+        reversed: true,
+    };
+    let turn_and_slide = Link {
+        kind: JointKind::Cylindrical,
+        reversed: false,
+    };
+    for f in [
+        latched_chain(&[HINGE, slide, turn_and_slide], false),
+        latched_chain(&[HINGE, slide, turn_and_slide], true),
+        latched_linkage(),
+    ] {
+        let built = f.build();
+        assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+        for deleted in f.assembly.instances().iter().map(|i| i.id.as_u128()) {
+            let mut f = f.clone();
+            delete_parts_keeping(&mut f, &[deleted], &built);
+            assert_kept(&built, &f.build(), &format!("part {deleted}"));
+        }
+    }
+}
+
+#[test]
+fn deleting_a_placed_assembly_keeps_the_part_joined_to_a_part_inside_it() {
+    let mut inner = Fixture::cubes(&[(A, 0.0, true), (B, 5.0, false)]);
+    inner.join(JOINT, stack(&inner.source, B, A));
+    let inner_built = inner.build().model;
+    let mut f = Fixture::cubes(&[(C, 9.0, false)]);
+    let placed_assembly = data_id();
+    f.sources
+        .0
+        .insert(placed_assembly, Ok(Arc::clone(&inner_built)));
+    f.assembly.apply(AssemblyTransaction::AddInstance(instance(
+        911,
+        placed_assembly,
+        20.0,
+        true,
+    )));
+    let on_top = Joint {
+        first: snap(C, face_at(&f.source, BOTTOM)),
+        second: snap(911, face_at(&inner_built, [0.5, 0.5, 2.0])),
+        angle_deg: 20.0,
+        ..Joint::default()
+    };
+    f.join(JOINT, on_top);
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, C, [0.5, 0.5, 0.0]), [20.5, 0.5, 2.0]);
+
+    assert_eq!(delete_parts_keeping(&mut f, &[911], &built), 1);
+
+    assert_kept(&built, &f.build(), "the placed assembly");
+}
+
+#[test]
+fn deleting_a_part_nothing_joins_stores_nothing() {
+    let mut f = hinge_and_latch();
+    f.assembly.apply(AssemblyTransaction::AddInstance(instance(
+        911, f.data, 9.0, false,
+    )));
+    let mut older = f.clone();
+    older.assembly.apply(AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(A),
+        change: InstanceChange::SetPlacement(common::at(3.0)),
+    });
+
+    assert_eq!(
+        delete_parts_keeping(&mut f, &[911], &older.build()),
+        0,
+        "a view behind the assembly moves no part"
+    );
 }

@@ -151,22 +151,15 @@ impl AssemblyWorkspace {
         cx.shared.deleted_names.extend(names);
     }
 
-    /// Deletes a part or joint with `tx`, keeping its name for the Undo tip.
-    pub(crate) fn commit_delete(cx: &mut Cx<'_>, tx: AssemblyTransaction) {
-        Self::remember_names(cx);
-        Self::commit_tx(cx, tx);
-    }
-
-    /// Deletes joint `id` and, in the same undo step, keeps the parts it frees or loosens where
-    /// the view shows them.
-    pub(crate) fn delete_joint(&self, cx: &mut Cx<'_>, id: Uuid) {
-        let kept = self
-            .built(&cx.read())
-            .map_or_default(|built| Self::assembly(&cx.read()).kept_without_joint(id, &built));
+    /// Deletes a part or joint with `removed`, keeping its name for the Undo tip and, in the same
+    /// undo step, the parts this frees or loosens where the view shows them.
+    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, removed: AssemblyTransaction) {
+        let kept = self.built(&cx.read()).map_or_default(|built| {
+            Self::assembly(&cx.read()).kept_without(std::slice::from_ref(&removed), &built)
+        });
         Self::remember_names(cx);
         Self::commit(cx, |data, cb| {
-            data.apply_persistent(AssemblyTransaction::RemoveJoint(id), cb);
-            for tx in kept {
+            for tx in std::iter::once(removed).chain(kept) {
                 data.apply_persistent(tx, cb);
             }
         });
