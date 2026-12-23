@@ -938,7 +938,7 @@ candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
 drag, the dragged instance, the angle and offset it sets, its shift and the
 joint handle it grabbed), the selected part's joint handles, the hovered one
-and the lock mark with what holds the part, the animation (what plays,
+and the lock mark with its part and what holds it, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's
 selected document and filter, the lines of the open dialog's status block

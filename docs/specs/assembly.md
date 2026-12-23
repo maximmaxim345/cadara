@@ -139,6 +139,7 @@ Handles on a selected part:
 - Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
 - A part placed by one joint shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
+- While a drag that started on such a part pans the view, that part shows its lock mark, selected or not and without its tip, and stops drawing hovered (`Tools::held_press`). The mark goes with the release.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
 - `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
 - A Parts row reads `free` for a part no joint or grounding holds.
@@ -346,7 +347,7 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Slider | slides along the joint axis |
 | Cylindrical | turns about and slides along the joint axis |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
-| Grounded, Rigid on a grounded group, in a loop | nothing, the drag pans |
+| Grounded, Rigid on a grounded group, in a loop | nothing, the drag pans and the part shows its lock mark (section 2) |
 
 A joint's motion wins over the group: a Revolute part in a loose group
 turns, the group's other parts drag the group.
