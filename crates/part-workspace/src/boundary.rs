@@ -354,7 +354,7 @@ impl PartWorkspace {
                 )
                 .into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
-                container(self.comment_pins(cx)).into(),
+                self.comment_pins(cx),
             ],
             empty_state: None,
             side: [

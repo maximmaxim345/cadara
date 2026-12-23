@@ -757,17 +757,11 @@ impl PartWorkspace {
                 Icon::Measure,
                 Message::Suggest(Suggest::Measure),
             ),
-            Candidate::Comment => {
-                // Comments are written in the part's own tab.
-                if cx.in_place.is_some() {
-                    return None;
-                }
-                (
-                    "Comment".into(),
-                    Icon::Comment,
-                    Message::Comment(workspace_kit::comments::CommentMessage::Tool),
-                )
-            }
+            Candidate::Comment => (
+                "Comment".into(),
+                Icon::Comment,
+                Message::Comment(workspace_kit::comments::CommentMessage::Tool),
+            ),
             Candidate::Hide(body) => {
                 let part = PartId::Body(body);
                 let hidden = Self::part_hidden(cx, &part);

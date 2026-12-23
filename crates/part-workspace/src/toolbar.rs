@@ -197,7 +197,7 @@ impl PartWorkspace {
                 .tools(open_tip)
                 .into_iter()
                 .map(|tool| tool.map(Message::Analysis))
-                .chain([self.comment_tool(cx, open_tip)])
+                .chain([self.comments.tool(open_tip).map(Message::Comment)])
                 .collect(),
         );
         [create, inspect]
