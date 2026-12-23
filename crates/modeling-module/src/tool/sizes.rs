@@ -126,18 +126,17 @@ pub fn round_nice(value: f64) -> f64 {
     step * magnitude
 }
 
-/// The filled region of a sketch that has exactly one.
+/// The filled region of a sketch that has exactly one, or its only text when no curve closes any.
 #[must_use]
 pub fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
     let profile = crate::profile::shown_profile(sketch_id, sketch)?;
-    let [region] = profile.offset_filled_regions(sketch)[..] else {
-        return None;
+    let region = match (
+        &profile.offset_filled_regions(sketch)[..],
+        &profile.texts[..],
+    ) {
+        ([region], _) => region,
+        ([], [text]) if profile.regions.is_empty() => text.letters.regions.first()?,
+        _ => return None,
     };
-    Some(RegionRef {
-        key: region.key.clone(),
-        probe: region.probe,
-        boundary: region.key.boundary.clone(),
-        pattern: None,
-        accepted: Vec::new(),
-    })
+    Some(profile.pick(region, region.probe))
 }

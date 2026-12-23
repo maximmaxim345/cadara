@@ -16,6 +16,7 @@ use modeling_module::operation::sketch_text::{
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, Profile, RegionRef};
+use modeling_module::tool::sizes::only_region;
 use modeling_module::topo::name::TopoName;
 use module::DataSection;
 use occara::shape::Shape;
@@ -395,6 +396,34 @@ fn a_sketch_of_a_text_alone_fills_its_letters() {
         (volume / (2.0 * area) - 1.0).abs() < 2e-3,
         "{volume} {area}"
     );
+}
+
+#[test]
+fn a_tool_opened_on_a_sketch_takes_its_only_text_while_no_curve_closes_an_area() {
+    let mut sketch = level(text("AB"));
+    let only = |sketch: &Sketch| only_region(id(SKETCH), sketch);
+    assert_eq!(only(&sketch), Some(pick(&sketch, TEXT)));
+
+    let mut two = sketch.clone();
+    two.apply_change(SketchChange::AddEntity {
+        id: id(9),
+        entity: SketchEntity::Text(Box::new(SketchText {
+            stands: TextPlace::Under,
+            ..text("C")
+        })),
+    });
+    assert_eq!(only(&two), None);
+
+    let plate = rect_sketch(
+        SketchPlane::World(Plane::XY),
+        20,
+        (-5.0, -5.0),
+        (45.0, 15.0),
+    );
+    sketch.points.extend(plate.points);
+    sketch.entities.extend(plate.entities);
+    let taken = only(&sketch).expect("the plate is the only area");
+    assert_eq!(taken.key.text(), None);
 }
 
 /// The bars of two letters side by side run into each other, and so do a letter and its cedilla.
