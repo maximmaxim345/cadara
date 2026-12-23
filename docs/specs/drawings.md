@@ -3,7 +3,8 @@
 Scope: Drawing documents, sheets of paper with views of the parts and
 assemblies of a project (#224). Built are the data
 (`crates/drawing-module`) and a workspace that shows a sheet and lays out
-base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
+base views and side views (`crates/drawing-workspace`). "Not built yet" lists
+the rest.
 
 ## Making a drawing
 
@@ -29,9 +30,10 @@ base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
 ## The sheet on screen
 
 - The sheet is white paper with the border of ISO 5457, 20 mm from the left
-  edge and 10 mm from the others. Lines are 0.5 mm wide on A4 and A3 and
-  0.7 mm on larger paper, and at least one pixel wide on screen. ANSI B
-  (431.8 mm wide) counts as A3.
+  edge and 10 mm from the others. Visible lines are 0.5 mm wide on A4 and
+  A3 and 0.7 mm on larger paper, all others half of that, and none is thinner
+  than a pixel on screen. Hidden lines are gray, 3 mm drawn and 1 mm left out.
+  ANSI B (431.8 mm wide) counts as A3.
 - It opens fitted into the free part of the window, beside the panels and
   above the suggestion bar, at every window size. The View dialog moves it
   only where the dialog takes an edge of the window (a phone).
@@ -57,14 +59,15 @@ base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
 | Gesture | Does |
 |---|---|
 | Click or tap a view | Selects it, on empty paper clears the selection |
-| Drag a view | Moves it, a finger moves only the selected view |
+| Drag a view | Moves it with its side views, a finger moves only the selected view |
+| Drag a side view | Moves it toward the view it belongs to or away from it |
 | Drag beside the views, or with the middle or right button | Pans |
 | Drag with one finger on a view that isn't selected | Pans |
 | Wheel, pinch | Zooms at the pointer |
 | Swipe with two fingers on a touchpad | Pans |
 | Double click a view | Opens its dialog |
 | Double click paper, F | Fits the sheet |
-| B | Base view |
+| B, S | Base view, Side view |
 | Delete, Backspace | Deletes the selected view |
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
@@ -77,9 +80,11 @@ base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
 - The middle of a view stays on the sheet, and a drop is rounded to 0.01 mm.
   Moving a view asks for no lines and is one undo entry.
 - The Sheets panel lists the sheets with paper and scale and under each its
-  views with what they show. A right press on a row opens `Edit`, `Open what
-  it shows` and `Delete`. The suggestion bar offers `Edit`, `Open` and
-  `Delete` for the selected view and `Base view` when nothing is selected.
+  views with what they show, a side view under the one it belongs to. A double
+  click on a sheet opens its dialog. A right press on a row opens `Edit`,
+  `Open what it shows` and `Delete`. The suggestion bar offers `Edit`,
+  `Side view`, `Open` and `Delete` for the selected view and `Base view` when
+  nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
   assembly, asks first and names the drawing. The view stays and can show
   something else.
@@ -94,6 +99,17 @@ base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
   `Direction` offers Front, Back, Top, Bottom, Left, Right and Iso.
 - A new view starts from the front of what the last view shows, or of the only
   Part or Assembly there is. Otherwise the list is open.
+- `Scale` offers the scale of the sheet and the ones above, or one typed as
+  `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
+  whole numbers, `1:2.5` as 2:5.
+- The view follows each key typed there. While the text is no scale it shows at
+  the one it had before the typing, the field says why, and Enter and `Accept`
+  wait. Esc goes back to that scale too. The typing is one step to undo
+  (`ux-core.md` 2.4.1).
+- `Hidden lines` and `Tangent edges` start off.
+  Tangent edges are those between faces that run into each other smoothly, drawn
+  thin and never behind material.
+- `Iso` is off for a view that has side views.
 - The view is previewed on the sheet and can be dragged while the dialog is
   open. The other views stay where they are.
 - A new view that wasn't dragged goes right of the last one. When it doesn't
@@ -107,9 +123,42 @@ base views (`crates/drawing-workspace`). "Not built yet" lists the rest.
 - Undo and Redo without a choice to step to say to press Accept or Cancel first
   while the drawing has a step for them, else "Nothing to undo" and "Nothing to
   redo".
+- The dialog says when the view passes the border of the sheet, and names its
+  first side view that does.
 - `Accept` is greyed with its reason while nothing is picked, when what the
   view showed was deleted, and for the first view of a drawing until its model
   is built, since the scale of the sheet comes from it.
+
+### Side views
+
+- `Side view` adds a side of the selected view, or of the first one that isn't
+  Iso when none is selected. An Iso view has no sides, so the tool is greyed for
+  it, and says to add a base view while there is none.
+- `Side of` names that view and can pick another one until Accept. The new view
+  then takes a free side of that one, and its hidden lines and tangent edges
+  unless they were changed in the dialog. The dialog closes when someone deletes
+  that view or turns it to Iso.
+- `Seen from` is Right, Above, Left or Below, as the view it belongs to lies on
+  the sheet. A new one takes the first of them that is free and, 20 mm from
+  its view, lies inside the border and on no other view, with the hidden lines
+  and tangent edges of its view. After Accept that view is selected, so
+  `Side view` again adds the next side.
+- It is always in line with its view and has its scale unless it gets one of its
+  own. Dragging it changes only the gap, which ends where the two touch.
+- It is called after the direction it shows, "Right" or "Top". A side of a side
+  view can show the model turned in a way no direction does, and is then called
+  "Right side" or "From above".
+- Deleting a view deletes its side views, and one undo brings them all back.
+
+## The Sheet dialog
+
+- `Sheet` in the toolbar opens it. `Scale` sets the scale of every view without
+  one of its own, as in the View dialog.
+- `Side views` picks first or third angle for the whole drawing and says on
+  which side the view from the right lies. Neither asks for any lines.
+- Both are previewed, and Accept writes them as one change. Views don't move
+  while the dialog is open.
+- The dialog names the first view that passes the border of the sheet.
 
 ## The data
 
@@ -189,9 +238,6 @@ project with a drawing, and opens every other one.
 
 ## Not built yet
 
-- Side views, and choosing the projection angle, the scale and hidden and
-  smooth lines. The data holds them, and a side view stored by a later build
-  is listed but not drawn.
 - More than one sheet, other paper, and the title block.
 - PDF and DXF of a sheet.
 
