@@ -45,6 +45,17 @@ struct Place {
     module: project::ModuleId,
 }
 
+/// Which drafts a recovery file holds, by the hash of its JSON body, `None` for no file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DraftsMark(Option<crate::fs::Revision>);
+
+impl DraftsMark {
+    /// Whether there are any drafts.
+    pub(crate) const fn any(self) -> bool {
+        self.0.is_some()
+    }
+}
+
 #[derive(Deserialize)]
 struct Header {
     modules: project::ModuleVersions,
@@ -66,6 +77,19 @@ pub enum ReadRecoveryError {
     Version(#[from] project::VersionError),
     #[error("The kept drafts are damaged: {0}.")]
     Json(#[from] serde_json::Error),
+}
+
+/// The JSON body of a recovery file holding `drafts`, `None` when there are none, with its mark.
+pub(crate) fn body(
+    drafts: &[OpenDraft],
+    registry: &project::ModuleRegistry,
+) -> Result<(Option<Vec<u8>>, DraftsMark), serde_json::Error> {
+    if drafts.is_empty() {
+        return Ok((None, DraftsMark::default()));
+    }
+    let json = json(drafts, registry)?;
+    let mark = DraftsMark(Some(crate::fs::Revision::of(&json)));
+    Ok((Some(json), mark))
 }
 
 fn json(
@@ -132,12 +156,12 @@ pub fn decode(
     Ok(drafts)
 }
 
-/// Replaces the recovery file of the project folder `project` with `file`, or removes it when
-/// `empty`, as no draft is open.
-pub(crate) fn replace(project: &Path, file: &[u8], empty: bool) -> std::io::Result<()> {
+/// Replaces the recovery file of the project folder `project` with one of this [`body`], or
+/// removes it without one.
+pub(crate) fn replace(project: &Path, body: Option<&[u8]>) -> std::io::Result<()> {
     let path = crate::layout::recovery_path(project);
-    if !empty {
-        return crate::fs::store().write_atomic(&path, file);
+    if let Some(body) = body {
+        return crate::fs::store().write_atomic(&path, &project::format::encode(body));
     }
     if crate::fs::store().exists(&path) {
         crate::fs::store().remove_file(&path)?;
@@ -154,7 +178,7 @@ pub fn write(
     drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<(), crate::files::SaveError> {
-    replace(project, &encode(drafts, registry)?, drafts.is_empty())?;
+    replace(project, body(drafts, registry)?.0.as_deref())?;
     Ok(())
 }
 

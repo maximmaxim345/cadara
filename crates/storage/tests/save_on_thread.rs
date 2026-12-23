@@ -9,7 +9,7 @@ use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use storage::files::{deserialize_project, write_project, Autosave, SaveError};
 use storage::layout::log_path;
@@ -190,6 +190,54 @@ fn a_flush_waits_for_the_running_save_and_writes_what_came_after() {
     release.join().unwrap();
     assert_eq!(steps(&f.path), 2);
     assert!(!autosave.pending() && !autosave.unsaved(&f.project));
+}
+
+/// The threads that asked [`open_noted`] for drafts.
+static ASKED: Mutex<Vec<std::thread::ThreadId>> = Mutex::new(Vec::new());
+
+/// The draft of step 7, noting who asks for it.
+fn open_noted(view: &project::ProjectView) -> Result<Vec<OpenDraft>, serde_json::Error> {
+    ASKED.lock().unwrap().push(std::thread::current().id());
+    let document = view.documents().next().expect("one document");
+    Ok(vec![OpenDraft {
+        document: document.id,
+        data: document.primary(),
+        module: project::ModuleId::from_module::<ModelingModule>(),
+        draft: "7".into(),
+    }])
+}
+
+#[test]
+fn a_draft_is_saved_away_from_the_caller_and_once_per_view() {
+    let scratch = Scratch::new();
+    let f = Fixture::new(scratch.project());
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, open_noted).on_threads();
+    let asked = || ASKED.lock().unwrap().len();
+    let poll = |autosave: &mut Autosave, view: &Arc<project::ProjectView>| {
+        let now = Instant::now();
+        let _ = autosave.poll(&f.project, view, &f.reg, now);
+        let _ = autosave.poll(&f.project, view, &f.reg, now + Autosave::QUIET);
+        autosave.wait().map(Result::unwrap)
+    };
+    let recovery = storage::layout::recovery_path(&f.path);
+
+    let view = f.view();
+    assert_eq!(poll(&mut autosave, &view), Some(true));
+    assert_eq!(asked(), 1);
+    assert_ne!(ASKED.lock().unwrap()[0], std::thread::current().id());
+    let drafts = open_noted(&view).unwrap();
+    let written = std::fs::read(&recovery).unwrap();
+    assert_eq!(written, storage::recovery::encode(&drafts, &f.reg).unwrap());
+
+    // The file is known to hold the drafts of this view, so closing has nothing left to do.
+    autosave.flush(&f.project, &view, &f.reg).unwrap();
+    assert_eq!(asked(), 2);
+
+    // Another view may hold others, and one with the same leaves the file alone.
+    std::fs::remove_file(&recovery).unwrap();
+    assert_eq!(poll(&mut autosave, &f.view()), Some(false));
+    assert_eq!(asked(), 3);
+    assert!(!recovery.exists());
 }
 
 #[test]

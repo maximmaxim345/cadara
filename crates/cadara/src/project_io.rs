@@ -699,7 +699,7 @@ impl App {
                     upgraded,
                 )
                 .on_threads();
-                autosave.note_kept(&kept);
+                autosave.note_kept(&kept, &self.reg);
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {

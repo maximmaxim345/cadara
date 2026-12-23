@@ -1,13 +1,13 @@
 //! One save of a project folder: every file it writes, in the order that loses nothing when it
 //! ends at any point (`docs/architecture.md` section 3.9).
 
-use crate::files::SaveError;
+use crate::files::{KeepDrafts, SaveError};
 use crate::fs::{store, Changed, GuardedWriteError, Revision};
-use crate::recovery::OpenDraft;
-use project::{Attachment, AttachmentId, GrowingLog};
+use crate::recovery::DraftsMark;
+use project::{Attachment, AttachmentId, GrowingLog, ModuleRegistry, ProjectView};
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// What one save writes, taken from the project so that writing no longer needs it.
 #[derive(Debug)]
@@ -18,8 +18,8 @@ pub struct Save {
     pub folder: PathBuf,
     /// The entries themselves are in the [`GrowingLog`] the save runs with.
     pub log: Option<SaveLog>,
-    /// The drafts for the recovery file, `None` when it holds them.
-    pub drafts: Result<Option<SaveDrafts>, serde_json::Error>,
+    /// `None` when the recovery file holds the drafts of the view.
+    pub drafts: Option<SaveDrafts>,
     /// The save before found the log of another writer, which the project has not joined yet.
     pub held: bool,
     /// How long it tries again while another window saves the project.
@@ -36,11 +36,25 @@ pub struct SaveLog {
     pub backup: Option<PathBuf>,
 }
 
+/// The drafts open in `view`, which the save itself finds and serializes, as that takes long for a
+/// large sketch with many undo steps.
 #[derive(Debug)]
 pub struct SaveDrafts {
-    pub kept: Vec<OpenDraft>,
-    /// The recovery file holding `kept`.
-    pub file: Vec<u8>,
+    pub view: Arc<ProjectView>,
+    pub keep: KeepDrafts,
+    pub registry: ModuleRegistry,
+    /// What the recovery file holds, `None` when that is not known.
+    pub stored: Option<DraftsMark>,
+}
+
+/// What a save did with the drafts of a view.
+#[derive(Debug)]
+pub enum SavedDrafts {
+    Written(DraftsMark),
+    /// The recovery file held them already.
+    Same,
+    /// Left for a later save, since the log does not hold the changes made of the ones before.
+    Held(DraftsMark),
 }
 
 /// How far a [`Save`] came.
@@ -49,9 +63,8 @@ pub struct Saved {
     pub attachments: Vec<AttachmentId>,
     /// The entries of the log it went over and what came of it.
     pub log: Option<(usize, SavedLog)>,
-    pub drafts: Option<Vec<OpenDraft>>,
-    /// Drafts for a later save, since the log does not hold the changes made of the ones before.
-    pub drafts_held: Option<Vec<OpenDraft>>,
+    /// The view it took the drafts of and what came of them.
+    pub drafts: Option<(Weak<ProjectView>, SavedDrafts)>,
     /// What ended it early.
     pub error: Option<SaveError>,
 }
@@ -70,14 +83,14 @@ pub enum SavedLog {
 impl Saved {
     /// Whether it went over any file.
     pub const fn any(&self) -> bool {
-        self.log.is_some() || self.drafts.is_some()
+        self.log.is_some() || matches!(self.drafts, Some((_, SavedDrafts::Written(_))))
     }
 }
 
 impl Save {
     /// Whether there is nothing to write.
     pub const fn is_empty(&self) -> bool {
-        self.log.is_none() && matches!(self.drafts, Ok(None))
+        self.log.is_none() && self.drafts.is_none()
     }
 
     /// Writes the files one after the other, ending at the first that fails.
@@ -119,13 +132,18 @@ impl Save {
         }
         // Only once the log is stored, so a draft that became a change is in one of the files at any
         // moment. A browser has only queued that write by now.
-        if let Some(SaveDrafts { kept, file }) = self.drafts? {
-            if held {
-                saved.drafts_held = Some(kept);
+        if let Some(drafts) = self.drafts {
+            let kept = (drafts.keep)(&drafts.view)?;
+            let (body, mark) = crate::recovery::body(&kept, &drafts.registry)?;
+            let end = if drafts.stored == Some(mark) {
+                SavedDrafts::Same
+            } else if held {
+                SavedDrafts::Held(mark)
             } else {
-                crate::recovery::replace(&self.folder, &file, kept.is_empty())?;
-                saved.drafts = Some(kept);
-            }
+                crate::recovery::replace(&self.folder, body.as_deref())?;
+                SavedDrafts::Written(mark)
+            };
+            saved.drafts = Some((Arc::downgrade(&drafts.view), end));
         }
         Ok(())
     }
