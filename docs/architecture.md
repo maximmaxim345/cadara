@@ -2069,7 +2069,8 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/modeling-module/tests/<kind>.rs`: the build, its errors, and its
   names after an edit and a rebuild.
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
-  using each new variant (`CADARA_RECORD=1` adds them).
+  using each new variant (`CADARA_RECORD=1` adds them, and numbers the
+  lines of two branches after a merge conflict, as the test's comment says).
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
