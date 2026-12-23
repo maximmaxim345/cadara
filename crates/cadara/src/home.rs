@@ -166,6 +166,8 @@ pub struct HomeState {
     pub project_drag: Option<ProjectDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
+    pub notice: Option<crate::page_undo::PageNotice>,
+    pub deleted_names: crate::page_undo::DeletedNames,
 }
 
 /// Interactions of the Projects tab.
@@ -231,6 +233,14 @@ pub enum HomeMessage {
     OpenData(PathBuf, project::DocumentId, project::DataId),
     Key(Key),
     Escape,
+    /// An entry of the project page's menu undoes, or redoes.
+    Step {
+        undo: bool,
+    },
+    /// Two fingers tapped the project page.
+    TapUndo,
+    /// The button of the notice on the project page.
+    PressNotice,
 }
 
 /// Keys the Projects tab reacts to when no field takes them.
@@ -557,6 +567,12 @@ impl App {
             HomeMessage::OpenData(path, document, data) => self.open_data(&path, document, data),
             HomeMessage::Key(key) => return self.home_key(key),
             HomeMessage::Escape => self.home_escape(),
+            HomeMessage::Step { undo } => {
+                self.home.menu = None;
+                self.step_page(undo);
+            }
+            HomeMessage::TapUndo => self.undo_for_page_tap(),
+            HomeMessage::PressNotice => self.press_page_notice(),
         }
         iced::Task::none()
     }
@@ -1012,6 +1028,13 @@ impl App {
         if page.small() {
             layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
         }
+        let banner = self.file_error_banner(self.page_notice(), 16.0);
+        // Always a layer, so an open menu keeps its state when the notice goes.
+        let notice = self
+            .home_notice(page)
+            .filter(|_| banner.is_none())
+            .unwrap_or_else(|| iced::widget::space().into());
+        layers = layers.push(self.in_safe_area(notice));
         if let Some(dropdown) = self.search_dropdown() {
             layers = layers.push(self.in_safe_area(dropdown));
         }
@@ -1041,7 +1064,7 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None, 16.0) {
+        if let Some(banner) = banner {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
@@ -1050,7 +1073,30 @@ impl App {
         ) {
             layers = layers.push(self.in_safe_area(list));
         }
-        layers.into()
+        icara::two_finger_tap(
+            layers,
+            self.page_takes_tap()
+                .then_some(Message::Home(HomeMessage::TapUndo)),
+        )
+    }
+
+    /// The notice of the project page at the bottom, above the floating buttons of a small window.
+    fn home_notice(&self, page: Page) -> Option<iced::Element<'_, Message>> {
+        let row = icara::floating::FLOATING_HEIGHT + 8.0;
+        let bottom = if page.small() {
+            let search = page.class == SizeClass::Phone && self.home.search_open;
+            workspace_kit::view_frame::FLOAT_MARGIN + if search { 2.0 * row } else { row }
+        } else {
+            16.0
+        };
+        let notice = iced::widget::container(self.page_notice()?)
+            .center_x(iced::Length::Fill)
+            .align_bottom(iced::Length::Fill)
+            .padding(iced::Padding {
+                bottom,
+                ..iced::Padding::new(16.0)
+            });
+        Some(notice.into())
     }
 
     /// The navigation header, but on Phone, over the scrolling `body`.
@@ -1649,7 +1695,9 @@ impl App {
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
                     menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    icara::menu_separator(),
                 ]);
+                items.extend(self.step_entries());
                 items
             }
             MenuTarget::Item(Item::Folder(folder)) => {

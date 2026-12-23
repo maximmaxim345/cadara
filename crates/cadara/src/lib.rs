@@ -28,6 +28,7 @@ mod layout;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod page_undo;
 mod place_drop;
 mod project_io;
 mod recent;
@@ -523,7 +524,7 @@ impl App {
         subscriptions.push(builds::subscription());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time() || self.shell_notice.is_some() {
+        if self.waits_on_time() || self.shell_notice.is_some() || self.home.notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle() {
             // Counts the seconds of the build notice.

@@ -1,6 +1,7 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::page_undo::place;
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -275,14 +276,7 @@ impl App {
                     self.home.open_assemblies.insert(key);
                 }
             }
-            E::OwnDocument(part) => {
-                let host = self
-                    .project_view_of(&path)
-                    .and_then(|view| workspace_kit::documents::inline_host(view, part));
-                if let Some((host, _)) = host {
-                    self.move_to_own_document(&path, host, part, None);
-                }
-            }
+            E::OwnDocument(part) => self.move_out_inline_part(&path, part),
             E::Activate(Item::Folder(folder)) | E::ToggleFolder(folder) => {
                 let key = (path, folder);
                 if !self.home.expanded.remove(&key) {
@@ -491,7 +485,7 @@ impl App {
     }
 
     /// Keeps expanded folders and folder pages on a moved folder.
-    fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
+    pub(crate) fn follow_folder_move(&mut self, path: &Path, from: &DocPath, to: &DocPath) {
         self.home.expanded = std::mem::take(&mut self.home.expanded)
             .into_iter()
             .map(|(p, f)| {
@@ -525,13 +519,18 @@ impl App {
             view.open_document(document)
                 .map_or(Ok(()), |doc| doc.move_to_folder(cb, target.clone()))
         });
-        match result {
-            Err(e) => self.report_file_error(format!("Moving failed. {e}")),
-            Ok(()) => {
-                if let FolderPath::Path(folder) = target {
-                    self.home.expanded.insert((path.to_path_buf(), folder));
-                }
-            }
+        if let Err(e) = result {
+            self.report_file_error(format!("Moving failed. {e}"));
+            return;
+        }
+        let name = self
+            .project_view_of(path)
+            .and_then(|view| Some(view.open_document(document)?.name().into_owned()));
+        if let Some(name) = name {
+            self.offer_undo(path, format!("Moved {name} to {}.", place(&target)));
+        }
+        if let FolderPath::Path(folder) = target {
+            self.home.expanded.insert((path.to_path_buf(), folder));
         }
     }
 
@@ -547,8 +546,27 @@ impl App {
             return;
         }
         self.follow_folder_move(path, folder, &to);
+        self.offer_undo(
+            path,
+            format!("Moved {} to {}.", folder.get_name(), place(&target)),
+        );
         if let FolderPath::Path(target) = target {
             self.home.expanded.insert((path.to_path_buf(), target));
+        }
+    }
+
+    /// Moves the inline part `part` out of its assembly into a document of its own.
+    fn move_out_inline_part(&mut self, path: &Path, part: project::DataId) {
+        let host_of = |app: &Self| {
+            app.project_view_of(path)
+                .and_then(|view| workspace_kit::documents::inline_host(view, part))
+        };
+        let Some((host, name)) = host_of(self) else {
+            return;
+        };
+        self.move_to_own_document(path, host, part, None);
+        if host_of(self).is_none() {
+            self.offer_undo(path, format!("Moved {name} to its own document."));
         }
     }
 
@@ -565,15 +583,18 @@ impl App {
         let host = self
             .project_view_of(path)
             .and_then(|view| workspace_kit::documents::inline_host(view, part));
-        let Some((host, _)) = host else {
+        let Some((host, name)) = host else {
             return;
         };
         let result = self.edit_project(path, None, |view, cb| {
             assembly_module::delete_inline_part(view, cb, host, part)
         });
-        match result {
-            Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
-            Ok(()) => self.refresh_with_users(path, host),
+        if let Err(e) = result {
+            self.report_file_error(format!("Deleting the part failed. {e}"));
+        } else {
+            self.refresh_with_users(path, host);
+            self.offer_undo(path, format!("Deleted {name}."));
+            self.home.deleted_names.insert(part.uuid(), name);
         }
         self.home.selected = None;
     }
@@ -581,6 +602,11 @@ impl App {
     fn delete_item(&mut self, path: &Path, item: &Item) {
         let Some(view) = self.project_view_of(path).cloned() else {
             return;
+        };
+        let name = match item {
+            Item::Folder(folder) => Some(folder.get_name().into_owned()),
+            Item::Document(id) => view.open_document(*id).map(|d| d.name().into_owned()),
+            Item::Part(_) => None,
         };
         let doomed: Vec<project::DocumentId> = match item {
             Item::Part(part) => return self.delete_inline_part(path, *part),
@@ -621,6 +647,12 @@ impl App {
         let root = storage::layout::projects_root();
         if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
             self.report_file_error(format!("Updating the recents failed. {e}"));
+        }
+        if let Some(name) = name {
+            self.offer_undo(path, format!("Deleted {name}."));
+            if let Item::Document(id) = item {
+                self.home.deleted_names.insert(id.uuid(), name);
+            }
         }
         self.home.selected = None;
     }

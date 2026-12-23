@@ -10,13 +10,7 @@ impl App {
     /// Undo or Redo of the project the Projects tab shows, else of the document on screen.
     pub(crate) fn route_undo_redo(&mut self, undo: bool) -> Option<String> {
         if self.active_tab != home::ActiveTab::Document {
-            if let Some(path) = self
-                .home_view
-                .project_path()
-                .map(std::path::Path::to_path_buf)
-            {
-                self.undo_redo_project(&path, undo);
-            }
+            self.step_page(undo);
             return None;
         }
         // Undo belongs to the document title while it is being typed.
@@ -66,6 +60,7 @@ impl App {
         {
             self.shell_notice = None;
         }
+        self.drop_stale_page_notice();
     }
 
     /// The shell's notice until its time runs out, else the workspace's
@@ -109,4 +104,4 @@ impl App {
 }
 
 /// How long a notice shows.
-const NOTICE_TIME: Duration = Duration::from_millis(2000);
+pub const NOTICE_TIME: Duration = Duration::from_millis(2000);
