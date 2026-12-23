@@ -35,7 +35,7 @@ pub trait Remote: Send + Sync + std::fmt::Debug {
     fn send(&self, id: u64, request: Vec<u8>);
 
     /// Sends `file` to the replica for [`Replica::read`], which answers it under the same `id`.
-    fn read(&self, id: u64, file: &[u8]);
+    fn read(&self, id: u64, file: &[u8], to_store: bool);
 
     /// Drops the file of request `id`, unless the replica started on it.
     fn drop_read(&self, id: u64);
@@ -68,6 +68,8 @@ struct FileRead {
     file: Arc<Attachment>,
     /// The imports the file is compared with, on their view, `None` for a file only read.
     compared: Option<(Arc<ProjectView>, Vec<Replacement>)>,
+    /// Whether the project does not hold the file yet, so the replica deflates it for the store.
+    to_store: bool,
     state: ReadState,
 }
 
@@ -127,7 +129,7 @@ impl Link {
     /// Sends the file of `read` to the replica as request `id`.
     fn send_file(&self, id: u64, read: &FileRead) {
         let Some((view, replacements)) = &read.compared else {
-            self.remote.read(id, &read.file);
+            self.remote.read(id, &read.file, read.to_store);
             return;
         };
         let mut request = self.changes_to(view);
@@ -279,9 +281,10 @@ impl ModelCache {
     }
 
     /// Has the replica read `file` ahead of the steps importing it, so its next build finds it read.
+    /// The replica also deflates a file `to_store`, one the project does not hold yet.
     /// The request to ask [`Self::read_state`] for, `None` without a replica.
-    pub fn read_file(&self, file: Arc<Attachment>) -> Option<u64> {
-        self.start_file(file, None)
+    pub fn read_file(&self, file: Arc<Attachment>, to_store: bool) -> Option<u64> {
+        self.start_file(file, None, to_store)
     }
 
     /// Has the replica compare the imports of `replacements` on `view` with `file`, reading the file
@@ -292,19 +295,21 @@ impl ModelCache {
         replacements: Vec<Replacement>,
         file: Arc<Attachment>,
     ) -> Option<u64> {
-        self.start_file(file, Some((view, replacements)))
+        self.start_file(file, Some((view, replacements)), false)
     }
 
     fn start_file(
         &self,
         file: Arc<Attachment>,
         compared: Option<(Arc<ProjectView>, Vec<Replacement>)>,
+        to_store: bool,
     ) -> Option<u64> {
         let link = self.remote.as_ref().filter(|link| !link.abandoned())?;
         let id = link.next_id.fetch_add(1, Ordering::Relaxed);
         let read = FileRead {
             file,
             compared,
+            to_store,
             state: ReadState::Running(0),
         };
         let mut reads = link.reads();
@@ -349,12 +354,18 @@ impl ModelCache {
             .get(&id)
             .filter(|read| matches!(read.state, ReadState::Running(_)))?;
         let compared = read.compared.is_some();
+        let file = Arc::clone(&read.file);
         drop(reads);
         let landed = reply.and_then(|reply| {
             if compared {
                 serde_json::from_slice(reply).map(ReadState::Compared).ok()
             } else {
-                serde_json::from_slice(reply).map(ReadState::Read).ok()
+                let (read, deflated) = split_headed(reply).ok()?;
+                let read = serde_json::from_slice(read).map(ReadState::Read).ok()?;
+                if !deflated.is_empty() {
+                    file.keep_deflated(deflated.to_vec());
+                }
+                Some(read)
             }
         });
         Some(landed.unwrap_or(ReadState::Failed))
@@ -745,12 +756,19 @@ impl Replica {
     ///
     /// # Panics
     /// Never, since nothing stops the read and its reply serializes.
-    pub fn read(&mut self, file: Vec<u8>, report: fn(u8)) -> Vec<u8> {
+    pub fn read(&mut self, file: Vec<u8>, to_store: bool, report: fn(u8)) -> Vec<u8> {
         let file = self.held(Attachment::new(file));
         let read = import::read_ahead(&file, &ReadWatch::reporting(report))
             .expect("nothing stops the read of a replica");
+        let written =
+            serde_json::to_vec(&read).expect("an outline and an import error serialize to JSON");
+        let mut reply = headed(&written);
+        // The page stores the file, which would stop its drawing while it deflates.
+        if to_store && read.is_ok() {
+            reply.extend_from_slice(&file.take_deflated());
+        }
         self.keep_read(file);
-        serde_json::to_vec(&read).expect("an outline and an import error serialize to JSON")
+        reply
     }
 
     /// The file the replica has with the contents of `file`, which may be read already.

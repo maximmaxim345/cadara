@@ -69,7 +69,19 @@ pub fn store_attachment(
     id: project::AttachmentId,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    fs::store().write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+    store_deflated(root, id, &project::format::deflate(bytes))
+}
+
+/// Writes the bytes [`project::format::deflate`] made of an attachment to the store.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_deflated(
+    root: &Path,
+    id: project::AttachmentId,
+    deflated: &[u8],
+) -> std::io::Result<()> {
+    fs::store().write_blob(&attachment_path(root, id), deflated)
 }
 
 /// Starts reading the attachment `id`, which a later [`fs::Store::take_blobs`] returns, taking it

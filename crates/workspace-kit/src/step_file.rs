@@ -114,7 +114,15 @@ mod away {
         #[must_use]
         pub fn start(file: PathBuf) -> Self {
             Self::spawn(move |watch| match std::fs::read(&file) {
-                Ok(bytes) => read(Arc::new(Attachment::new(bytes)), watch),
+                Ok(bytes) => {
+                    let contents = Arc::new(Attachment::new(bytes));
+                    let outcome = read(Arc::clone(&contents), watch)?;
+                    if outcome.is_ok() {
+                        // The thread that saves the project draws too.
+                        contents.keep_deflated(project::format::deflate(&contents));
+                    }
+                    Some(outcome)
+                }
                 Err(e) => Some(Err(e.to_string())),
             })
         }
@@ -248,13 +256,17 @@ mod away {
     impl Reading {
         #[must_use]
         pub fn start(cache: Arc<ModelCache>, bytes: Vec<u8>) -> Self {
-            Self::again(cache, Arc::new(Attachment::new(bytes)))
+            Self::read(cache, Arc::new(Attachment::new(bytes)), true)
         }
 
         /// Reads a file the project holds.
         #[must_use]
         pub fn again(cache: Arc<ModelCache>, contents: Arc<Attachment>) -> Self {
-            let id = cache.read_file(Arc::clone(&contents));
+            Self::read(cache, contents, false)
+        }
+
+        fn read(cache: Arc<ModelCache>, contents: Arc<Attachment>, to_store: bool) -> Self {
+            let id = cache.read_file(Arc::clone(&contents), to_store);
             Self {
                 request: Request::new(cache, id),
                 contents,

@@ -67,6 +67,9 @@ pub struct Attachment {
     memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
+/// The bytes of an attachment as a file of the store holds them.
+struct Deflated(Vec<u8>);
+
 impl Attachment {
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
@@ -99,6 +102,32 @@ impl Attachment {
             memo.downcast()
                 .expect("memos are keyed by the type they hold")
         })
+    }
+
+    /// Keeps `deflated`, the bytes [`crate::format::deflate`] makes of these, until
+    /// [`Self::take_deflated`] asks for them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn keep_deflated(&self, deflated: Vec<u8>) {
+        self.memo(|_| Deflated(deflated));
+    }
+
+    /// The bytes [`crate::format::deflate`] makes of these, which takes a second per 50 MB in a
+    /// browser unless [`Self::keep_deflated`] kept them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn take_deflated(&self) -> Vec<u8> {
+        let kept = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .remove(&TypeId::of::<Deflated>());
+        kept.and_then(|kept| kept.downcast::<Deflated>().ok())
+            .and_then(Arc::into_inner)
+            .map_or_else(|| crate::format::deflate(self), |kept| kept.0)
     }
 
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.

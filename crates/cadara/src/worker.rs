@@ -24,12 +24,12 @@ let ready;
 // Requests wait here in turn, so a file dropped before its turn is never read.
 const waiting = [];
 const next = () => {
-  const { id, request, file, compare } = waiting.shift() ?? {};
+  const { id, request, file, new_file, compare } = waiting.shift() ?? {};
   if (id === undefined) {
     return;
   }
   const serve = () => {
-    if (file) return serve_read(id, file);
+    if (file || new_file) return serve_read(id, file ?? new_file, !file);
     return compare ? serve_compare(id, compare) : serve_build(id, request);
   };
   Promise.resolve().then(serve).then(
@@ -400,8 +400,8 @@ impl Remote for WorkerRemote {
         self.post(id, "request", &request);
     }
 
-    fn read(&self, id: u64, file: &[u8]) {
-        self.post(id, "file", file);
+    fn read(&self, id: u64, file: &[u8], to_store: bool) {
+        self.post(id, if to_store { "new_file" } else { "file" }, file);
     }
 
     fn drop_read(&self, id: u64) {
@@ -497,9 +497,9 @@ fn report_percent(percent: u8) {
 /// Reads `file` as request `id`, in the worker, and returns the reply the page lands.
 #[wasm_bindgen]
 #[must_use]
-pub fn serve_read(id: f64, file: Vec<u8>) -> Vec<u8> {
+pub fn serve_read(id: f64, file: Vec<u8>, to_store: bool) -> Vec<u8> {
     SERVING.set(id);
-    with_replica(|replica, _| replica.read(file, report_percent))
+    with_replica(|replica, _| replica.read(file, to_store, report_percent))
 }
 
 /// Posts the step the worker walks to the page, `None` once the walk ended.

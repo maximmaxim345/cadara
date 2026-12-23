@@ -84,6 +84,16 @@ fn merging_a_replica_brings_its_attachments() {
 }
 
 #[test]
+fn the_deflated_bytes_are_kept_until_they_are_taken() {
+    let attachment = project::Attachment::new(b"abcabcabc".to_vec());
+    let deflated = project::format::deflate(b"abcabcabc");
+    assert_eq!(attachment.take_deflated(), deflated);
+    attachment.keep_deflated(b"kept".to_vec());
+    assert_eq!(attachment.take_deflated(), b"kept");
+    assert_eq!(attachment.take_deflated(), deflated);
+}
+
+#[test]
 fn memo_computes_once_per_type() {
     let reg = registry();
     let (project, id) = with_attachment(b"abc", &reg);

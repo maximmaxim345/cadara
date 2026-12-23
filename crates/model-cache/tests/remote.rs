@@ -39,7 +39,7 @@ impl Remote for Wire {
         self.sent.lock().unwrap().push((id, request));
     }
 
-    fn read(&self, id: u64, file: &[u8]) {
+    fn read(&self, id: u64, file: &[u8], _to_store: bool) {
         self.files.lock().unwrap().push((id, file.to_vec()));
     }
 
@@ -862,16 +862,25 @@ fn a_replica_reads_a_file_and_says_whether_a_step_can_import_it() {
             Err(ImportError::Unreadable),
         ),
     ] {
-        let id = cache.read_file(contents).unwrap();
+        let id = cache.read_file(Arc::clone(&contents), true).unwrap();
         assert_eq!(cache.read_state(id), Some(ReadState::Running(0)));
         cache.reading(id, 40);
         assert_eq!(cache.read_state(id), Some(ReadState::Running(40)));
 
         let (sent, bytes) = file(&wire);
         assert_eq!(sent, id);
-        let reply = replica.read(bytes, |_| {});
+        let mut reply = replica.read(bytes, true, |_| {});
+        let deflated = project::format::deflate(&contents);
+        assert_eq!(reply.ends_with(&deflated), expected.is_ok());
+        if expected.is_ok() {
+            reply.truncate(reply.len() - deflated.len());
+            reply.extend_from_slice(b"from the replica");
+        }
         assert!(cache.land(id, Some(&reply)));
 
+        if expected.is_ok() {
+            assert_eq!(contents.take_deflated(), b"from the replica");
+        }
         assert_eq!(cache.read_state(id), Some(ReadState::Read(expected)));
         cache.end_read(id);
         assert_eq!(cache.read_state(id), None);
@@ -880,11 +889,20 @@ fn a_replica_reads_a_file_and_says_whether_a_step_can_import_it() {
 }
 
 #[test]
+fn a_file_the_project_holds_is_not_deflated_again() {
+    let mut replica = Replica::new(modules::kinds());
+    let reply = replica.read(bracket().to_vec(), false, |_| {});
+    assert!(!reply.ends_with(&project::format::deflate(&bracket())));
+    let new = replica.read(bracket().to_vec(), true, |_| {});
+    assert!(new.starts_with(&reply), "the same without the file");
+}
+
+#[test]
 fn stopping_a_file_being_read_ends_the_replica_and_sends_the_builds_again() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
-    let id = cache.read_file(bracket()).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
     let view = f.view();
     assert!(matches!(cache.built_soon(&view, part), Soon::Building));
     let _ = f.document::<ModelingModule>();
@@ -902,7 +920,7 @@ fn a_file_stopped_while_it_waits_behind_a_build_is_never_read() {
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
     assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
-    let id = cache.read_file(bracket()).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
 
     cache.end_read(id);
 
@@ -918,7 +936,7 @@ fn stopping_a_build_that_waits_behind_a_file_keeps_the_file_being_read() {
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
     let _ = cache.shown_ready(&f.view(), part).unwrap();
-    let id = cache.read_file(bracket()).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
     cache.reading(id, 30);
     f.cube(part, 3.0, 3);
     let _ = cache.shown_ready(&f.view(), part).unwrap();
@@ -935,8 +953,8 @@ fn a_replica_that_ends_on_a_file_fails_its_read_only() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
-    let id = cache.read_file(bracket()).unwrap();
-    let second = cache.read_file(bracket()).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
+    let second = cache.read_file(bracket(), false).unwrap();
     assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
     assert_eq!(cache.served_request(), Some(id));
 
@@ -952,15 +970,18 @@ fn a_replica_that_ends_on_a_file_fails_its_read_only() {
 #[test]
 fn an_abandoned_replica_leaves_a_file_to_the_page() {
     let (_, cache) = remote();
-    let id = cache.read_file(bracket()).unwrap();
+    let id = cache.read_file(bracket(), false).unwrap();
     cache.abandon_remote();
     assert_eq!(cache.read_state(id), Some(ReadState::Abandoned));
-    assert_eq!(cache.read_file(bracket()), None);
+    assert_eq!(cache.read_file(bracket(), false), None);
 }
 
 #[test]
 fn a_cache_that_builds_here_reads_no_file_away() {
-    assert_eq!(ModelCache::new(modules::kinds()).read_file(bracket()), None);
+    assert_eq!(
+        ModelCache::new(modules::kinds()).read_file(bracket(), false),
+        None
+    );
 }
 
 /// A part whose first step imports the bracket.

@@ -165,7 +165,8 @@ fn store_attachments(
     let root = crate::layout::projects_root();
     for (id, attachment) in project.attachments() {
         if stored.insert(id) {
-            if let Err(e) = crate::layout::store_attachment(&root, id, attachment) {
+            let deflated = attachment.take_deflated();
+            if let Err(e) = crate::layout::store_deflated(&root, id, &deflated) {
                 stored.remove(&id);
                 return Err(e.into());
             }
