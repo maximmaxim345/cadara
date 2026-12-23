@@ -2,6 +2,7 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::free_curve::Chain;
+use modeling_module::operation::sketch_spline::named_by_curves;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::dimension;
@@ -75,6 +76,13 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
         SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
         SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
+        SketchPick::Point(id) | SketchPick::Entity(id) if sketch.arm_of(id).is_some() => {
+            let own = sketch.arm_of(id).and_then(|arm| {
+                let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
+                Some(element_name(sketch, SketchPick::Point(point)))
+            });
+            format!("Arm of {}", own.unwrap_or_default())
+        }
         SketchPick::Point(id) => {
             let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
@@ -219,6 +227,7 @@ impl PartWorkspace {
                 continue;
             }
             let automatic = sketch.is_automatic(*id);
+            let constraint = &named_by_curves(&sketch, constraint);
             let Some((plate, beside)) = glyph_of(&sketch, constraint, automatic) else {
                 continue;
             };
@@ -410,7 +419,10 @@ impl PartWorkspace {
             .and_then(|id| {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
-                    Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
+                    Some((_, constraint)) => Some(constraint_picks(
+                        &sketch,
+                        &named_by_curves(&sketch, constraint),
+                    )),
                     None if sketch.fillet(id).is_some() => Some(fillet_picks(&sketch, id)),
                     None => Some(pattern_picks(&sketch, id)),
                 }

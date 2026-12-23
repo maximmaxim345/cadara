@@ -3,6 +3,7 @@
 use crate::glyphs::{element_name, glyph_icon};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
+use modeling_module::operation::sketch_spline::named_by_curves;
 use workspace::Read;
 
 use iced::time::{Duration, Instant};
@@ -115,12 +116,13 @@ fn constraint_name(sketch: &Sketch, id: Uuid) -> String {
     let Some((_, constraint)) = sketch.constraints.iter().find(|(i, _)| *i == id) else {
         return String::new();
     };
-    let name = constraint_label(constraint);
+    let label = |c: &SketchConstraint| constraint_label(&named_by_curves(sketch, c));
+    let name = label(constraint);
     let number = sketch
         .constraints
         .iter()
         .take_while(|(i, _)| *i != id)
-        .filter(|(_, c)| constraint_label(c) == name)
+        .filter(|(_, c)| label(c) == name)
         .count()
         + 1;
     format!("{name} {number}")
@@ -381,7 +383,7 @@ impl PartWorkspace {
         for change in &kept {
             let label = sketch.constraints.iter().find_map(|(id, constraint)| {
                 matches!(change, SketchChange::SetAutomatic { id: kept, .. } if kept == id)
-                    .then(|| constraint_label(constraint))
+                    .then(|| constraint_label(&named_by_curves(sketch, constraint)))
             });
             if let Some(label) = label.filter(|label| !names.contains(label)) {
                 names.push(label);
@@ -415,7 +417,8 @@ impl PartWorkspace {
         else {
             return;
         };
-        self.notify(format!("{} kept", constraint_label(constraint)));
+        let constraint = named_by_curves(&sketch, constraint);
+        self.notify(format!("{} kept", constraint_label(&constraint)));
         Self::edit_sketch(
             cx,
             step_id,
