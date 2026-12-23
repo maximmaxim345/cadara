@@ -249,6 +249,7 @@ baselines! {
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",
+    move_face: "move-face",
     offset_face: "offset-face",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
