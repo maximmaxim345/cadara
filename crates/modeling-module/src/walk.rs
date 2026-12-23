@@ -745,26 +745,8 @@ impl<'a> WalkState<'a> {
             compound_of(&reached)
         };
         let arguments = self.overlaps.arguments(&reached);
-        let cut = |fuzzy: Option<f64>| -> Result<_, CutError> {
-            let subtract = |target: &Shape| {
-                fuzzy.map_or_else(
-                    || target.subtract_all_op(tools),
-                    |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
-                )
-            };
-            let (ops, cut) = if let Some(arguments) = &arguments {
-                let ops: Vec<ShapeOperation> = arguments.shapes.iter().map(subtract).collect();
-                let mut pieces = Vec::new();
-                for op in &ops {
-                    pieces.extend(op.shape()?.solids());
-                }
-                (ops, compound_of(&pieces))
-            } else {
-                let op = subtract(&target);
-                let cut = op.shape()?;
-                (vec![op], cut)
-            };
-            let op = SolidCuts(ops);
+        let cut_from = |targets: &[Shape], fuzzy: Option<f64>| -> Result<_, CutError> {
+            let (op, cut) = cut_solids(targets, tools, fuzzy)?;
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
                 return Err(if can_remove_all {
@@ -775,6 +757,11 @@ impl<'a> WalkState<'a> {
             }
             Ok((op, result))
         };
+        let targets = arguments.as_ref().map_or_else(
+            || std::slice::from_ref(&target),
+            |arguments| arguments.shapes.as_slice(),
+        );
+        let cut = |fuzzy| cut_from(targets, fuzzy);
         if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
@@ -1299,6 +1286,30 @@ impl From<OperationError> for CutError {
     fn from(_: OperationError) -> Self {
         Self::Kernel
     }
+}
+
+/// Every one of `targets` with the `tools` cut out, each in a boolean of its own.
+fn cut_solids(
+    targets: &[Shape],
+    tools: &[Shape],
+    fuzzy: Option<f64>,
+) -> Result<(SolidCuts, Shape), OperationError> {
+    let subtract = |target: &Shape| {
+        fuzzy.map_or_else(
+            || target.subtract_all_op(tools),
+            |fuzzy| target.subtract_all_fuzzy_op(tools, fuzzy),
+        )
+    };
+    let ops = SolidCuts(targets.iter().map(subtract).collect());
+    if let [op] = ops.0.as_slice() {
+        let cut = op.shape()?;
+        return Ok((ops, cut));
+    }
+    let mut pieces = Vec::new();
+    for op in &ops.0 {
+        pieces.extend(op.shape()?.solids());
+    }
+    Ok((ops, compound_of(&pieces)))
 }
 
 /// `result` with neighboring faces and edges on one surface or curve merged in
