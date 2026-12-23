@@ -416,7 +416,8 @@ An earlier step can split a face that a step picked while it was whole. A
 piece is one of the faces the split left: they share the name inside one
 body, and `SplitPiece` names the ones on other bodies (`NameRegistry::pieces`,
 which compares names without their `SplitPiece`). A step never drops a piece
-without saying so. Shell follows these rules (`walk/split_face.rs`):
+without saying so. Shell and Extrude of faces follow these rules
+(`walk/split_face.rs`):
 
 - **The pick fits no single piece** (several pieces in one body, none much
   nearer to the pick than the others): the step takes all of them and warns
@@ -426,7 +427,8 @@ without saying so. Shell follows these rules (`walk/split_face.rs`):
   bodies): the step takes that piece, as before, and warns "An earlier step
   split a picked face, and its piece on Part 2 stays closed. Pick that piece
   to open it too.". The parts have the names the Parts panel shows. With one
-  body it says "its other piece".
+  body it says "its other piece". Extrude says "are extruded" and "is left
+  out".
 - Looks right stores the pieces the step took as they are now, Pick again
   goes to the field, and picking the pieces left out ends the warning too.
 - The warnings come once the step has built. A step that fails shows only
@@ -452,15 +454,31 @@ without saying so. Shell follows these rules (`walk/split_face.rs`):
   before, and Looks right or picking the piece ends a warning.
 - A face that joined the picked one later, as of a block set flush beside
   it, counts as a piece of it once a cut parts them again.
+- An **End face** of an Extrude (`walk/end_face.rs`) that is flat gives the one
+  plane all its pieces lie on, without a warning. On a curved one the
+  extrude ends on the piece the pick stands for, as before. It would have
+  ended on the first piece it meets had nothing split the face, so when it
+  passes a nearer one it warns "An earlier step split the end face, and this
+  passes its nearer piece and ends on the farther one. Pick the nearer piece
+  to end there.". When the piece lies on the other side than the one it met
+  before, it warns "An earlier step split the end face, so this now runs the
+  other way. Pick the other piece to turn it back.". When it can't end on
+  the picked piece, or the pick fits none best, both of which failed before,
+  it ends on the pieces it meets first and warns "An earlier step split the
+  end face, so this ends on its piece on Part 2. Check it.". It says "one of
+  its pieces" when that part holds another piece too, and "2 of its pieces"
+  when it ends on several.
+- An Extrude of several faces gives one warning for its End face, which says
+  "part of this" when only some of them pass a piece or turn round. Looks
+  right stores the piece it ends on. It is offered only when every face or
+  region ends on that one piece, since one pick can't store several.
 - Saved format: none.
-- Tests: `tests/shell_split_face.rs`.
+- Tests: `tests/shell_split_face.rs`, `tests/extrude_split_face.rs`.
 
-Not covered yet: Extrude of faces and Extrude To face. Of a face split into
-several bodies the first extrudes one piece and the second ends on one
-piece, without a word. On a flat end face that is the same plane, on a
-curved one it can be the piece behind the nearer one. Of a face in several
-pieces in one body both fail as if it were gone when none is much nearer to
-the pick.
+Not covered yet: the End face of a Hole with a drill. Of a flat face in
+several pieces in one body it fails as if the face were gone when none is
+much nearer to the pick. A Hole saved without a drill ends on the plane of
+the pieces.
 
 ## 14. Extrude ends on a curved face
 

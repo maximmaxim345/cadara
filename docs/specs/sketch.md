@@ -701,8 +701,9 @@ Extrude flow B, tool first:
   then To face again. Clicking the End face it holds or accepting it
   unchanged keeps the flat end, and the dialog shows no sign of it.
   Clearing the End face picks All, so a face picked after that, the same
-  one too, ends on its plane. To next ends each part of the profile where
-  it first meets the body, on flat and curved faces alike, for sketch
+  one too, ends on its plane. An End face or a picked face an earlier step
+  split into pieces is described in `naming.md` section 13. To next ends
+  each part of the profile where it first meets the body, on flat and curved faces alike, for sketch
   regions and picked faces. To next and a curved To face run along the
   profile normal when the profile meets the body or End face that way, and
   the other way only when it meets nothing there, so a pillar sketched on
