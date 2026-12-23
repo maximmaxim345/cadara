@@ -1424,7 +1424,6 @@ impl ShellHarness {
     /// Panics when no tab is on screen.
     pub fn click_view(&mut self, at: iced::Point) {
         use iced::mouse::{Button, Event};
-        let bounds = iced::Rectangle::with_size(self.app.window);
         let moved = iced::Point::new(at.x + 1.0, at.y);
         for (event, cursor) in [
             (Event::CursorMoved { position: at }, at),
@@ -1432,22 +1431,39 @@ impl ShellHarness {
             (Event::CursorMoved { position: moved }, moved),
             (Event::ButtonReleased(Button::Left), moved),
         ] {
-            let changed = self
-                .app
-                .tab()
-                .expect("a tab is on screen")
-                .viewport
-                .update_at(
-                    &iced::Event::Mouse(event),
-                    bounds,
-                    iced::mouse::Cursor::Available(cursor),
-                    iced::time::Instant::now(),
-                );
-            if changed {
-                self.run(crate::Message::ViewportChanged);
-            }
+            self.view_pointer(event, cursor);
         }
         self.frame();
+    }
+
+    /// Hands the view of the tab on screen `event` with the pointer at `at`, then runs what the
+    /// view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_pointer(&mut self, event: iced::mouse::Event, at: iced::Point) {
+        let tab = self.app.tab().expect("a tab is on screen");
+        let changed = tab.viewport.update_at(
+            &iced::Event::Mouse(event),
+            iced::Rectangle::with_size(self.app.window),
+            iced::mouse::Cursor::Available(at),
+            iced::time::Instant::now(),
+        );
+        if changed {
+            self.run(crate::Message::ViewportChanged);
+        }
+    }
+
+    /// Where the point `x`, `y` in millimeters of the sketch being edited lies in the window.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    #[must_use]
+    pub fn sketch_on_screen(&self, x: f64, y: f64) -> iced::Point {
+        let viewport = &self.app.tab().expect("a tab is on screen").viewport;
+        crate::debug_driver::sketch_world(viewport, Point2D::new(x, y))
+            .and_then(|world| crate::debug_driver::on_screen(viewport, world))
+            .unwrap_or_else(|e| panic!("sketch point {x} {y}: {e}"))
     }
 
     /// The height along Z of what the view of the tab on screen draws of its own model: its
@@ -1557,6 +1573,11 @@ impl ShellHarness {
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new();
+    }
+
+    /// Lets the shell open projects holding data of `M`, until it starts again.
+    pub fn register<M: module::Module>(&mut self) {
+        self.app.reg.register::<M>();
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -2042,14 +2063,11 @@ impl ShellHarness {
         &self.app.project
     }
 
-    /// Hands the project on screen the `entries` another person wrote, as a session does.
-    ///
-    /// # Panics
-    /// Panics when the project does not replay with them.
+    /// Hands the project on screen the `entries` another person wrote, as a session does. They
+    /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
+        self.app.project.defer_arrivals(true);
         self.app.project.receive(entries, &self.app.reg);
-        let view = self.app.project.create_view(&self.app.reg);
-        self.app.project_view = Arc::new(view.expect("the entries replay"));
         self.run(crate::Message::Poll);
     }
 

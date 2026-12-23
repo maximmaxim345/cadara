@@ -280,6 +280,7 @@ fn a_viewers_copy_of_a_log_it_can_not_join_is_still_a_viewers_and_still_waits() 
     window.restart();
     window.resize(1280.0, 800.0);
     window.msg("openproject:0");
+    window.settle();
     save_a_log_no_one_can_join(&folder);
     window.msg("save");
     window.quit();

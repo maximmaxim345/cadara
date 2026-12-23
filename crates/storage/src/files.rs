@@ -353,13 +353,6 @@ impl Autosave {
         self.kept_due = !dropped.is_empty();
     }
 
-    /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
-    /// the next write stores them.
-    pub const fn note_joined(&mut self, stored: usize) {
-        self.saved_len = stored;
-        self.saved_beside = (0, 0);
-    }
-
     /// Changes seen by [`Self::poll`] still wait to be written.
     #[must_use]
     pub const fn pending(&self) -> bool {
