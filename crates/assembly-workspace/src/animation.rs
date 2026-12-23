@@ -155,15 +155,10 @@ pub fn playable(built: &BuiltAssembly, joint: &Joint) -> Result<(Uuid, Freedom),
         })
     };
     let (moved, freedom) = built
-        .joint_moves
-        .iter()
-        .filter(|(id, _)| *id == joint.id)
-        .find_map(|(_, moved)| {
-            let moved = (*moved)?;
-            let freedom = built.freedom(moved);
-            matches!(freedom, Freedom::Joint { joint: id, .. } if id == joint.id)
-                .then_some((moved, freedom))
-        })
+        .moved_by(joint.id)
+        .filter(
+            |(_, freedom)| matches!(freedom, Freedom::Joint { joint: id, .. } if *id == joint.id),
+        )
         .ok_or_else(|| {
             if grounded(joint.first.as_ref()) && grounded(joint.second.as_ref()) {
                 "Both parts are grounded"

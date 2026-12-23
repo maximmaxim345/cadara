@@ -7,12 +7,12 @@ use crate::placed::edit_positions;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::{BuiltAssembly, JointError};
-use assembly_module::flexible::Flexible;
+use assembly_module::flexible::{self, Flexible};
 use assembly_module::joint::Joint;
 use assembly_module::number::{Number, Numbered};
-use assembly_module::session::DraftItem;
+use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::AssemblyModule;
 use project::DataId;
 use std::borrow::Cow;
@@ -188,16 +188,15 @@ impl AssemblyWorkspace {
     }
 
     /// What the Parts row of a flexible `instance` says, with where its joints stand apart from its document.
-    pub(crate) fn positions_note(cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+    pub(crate) fn positions_note(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         instance.flexible.as_ref()?;
-        let moved: Vec<(Number, f64)> = (Self::moving_joints(cx, instance).iter())
-            .flat_map(|joint| {
-                let moved = joint.positions().filter(|at| joint.differs(at.number));
-                moved
-                    .map(|at| (at.number, joint.values(at.number)[1]))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let mut moved: Vec<(Number, f64)> = Vec::new();
+        for joint in Self::moving_joints(cx, instance) {
+            for position in joint.positions() {
+                let at = self.stands_apart(cx, instance.id, &joint, &position);
+                moved.extend(at.map(|at| (position.number, at)));
+            }
+        }
         Some(match &moved[..] {
             [] => "flexible".into(),
             [(number, value)] => format!("flexible, {}", value_with_unit(number.unit(), *value)),
@@ -431,9 +430,45 @@ impl AssemblyWorkspace {
         let Some(from) = &now.flexible else {
             return;
         };
-        let to = self.moved_to(&read, before, position, value);
-        let edits = to.map_or_else(Vec::new, |to| edit_positions(now.id, from, &to));
+        let edits = (self.moved_to(&read, before, position, value)).map_or_else(Vec::new, |to| {
+            let mut edits = edit_positions(now.id, from, &to);
+            edits.extend(self.set_again(&read, draft, position, &to, &edits));
+            edits
+        });
         self.edit_draft(cx, batch, edits);
+    }
+
+    /// The edit setting `position` to the value the draft has for it and `to` keeps, where the
+    /// joints around hold it elsewhere, so that they follow it.
+    fn set_again(
+        &self,
+        cx: &ViewCx<'_>,
+        draft: &AssemblyDraft,
+        position: &Position,
+        to: &Flexible,
+        edits: &[AssemblyTransaction],
+    ) -> Option<AssemblyTransaction> {
+        let Position {
+            path,
+            joint,
+            number,
+        } = position;
+        let id = draft.draft.item.id();
+        let value = to.get(path, *joint, *number);
+        let (_, moving) = Self::moving_joint(cx, position)?;
+        let asked = value.unwrap_or_else(|| moving.values(*number)[0]);
+        let at = self.held_at(cx, id, position)?;
+        let edit = AssemblyTransaction::EditInstance {
+            id,
+            change: InstanceChange::SetPosition(flexible::Position {
+                path: path.clone(),
+                joint: *joint,
+                number: *number,
+                value,
+            }),
+        };
+        let set = edits.iter().chain(draft.positions()).any(|e| *e == edit);
+        ((at - asked).abs() > FOLLOWED && !set).then_some(edit)
     }
 
     /// The data and the assembly that the flexible instances of `path` lead to from `source`, placed
@@ -539,6 +574,30 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// Where the joints around the flexible `instance` hold the joint of `position`, `None` where
+    /// they move none inside.
+    fn held_at(&self, cx: &ViewCx<'_>, instance: Uuid, position: &Position) -> Option<f64> {
+        self.built(cx).filter(|built| built.opens(instance))?;
+        let built = self.built_inside(cx, instance, &position.path)?;
+        Some(Self::stands_at(&built, position)?.0)
+    }
+
+    /// Where the joint of `position` stands in the flexible `instance`, `None` where its document
+    /// has it.
+    fn stands_apart(
+        &self,
+        cx: &ViewCx<'_>,
+        instance: Uuid,
+        joint: &Moving,
+        position: &Position,
+    ) -> Option<f64> {
+        let [own, set] = joint.values(position.number);
+        (self.held_at(cx, instance, position)).map_or_else(
+            || joint.differs(position.number).then_some(set),
+            |at| ((at - own).abs() > FOLLOWED).then_some(at),
+        )
+    }
+
     /// Where the joint of `position` stands in `built` and whether it closes a loop.
     fn stands_at(built: &BuiltAssembly, position: &Position) -> Option<(f64, bool)> {
         let stands = built.stands(position.joint)?.get(position.number);
@@ -577,7 +636,9 @@ impl AssemblyWorkspace {
                 let stands = (built.as_ref())
                     .and_then(|built| Self::stands_at(built, &position))
                     .filter(|(_, closes)| *closes || landed);
-                fields = fields.push(self.position_field(&source, &joint, position, stands));
+                let apart = (self.stands_apart(cx, instance.id, &joint, &position)).is_some();
+                fields =
+                    fields.push(self.position_field((&source, apart), &joint, position, stands));
             }
             groups = groups
                 .push(column![text(joint.name).size(icara::theme::TEXT_SMALL), fields].spacing(2));
@@ -613,11 +674,12 @@ impl AssemblyWorkspace {
         (set, error, held)
     }
 
-    /// The field of `position`, with where the joint `stands` and whether it closes a loop, `None`
-    /// while the build doesn't show it yet.
+    /// The field of `position`, with whether the joint is apart from where its document `source`
+    /// has it, and where it `stands` and whether it closes a loop, `None` while the build doesn't
+    /// show it yet.
     fn position_field<'a>(
         &self,
-        source: &str,
+        (source, apart): (&str, bool),
         joint: &Moving,
         position: Position,
         stands: Option<(f64, bool)>,
@@ -641,10 +703,9 @@ impl AssemblyWorkspace {
             .filter(|_| typing || error.is_some())
             .cloned()
             .unwrap_or_else(|| shown(set));
-        let moved = joint.differs(number);
-        let own = moved.then(|| format!("In {source}: {}", value_with_unit(number.unit(), own)));
+        let own = apart.then(|| format!("In {source}: {}", value_with_unit(number.unit(), own)));
         let send = |message| Message::Draft(DraftMessage::Position(message));
-        let reset = moved.then(|| send(PositionMessage::Reset(position.clone())));
+        let reset = apart.then(|| send(PositionMessage::Reset(position.clone())));
         let typed = position.clone();
         let field = icara::value_field(number.label(), text, unit)
             .on_input(move |text| send(PositionMessage::Type(typed.clone(), text)))
