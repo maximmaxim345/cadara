@@ -4,6 +4,7 @@
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
+use drawing_workspace::DrawingWorkspace;
 use part_workspace::PartWorkspace;
 use project::ModuleId;
 use std::path::Path;
@@ -14,9 +15,11 @@ use workspace_kit::kinds::{Kind, Kinds, Lend, Show, WorkspaceMessage, WorkspaceS
 pub const PART: Kind = Kind::of_workspace::<PartWorkspace>();
 /// The Assembly workspace, placing and joining parts.
 pub const ASSEMBLY: Kind = Kind::of_workspace::<AssemblyWorkspace>();
+/// The Drawing workspace, laying views of parts and assemblies out on sheets.
+pub const DRAWING: Kind = Kind::of_workspace::<DrawingWorkspace>();
 
 /// Every kind of document the app opens, in the order its New menus list them.
-const APP_KINDS: &[Kind] = &[PART, ASSEMBLY];
+const APP_KINDS: &[Kind] = &[PART, ASSEMBLY, DRAWING];
 
 /// The kinds of document the app opens.
 #[must_use]

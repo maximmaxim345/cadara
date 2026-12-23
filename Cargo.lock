@@ -493,6 +493,8 @@ dependencies = [
  "computegraph",
  "console_error_panic_hook",
  "console_log",
+ "drawing-module",
+ "drawing-workspace",
  "getrandom 0.4.4",
  "glam 0.33.1",
  "icara",
@@ -2578,6 +2580,7 @@ name = "modules"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "drawing-module",
  "glam 0.33.1",
  "model-cache",
  "model-mesh",

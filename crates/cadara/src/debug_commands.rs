@@ -1070,12 +1070,12 @@ impl App {
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
-            "newdoc" | "newassembly" => {
+            "newdoc" | "newassembly" | "newemptydrawing" => {
                 let folder = debug_folder(arg)?;
-                let kind = if head == "newdoc" {
-                    crate::workspaces::PART
-                } else {
-                    crate::workspaces::ASSEMBLY
+                let kind = match head {
+                    "newdoc" => crate::workspaces::PART,
+                    "newassembly" => crate::workspaces::ASSEMBLY,
+                    _ => crate::workspaces::DRAWING,
                 };
                 Message::Home(HomeMessage::Explorer(ExplorerMessage::NewDocument(
                     folder, kind,
@@ -1120,6 +1120,9 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
 impl App {
     /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if head == "newdrawing" {
+            return Some(Message::Title(TitleMessage::NewDrawing));
+        }
         if let Some(message) = debug_collection_message(head, arg) {
             return Some(message);
         }

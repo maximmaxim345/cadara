@@ -1431,15 +1431,28 @@ impl ShellHarness {
     /// # Panics
     /// Panics when no tab is on screen.
     pub fn click_view(&mut self, at: iced::Point) {
+        self.drag_view(&[at, iced::Point::new(at.x + 1.0, at.y)]);
+    }
+
+    /// Presses the left button on the view of the tab on screen at the first point of `path`,
+    /// moves along it and releases at its last, then runs what the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or `path` is empty.
+    pub fn drag_view(&mut self, path: &[iced::Point]) {
         use iced::mouse::{Button, Event};
         let bounds = iced::Rectangle::with_size(self.app.window);
-        let moved = iced::Point::new(at.x + 1.0, at.y);
-        for (event, cursor) in [
+        let (at, end) = (path[0], path[path.len() - 1]);
+        let moves = path[1..].iter().map(|to| {
+            let moved = Event::CursorMoved { position: *to };
+            (moved, *to)
+        });
+        let events = [
             (Event::CursorMoved { position: at }, at),
             (Event::ButtonPressed(Button::Left), at),
-            (Event::CursorMoved { position: moved }, moved),
-            (Event::ButtonReleased(Button::Left), moved),
-        ] {
+        ];
+        let release = (Event::ButtonReleased(Button::Left), end);
+        for (event, cursor) in events.into_iter().chain(moves).chain([release]) {
             let changed = self
                 .app
                 .tab()
@@ -1551,12 +1564,26 @@ impl ShellHarness {
         assembly: DataId,
         change: assembly_module::assembly::AssemblyTransaction,
     ) {
+        self.change_project(|view, cb| {
+            view.open_data_by_id::<assembly_module::AssemblyModule>(assembly)
+                .expect("the project holds the assembly")
+                .apply_persistent(change, cb);
+        });
+    }
+
+    /// Applies what `change` adds to the project on screen outside its tab, as another person's
+    /// change arrives, then runs what follows it.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or the change does not apply.
+    pub fn change_project(
+        &mut self,
+        change: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder),
+    ) {
         let path = self.app.tab().expect("a tab is on screen").path.clone();
         self.app
             .edit_project(&path, None, |view, cb| {
-                view.open_data_by_id::<assembly_module::AssemblyModule>(assembly)
-                    .expect("the project holds the assembly")
-                    .apply_persistent(change, cb);
+                change(view, cb);
                 Ok::<(), std::convert::Infallible>(())
             })
             .expect("the change applies");
