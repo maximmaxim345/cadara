@@ -252,7 +252,7 @@ impl PartWorkspace {
         self.sync_held_picks(&cx.read());
         Self::sync_dimension_widths(&cx.read());
         self.sync_ruler_pill(&cx.read());
-        self.sync_calibration(&cx.read());
+        placement = iced::Task::batch([placement, self.sync_calibration(cx)]);
         Self::sync_manipulator(&cx.read());
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);

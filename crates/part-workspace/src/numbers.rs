@@ -349,6 +349,7 @@ impl PartWorkspace {
             }
             Field::PolygonSides => !self.polygon_focused && Self::polygon_draft(cx).is_some(),
             Field::SketchFillet(value) => self.fillet_field_ready(cx, value),
+            Field::Calibration => self.calibration.as_ref().is_some_and(|c| !c.focused),
             _ => false,
         };
         let mut input = icara::value_field(label, text, Self::units(cx).suffix(unit))
@@ -356,7 +357,7 @@ impl PartWorkspace {
             .on_focus(Message::Number(NumberMessage::NumberFocused(field)))
             .on_blur(Message::Number(NumberMessage::NumberBlurred(field)))
             .on_escape(match field {
-                Field::Dimension => Message::Escape,
+                Field::Dimension | Field::Calibration => Message::Escape,
                 _ => Message::Number(NumberMessage::CancelTyping),
             })
             .ready(ready)
@@ -622,6 +623,14 @@ impl PartWorkspace {
                     {
                         self.fillet_typing = None;
                     }
+                    Field::Calibration => {
+                        if let Some(calibration) = &mut self.calibration {
+                            calibration.focused = false;
+                        }
+                        if self.params.typing == Some(field) {
+                            self.params.typing = None;
+                        }
+                    }
                     Field::SketchOffset if self.params.typing == Some(field) => {
                         self.params.typing = None;
                         self.apply_sketch_offset(cx);
@@ -650,6 +659,11 @@ impl PartWorkspace {
                     Field::Step(number) => self.focused_number = Some(number),
                     Field::SketchPattern(value) => self.focused_pattern = Some(value),
                     Field::PolygonSides => self.polygon_focused = true,
+                    Field::Calibration => {
+                        if let Some(calibration) = &mut self.calibration {
+                            calibration.focused = true;
+                        }
+                    }
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
                     _ => {}
                 }

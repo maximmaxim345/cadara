@@ -589,6 +589,12 @@ impl PartWorkspace {
                 }
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
+            // A sheet covers the image and scrolls, so it shows only what the calibration asks for.
+            ModelingOperation::ReferenceImage(_)
+                if self.calibration.is_some() && cx.layout.dialog.is_sheet() =>
+            {
+                panel = panel.push(icara::short_end(self.calibration_controls(cx)));
+            }
             ModelingOperation::ReferenceImage(image) => {
                 panel = panel.push(self.plane_field(cx, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
