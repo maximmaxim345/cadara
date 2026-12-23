@@ -668,8 +668,14 @@
                 "name": "bb9c5b36726967032d7e26717db65a11cca5e9e7364438c780beb32f0056a80d",
                 "operation": {
                   "Import": {
-                    "attachment": "fe89858a55158b1ae5869bf5efa87179bd73ff443961adca09bf4c66c0e62223",
-                    "file_name": "dbc10022d341ae185b4ea768bd86024f56c1410702e834189bec8a1b4b29279b"
+                    "attachment": "6b420f3dd6f148dd5f7a81aa8ffec03d39a23d7b4e324e5812cd4d3e90dabf68",
+                    "file_name": "f8cfd84a107f01ee9586cbcec3b0635f95f817f6f21caad49cc16b17ff071a12",
+                    "names": "7dcfc0525eecfa177e02d1ac69fe117a3979240f11281cdf0d801e531a9b3c13",
+                    "part": {
+                      "nth": 3,
+                      "product": "70e41df6926ff4ab5dc3b2c08e57e5a850d6b1adcb15ecd636a83bf9e970628e",
+                      "scale": 2.25
+                    }
                   }
                 },
                 "part_number": 1,

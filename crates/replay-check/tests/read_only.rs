@@ -172,6 +172,7 @@ baselines! {
     step_assembly: "step-assembly",
     step_import: "step-import",
     step_import_mirrored: "step-import-mirrored",
+    step_replaced: "step-replaced",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",

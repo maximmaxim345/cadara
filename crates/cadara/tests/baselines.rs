@@ -424,6 +424,11 @@ fn step_files_imported_as_assemblies_build_as_recorded() {
 }
 
 #[test]
+fn a_part_with_a_replaced_file_builds_as_recorded() {
+    check("step-replaced");
+}
+
+#[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
 }

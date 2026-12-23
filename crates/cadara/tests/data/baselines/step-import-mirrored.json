@@ -23,7 +23,7 @@
           "vertices": 54,
           "volume": 4143.1858497779,
           "warnings": [
-            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+            "The file mirrors or scales parts and they came in wrong. Use Replace file… with the same file to correct them."
           ]
         },
         {
