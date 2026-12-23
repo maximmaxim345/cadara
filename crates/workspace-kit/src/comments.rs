@@ -46,10 +46,20 @@ pub struct CommentSession {
     collapsed: bool,
     pins_hidden: bool,
     resolved_shown: bool,
+    filter: ThreadFilter,
     /// Text not posted yet, which outlives its card and its tab.
     texts: HashMap<(DataId, Field), TextAreaContent>,
     /// Where the unposted new comment of each data goes.
     places: HashMap<DataId, Pin>,
+}
+
+/// Which threads show, in the panel and as pins.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThreadFilter {
+    #[default]
+    All,
+    /// Those the user wrote in.
+    Mine,
 }
 
 /// The part of a workspace's shared state that holds its [`CommentSession`].
@@ -130,6 +140,7 @@ pub enum CommentMessage {
     CancelDelete,
     Delete,
     ShowPins(bool),
+    Filter(ThreadFilter),
     TogglePanel,
     ToggleResolved,
     CardSize(iced::Size),
@@ -146,6 +157,7 @@ impl CommentMessage {
                 | Self::Close
                 | Self::LookAt
                 | Self::ShowPins(_)
+                | Self::Filter(_)
                 | Self::TogglePanel
                 | Self::ToggleResolved
                 | Self::CardSize(_)
@@ -165,6 +177,11 @@ fn thread<'v, S>(cx: &ViewContext<'v, S>, id: Uuid) -> Option<(usize, &'v Thread
 }
 
 impl CommentSession {
+    /// Whether the panel lists `thread` to `me`.
+    fn lists(&self, thread: &Thread, me: UserId) -> bool {
+        self.filter == ThreadFilter::All || thread.has_words_of(me)
+    }
+
     fn content(&mut self, data: DataId, field: Field, start: &str) -> &mut TextAreaContent {
         self.texts
             .entry((data, field))
@@ -404,14 +421,9 @@ impl Comments {
                 }
             }
             CommentMessage::ShowPins(shown) => cx.shared.comments_mut().pins_hidden = !shown,
-            CommentMessage::TogglePanel => {
-                let shared = cx.shared.comments_mut();
-                shared.collapsed = !shared.collapsed;
-            }
-            CommentMessage::ToggleResolved => {
-                let shared = cx.shared.comments_mut();
-                shared.resolved_shown = !shared.resolved_shown;
-            }
+            CommentMessage::Filter(filter) => cx.shared.comments_mut().filter = filter,
+            CommentMessage::TogglePanel => cx.shared.comments_mut().collapsed ^= true,
+            CommentMessage::ToggleResolved => cx.shared.comments_mut().resolved_shown ^= true,
             CommentMessage::CardSize(size) => self.card_size = size,
         }
         iced::Task::none()

@@ -1,7 +1,7 @@
 //! The Comments panel: the open threads, those whose pin needs a look, and the resolved ones.
 
 use super::pins::Look;
-use super::{first_line, threads, Card, CommentMessage, Comments, SharesComments};
+use super::{first_line, threads, Card, CommentMessage, Comments, SharesComments, ThreadFilter};
 use annotations::{PinState, Thread};
 use icara::theme::{self, DISABLED_INK, INK, TEXT_CAPTION, TEXT_ROW, TEXT_SMALL, WARNING_INK};
 use iced::widget::{column, container, row, scrollable, text};
@@ -19,10 +19,19 @@ impl Comments {
         if all.is_empty() {
             return None;
         }
+        let me = cx.project.user();
+        let others = all.iter().any(|(_, thread)| !thread.has_words_of(me));
         let (resolved, open): (Vec<_>, Vec<_>) = all
             .into_iter()
             .partition(|(_, thread)| thread.is_resolved());
+        let total = open.len();
+        let listed = |threads: Vec<(usize, &'a Thread)>| -> Vec<_> {
+            let threads = threads.into_iter();
+            threads.filter(|(_, t)| shared.lists(t, me)).collect()
+        };
+        let (resolved, open) = (listed(resolved), listed(open));
         let count = open.len();
+        let none = open.is_empty() && resolved.is_empty();
         let (look, fine): (Vec<_>, Vec<_>) = open.into_iter().partition(|(_, thread)| {
             matches!(
                 self.state(thread),
@@ -35,6 +44,13 @@ impl Comments {
             CommentMessage::ShowPins,
         ))
         .padding([4, 4])];
+        if others {
+            rows = rows.push(container(filter(shared.filter)).padding([4, 4]));
+        }
+        if none {
+            let none = text("You wrote none of the comments here").size(TEXT_SMALL);
+            rows = rows.push(container(none.color(DISABLED_INK)).padding([4, 4]));
+        }
         for (number, thread) in fine {
             rows = rows.push(self.row(number, thread));
         }
@@ -68,10 +84,10 @@ impl Comments {
                 rows = rows.push(self.row(number, thread));
             }
         }
-        let title = if count == 0 {
-            "Comments".to_string()
-        } else {
-            format!("Comments ({count})")
+        let title = match (count, total) {
+            (0, 0) => "Comments".to_string(),
+            _ if count == total => format!("Comments ({count})"),
+            _ => format!("Comments ({count} of {total})"),
         };
         Some(
             icara::collapsible_panel(
@@ -142,6 +158,25 @@ impl Comments {
         })
         .into()
     }
+}
+
+/// `All` and `Mine`, of which `chosen` is on.
+fn filter<'a>(chosen: ThreadFilter) -> Element<'a, CommentMessage> {
+    let choice = |label, choice| {
+        icara::segment_button(
+            label,
+            chosen == choice,
+            Some(CommentMessage::Filter(choice)),
+        )
+    };
+    row![
+        choice("All", ThreadFilter::All),
+        icara::tooltip(
+            choice("Mine", ThreadFilter::Mine),
+            "Comments you wrote or answered"
+        ),
+    ]
+    .into()
 }
 
 fn row_style(hovered: bool) -> container::Style {

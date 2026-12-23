@@ -1,7 +1,9 @@
 //! Debug driver messages and dumps of comments, shared by every workspace that shows them.
 
 use super::pins::on_screen;
-use super::{first_line, thread, threads, Card, CommentMessage, Comments, SharesComments};
+use super::{
+    first_line, thread, threads, Card, CommentMessage, Comments, SharesComments, ThreadFilter,
+};
 use annotations::Pin;
 use icara::text_area::TextAreaChange;
 use iced::widget::text_editor::{Action, Edit};
@@ -48,6 +50,11 @@ impl Comments {
             "commentdelete" => CommentMessage::AskDelete(written()?),
             "commentdeletenow" => CommentMessage::Delete,
             "commentpins" => CommentMessage::ShowPins(arg != "off"),
+            "commentmine" => CommentMessage::Filter(if arg == "off" {
+                ThreadFilter::All
+            } else {
+                ThreadFilter::Mine
+            }),
             "commentpanel" => CommentMessage::TogglePanel,
             "commentresolved" => CommentMessage::ToggleResolved,
             _ => return None,
@@ -71,10 +78,11 @@ impl Comments {
             .and_then(|field| shared.texts.get(&(cx.data, field)))
             .map(icara::TextAreaContent::text);
         let mut lines = vec![format!(
-            "debug dump comments: threads={} card={card:?} waiting={:?} pins={} text={text:?}",
+            "debug dump comments: threads={} card={card:?} waiting={:?} pins={} mine={} text={text:?}",
             threads(cx).count(),
             self.waiting,
             !shared.pins_hidden,
+            shared.filter == ThreadFilter::Mine,
         )];
         for (number, thread) in threads(cx) {
             let at = self.place(thread).and_then(|at| on_screen(cx, at));

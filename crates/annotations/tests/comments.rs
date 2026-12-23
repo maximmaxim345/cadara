@@ -44,6 +44,21 @@ fn an_answer_opens_a_resolved_thread_and_deleting_it_settles_the_thread_again() 
 }
 
 #[test]
+fn a_thread_has_the_words_of_everyone_who_wrote_in_it_until_they_delete_them() {
+    let reg = registry();
+    let mut ana = writer(&reg);
+    let thread = ana.post("Too thin");
+    let mut ben = ana.replica();
+    let (by_ana, by_ben) = (ana.project.user(), ben.project.user());
+    let has = |ben: &Writer<'_>, user| ben.comments().thread(thread).unwrap().has_words_of(user);
+    assert!(has(&ben, by_ana) && !has(&ben, by_ben));
+    let answer = ben.answer(thread, "8 mm now");
+    assert!(has(&ben, by_ana) && has(&ben, by_ben));
+    ben.delete(thread, answer);
+    assert!(!has(&ben, by_ben));
+}
+
+#[test]
 fn a_deleted_comment_keeps_its_place_and_a_thread_without_others_goes_with_its_number() {
     let reg = registry();
     let mut ana = writer(&reg);

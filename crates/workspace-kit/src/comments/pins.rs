@@ -197,9 +197,12 @@ impl Comments {
 
     fn bubbles<S: SharesComments>(&self, cx: &ViewContext<'_, S>) -> Vec<Bubble> {
         let mut bubbles: Vec<Bubble> = Vec::new();
+        let shared = cx.shared.comments();
+        let me = cx.project.user();
         for (number, thread) in threads(cx) {
             let open = self.card == Some(Card::Thread(thread.id));
-            if !open && (thread.is_resolved() || cx.shared.comments().pins_hidden) {
+            let listed = !shared.pins_hidden && shared.lists(thread, me);
+            if !open && (thread.is_resolved() || !listed) {
                 continue;
             }
             let state = self.state(thread);

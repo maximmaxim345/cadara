@@ -299,6 +299,14 @@ impl Thread {
         })
     }
 
+    /// Whether `user` wrote a comment of it that is not deleted.
+    #[must_use]
+    pub fn has_words_of(&self, user: UserId) -> bool {
+        self.comments
+            .iter()
+            .any(|comment| comment.by == user && !comment.deleted)
+    }
+
     /// Whether some comment is not deleted, so the thread shows.
     #[must_use]
     pub fn is_shown(&self) -> bool {
