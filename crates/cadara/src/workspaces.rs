@@ -36,7 +36,7 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn shell_drafts(
     view: &project::ProjectView,
-) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
+) -> Result<Vec<storage::recovery::OpenDraft>, serde_json::Error> {
     workspace_kit::ui::recovery::kept_drafts(&kinds(), view)
 }
 

@@ -17,10 +17,32 @@ pub struct KeptDraft {
     pub draft: serde_json::Value,
 }
 
+/// A [`KeptDraft`] to write, its draft in the text [`crate::sorted_json`] makes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenDraft {
+    pub document: project::DocumentId,
+    pub data: project::DataId,
+    pub module: project::ModuleId,
+    pub draft: String,
+}
+
+impl From<&KeptDraft> for OpenDraft {
+    fn from(kept: &KeptDraft) -> Self {
+        Self {
+            document: kept.document,
+            data: kept.data,
+            module: kept.module,
+            draft: kept.draft.to_string(),
+        }
+    }
+}
+
+/// The fields of a [`KeptDraft`] before its draft.
 #[derive(Serialize)]
-struct BodyRef<'a> {
-    modules: project::ModuleVersions,
-    drafts: &'a [KeptDraft],
+struct Place {
+    document: project::DocumentId,
+    data: project::DataId,
+    module: project::ModuleId,
 }
 
 #[derive(Deserialize)]
@@ -46,22 +68,48 @@ pub enum ReadRecoveryError {
     Json(#[from] serde_json::Error),
 }
 
+fn json(
+    drafts: &[OpenDraft],
+    registry: &project::ModuleRegistry,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let modules: project::ModuleVersions = drafts
+        .iter()
+        .filter_map(|open| Some((open.module, registry.version(open.module)?)))
+        .collect();
+    let mut json = br#"{"modules":"#.to_vec();
+    json.reserve(drafts.iter().map(|open| open.draft.len() + 256).sum());
+    serde_json::to_writer(&mut json, &modules)?;
+    json.extend_from_slice(br#","drafts":["#);
+    for (i, open) in drafts.iter().enumerate() {
+        if i > 0 {
+            json.push(b',');
+        }
+        serde_json::to_writer(
+            &mut json,
+            &Place {
+                document: open.document,
+                data: open.data,
+                module: open.module,
+            },
+        )?;
+        json.pop();
+        json.extend_from_slice(br#","draft":"#);
+        json.extend_from_slice(open.draft.as_bytes());
+        json.push(b'}');
+    }
+    json.extend_from_slice(b"]}");
+    Ok(json)
+}
+
 /// `drafts` in the saved format.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn encode(
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let modules = drafts
-        .iter()
-        .filter_map(|kept| Some((kept.module, registry.version(kept.module)?)))
-        .collect();
-    Ok(project::format::encode(&serde_json::to_vec(&BodyRef {
-        modules,
-        drafts,
-    })?))
+    Ok(project::format::encode(&json(drafts, registry)?))
 }
 
 /// The drafts of a recovery file written by [`encode`].
@@ -103,7 +151,7 @@ pub(crate) fn replace(project: &Path, file: &[u8], empty: bool) -> std::io::Resu
 /// Returns [`crate::files::SaveError`] when serializing or writing fails.
 pub fn write(
     project: &Path,
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<(), crate::files::SaveError> {
     replace(project, &encode(drafts, registry)?, drafts.is_empty())?;

@@ -13,21 +13,21 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use storage::files::{deserialize_project, write_project, Autosave, SaveError};
 use storage::layout::log_path;
-use storage::recovery::KeptDraft;
+use storage::recovery::OpenDraft;
 use uuid::Uuid;
 
 /// The step whose dialog is open in this process, zero for none.
 static DRAFT: AtomicUsize = AtomicUsize::new(0);
 
-fn open_draft(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn open_draft(view: &project::ProjectView) -> Result<Vec<OpenDraft>, serde_json::Error> {
     let step = DRAFT.load(Ordering::Relaxed);
     let document = view.documents().next().expect("one document");
     Ok((step > 0)
-        .then(|| KeptDraft {
+        .then(|| OpenDraft {
             document: document.id,
             data: document.primary(),
             module: project::ModuleId::from_module::<ModelingModule>(),
-            draft: step.into(),
+            draft: step.to_string(),
         })
         .into_iter()
         .collect())

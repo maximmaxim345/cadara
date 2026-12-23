@@ -12,7 +12,7 @@ use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, OtherTab};
 use storage::layout::{backups_dir, log_path};
-use storage::recovery::KeptDraft;
+use storage::recovery::OpenDraft;
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -27,7 +27,7 @@ fn registry(newer: bool) -> ModuleRegistry {
     reg
 }
 
-fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn no_drafts(_: &project::ProjectView) -> Result<Vec<OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 

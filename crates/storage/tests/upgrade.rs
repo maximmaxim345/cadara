@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave, SaveError};
 use storage::layout::{backups_dir, log_path, recovery_path};
-use storage::recovery::KeptDraft;
+use storage::recovery::{KeptDraft, OpenDraft};
 use uuid::Uuid;
 
 /// The modules of a build, one version newer than the build of today when `newer`.
@@ -30,8 +30,8 @@ thread_local! {
 }
 
 /// The drafts a test set in [`DRAFTS`], standing in for the workspaces.
-fn kept(_: &ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
-    Ok(DRAFTS.with_borrow(Clone::clone))
+fn kept(_: &ProjectView) -> Result<Vec<OpenDraft>, serde_json::Error> {
+    Ok(DRAFTS.with_borrow(|drafts| drafts.iter().map(Into::into).collect()))
 }
 
 /// A project folder holding one empty part, saved by today's build.
@@ -449,14 +449,14 @@ fn kept_drafts_come_back_across_an_upgrade_and_rewriting_them_keeps_the_log() {
         module: ModuleId::from_module::<ModelingModule>(),
         draft: serde_json::json!({ "value": value }),
     };
-    storage::recovery::write(&folder.path, &[draft(1)], &registry(false)).unwrap();
+    storage::recovery::write(&folder.path, &[(&draft(1)).into()], &registry(false)).unwrap();
     let recovery = std::fs::read(recovery_path(&folder.path)).unwrap();
 
     let reg = registry(true);
     let read = storage::recovery::read(&folder.path, &reg).unwrap();
     assert_eq!(read, [draft(1)]);
     let mut writer = folder.open(reg);
-    writer.autosave.note_kept(read);
+    writer.autosave.note_kept(&read);
     DRAFTS.with_borrow_mut(|drafts| *drafts = vec![draft(1)]);
     writer.flush().unwrap();
     assert_eq!(

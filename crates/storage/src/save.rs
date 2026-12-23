@@ -3,7 +3,7 @@
 
 use crate::files::SaveError;
 use crate::fs::{store, Changed, GuardedWriteError, Revision};
-use crate::recovery::KeptDraft;
+use crate::recovery::OpenDraft;
 use project::{Attachment, AttachmentId, GrowingLog};
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -38,7 +38,7 @@ pub struct SaveLog {
 
 #[derive(Debug)]
 pub struct SaveDrafts {
-    pub kept: Vec<KeptDraft>,
+    pub kept: Vec<OpenDraft>,
     /// The recovery file holding `kept`.
     pub file: Vec<u8>,
 }
@@ -49,9 +49,9 @@ pub struct Saved {
     pub attachments: Vec<AttachmentId>,
     /// The entries of the log it went over and what came of it.
     pub log: Option<(usize, SavedLog)>,
-    pub drafts: Option<Vec<KeptDraft>>,
+    pub drafts: Option<Vec<OpenDraft>>,
     /// Drafts for a later save, since the log does not hold the changes made of the ones before.
-    pub drafts_held: Option<Vec<KeptDraft>>,
+    pub drafts_held: Option<Vec<OpenDraft>>,
     /// What ended it early.
     pub error: Option<SaveError>,
 }

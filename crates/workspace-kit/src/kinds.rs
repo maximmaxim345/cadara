@@ -41,7 +41,7 @@ pub struct Kind {
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
-    kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
+    kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
         DataId,
@@ -216,7 +216,7 @@ impl Kinds {
         module: ModuleId,
         view: &ProjectView,
         data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    ) -> Result<Option<String>, serde_json::Error> {
         self.of(module)
             .map_or(Ok(None), |kind| (kind.kept_draft)(view, data))
     }

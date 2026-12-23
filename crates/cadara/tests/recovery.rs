@@ -267,7 +267,9 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
         };
         session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     }
-    let kept = recovery::kept_drafts(&kinds(), &project.create_view(&reg).unwrap()).unwrap();
+    let open = recovery::kept_drafts(&kinds(), &project.create_view(&reg).unwrap()).unwrap();
+    let written = storage::recovery::encode(&open, &reg).unwrap();
+    let kept = storage::recovery::decode(&written, &reg).unwrap();
     for &(_, data) in &parts {
         session(&mut project, &reg, data, SessionChange::CloseDraft);
     }
@@ -442,7 +444,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     let mut again = recovery::kept_drafts(&kinds(), &view).unwrap();
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
-    assert_eq!(again, kept);
+    assert_eq!(again, kept.iter().map(Into::into).collect::<Vec<_>>());
     // The file was written at version 1 of the format and the modules, so only the versions in
     // its prefix and header change.
     let rewritten = storage::recovery::encode(&again, &reg).unwrap();

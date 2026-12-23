@@ -163,7 +163,7 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
 
 /// The drafts open in a view that the recovery file keeps.
 pub type KeepDrafts =
-    fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
+    fn(&project::ProjectView) -> Result<Vec<crate::recovery::OpenDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
 ///
@@ -180,7 +180,7 @@ pub struct Autosave {
     saved_len: usize,
     seen_len: usize,
     /// Drafts in the recovery file.
-    kept: Vec<crate::recovery::KeptDraft>,
+    kept: Vec<crate::recovery::OpenDraft>,
     /// The recovery file doesn't hold exactly `kept` yet.
     kept_due: bool,
     /// The last view seen, whose replacement may hold changed drafts.
@@ -343,8 +343,8 @@ impl Autosave {
     }
 
     /// Notes the drafts read back from the recovery file, which need no write.
-    pub fn note_kept(&mut self, kept: Vec<crate::recovery::KeptDraft>) {
-        self.kept = kept;
+    pub fn note_kept(&mut self, kept: &[crate::recovery::KeptDraft]) {
+        self.kept = kept.iter().map(Into::into).collect();
     }
 
     /// Changes seen by [`Self::poll`] still wait to be written, or a save runs.
