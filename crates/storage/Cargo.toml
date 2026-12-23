@@ -34,6 +34,7 @@ web-sys = { workspace = true, features = [
   "DomStringList",
   "Element",
   "Event",
+  "EventTarget",
   "HtmlElement",
   "IdbDatabase",
   "IdbFactory",
@@ -60,5 +61,5 @@ uuid.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Window"] }
+web-sys = { workspace = true, features = ["DomException", "Window"] }
 wasm-libc.workspace = true

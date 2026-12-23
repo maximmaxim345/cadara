@@ -159,6 +159,28 @@ async fn in_storage(path: &Path) -> Vec<u8> {
     stored
 }
 
+fn sorted(names: &[String]) -> Vec<String> {
+    let mut names = names.to_vec();
+    names.sort();
+    names
+}
+
+/// A stored project with one part, and the part's data.
+async fn new_project(name: &str) -> (PathBuf, DataId) {
+    let path = PathBuf::from(format!("/Personal/{name} {}", Uuid::new_v4()));
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    project.apply_changes(cb, &reg).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    (path, data)
+}
+
 fn backups(path: &Path) -> Vec<PathBuf> {
     fs::store()
         .list(&backups_dir(path))
@@ -249,6 +271,93 @@ async fn two_tabs_across_an_upgrade_both_keep_their_edits_and_the_old_log_once()
     let kept = backups(&path);
     assert_eq!(kept.len(), 1);
     assert_eq!(fs::store().read(&kept[0]).unwrap(), written_by_older);
+}
+
+/// Waits for the writes of the current tab, taking in what it finds other tabs stored first.
+async fn settle(tab: &mut Writer) {
+    for _ in 0..10 {
+        stored().await;
+        let changed = fs::store().take_changed();
+        if changed.is_empty() {
+            return;
+        }
+        tab.take_in(&changed).unwrap();
+    }
+    panic!("the tab still finds its log replaced");
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_editing_in_turn_and_at_the_same_moment_keep_every_edit() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (path, data) = new_project("Two tabs").await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    let mut second = Writer::open(&path, data, registry(false));
+    fs::swap_tab(&mut other);
+    let mut first = Writer::open(&path, data, registry(false));
+    let mut edits = Vec::new();
+
+    // Each tab writes over a log the other one replaced since.
+    for round in 0..4 {
+        for (tab, name) in [(&mut first, "first"), (&mut second, "second")] {
+            let edit = format!("{name} in turn {round}");
+            tab.add_sketch(&edit);
+            edits.push(edit);
+            settle(tab).await;
+            fs::swap_tab(&mut other);
+        }
+        assert_eq!(steps(&in_storage(&path).await, data), sorted(&edits));
+    }
+
+    // Both writes are on their way before either lands, and each tab is first in turn.
+    for round in 0..4 {
+        let mut tabs = [(&mut first, "first"), (&mut second, "second")];
+        if round % 2 == 1 {
+            tabs.reverse();
+            fs::swap_tab(&mut other);
+        }
+        for (tab, name) in &mut tabs {
+            for part in ["a", "b"] {
+                let edit = format!("{name} at once {round}{part}");
+                tab.add_sketch(&edit);
+                edits.push(edit);
+            }
+            fs::swap_tab(&mut other);
+        }
+        for (tab, _) in &mut tabs {
+            settle(tab).await;
+            fs::swap_tab(&mut other);
+        }
+        if round % 2 == 1 {
+            fs::swap_tab(&mut other);
+        }
+        assert_eq!(steps(&in_storage(&path).await, data), sorted(&edits));
+    }
+}
+
+#[wasm_bindgen_test]
+fn a_refused_write_is_told_by_the_error_of_a_request_or_of_the_transaction() {
+    let error = |name: &str| web_sys::DomException::new_with_message_and_name("", name).unwrap();
+    // Chrome, Firefox and the specification in turn.
+    assert!(fs::refused(
+        &[error("ConstraintError"), error("AbortError")],
+        Some(&error("ConstraintError"))
+    ));
+    assert!(fs::refused(
+        &[error("ConstraintError")],
+        Some(&error("AbortError"))
+    ));
+    assert!(fs::refused(
+        &[error("AbortError"), error("AbortError")],
+        Some(&error("ConstraintError"))
+    ));
+    assert!(!fs::refused(
+        &[error("QuotaExceededError"), error("AbortError")],
+        Some(&error("QuotaExceededError"))
+    ));
+    assert!(!fs::refused(&[], None));
 }
 
 #[wasm_bindgen_test]

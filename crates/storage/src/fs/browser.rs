@@ -965,28 +965,43 @@ fn settle_from(
 
 /// Why a transaction failed.
 struct Failure {
-    /// The name of the `DOMException`, empty when storage named none.
-    name: String,
+    /// Adding a record that exists failed it.
+    refused: bool,
     message: String,
 }
 
-impl From<Option<web_sys::DomException>> for Failure {
-    fn from(error: Option<web_sys::DomException>) -> Self {
-        error.map_or_else(
-            || Self {
-                name: String::new(),
-                message: "The write was aborted.".into(),
-            },
-            |e| Self {
-                name: e.name(),
-                message: e.message(),
-            },
-        )
+impl Failure {
+    /// From the errors of the requests that failed and the one of the transaction.
+    ///
+    /// Browsers name the cause on either and an `AbortError` on the other: Firefox on the request,
+    /// the specification on the transaction once it was told to commit.
+    fn of(requests: &[web_sys::DomException], transaction: Option<&web_sys::DomException>) -> Self {
+        let errors = || requests.iter().chain(transaction);
+        Self {
+            refused: errors().any(|e| e.name() == "ConstraintError"),
+            message: errors()
+                .find(|e| e.name() != "AbortError")
+                .or_else(|| errors().next())
+                .map_or_else(|| "The write was aborted.".into(), |e| e.message()),
+        }
     }
 }
 
-/// Counts `transaction` as in flight and runs `then` once it is over, with the error of one that
-/// failed.
+/// Whether a write that ended with these errors met what another tab had stored.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+#[must_use]
+pub fn refused(
+    requests: &[web_sys::DomException],
+    transaction: Option<&web_sys::DomException>,
+) -> bool {
+    Failure::of(requests, transaction).refused
+}
+
+/// Counts `transaction` as in flight and runs `then` once it is over, with why it failed.
+///
+/// Firefox completes a transaction whose request failed after its commit, unless that was the last
+/// one, so a failed request fails it.
 fn when_over(
     state: &mut State,
     transaction: &web_sys::IdbTransaction,
@@ -994,9 +1009,25 @@ fn when_over(
 ) {
     state.writes_in_flight += 1;
     let tab = state.tab;
+    let errors = Rc::new(RefCell::new(Vec::new()));
+    let noting = errors.clone();
+    let failing = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+        move |event: web_sys::Event| {
+            let request = event
+                .target()
+                .and_then(|target| target.dyn_into::<IdbRequest>().ok());
+            if let Some(error) = request.and_then(|request| request.error().ok().flatten()) {
+                noting.borrow_mut().push(error);
+            }
+        },
+    );
+    transaction.set_onerror(Some(failing.as_ref().unchecked_ref()));
     let watched = transaction.clone();
     let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
-        let error = (event.type_() != "complete").then(|| watched.error().into());
+        drop(failing);
+        let errors = errors.take();
+        let failed = !errors.is_empty() || event.type_() != "complete";
+        let error = failed.then(|| Failure::of(&errors, watched.error().as_ref()));
         in_tab(tab, |state| {
             state.writes_in_flight -= 1;
             then(state, error);
@@ -1021,8 +1052,8 @@ fn marker(path: &Path, base: Revision) -> JsValue {
 /// at once. A file another tab replaced stays as it is and is reported by a later
 /// [`take_changed`].
 ///
-/// Each write adds a marker naming the content it replaced, and adding a marker that exists
-/// aborts the transaction, so of two tabs replacing the same content only the first succeeds.
+/// Each write ends with adding a marker naming the content it replaced, and adding a marker that
+/// exists aborts the transaction, so of two tabs replacing the same content only the first succeeds.
 ///
 /// `false` while the writes of `path` are held back, since another tab replaced the log and
 /// this one has not taken it in yet, else `true`, since the write only learns later whether
@@ -1115,11 +1146,6 @@ fn start_guarded(state: &mut State, path: PathBuf) {
         let transaction =
             db.transaction_with_str_sequence_and_mode(&stores, IdbTransactionMode::Readwrite)?;
         let files = transaction.object_store(STORE)?;
-        if let Some(base) = write.base {
-            transaction
-                .object_store(BLOBS)?
-                .add_with_key(&JsValue::TRUE, &marker(&path, base))?;
-        }
         if let Some((backup, old)) = &write.backup {
             if let Some(dir) = backup.parent() {
                 files.put_with_key(&encode(&Node::Dir)?, &key(dir))?;
@@ -1132,6 +1158,12 @@ fn start_guarded(state: &mut State, path: PathBuf) {
         }
         if let Some(node) = &node {
             files.put_with_key(&encode(node)?, &key(&path))?;
+        }
+        // Last, since Firefox stores a transaction whose earlier request failed after its commit.
+        if let Some(base) = write.base {
+            transaction
+                .object_store(BLOBS)?
+                .add_with_key(&JsValue::TRUE, &marker(&path, base))?;
         }
         // Without it a page that goes away drops the transaction before its automatic commit.
         #[allow(deprecated)]
@@ -1151,7 +1183,7 @@ fn start_guarded(state: &mut State, path: PathBuf) {
         }
         match error {
             None => start_guarded(state, path),
-            Some(e) if e.name == "ConstraintError" => replaced(state, path, write),
+            Some(e) if e.refused => replaced(state, path, write),
             Some(e) => guarded_failed(state, &path, write, &e.message),
         }
     });
