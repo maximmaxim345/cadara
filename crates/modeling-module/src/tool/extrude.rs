@@ -116,8 +116,14 @@ pub fn take_regions(extrude: &mut Extrude, sketch_id: Uuid, regions: RegionSelec
     extrude.regions = regions;
 }
 
-/// Ends `extrude` on the flat face `face`.
+/// Ends `extrude` on the face `face`, which no longer is one of its profiles unless it is the
+/// only one.
 pub fn end_on_face(extrude: &mut Extrude, face: TopoRef) {
+    let mut others = extrude.faces.clone();
+    others.retain(|profile| profile.name != face.name);
+    if !others.is_empty() {
+        take_faces(extrude, others);
+    }
     extrude.set_extent(ExtrudeExtent::UpToFace(Box::new(face)));
 }
 

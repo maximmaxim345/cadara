@@ -165,14 +165,18 @@ impl Part {
 
 /// A named face of a unit cube built on its own.
 fn cube_face() -> modeling_module::topo::name::TopoRef {
+    nth_cube_face(0)
+}
+
+fn nth_cube_face(n: usize) -> modeling_module::topo::name::TopoRef {
     let mut cube = modeling_module::persistent_data::PersistentData::default();
     common::cube(&mut cube, 0.0, 500);
     let built = cube.build();
     let shape = &built.bodies[0].shape;
-    let first = shape.faces().next().expect("a cube has faces");
+    let face = shape.faces().nth(n).expect("a cube has six faces");
     built
         .names
-        .reference(&occara::shape::Shape::from_face(&first), shape)
+        .reference(&occara::shape::Shape::from_face(&face), shape)
         .expect("a face of the cube has a name")
 }
 
@@ -321,6 +325,19 @@ fn a_picked_face_ends_the_extrude() {
         ExtrudeExtent::UpToFace(Box::new(face))
     );
     assert_eq!(part.read(|tool, dialog| tool.refusal(dialog)), None);
+}
+
+#[test]
+fn a_profile_face_picked_as_the_end_face_leaves_the_profiles_while_others_stay() {
+    let (profile, end) = (cube_face(), nth_cube_face(1));
+    let mut extrude = Extrude::default();
+    extrude::take_faces(&mut extrude, vec![profile.clone(), end.clone()]);
+    extrude::end_on_face(&mut extrude, end.clone());
+    assert_eq!(extrude.faces, std::slice::from_ref(&profile));
+    assert_eq!(extrude.extent, ExtrudeExtent::UpToFace(Box::new(end)));
+
+    extrude::end_on_face(&mut extrude, profile.clone());
+    assert_eq!(extrude.faces, [profile], "the only profile stays");
 }
 
 #[test]

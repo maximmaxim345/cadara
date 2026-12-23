@@ -1136,6 +1136,56 @@ fn extrude_the_square_to_face(part: &mut WorkspaceHarness) {
     part.msg("extent:toface");
 }
 
+/// The tops of two boxes side by side, one 10 mm and one 25 mm high.
+const LOW_TOP: [f64; 3] = [-15.0, 0.0, 10.0];
+const HIGH_TOP: [f64; 3] = [15.0, 0.0, 25.0];
+
+/// Two boxes side by side seen from the top, with both tops selected and Extrude opened on them.
+fn extrude_both_tops(part: &mut WorkspaceHarness) {
+    for (from, height) in [(-30.0, "10"), (0.0, "25")] {
+        part.msg("add:sketch");
+        part.msg("plane:xy");
+        part.msg("tool:rect");
+        part.click_sketch(from, -15.0);
+        part.click_sketch(from + 30.0, 15.0);
+        part.msg("finish");
+        part.msg("add:extrude");
+        part.msg(&format!("value:{height}"));
+        part.msg("accept");
+    }
+    part.msg("view:top");
+    part.msg("fit");
+    part.click_world(LOW_TOP);
+    part.click_world_holding(HIGH_TOP, iced::keyboard::Modifiers::COMMAND);
+    part.msg("add:extrude");
+}
+
+#[test]
+fn a_target_selected_with_the_profile_ends_the_extrude_once_clicked_as_the_end_face() {
+    let mut part = WorkspaceHarness::part();
+    extrude_both_tops(&mut part);
+    let fields = |part: &WorkspaceHarness| dump_line(part, "debug dump fields:");
+    assert!(fields(&part).contains(r#"Profiles=Some("2 faces")"#));
+    part.msg("extent:toface");
+    part.click_world(HIGH_TOP);
+    let picked = fields(&part);
+    assert!(
+        picked.contains(r#"Profiles=Some("1 face") EndFace=Some("1 face")"#),
+        "{picked}"
+    );
+
+    part.msg("undo");
+    assert!(fields(&part).contains(r#"Profiles=Some("2 faces")"#));
+    part.msg("redo");
+    part.msg("accept");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume = built.shape.volume();
+    assert!((volume - 60.0 * 30.0 * 25.0).abs() < 1e-3, "{volume}");
+}
+
 #[test]
 fn to_face_takes_a_datum_clicked_in_the_end_face_field() {
     let mut part = WorkspaceHarness::part();
