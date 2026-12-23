@@ -251,6 +251,8 @@ impl Workspace for PostWorkspace {
             redo_name: None,
             export: None,
             export_tip: None,
+            print: None,
+            print_tip: None,
             finish: None,
             can_finish: false,
         }

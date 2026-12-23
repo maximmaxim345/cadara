@@ -225,9 +225,21 @@ impl App {
         entries: Vec<icara::MenuItem<Message>>,
     ) -> Vec<icara::MenuItem<Message>> {
         let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
-        let export = self.shown_workspace().and_then(|(workspace, show)| {
-            let history = workspace.history(show);
-            history.export.map(|export| (export, history.export_tip))
+        let history = (self.shown_workspace()).map(|(workspace, show)| workspace.history(show));
+        let files = history.into_iter().flat_map(|history| {
+            let entry = |label, message: Option<_>, blocker: Option<&'static str>| {
+                let send = |message| Message::MenuPick(Box::new(Message::Workspace(message)));
+                message.map(|message| {
+                    blocker.map_or_else(
+                        || menu_item(label, Some(send(message))),
+                        |reason| menu_item(label, None).detail(reason),
+                    )
+                })
+            };
+            [
+                entry("Export", history.export, history.export_tip),
+                entry("Print", history.print, history.print_tip),
+            ]
         });
         let read_only = self.shown_history().is_some();
         let writes = |item: icara::MenuItem<Message>| {
@@ -278,17 +290,7 @@ impl App {
         )))
         .chain(inline_entries)
         .chain(entries)
-        .chain(export.map(|(export, blocker)| {
-            blocker.map_or_else(
-                || {
-                    menu_item(
-                        "Export",
-                        Some(Message::MenuPick(Box::new(Message::Workspace(export)))),
-                    )
-                },
-                |reason| menu_item("Export", None).detail(reason),
-            )
-        }))
+        .chain(files.flatten())
         .chain([
             history,
             menu_separator(),

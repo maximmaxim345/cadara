@@ -38,12 +38,17 @@ impl App {
                 Err(failed) => self.report_error_on(failed, ErrorOn::Shell),
             }
         }
-        if self.export.running.is_none() {
+        if !self.loses_export() {
             self.export.closing = None;
         }
         self.export
             .ended
             .take_if(|(_, until)| Instant::now() >= *until);
+    }
+
+    /// Whether the end of the app cuts an export off before its files are done.
+    fn loses_export(&self) -> bool {
+        (self.export.running.as_ref()).is_some_and(|job| !job.handed())
     }
 
     /// Takes over the export of the tab at `index` once it runs long, or at once when what runs
@@ -124,7 +129,7 @@ impl App {
             self.keep_export(index, true);
         }
         self.poll_export();
-        if self.export.running.is_none() || self.export.closing.take().is_some() {
+        if !self.loses_export() || self.export.closing.take().is_some() {
             return false;
         }
         self.export.closing = Some(window);

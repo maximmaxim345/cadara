@@ -1,4 +1,5 @@
 //! The Export dialog of an assembly: its instances in place, DXF of a face of one.
+//! The Print dialog, which lays their parts on the plate of a printer.
 
 use crate::boundary::Message;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
@@ -18,6 +19,8 @@ pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
 pub enum ExportMessage {
     /// Opens the dialog with the selected instances checked.
     Open,
+    /// Opens the Print dialog with the selected instances checked.
+    Print,
     Dialog(DialogMessage<Uuid>),
     Save,
     /// Writes to the file or folder `path` without asking, with the open dialog's other choices.
@@ -29,7 +32,14 @@ pub enum ExportMessage {
 impl AssemblyWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
-            ExportMessage::Open if self.exporting() => {}
+            ExportMessage::Open | ExportMessage::Print if self.exporting() => {}
+            ExportMessage::Print => {
+                self.menu = None;
+                self.picker = None;
+                let selected = self.selected_to_export(&cx.read());
+                self.export = Some(ExportDialog::print(selected, cx.export_stamp, cx.path));
+                cx.request(workspace::Request::ShowView);
+            }
             ExportMessage::Open => {
                 self.menu = None;
                 self.picker = None;
@@ -145,6 +155,19 @@ impl AssemblyWorkspace {
         if let Some(request) = ExportDialog::land(&mut self.export) {
             cx.request(request);
         }
+        if let Some(mut dialog) = self.export.take() {
+            let listed = || self.listed(&cx.read());
+            dialog.follow(cx.view, listed, || {
+                let built = self.cache.shown_now(cx.view, self.data);
+                let instances = workspace_kit::export::built_instances(built, cx.view, self.data)?;
+                let solids = instances.into_iter().map(|instance| {
+                    let product = instance.product.placed(&instance.location);
+                    (instance.listed.id, product)
+                });
+                Ok(solids.collect())
+            });
+            self.export = Some(dialog);
+        }
         if self.export.is_some() && !self.exporting() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
@@ -157,6 +180,9 @@ impl AssemblyWorkspace {
 
     /// The checked instances where the assembly places them, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+        if dialog.prints() {
+            return dialog.plate(&Self::exported_document(cx), cx.view, &self.listed(cx));
+        }
         if dialog.choices.format == Format::Dxf {
             let built = self.cache.shown_soon(cx.view, self.data);
             return self.outline(cx, dialog, built).map(Output::Outline);

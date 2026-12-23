@@ -1325,6 +1325,11 @@ impl Workspace for AssemblyWorkspace {
                 .is_none()
                 .then_some(Message::Export(ExportMessage::Open)),
             export_tip: self.export_blocker(cx),
+            print: draft
+                .is_none()
+                .then_some(Message::Export(ExportMessage::Print)),
+            // Both need a body.
+            print_tip: self.export_blocker(cx),
             finish: None,
             can_finish: false,
         }

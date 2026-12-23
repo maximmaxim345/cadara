@@ -292,6 +292,7 @@ impl WorkspaceHarness {
         kinds: Kinds,
         load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId),
     ) -> Self {
+        workspace_kit::export::slicer::stand_in(None);
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
         std::fs::create_dir_all(&path).expect("the temporary folder is writable");
@@ -694,6 +695,17 @@ impl WorkspaceHarness {
         ] {
             self.ui_event(&iced::Event::Touch(event));
         }
+        self.settle();
+    }
+
+    /// Turns the wheel by `pixels` with the pointer at the window point `at`, down when negative,
+    /// like `uimove X Y` then `uiscroll`.
+    pub fn ui_wheel(&mut self, at: iced::Point, pixels: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        self.ui_event(&iced::Event::Mouse(Event::CursorMoved { position: at }));
+        self.ui_event(&iced::Event::Mouse(Event::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: pixels },
+        }));
         self.settle();
     }
 
@@ -1142,6 +1154,12 @@ impl WorkspaceHarness {
         self.workspace.history(self.show()).export_tip
     }
 
+    /// Why Print is greyed out in the toolbar, `None` while it runs.
+    #[must_use]
+    pub fn print_tip(&self) -> Option<&'static str> {
+        self.workspace.history(self.show()).print_tip
+    }
+
     /// What the tips of Undo and Redo name.
     #[must_use]
     pub fn history_names(&self) -> (Option<String>, Option<String>) {
@@ -1200,6 +1218,12 @@ impl WorkspaceHarness {
     /// Draws a frame like the window after every message, then more until the camera stands
     /// still, each late enough to end any camera move.
     fn settle(&mut self) {
+        if workspace_kit::export::laying() {
+            while workspace_kit::export::laying() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            self.refresh();
+        }
         if let Some(held) = self.held.clone() {
             // The window lays the page out again after the frame drawn while the mesh lags.
             self.measure_dialog();
@@ -1334,6 +1358,7 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("the temporary folder is writable");
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(),
@@ -1352,6 +1377,7 @@ impl ShellHarness {
         let root = std::env::temp_dir().join(format!("cadara-shell-{}", uuid::Uuid::new_v4()));
         copy_folder(projects, &root);
         std::env::set_var("CADARA_PROJECTS_DIR", &root);
+        workspace_kit::export::slicer::stand_in(None);
         Self {
             root,
             app: crate::App::new(),

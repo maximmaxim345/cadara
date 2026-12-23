@@ -37,6 +37,7 @@ impl DebugDriver {
     pub fn from_env() -> Option<Self> {
         let path = std::env::var("CADARA_DEBUG_DRIVER").ok()?;
         icara::system_keyboard::install(DebugKeyboard);
+        workspace_kit::export::slicer::stand_in(None);
         #[cfg(target_os = "macos")]
         keep_awake();
         Some(Self {

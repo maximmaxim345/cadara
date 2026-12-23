@@ -179,6 +179,9 @@ impl App {
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
         }
+        if workspace_kit::export::laying() {
+            running.push("laying parts flat for Print".into());
+        }
         if wait.export && workspace_kit::export::running() {
             running.push("an export".into());
         }

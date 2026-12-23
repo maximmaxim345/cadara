@@ -1,4 +1,5 @@
 //! The Export dialog: STEP, STL, 3MF and OBJ of the document's parts, DXF of a face or sketch.
+//! The Print dialog, which lays the parts on the plate of a printer.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
@@ -12,6 +13,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick};
+use occara::step::Product;
 use uuid::Uuid;
 
 /// The open Export dialog over the document's parts.
@@ -23,6 +25,8 @@ pub enum ExportMessage {
     Open(Option<PartId>),
     /// Opens the dialog on DXF with the selected face or sketch, or with a sketch from its row menu.
     OpenDxf(Option<Uuid>),
+    /// Opens the Print dialog with the selected parts checked.
+    Print,
     Dialog(DialogMessage<PartId>),
     Save,
     /// Writes to the file or folder `path` without asking, with the open dialog's other choices.
@@ -34,7 +38,12 @@ pub enum ExportMessage {
 impl PartWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
-            ExportMessage::Open(_) | ExportMessage::OpenDxf(_) if self.exporting() => {}
+            ExportMessage::Open(_) | ExportMessage::OpenDxf(_) | ExportMessage::Print
+                if self.exporting() => {}
+            ExportMessage::Print => {
+                let selected = self.selected_parts(&cx.read());
+                self.open_export(cx, ExportDialog::print(selected, cx.export_stamp, cx.path));
+            }
             ExportMessage::Open(part) => {
                 let selected =
                     part.map_or_else(|| self.selected_parts(&cx.read()), |part| vec![part]);
@@ -201,6 +210,11 @@ impl PartWorkspace {
         if let Some(request) = ExportDialog::land(&mut self.export) {
             cx.request(request);
         }
+        if let Some(mut dialog) = self.export.take() {
+            let listed = || self.listed(&cx.read());
+            dialog.follow(cx.view, listed, || self.solids(&cx.read()));
+            self.export = Some(dialog);
+        }
         if self.export.is_some() && !self.exporting() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
@@ -211,8 +225,22 @@ impl PartWorkspace {
         self.export.as_ref().is_some_and(ExportDialog::running)
     }
 
+    /// Every part with its solid, for the Print dialog.
+    fn solids(&self, cx: &ViewCx<'_>) -> Result<Vec<(PartId, Product)>, ExportError> {
+        let built = workspace_kit::export::landed(Some(self.cache.built_now(cx.view, cx.data)))?;
+        let products = workspace_kit::export::named_bodies(cx.view, cx.data, &built, &built.bodies);
+        let ids = built
+            .bodies
+            .iter()
+            .map(|body| PartId::Body(body.id.clone()));
+        Ok(ids.zip(products).collect())
+    }
+
     /// The checked parts, named as the Parts panel names them.
     fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+        if dialog.prints() {
+            return dialog.plate(&Self::document_name(cx), cx.view, &self.listed(cx));
+        }
         if dialog.choices.format == Format::Dxf {
             let built = self.cache.built_soon(cx.view, cx.data);
             return self.outline(cx, dialog, built).map(Output::Outline);
@@ -275,6 +303,12 @@ impl PartWorkspace {
         self.cache
             .built_ready(cx.view, cx.data)
             .is_some_and(|built| built.bodies.is_empty())
+    }
+
+    /// Why the part has nothing to print.
+    pub(crate) fn print_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        self.export_blocker(cx)
+            .or_else(|| self.no_bodies(cx).then_some("Make a body first"))
     }
 
     /// Why the part has nothing to export.
