@@ -460,3 +460,20 @@ fn a_placed_part_reads_an_override_in_its_units() {
     assert!((height - 55.8).abs() < 1e-3, "{height}");
     note(&mut shell, "In Untitled 1: 30 mm");
 }
+
+#[test]
+fn fractions_read_in_fields_and_rows() {
+    let mut part = block(&["width=1/2 in"], "width + 1 1/2 in");
+    assert_height(&part, 50.8);
+    assert_shows(&mut part, &["1/2 in", "= 12.7 mm"], &[]);
+    part.msg("units:in");
+    assert_shows(&mut part, &["1/2 in", "= 0.5 in"], &[]);
+    assert_eq!(fields(&mut part, 1), ["width + 1 1/2 in"]);
+
+    // A fraction typed into a step field stores its size alone.
+    part.msg("edit:1");
+    part.msg("value:1/16\"");
+    part.msg("accept");
+    assert_height(&part, 1.5875);
+    assert_eq!(fields(&mut part, 1), ["0.0625"]);
+}
