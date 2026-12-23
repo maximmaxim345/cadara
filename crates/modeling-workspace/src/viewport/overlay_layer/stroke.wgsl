@@ -35,9 +35,17 @@ struct SectionUniform {
 @group(0) @binding(2)
 var<uniform> section: SectionUniform;
 
+// How far off `plane` rounding may leave a point on it at `p`.
+// Keep equal to `ClipPlane::slack` in `clip.rs`.
+fn plane_slack(plane: vec4<f32>, p: vec3<f32>) -> f32 {
+    return min(1e-4 + 1e-6 * (abs(plane.w) + dot(abs(plane.xyz), abs(p))), 5e-4);
+}
+
+// A stroke on a plane stays, those of what the plane removes are left out before they draw.
 fn sectioned(world: vec3<f32>) -> bool {
     for (var i = 0u; i < 6u; i++) {
-        if dot(section.planes[i].xyz, world) > section.planes[i].w {
+        let plane = section.planes[i];
+        if dot(plane.xyz, world) - plane.w > plane_slack(plane, world) {
             return true;
         }
     }

@@ -24,13 +24,34 @@ struct SectionUniform {
 @group(0) @binding(1)
 var<uniform> section: SectionUniform;
 
-fn sectioned(world: vec3<f32>) -> bool {
+// How far off `plane` rounding may leave a point on it at `p`.
+// Keep equal to `ClipPlane::slack` in `clip.rs`.
+fn plane_slack(plane: vec4<f32>, p: vec3<f32>) -> f32 {
+    return min(1e-4 + 1e-6 * (abs(plane.w) + dot(abs(plane.xyz), abs(p))), 5e-4);
+}
+
+// Whether a plane removes a face at `world`, `outward` being the way out of its body. One lying on a plane goes with
+// its body, so of two bodies touching there only the kept one's shows.
+fn sectioned_face(world: vec3<f32>, outward: vec3<f32>) -> bool {
+    if section.style.x == 0.0 {
+        return false;
+    }
     for (var i = 0u; i < 6u; i++) {
-        if dot(section.planes[i].xyz, world) > section.planes[i].w {
+        let plane = section.planes[i];
+        let side = dot(plane.xyz, world) - plane.w;
+        // Other faces end just short of the plane, where the outline around a kept body covers it.
+        let kept_there = dot(plane.xyz, outward) > 0.5;
+        if side > select(-1.0, 1.0, kept_there) * plane_slack(plane, world) {
             return true;
         }
     }
     return false;
+}
+
+// The way out of the body of a triangle, from its fragments' positions `world`.
+fn outward_normal(world: vec3<f32>, front: bool) -> vec3<f32> {
+    let facet = normalize(cross(dpdy(world), dpdx(world)));
+    return select(-facet, facet, front);
 }
 
 struct VertexOutput {

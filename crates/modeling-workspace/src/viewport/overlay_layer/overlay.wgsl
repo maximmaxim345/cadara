@@ -14,11 +14,39 @@ struct ColorUniform {
 @group(1) @binding(0)
 var<uniform> flat_color: ColorUniform;
 
-// Flat-color fragment entry point shared by edge drawing and highlights,
-// which leave the cut's caps alone.
+fn sectioned(world: vec3<f32>) -> bool {
+    for (var i = 0u; i < 6u; i++) {
+        let plane = section.planes[i];
+        if dot(plane.xyz, world) - plane.w > plane_slack(plane, world) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Flat-color lines, which face no way.
+@fragment
+fn fs_line(in: VertexOutput) -> @location(0) vec4<f32> {
+    if sectioned(in.world_position) {
+        discard;
+    }
+    return flat_color.color;
+}
+
+// `fs_line` where the model hides it.
+@fragment
+fn fs_line_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
+    if sectioned(in.world_position) {
+        discard;
+    }
+    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);
+}
+
+// Flat-color highlights, which leave the cut's caps alone.
 @fragment
 fn fs_flat(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    if sectioned(in.world_position) || (!front && section.style.x > 0.0) {
+    let outward = outward_normal(in.world_position, front);
+    if sectioned_face(in.world_position, outward) || (!front && section.style.x > 0.0) {
         discard;
     }
     return flat_color.color;
@@ -30,8 +58,9 @@ const HIDDEN_ALPHA: f32 = 0.45;
 
 // `fs_flat` where the model hides it.
 @fragment
-fn fs_flat_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
-    if sectioned(in.world_position) {
+fn fs_flat_hidden(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let outward = outward_normal(in.world_position, front);
+    if sectioned_face(in.world_position, outward) {
         discard;
     }
     return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA);
@@ -46,9 +75,10 @@ fn lit_ghost(world: vec3<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn fs_ghost(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_ghost(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let outward = outward_normal(in.world_position, front);
     let color = lit_ghost(in.world_position);
-    if sectioned(in.world_position) {
+    if sectioned_face(in.world_position, outward) {
         discard;
     }
     return color;
@@ -56,9 +86,10 @@ fn fs_ghost(in: VertexOutput) -> @location(0) vec4<f32> {
 
 // `fs_ghost` where the model hides it.
 @fragment
-fn fs_ghost_hidden(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_ghost_hidden(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let outward = outward_normal(in.world_position, front);
     let color = lit_ghost(in.world_position);
-    if sectioned(in.world_position) {
+    if sectioned_face(in.world_position, outward) {
         discard;
     }
     return vec4<f32>(color.rgb, color.a * HIDDEN_ALPHA);

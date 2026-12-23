@@ -62,18 +62,19 @@ pub(super) fn create_flat_pipeline(
             Some(wgpu::BlendState::ALPHA_BLENDING),
         ),
     };
-    let fragment_entry = if matches!(depth, OverlayDepth::Hidden) {
-        "fs_flat_hidden"
-    } else {
-        "fs_flat"
+    let line = topology == wgpu::PrimitiveTopology::LineList;
+    let fragment_entry = match (line, matches!(depth, OverlayDepth::Hidden)) {
+        (false, false) => "fs_flat",
+        (false, true) => "fs_flat_hidden",
+        (true, false) => "fs_line",
+        (true, true) => "fs_line_hidden",
     };
     // WebGPU only allows a depth bias on triangles, so lines offset their depth in the shader.
-    let (vertex_entry, bias) =
-        if topology == wgpu::PrimitiveTopology::LineList && bias.constant != 0 {
-            ("vs_edge", wgpu::DepthBiasState::default())
-        } else {
-            ("vs_main", bias)
-        };
+    let (vertex_entry, bias) = if line && bias.constant != 0 {
+        ("vs_edge", wgpu::DepthBiasState::default())
+    } else {
+        ("vs_main", bias)
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("flat overlay"),
         layout: Some(layout),

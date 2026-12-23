@@ -43,7 +43,10 @@ fn cap_hit(world: vec3<f32>) -> CapHit {
     var behind = 0.0;
     for (var i = 0u; i < 6u; i++) {
         let rate = dot(section.planes[i].xyz, toward);
-        let gap = section.planes[i].w - dot(section.planes[i].xyz, world);
+        var gap = section.planes[i].w - dot(section.planes[i].xyz, world);
+        if abs(gap) <= plane_slack(section.planes[i], world) {
+            gap = 0.0;
+        }
         if rate > 0.0 {
             let t = gap / rate;
             if t < nearest {
@@ -58,6 +61,12 @@ fn cap_hit(world: vec3<f32>) -> CapHit {
     }
     hit.entry = hit.entry && nearest >= behind;
     return hit;
+}
+
+// Whether a face at `world` lies on the plane of `cap` with its body beyond, so it neither fills the cut nor bounds what is kept.
+fn beyond_cap(cap: CapHit, world: vec3<f32>, outward: vec3<f32>) -> bool {
+    let plane = section.planes[cap.plane];
+    return abs(dot(plane.xyz, world) - plane.w) <= plane_slack(plane, world) && dot(plane.xyz, outward) < -0.5;
 }
 
 // The depth of `plane` at the framebuffer position `pixel`.
@@ -75,7 +84,7 @@ var front_depth: texture_2d<u32>;
 @fragment
 fn fs_front_depth(in: VertexOutput) -> @location(0) vec2<u32> {
     let normal = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
-    if sectioned(in.world_position) {
+    if sectioned_face(in.world_position, normal) {
         discard;
     }
     let axes = vec3<u32>(round(normal * 511.5 + 511.5));
@@ -89,8 +98,9 @@ var behind_cut: texture_2d<u32>;
 
 @fragment
 fn fs_behind_cut(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec2<u32> {
+    let outward = outward_normal(in.world_position, front);
     let cap = cap_hit(in.world_position);
-    if !cap.entry {
+    if !cap.entry || beyond_cap(cap, in.world_position, outward) {
         discard;
     }
     return vec2<u32>(bitcast<u32>(in.clip_position.z), select(1u, 0u, front));
@@ -162,9 +172,10 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
         cap_slope = fwidth(cap_depth);
     }
     // A removed back face fills the cut in front of it when no other face lies between.
-    let filling = !front && section.style.x > 0.0 && cap.entry
+    let outward = select(-facet, facet, front);
+    let filling = !front && section.style.x > 0.0 && cap.entry && !beyond_cap(cap, in.world_position, outward)
         && textureLoad(behind_cut, vec2<i32>(in.clip_position.xy), 0).y == 1u;
-    if sectioned(in.world_position) && !filling {
+    if sectioned_face(in.world_position, outward) && !filling {
         discard;
     }
     var out: FaceOutput;
@@ -203,10 +214,10 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
 // The assembly around a part edited in place: the faces' shading faded toward the paper, cut by the section planes without caps.
 @fragment
 fn fs_backdrop(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    if sectioned(in.world_position) {
+    let facet = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
+    if sectioned_face(in.world_position, select(-facet, facet, front)) {
         discard;
     }
-    let facet = normalize(cross(dpdy(in.world_position), dpdx(in.world_position)));
     let light = normalize(section.light.xyz);
     let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
     let shaded = vec3<f32>(0.72, 0.76, 0.88) * diffuse;

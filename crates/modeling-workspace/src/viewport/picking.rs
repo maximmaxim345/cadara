@@ -407,9 +407,11 @@ impl<'a> Probe<'a> {
                 .flat_map(|f| face_triangles(self.mesh, f));
             edge_point_occluded(all, origin, point, self.clip)
         };
-        self.clip.keeps(point)
-            && !occluded
-            && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
+        let hidden_by_cut = || {
+            let beside = triangles_beside(self.mesh, edge, point);
+            behind_cap(&beside, point - origin) || cut_away(&beside, [point; 2], &self.clip)
+        };
+        self.clip.keeps(point) && !occluded && !(cutting && hidden_by_cut())
     }
 
     /// Where the screen line from the cursor along `dir` crosses `edge`: the
@@ -458,10 +460,11 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
             let a = mesh.mesh.vertices[triangle[0] as usize];
             let b = mesh.mesh.vertices[triangle[1] as usize];
             let c = mesh.mesh.vertices[triangle[2] as usize];
+            let outward = (b - a).cross(c - a);
             // While a plane cuts, inner sides draw as its cap, which never picks.
-            let behind = !clip.planes().is_empty() && (b - a).cross(c - a).dot(ray.dir) > 0.0;
+            let behind = !clip.planes().is_empty() && outward.dot(ray.dir) > 0.0;
             if let Some(t) = ray_triangle(ray, a, b, c)
-                .filter(|t| !behind && clip.keeps(ray.origin + ray.dir * *t))
+                .filter(|t| !behind && clip.keeps_face(ray.origin + ray.dir * *t, outward))
             {
                 if face_hit.as_ref().is_none_or(|hit| t < hit.t) {
                     face_hit = Some(PickHit {
@@ -479,25 +482,40 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
     face_hit
 }
 
-/// Whether every face meeting `edge` at `point` faces away along `view`,
-/// so the cut's cap drawn on their inner sides hides the edge.
-fn behind_cap(mesh: &RichMesh, edge: &PickableEdge, point: Vec3, view: Vec3) -> bool {
-    let mut met = false;
-    for face in mesh.faces.iter().filter(|f| f.edges.contains(&edge.name)) {
-        for [a, b, c] in face_triangles(mesh, face) {
-            let touches = [(a, b), (b, c), (c, a)]
+/// The triangles of the faces meeting `edge` at `point`.
+pub(super) fn triangles_beside(
+    mesh: &RichMesh,
+    edge: &PickableEdge,
+    point: Vec3,
+) -> Vec<[Vec3; 3]> {
+    let faces = mesh.faces.iter().filter(|f| f.edges.contains(&edge.name));
+    faces
+        .flat_map(|face| face_triangles(mesh, face))
+        .filter(|&[a, b, c]| {
+            [(a, b), (b, c), (c, a)]
                 .into_iter()
-                .any(|(from, to)| point_segment_distance_3d(point, from, to) < MESH_SLACK);
-            if !touches {
-                continue;
-            }
-            if (b - a).cross(c - a).dot(view) < 0.0 {
-                return false;
-            }
-            met = true;
-        }
-    }
-    met
+                .any(|(from, to)| point_segment_distance_3d(point, from, to) < MESH_SLACK)
+        })
+        .collect()
+}
+
+/// Whether every triangle `beside` an edge faces away along `view`,
+/// so the cut's cap drawn on their inner sides hides the edge.
+fn behind_cap(beside: &[[Vec3; 3]], view: Vec3) -> bool {
+    !beside.is_empty()
+        && beside
+            .iter()
+            .all(|[a, b, c]| (b - a).cross(c - a).dot(view) >= 0.0)
+}
+
+/// Whether the piece of an edge between `ends` lies on a plane that removes the body it bounds,
+/// whose triangles are `beside` it.
+pub(super) fn cut_away(beside: &[[Vec3; 3]], ends: [Vec3; 2], clip: &Clip) -> bool {
+    clip.touches(ends)
+        && !beside.is_empty()
+        && !beside
+            .iter()
+            .any(|[a, b, c]| clip.reaches([*a, *b, *c], (b - a).cross(c - a)))
 }
 
 pub(super) fn face_triangles<'a>(
@@ -536,8 +554,9 @@ fn edge_point_occluded(
     };
     let limit = distance - (distance * 1e-3).max(MESH_SLACK);
     triangles.into_iter().any(|[a, b, c]| {
-        ray_triangle(&ray, a, b, c)
-            .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t))
+        ray_triangle(&ray, a, b, c).is_some_and(|t| {
+            t < limit && clip.keeps_face(ray.origin + ray.dir * t, (b - a).cross(c - a))
+        })
     })
 }
 
