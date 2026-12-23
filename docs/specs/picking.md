@@ -223,7 +223,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   it, like Fusion.
 - One selected face brings the faces of its hole, pocket, boss or run of
   fillets into Delete face (`delete-face.md`). Every selected face brings
-  those it runs smoothly into to Offset face (`offset-face.md`).
+  those it runs smoothly into to Offset face (`offset-face.md`). Move face
+  takes selected faces as they are and starts with a direction for the
+  first (`move-face.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a

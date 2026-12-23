@@ -369,9 +369,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Shell, Move, Delete face,
-  Offset face) records the difference of the body before and after it, and
+- Extrude, Revolve, Sweep, Loft, Coil, Pattern, Hole and Combine record their
+  tool, every other step (Fillet, Chamfer, Shell, Move, Delete face, Offset
+  face, Move face) records the difference of the body before and after it, and
   when those volumes don't add up its faces are tinted instead.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.

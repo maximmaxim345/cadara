@@ -103,6 +103,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3, modeling only: the Delete face step (`delete-face.md`).
   - 4, modeling only: the Offset face step (`offset-face.md`).
+  - 5, modeling only: the Move face step (`move-face.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -546,7 +547,8 @@ message:
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), and an imported plate
-  with faces deleted (`delete-face`) or moved (`offset-face`), all in
+  with faces deleted (`delete-face`), offset (`offset-face`) or moved and
+  turned (`move-face`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

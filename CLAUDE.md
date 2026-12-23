@@ -399,6 +399,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
 - `materials.md`: materials and mass of bodies, a draft not built yet
+- `move-face.md`: the Move face step moving or turning faces of any body, with the faces around them following
 - `named-views.md`: named views and the render setup of a document, a draft not built yet
 - `naming.md`: stable names for faces and edges and how picks are repaired
 - `offset-face.md`: the Offset face step moving faces of any body along their normals
