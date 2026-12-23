@@ -7,9 +7,11 @@ mod card;
 mod list;
 mod text;
 
+use crate::workspaces::PART;
 use crate::{home, App, Message};
 use project::DataId;
 use workspace::Facts;
+use workspace_kit::kinds::Kind;
 use workspace_kit::ui::lessons::{LessonsState, OpenLesson};
 use workspace_kit::ui::library;
 
@@ -25,6 +27,8 @@ const CHANGED: u64 = 10;
 pub struct Lesson {
     pub id: &'static str,
     icon: icara::Icon,
+    /// The kind of document it runs in.
+    kind: Kind,
     pub steps: &'static [Step],
 }
 
@@ -43,7 +47,7 @@ enum Goal {
     Part(fn(&Facts) -> bool),
     /// The camera turned since the last sketch closed, which stays done.
     LookAround,
-    /// This number, in thousandths of its unit, changed once the part was solid, which stays done.
+    /// This number, in thousandths of its unit, changed since it was first there, which stays done.
     Change(fn(&Facts) -> Option<i64>),
 }
 
@@ -95,6 +99,7 @@ const SOLID: Step = Step {
 const KEY_TAG: Lesson = Lesson {
     id: "key-tag",
     icon: icara::Icon::KeyTag,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -130,6 +135,7 @@ const KEY_TAG: Lesson = Lesson {
 const SHELF_BRACKET: Lesson = Lesson {
     id: "shelf-bracket",
     icon: icara::Icon::ShelfBracket,
+    kind: PART,
     steps: &[
         Step {
             id: "parameter",
@@ -161,7 +167,8 @@ const SHELF_BRACKET: Lesson = Lesson {
         Step {
             id: "retune",
             goal: Goal::Change(|facts| {
-                let read = facts.parameter.as_ref().filter(|p| p.sizes > 0);
+                let read = facts.parameter.as_ref();
+                let read = read.filter(|p| p.sizes > 0 && facts.solids > 0);
                 read.map(|p| p.thousandths)
             }),
             guide: Guide::Retune,
@@ -174,6 +181,7 @@ const SHELF_BRACKET: Lesson = Lesson {
 const WALL_PLATE: Lesson = Lesson {
     id: "wall-plate",
     icon: icara::Icon::WallPlate,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -209,6 +217,7 @@ const WALL_PLATE: Lesson = Lesson {
 const KNOB: Lesson = Lesson {
     id: "knob",
     icon: icara::Icon::Knob,
+    kind: PART,
     steps: &[
         START_SKETCH,
         OUTLINE,
@@ -550,9 +559,7 @@ impl App {
             Goal::Change(number) => number(facts),
             _ => None,
         });
-        if facts.solids == 0 {
-            open.number = None;
-        } else if open.number.is_none() {
+        if open.number.is_none() || number.is_none() {
             open.number = number;
         }
         let done: Vec<bool> = lesson

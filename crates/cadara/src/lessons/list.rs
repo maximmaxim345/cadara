@@ -105,7 +105,7 @@ impl App {
             n => format!("{title} {n}"),
         };
         let folder = project::FolderPath::Root;
-        let document = self.create_document(&path, &folder, crate::workspaces::PART, name);
+        let document = self.create_document(&path, &folder, lesson.kind, name);
         if let Some(document) = document {
             self.open_tab(&path, document);
             self.start_lesson(lesson);
