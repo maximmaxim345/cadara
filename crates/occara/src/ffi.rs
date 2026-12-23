@@ -209,6 +209,9 @@ pub mod ffi {
         #[namespace = "occara::geom"]
         fn Transformation_rotate(transformation: Pin<&mut Transformation>, axis: &Axis, angle: f64);
 
+        #[namespace = "occara::geom"]
+        fn Transformation_scale(transformation: Pin<&mut Transformation>, factor: f64);
+
         // CylindricalSurface functions
         #[namespace = "occara::geom"]
         fn CylindricalSurface_create(

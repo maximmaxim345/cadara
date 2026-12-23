@@ -455,3 +455,13 @@ fn a_read_stops_while_it_makes_the_shapes() {
     let percent = WATCH.get().unwrap().percent();
     assert!(percent > 40, "{percent}");
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_product_the_kernel_named_after_its_shape_has_no_name() {
+    wasm_libc::init();
+    let pair = assembly("Pair", vec![(IDENTITY, part("SOLID", 1.0))]);
+    let tree = Edited::new(&pair).read();
+    let names: Vec<_> = tree.products.iter().map(|p| p.name.as_deref()).collect();
+    assert_eq!(names, [Some("Pair"), None]);
+    assert_eq!(tree.flat.solids[0].name.as_deref(), Some("SOLID"));
+}

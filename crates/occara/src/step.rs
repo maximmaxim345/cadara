@@ -45,6 +45,26 @@ pub struct StepTree {
     pub distorts: bool,
 }
 
+impl StepTree {
+    /// The name of the product at `index`, empty when the file gives none, and how many products
+    /// before it have the same.
+    #[must_use]
+    pub fn key(&self, index: usize) -> (&str, usize) {
+        let name = self.products[index].name.as_deref().unwrap_or_default();
+        let same = |product: &&TreeProduct| product.name.as_deref().unwrap_or_default() == name;
+        (name, self.products[..index].iter().filter(same).count())
+    }
+
+    /// The product [`Self::key`] gives `name` and `nth` for.
+    #[must_use]
+    pub fn product(&self, name: &str, nth: usize) -> Option<&TreeProduct> {
+        self.products
+            .iter()
+            .filter(|product| product.name.as_deref().unwrap_or_default() == name)
+            .nth(nth)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TreeProduct {
     /// `None` when the file gives no name.
@@ -176,7 +196,8 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
                 }
             };
             Ok(TreeProduct {
-                name: given_name(ffi::StepTree_product_name(&tree, index)?),
+                name: given_name(ffi::StepTree_product_name(&tree, index)?)
+                    .filter(|name| !is_kind(name)),
                 content,
             })
         })
@@ -222,6 +243,12 @@ fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, c
             })
         })
         .collect()
+}
+
+/// Whether `name` is the kind of a shape, which the kernel names a product after that the file
+/// doesn't name. Bodies keep it in [`StepModel`], since saved imports show it.
+fn is_kind(name: &str) -> bool {
+    matches!(name, "SOLID" | "COMPOUND" | "COMPSOLID" | "SHELL")
 }
 
 /// `name`, unless it is empty or one OCCT's writer gives to unnamed parts and placements.
