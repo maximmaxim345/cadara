@@ -1769,11 +1769,12 @@ impl ShellHarness {
     }
 
     /// Draws the window without input until a frame sends no message, whether it gets there within
-    /// 50 frames.
+    /// 5 s, which leaves a camera movement the time to end.
     pub fn comes_to_rest(&mut self) -> bool {
+        let start = std::time::Instant::now();
         let mut renderer = headless_renderer();
         let mut cache = iced_runtime::user_interface::Cache::default();
-        for _ in 0..50 {
+        while start.elapsed() < std::time::Duration::from_secs(5) {
             let mut messages = Vec::new();
             let mut ui = iced_runtime::UserInterface::build(
                 self.app.view(),
