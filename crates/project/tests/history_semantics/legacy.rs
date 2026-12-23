@@ -320,7 +320,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                4
+                5
             }
         }
     };
@@ -397,6 +397,7 @@ baselines!(
     "tester-b-limits",
     "tester-b",
     "contour-flange",
+    "flange",
 );
 
 #[cfg(not(target_arch = "wasm32"))]

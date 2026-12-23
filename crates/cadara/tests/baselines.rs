@@ -597,3 +597,8 @@ fn reading_face_centers_leaves_every_baseline_part_unchanged() {
 fn contour_flange_project_builds_as_recorded() {
     check("contour-flange");
 }
+
+#[test]
+fn flange_project_builds_as_recorded() {
+    check("flange");
+}
