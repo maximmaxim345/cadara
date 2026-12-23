@@ -307,6 +307,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         grounded: false,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        origin: None,
     }
 }
 
