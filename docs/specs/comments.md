@@ -1,9 +1,9 @@
 # Comments
 
-Status: the data, the changes and the look-up of a pin are built
-(`crates/annotations`), nothing of it shows in the app yet. The panel, the
-card, the pins on the model and the phone sheet of a Part come next, the
-Assembly after that.
+Status: built in a Part (`crates/annotations`,
+`crates/workspace-kit/src/comments.rs`,
+`crates/part-workspace/src/comments.rs`). An Assembly shows and takes no
+comments yet, and neither does a part edited in place.
 
 Scope: comments people write on a document, pinned to a face, an edge, a
 placed part or the whole document, with answers and a mark that they are
@@ -162,12 +162,104 @@ were on another one.
 take 0.05 s in the desktop app and under 0.1 s in a browser build. 100 pins
 on a step with 300 holes take 2 to 10 ms after a rebuild.
 
-## 5. Tests
+## 5. What the user sees
+
+### 5.1 Writing one
+
+- `Comment` sits in the `Inspect` group of the toolbar and in the suggestion
+  bar of one face or one edge. With one of them picked it opens a card
+  beside the pick with the caret in it, named after what it sits on (`Face
+  of Extrude 1`).
+- With nothing picked the tool waits: the bar says `Click a face or an edge`
+  and offers `Whole document`. `Done`, Esc or a second press on the tool
+  ends the wait, and so does starting a step, a sketch, Section or Measure.
+  With several faces or edges picked it takes the one picked last.
+- `Post` or Ctrl+Enter (Cmd+Enter on a Mac) posts, Enter starts a new line.
+  The card of a new comment closes, the one of an answer stays open and
+  scrolls to it.
+- The field grows with its text and scrolls once it is 140 px tall. Ctrl+Z
+  in it (Cmd+Z on a Mac, also in a browser) takes typing back and never a
+  design step.
+- Text not posted yet stays when the card, the tab or the document closes,
+  until the app closes.
+- The tool is off while a step dialog or a sketch is open and for a part
+  edited in place, whose tip says to open the part in its own tab.
+
+### 5.2 Pins
+
+- A pin is a numbered drop with its corner on the point, blue, or amber when
+  the look-up is Unsure. Resolved threads show a pin only while their card
+  is open.
+- Pins closer than their own size become one with a count (`×3`). A press on
+  it opens its threads in turn.
+- A pin behind the model or cut away by a section is faint. That is looked
+  for in the model the view draws, once the camera rested for 0.12 s, and
+  never waits for a changed model.
+- While a step dialog, a sketch, Section, Measure or a comment waiting for
+  its pick takes clicks in the view, all pins are faint and clicks go
+  through them.
+- Until a changed model is built the pins stay where the last one had them.
+
+### 5.3 The card
+
+- A press on a pin or on a row of the panel opens the card beside the pin,
+  inside the free part of the view. It takes no keyboard focus, so the keys
+  of the app go on working. The camera stays.
+- It shows who wrote what and when, an answer field, `Resolve` or `Reopen`,
+  and `Look at`. A comment of someone who never set a name says `Someone`,
+  an own one `You`.
+- With an answer typed, `Resolve` reads `Post and resolve` and does both.
+- `Look at` moves the camera sideways to the pin, and turns it to the face
+  only when the model hides the pin. Both keep the zoom.
+- `...` on an own comment holds `Edit` and `Delete`, on the first one of
+  every thread `Pick again`. Delete asks first, since Undo doesn't bring a
+  comment back.
+- An unsure pin says `This may be another face now.` with `Looks right`,
+  which keeps what it found, and `Pick again`. A lost one says `Its face is
+  gone.` with `Pick again`. An edge is called an edge.
+- `Pick again` is grey while a step dialog, a sketch, Section or Measure is
+  open, and its tip says what to close. `Looks right` is grey until the
+  finished model is built.
+- Esc closes a menu, a question or an edit first, then the card. A card that
+  waits behind a dialog (5.5) keeps its place, Esc goes to the dialog.
+
+### 5.4 The Comments panel
+
+- It comes with the first comment, below Parts and above Parameters, and
+  counts the open threads.
+- Order: the open threads, `Needs a look` with those whose pin is unsure or
+  gone, then `Resolved`, folded at first. A thread that is not shown or not
+  built is grey and says so.
+- `Pins shown` hides and shows the pins of every Part for this session. The
+  pin of an open card always shows.
+
+### 5.5 On a phone
+
+- The card is a bottom sheet, in a landscape window a side sheet, in the
+  place of the step dialogs. `Close` and `Post` stay at its bottom. Section,
+  Measure and step dialogs go before it: the sheet comes back when they
+  close.
+- The browser opens its keyboard for the field, and Enter on it starts a new
+  line (`web.md`).
+
+### 5.6 History
+
+An earlier state in History shows the comments as they were then. Threads
+open to read and `Look at` works, but nothing can be written.
+
+## 6. Tests
 
 - `crates/annotations/tests/`: the changes, two replicas in both orders,
   a merged branch, and the look-up over changed numbers, cuts, merged faces,
   removed and added holes, slots and grooves, deleted, suppressed and failing
   steps.
+- `crates/cadara/tests/comments.rs`: writing, answering, resolving, editing
+  and deleting through the app, Undo and Redo, a dialog that picks, a
+  removed face, an unsure pin, pins on one spot, signatures, what ends the
+  wait for a pick, History, the phone sheet, and that no comment builds a
+  model or renders a thumbnail. `crates/icara/tests/text_area.rs`: the field.
+- `crates/modeling-workspace/tests/pins.rs`: which pins the model or a
+  section hides, and where `Look at` moves the camera.
 - `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
   of the document, an older build, and that writing builds nothing.
 - `crates/cadara/tests/every_change.rs` and the baseline `comments`

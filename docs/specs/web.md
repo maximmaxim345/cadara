@@ -29,6 +29,9 @@ page writes in `saved-format.md` section 10.
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
+- The text of a comment gets a `<textarea>` instead, so Enter starts a new
+  line. Ctrl+Enter and Cmd+Enter reach the app, which posts it, and so do Up
+  and Down, since the app wraps its lines elsewhere than the browser.
 
 ## Tools the web lacks
 

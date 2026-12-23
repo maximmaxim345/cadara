@@ -1040,6 +1040,29 @@ then a notice names the file ("Exported Untitled 1.stl").
 They work the same in an Assembly tab, which exports its shown instances in
 place.
 
+## Comments
+
+These work in a Part (`docs/specs/comments.md`). `msg comment` presses the
+tool, which comments on the picked face or edge or waits for one, and `msg
+commentwhole` takes the whole document. `msg commenttext:<text>` pastes into
+the field of the open card (`\n` starts a line), `msg commentpost` posts or
+saves it. `msg commentopen:<n>` opens thread n by its number, `msg
+commentclose` closes the card, and `msg commentresolve`, `commentreopen`,
+`commentaccept` (Looks right), `commentrepick` (Pick again) and
+`commentlook` (Look at) press its buttons. `msg commentmenu:<n>`,
+`commentedit:<n>` and `commentdelete:<n>` mean the n-th comment of the open
+thread, from 1, and `msg commentdeletenow` confirms the question. `msg
+commentpins:<on|off>` ticks `Pins shown`, `msg commentpanel` folds the panel
+and `msg commentresolved` its Resolved rows.
+
+`dump` logs the open card, what waits for a pick and the unposted text
+(`debug dump comments: threads=3 card=Some("2") waiting=None pins=true
+text=Some("")`), then every thread with what it sits on, the state of its
+pin, where the pin shows and whether the model hides it (`debug dump comment
+2: "Edge of Hole 1" state=Unsure { at: [22.5, 12.0, 8.0] }
+screen=Some((904.0, 603.0)) behind=false resolved=false comments=1
+first="Which screw goes in here?"`).
+
 ## History
 
 `msg history` opens History on the tab on screen, like `History` in the

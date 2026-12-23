@@ -1310,8 +1310,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
   too, and `HistoryMode::panels` keeps the side panels of a tab in History
   apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
-  the line on a canvas, `history_mode/local_time.rs` makes the local date
-  labels. `Page::history` gives the timeline the suggestion bar's place in
+  the line on a canvas, `local_time.rs` of `workspace-kit` makes the local
+  date labels, for comments too. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
@@ -1431,7 +1431,8 @@ Widgets and theme, depending only on iced. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
-`finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `density.rs`
+`finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `text_area.rs`
+is the field of several lines with an undo of its own. `density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone
 window. The shell sets them (`layout.rs`, `lib.rs`) and widgets read
@@ -1635,7 +1636,8 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, kept for
-  the session, and the files under `.library/thumbnails`.
+  the session, and the files under `.library/thumbnails`. Comments
+  written since the last render ask for no new one.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources

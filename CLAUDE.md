@@ -384,7 +384,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
-- `comments.md`: comments pinned to faces, edges and documents, what they save and how a pin follows its face
+- `comments.md`: comments pinned to faces, edges and documents, what they save and how a pin follows its face, and the card, the pins and the Comments panel of a Part
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
