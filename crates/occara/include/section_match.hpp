@@ -15,7 +15,7 @@ struct SectionMatch {
   // The edges of the sections, each with what it was cut into.
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> pieces{};
 
-  // Whether two of `sections` face so far apart that the kernel may join the wrong corners.
+  // Whether two of `sections` face so far apart that the kernel may join the wrong corners. False when one is not flat.
   static bool needs_unrolling(const std::vector<TopoDS_Wire> &sections);
   // Matches `sections` as the kernel does in a loft.
   static SectionMatch where_they_lie(const std::vector<TopoDS_Wire> &sections);

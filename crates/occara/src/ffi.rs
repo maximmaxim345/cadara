@@ -792,6 +792,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Loft_ensure_wire_compatibility(loft: Pin<&mut Loft>, check: bool);
         #[namespace = "occara::shape"]
+        fn Loft_follow_turns(loft: Pin<&mut Loft>, follow: bool);
+        #[namespace = "occara::shape"]
         fn Loft_build(loft: Pin<&mut Loft>) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn Loft_modified(loft: &Loft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;

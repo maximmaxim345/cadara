@@ -1297,6 +1297,10 @@ inline void Loft_ensure_wire_compatibility(Loft& l, bool check) {
     l.ensure_wire_compatibility(check);
 }
 
+inline void Loft_follow_turns(Loft& l, bool follow) {
+    l.follow_turns(follow);
+}
+
 inline std::unique_ptr<Shape> Loft_build(Loft& l) {
     return std::make_unique<Shape>(l.build());
 }

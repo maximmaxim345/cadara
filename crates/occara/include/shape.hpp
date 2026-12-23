@@ -284,7 +284,9 @@ struct Loft {
   BRepOffsetAPI_ThruSections loft;
   NCollection_Sequence<TopoDS_Shape> sections{};
   bool compatible = true;
-  // The edges of each wire after they were matched without the points, empty when the kernel matched them itself.
+  // Matches sections that face far apart along the way through them.
+  bool along_turns = false;
+  // The edges of each wire with what they were cut into, empty when the kernel matched them itself.
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> matched{};
 
   static Loft create_solid();
@@ -293,7 +295,8 @@ struct Loft {
   void add_wire(const Wire &wire);
   void add_vertex(const Vertex &vertex);
   void ensure_wire_compatibility(bool check);
-  void match_wires_without_points();
+  void follow_turns(bool follow);
+  void match_wires();
   Shape build();
   ShapeList generated(const Shape &sub) const;
   Shape first_shape() const;

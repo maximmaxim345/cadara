@@ -1,9 +1,9 @@
 use occara::{
-    geom::Point,
+    geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{Edge, Loft, LoftSection, Shape, ShapeHistory, Vertex, Wire},
 };
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 use wasm_bindgen_test::*;
 
 fn square(half: f64, z: f64) -> Wire {
@@ -174,6 +174,242 @@ fn a_wire_ends_at_a_point_or_runs_on_past_it() {
             let (is, was) = (end.level.get_coordinates(), level.get_coordinates());
             let off = (is.0 - was.0).hypot(is.1 - was.1).hypot(is.2 - was.2);
             assert!(off < 1e-9, "{at:?}: {is:?}");
+        }
+    }
+}
+
+/// How far the middles of the turning sections lie from Z.
+const RADIUS: f64 = 35.0;
+
+/// Even corners `half` from the middle of a section `angle` around Z, the first one `start` further on.
+fn turning(angle: f64, half: f64, corners: usize, start: usize) -> Wire {
+    let at = |i: usize| {
+        let turn = TAU * (i % corners) as f64 / corners as f64 + PI / 4.0;
+        let (out, up) = (
+            RADIUS + 2.0_f64.sqrt() * half * turn.cos(),
+            2.0_f64.sqrt() * half * turn.sin(),
+        );
+        Point::new(out * angle.cos(), out * angle.sin(), up)
+    };
+    let edges: Vec<Edge> = (start..start + corners)
+        .map(|i| Edge::line(&at(i), &at(i + 1)).unwrap())
+        .collect();
+    Wire::new(&edges.iter().map(|e| e as _).collect::<Vec<_>>()).unwrap()
+}
+
+fn lofted(sections: &[LoftSection], follow: bool) -> (Loft, Shape) {
+    let mut loft = Loft::new_solid();
+    loft.add_sections(sections)
+        .ensure_wire_compatibility(true)
+        .follow_turns(follow);
+    let solid = loft.build().unwrap();
+    (loft, solid)
+}
+
+fn wires(sections: &[Wire]) -> Vec<LoftSection<'_>> {
+    sections.iter().map(LoftSection::Wire).collect()
+}
+
+/// The starts of three sections of four corners each.
+fn starts() -> impl Iterator<Item = [usize; 3]> {
+    (0..64).map(|i| [i % 4, i / 4 % 4, i / 16])
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loft_that_turns_far_joins_the_right_corners_wherever_its_sections_start() {
+    wasm_libc::init();
+    for turn in [PI / 4.0, PI / 2.0, 0.8 * PI] {
+        let mut volumes = Vec::new();
+        for start in starts() {
+            let sections = [(0.0, 10.0), (turn, 6.0), (2.0 * turn, 10.0)];
+            let sections: Vec<Wire> = std::iter::zip(sections, start)
+                .map(|((angle, half), start)| turning(angle, half, 4, start))
+                .collect();
+            let (loft, solid) = lofted(&wires(&sections), true);
+            assert!(solid.is_valid(), "{turn} from {start:?}");
+            assert_eq!(solid.faces().count(), 6);
+            for section in &sections {
+                assert_one_face_per_edge(&solid, section, &|edge| loft.generated(edge));
+            }
+            volumes.push(solid.volume());
+        }
+        let first = volumes[0];
+        assert!(first > 10_000.0, "{turn}: {volumes:?}");
+        assert!(
+            volumes.iter().all(|v| (v - first).abs() < 1e-3 * first),
+            "{turn}: {volumes:?}"
+        );
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loft_that_turns_less_comes_out_as_without_following_its_turns() {
+    wasm_libc::init();
+    for corners in [[4, 4, 4], [4, 3, 6]] {
+        for start in starts() {
+            let sections: Vec<Wire> = [(0.0, 10.0), (0.65, 6.0), (1.3, 8.0)]
+                .into_iter()
+                .zip(corners.into_iter().zip(start))
+                .map(|((angle, half), (corners, start))| turning(angle, half, corners, start))
+                .collect();
+            let [(plain, a), (following, b)] =
+                [false, true].map(|follow| lofted(&wires(&sections), follow));
+            assert!((a.volume() - b.volume()).abs() < 1e-9 * a.volume());
+            let grown = |loft: &Loft, solid: &Shape| -> Vec<Vec<usize>> {
+                let faces: Vec<Shape> = solid.faces().map(|f| Shape::from_face(&f)).collect();
+                sections
+                    .iter()
+                    .flat_map(|section| Shape::from_wire(section).edges())
+                    .map(|edge| {
+                        let grown = loft.generated(&Shape::from_edge(&edge));
+                        let place = |g: &Shape| faces.iter().position(|f| f.is_same(g)).unwrap();
+                        grown.iter().map(place).collect()
+                    })
+                    .collect()
+            };
+            assert_eq!(grown(&plain, &a), grown(&following, &b));
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loft_that_turns_far_joins_sections_of_other_corners_and_a_point() {
+    wasm_libc::init();
+    let around = Direction::new(-1.0, 0.0, 0.0).unwrap();
+    let round = Edge::circle(&Point::new(0.0, RADIUS, 0.0), &around, 8.0).unwrap();
+    let round = Wire::new(&[&round]).unwrap();
+    let mut volumes: [Vec<f64>; 3] = Default::default();
+    for start in starts() {
+        let [first, last] =
+            [(0.0, start[0]), (PI, start[2])].map(|(angle, start)| turning(angle, 10.0, 4, start));
+        let hexagon = turning(PI / 2.0, 6.0, 6, start[1]);
+        let middle = turning(PI / 2.0, 6.0, 4, start[1]);
+        let end = Vertex::from_point(&Point::new(-RADIUS, -10.0, 0.0));
+        for (volumes, sections) in volumes.iter_mut().zip([
+            vec![
+                LoftSection::Wire(&first),
+                LoftSection::Wire(&hexagon),
+                LoftSection::Wire(&last),
+            ],
+            vec![
+                LoftSection::Wire(&first),
+                LoftSection::Wire(&round),
+                LoftSection::Wire(&last),
+            ],
+            vec![
+                LoftSection::Wire(&first),
+                LoftSection::Wire(&middle),
+                LoftSection::Point(&end),
+            ],
+        ]) {
+            let (loft, solid) = lofted(&sections, true);
+            assert!(solid.is_valid(), "{start:?}");
+            for edge in Shape::from_wire(&first).edges() {
+                assert!(!loft.generated(&Shape::from_edge(&edge)).is_empty());
+            }
+            volumes.push(solid.volume());
+        }
+    }
+    for volumes in volumes {
+        let first = volumes[0];
+        assert!(first > 10_000.0, "{volumes:?}");
+        // Where the kernel cuts an edge between other corners differs a little, wrong corners take half.
+        assert!(
+            volumes.iter().all(|v| (v - first).abs() < 0.02 * first),
+            "{volumes:?}"
+        );
+    }
+}
+
+/// The point at `x`, `y` and `z` in a frame turned by `tilt` about X and then about Y.
+fn tilted((x, y, z): (f64, f64, f64), tilt: f64) -> Point {
+    let (sin, cos) = tilt.sin_cos();
+    let (y, z) = (y * cos - z * sin, y * sin + z * cos);
+    Point::new(x * cos + z * sin, y, z * cos - x * sin)
+}
+
+/// A level section around `middle`, reaching `half` from it: a circle, or a square drawn from corner `start` on,
+/// each the other way around when `start` is odd.
+fn level(middle: (f64, f64, f64), half: f64, round: bool, start: usize, tilt: f64) -> Wire {
+    let at = |x: f64, y: f64| tilted((middle.0 + x, middle.1 + y, middle.2), tilt);
+    if round {
+        let up = if start.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let (x, y, z) = tilted((0.0, 0.0, up), tilt).get_coordinates();
+        let up = Direction::new(x, y, z).unwrap();
+        let circle = Edge::circle(&at(0.0, 0.0), &up, half).unwrap();
+        return Wire::new(&[&circle]).unwrap();
+    }
+    let mut corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
+    corners.rotate_left(start % 4);
+    if start % 2 == 1 {
+        corners.reverse();
+    }
+    let corners = corners.map(|(x, y)| at(x, y));
+    let edges: Vec<Edge> = (0..4)
+        .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+        .collect();
+    Wire::new(&edges.iter().map(|e| e as _).collect::<Vec<_>>()).unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loft_that_folds_back_over_itself_comes_out_as_without_following_its_turns() {
+    wasm_libc::init();
+    // Bowls with a thick wall, the last also beside the middle and as high as the rim.
+    for (aside, height) in [(0.0, 12.0), (1.5, 12.0), (0.0, 25.0), (0.0, 20.0)] {
+        for (round, tilt) in [(false, 0.0), (false, 0.7), (true, 0.0), (true, 0.7)] {
+            for start in starts().step_by(5) {
+                let mut sections = [
+                    ((0.0, 0.0, 0.0), 10.0, start[0]),
+                    ((0.0, 0.0, 20.0), 30.0, start[1]),
+                    ((aside, 0.0, height), 12.0, start[2]),
+                ]
+                .map(|(middle, half, start)| level(middle, half, round, start, tilt));
+                for _ in 0..2 {
+                    let [plain, following] =
+                        [false, true].map(|follow| lofted(&wires(&sections), follow).1.volume());
+                    assert!(
+                        plain.abs() > 1000.0 && (plain - following).abs() < 1e-9 * plain.abs(),
+                        "{aside} {height} {round} {tilt} {start:?}: {plain} and {following}"
+                    );
+                    sections.reverse();
+                }
+            }
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_loft_onto_the_plane_of_its_neighbor_joins_the_same_corners_however_it_is_drawn() {
+    wasm_libc::init();
+    // Up, over, and down onto the plane it came from. Rounding puts the last a little over or under it.
+    for off in [0.0, 1e-13, -1e-13] {
+        for tilt in [0.0, 0.7] {
+            for start in starts().step_by(3) {
+                let mut sections = [
+                    ((0.0, 0.0, 0.0), 10.0, start[0]),
+                    ((0.0, 0.0, 20.0), 10.0, start[1]),
+                    ((40.0, 0.0, 20.0 + off), 6.0, start[2]),
+                ]
+                .map(|(middle, half, start)| level(middle, half, false, start, tilt));
+                for _ in 0..2 {
+                    let solid = lofted(&wires(&sections), true).1;
+                    // The outer side of the first section runs to the outer side of the last.
+                    let ends = [(-10.0, -10.0, 0.0), (46.0, -6.0, 20.0)];
+                    let ends = ends.map(|at| tilted(at, tilt).get_coordinates());
+                    let near = |p: &Vertex, (x, y, z): (f64, f64, f64)| {
+                        let (px, py, pz) = p.get_coordinates();
+                        (px - x).hypot(py - y).hypot(pz - z) < 1e-4
+                    };
+                    let joined = solid.edges().any(|edge| {
+                        edge.endpoints().is_some_and(|(a, b)| {
+                            near(&a, ends[0]) && near(&b, ends[1])
+                                || near(&b, ends[0]) && near(&a, ends[1])
+                        })
+                    });
+                    assert!(joined, "{off} {tilt} {start:?}");
+                    sections.reverse();
+                }
+            }
         }
     }
 }

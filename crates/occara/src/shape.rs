@@ -1976,6 +1976,13 @@ impl Loft {
         self
     }
 
+    /// Joins the right corners also where the sections face 80 degrees or more apart. Without it
+    /// the kernel may join the inside of one to the outside of another there.
+    pub fn follow_turns(&mut self, follow: bool) -> &mut Self {
+        ffi::Loft_follow_turns(self.0.pin_mut(), follow);
+        self
+    }
+
     /// # Errors
     /// Returns [`LoftError`] when OCCT cannot loft through the sections.
     pub fn build(&mut self) -> Result<Shape, LoftError> {
