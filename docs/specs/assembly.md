@@ -279,8 +279,9 @@ Rules:
 Design timeline rows (same rail, states and actions as design-panel.md):
 - `⊕ Engine block` insert row, secondary text `from Parts / Engine block` in
   `DISABLED_INK` on hover tooltip. Double-click edits placement (Move draft).
-- `⟲ Revolute 1` joint row with glyph per type (Rigid `⊞`, Revolute `⟲`,
-  Slider `⇆`). Hover highlights both snaps and both parts. Double-click edits.
+- `⟲ Revolute 1` joint row with a glyph of its own per type (Rigid two
+  blocks held at a square, Revolute `⟲`, Slider `⇆`, Cylindrical a cylinder
+  beside `↕`), told apart at 16 px. Hover highlights both snaps and both parts. Double-click edits.
 - Default joint names: `<Type> N`. Rename as any row.
 - Inserts and joints interleave with features. A sketch on a face of an
   inserted part is allowed after its insert row (in-context modeling, phase 3).

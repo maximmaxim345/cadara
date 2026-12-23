@@ -39,7 +39,7 @@ pub const fn joint_icon(kind: JointKind) -> icara::Icon {
         JointKind::Rigid => icara::Icon::Rigid,
         JointKind::Revolute => icara::Icon::Revolute,
         JointKind::Slider => icara::Icon::Slider,
-        JointKind::Cylindrical => icara::Icon::Joint,
+        JointKind::Cylindrical => icara::Icon::Cylindrical,
     }
 }
 
