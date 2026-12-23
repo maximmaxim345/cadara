@@ -63,6 +63,43 @@ impl Step {
         Some(&edges.get(error.named_edge()?)?.name)
     }
 
+    /// The edits an edit draft of this step opens with when its dialog shows it as `opened`, the
+    /// way such a step is made today.
+    #[must_use]
+    pub fn opening_edits(&self, opened: &ModelingOperation) -> Vec<ModelingTransaction> {
+        let step_id = self.id;
+        let mut edits: Vec<_> = self
+            .operation
+            .changes_to(opened)
+            .into_iter()
+            .map(|change| ModelingTransaction::Edit { step_id, change })
+            .collect();
+        let mut step = self.clone();
+        for edit in &edits {
+            step.apply_edit(edit.clone());
+        }
+        // A later edit of the same field replaces the one that moved an expression to another input or negated it.
+        let set =
+            |input: Input, expression: Option<Expression>| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression,
+                settled: None,
+            };
+        let holds = |step: &Self, input| step.expressions.iter().any(|(i, _)| *i == input);
+        let gone = self.expressions.iter().map(|(input, _)| *input);
+        edits.extend(
+            gone.filter(|input| !holds(&step, *input))
+                .map(|input| set(input, None)),
+        );
+        let changed = step
+            .expressions
+            .iter()
+            .filter(|typed| !self.expressions.contains(typed));
+        edits.extend(changed.map(|(input, expression)| set(*input, Some(expression.clone()))));
+        edits
+    }
+
     /// Applies an edit or expression transaction, ignoring every other transaction. What the
     /// sketch solve of an expression settled on, when it solved or took the stored one.
     pub(crate) fn apply_edit(&mut self, edit: ModelingTransaction) -> Option<Settled> {

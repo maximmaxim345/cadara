@@ -216,7 +216,9 @@ all both ways), with a flat end and the old face names. Editing it opens
 the dialog on `Hole::drilled`, which carries the depth's direction, or the
 side its To face lies on, over to Flip and turns the extents a hole no
 longer takes into All. The change needs no undo step of its own and is
-stored only when the edit is accepted. Its walls keep their names, and a blind hole's floor gains the
+stored only when the edit is accepted, together with the depth's
+expression as the dialog showed it (`Step::opening_edits`), so Flip in the
+same dialog keeps it. Its walls keep their names, and a blind hole's floor gains the
 `HoleFloor` name: a later step that picked the old floor finds it while it
 stays in place, and fails naming the pick once the edit moves it.
 

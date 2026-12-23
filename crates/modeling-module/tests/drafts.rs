@@ -2,6 +2,7 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
+use modeling_module::operation::hole::{Drill, Hole, HoleChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Plane, Point2D, Sketch, SketchChange, SketchConstraint,
@@ -335,7 +336,7 @@ fn a_previewed_cut_shows_the_material_it_removes() {
 #[test]
 fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
-    use modeling_module::operation::hole::{Hole, HoleKind};
+    use modeling_module::operation::hole::HoleKind;
     use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -654,6 +655,77 @@ fn edits_of_one_field_keep_only_the_latest_across_undo_batches() {
             change: ModelingChange::Fillet(FilletChange::SetRadius(3.0)),
         }
     );
+}
+
+/// Flips a hole saved before drills, `depth` deep along the normal by the expression `text`,
+/// and returns the drafted hole and the accepted one.
+fn flipped_old_hole(depth: f64, text: &str) -> (Step, Step) {
+    let mut f = Fixture::new();
+    let id = Uuid::from_u128(2);
+    f.commit(|data, cb| {
+        for tx in [
+            ModelingTransaction::SetParameter(Parameter::new("d", "3")),
+            ModelingTransaction::Create(Create {
+                id,
+                before: None,
+                name: "Hole 1".into(),
+                operation: ModelingOperation::Hole(Hole {
+                    extent: ExtrudeExtent::Blind { depth },
+                    drill: None,
+                    ..Hole::default()
+                }),
+                part_number: None,
+            }),
+            ModelingTransaction::SetExpression {
+                step_id: id,
+                input: Input::Number(Number::Depth),
+                expression: Some(Expression::new(text, Units::default())),
+                settled: None,
+            },
+        ] {
+            data.apply_persistent(tx, cb);
+        }
+    });
+    let saved = f.steps()[1].clone();
+    let ModelingOperation::Hole(old) = &saved.operation else {
+        panic!("the step is a hole");
+    };
+    let opening = saved.opening_edits(&ModelingOperation::Hole(old.drilled(&[])));
+    f.session(SessionChange::OpenDraft(Draft {
+        item: saved,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for edit in opening {
+        f.session(SessionChange::EditDraft(edit));
+    }
+    let ModelingOperation::Hole(Hole {
+        drill: Some(drill), ..
+    }) = f.draft().unwrap().item.operation
+    else {
+        panic!("the hole opens drilled");
+    };
+    f.session(SessionChange::CheckpointDraft);
+    f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
+        step_id: id,
+        change: ModelingChange::Hole(HoleChange::SetDrill(Some(Drill {
+            flipped: !drill.flipped,
+            ..drill
+        }))),
+    }));
+    let drafted = f.draft().unwrap().item;
+    f.accept();
+    (drafted, f.steps()[1].clone())
+}
+
+#[test]
+fn an_old_hole_flipped_in_its_dialog_keeps_the_depth_the_dialog_showed() {
+    for (depth, text) in [(3.0, "d"), (-3.0, "-d")] {
+        let (drafted, accepted) = flipped_old_hole(depth, text);
+        assert_eq!(accepted, drafted, "from {text}");
+    }
 }
 
 /// An edit draft of a committed fillet with its radius set to 5.
