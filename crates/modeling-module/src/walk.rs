@@ -24,6 +24,7 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod corners;
 mod drill;
 mod edge_feature;
 mod extrude;

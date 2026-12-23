@@ -348,16 +348,6 @@ fn a_path_through_two_sketches_and_an_edge_builds_in_any_pick_order() {
 
 #[test]
 fn a_path_that_does_not_join_says_why() {
-    let mut pd = sharp_box(60.0);
-    let edges = rim(&pd.build());
-    let profile = disc(30.0, (0.0, HEIGHT), 1.0);
-    sweep(&mut pd, profile, along(&edges), ExtrudeMode::Subtract);
-    assert_eq!(
-        errors(&pd.build()),
-        [WalkError::Profile(ProfileError::Path(
-            PathError::EdgeCorner
-        ))]
-    );
     let mut pd = rounded_box(60.0);
     let edges = rim(&pd.build());
     let straight = edges_where(&pd.build(), |[x, _, z]| {

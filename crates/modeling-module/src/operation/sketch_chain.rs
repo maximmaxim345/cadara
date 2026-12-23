@@ -113,6 +113,23 @@ impl Sketch {
     /// [`PathError::Gap`] when the curves leave a gap, branch, or hold a circle beside other
     /// curves, [`PathError::Corner`] when two of them meet at a corner.
     pub fn joined_path(&self, curves: &[Uuid]) -> Result<Vec<Uuid>, PathError> {
+        self.join_curves(curves, |a, b| continues(*a, *b))
+    }
+
+    /// `curves` ordered end to end into one open or closed path, which may turn at corners.
+    ///
+    /// # Errors
+    ///
+    /// [`PathError::Gap`] like [`Self::joined_path`].
+    pub fn cornered_path(&self, curves: &[Uuid]) -> Result<Vec<Uuid>, PathError> {
+        self.join_curves(curves, |_, _| true)
+    }
+
+    fn join_curves(
+        &self,
+        curves: &[Uuid],
+        continues: impl Fn(&End, &End) -> bool,
+    ) -> Result<Vec<Uuid>, PathError> {
         if curves.len() < 2 {
             return Ok(curves.to_vec());
         }
@@ -123,10 +140,10 @@ impl Sketch {
             .ok_or(PathError::Gap)?;
         let ends_only: Vec<[End; 2]> = ends.iter().map(|(_, ends)| *ends).collect();
         let meets = |a: &End, b: &End| a.0.distance(b.0) <= JOIN_DISTANCE;
-        match join(&ends_only, meets, |a, b| continues(*a, *b)) {
+        match join(&ends_only, meets, continues) {
             Ok(order) => Ok(order.into_iter().map(|i| ends[i].0).collect()),
             Err(JoinError::Gap) => Err(PathError::Gap),
-            Err(JoinError::Corner(..)) => Err(PathError::Corner),
+            Err(JoinError::Corner) => Err(PathError::Corner),
         }
     }
 
@@ -160,8 +177,8 @@ impl Sketch {
 pub enum JoinError {
     /// The curves leave a gap or branch.
     Gap,
-    /// The two curves, by their places, meet at a corner.
-    Corner(usize, usize),
+    /// Two of them meet at a corner.
+    Corner,
 }
 
 /// The places of `curves`, each given by its two ends, in the order they join end to end into one open or closed path.
@@ -199,7 +216,7 @@ pub fn join<E>(
         }
     }) {
         if !continues(at, near) {
-            return Err(JoinError::Corner(path[path.len() - 1], i));
+            return Err(JoinError::Corner);
         }
         path.push(i);
         at = far;
@@ -208,7 +225,7 @@ pub fn join<E>(
         return Err(JoinError::Gap);
     }
     match start {
-        Some(start) if !continues(at, start) => Err(JoinError::Corner(path[path.len() - 1], first)),
+        Some(start) if !continues(at, start) => Err(JoinError::Corner),
         _ => Ok(path),
     }
 }

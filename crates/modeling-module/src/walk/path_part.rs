@@ -118,7 +118,7 @@ impl Stretch {
 }
 
 /// Whether each curve, given by its two ends in the order the curves join, runs toward its first end.
-fn runs_backward(ends: &[[Point3<f64>; 2]]) -> Vec<bool> {
+pub(super) fn runs_backward(ends: &[[Point3<f64>; 2]]) -> Vec<bool> {
     let mut at: Option<Point3<f64>> = None;
     ends.iter()
         .enumerate()

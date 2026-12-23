@@ -20,10 +20,10 @@ use uuid::Uuid;
 /// 0.02 mm, and the kernel leaves the sweep open where such edges meet.
 pub(super) const LOOSEST_JOIN: f64 = 0.01;
 /// Farthest apart the ends of two exact curves may lie and still join.
-const JOIN_DISTANCE: f64 = 1e-6;
+pub(super) const JOIN_DISTANCE: f64 = 1e-6;
 /// Largest angle in radians between two curves that join without a corner, a tenth of a degree.
 /// The edges of a rounded rim turn by a twentieth of that in such an import.
-const TANGENT_ANGLE: f64 = 0.1_f64.to_radians();
+pub(super) const TANGENT_ANGLE: f64 = 0.1_f64.to_radians();
 
 /// The curves of a sweep path in the order they join.
 #[derive(Clone)]
@@ -98,7 +98,7 @@ impl WalkState<'_> {
         }
         let order = path
             .sketch
-            .joined_path(&sweep.path)
+            .cornered_path(&sweep.path)
             .map_err(|error| (error.into(), None))?;
         let arc = match sweep.path[..] {
             [entity] => path
@@ -165,15 +165,13 @@ impl WalkState<'_> {
             .map(|(_, edge)| edge.ends().map(CurveEnd::of))
             .collect::<Option<_>>()
             .ok_or((ProfileError::Path(PathError::Gap), None))?;
-        let order = join(&ends, CurveEnd::meets, CurveEnd::continues).map_err(|error| {
-            let on_body = |i: usize| matches!(picked[i], PathCurve::Edge { .. });
-            let error = match error {
-                JoinError::Gap if pieces.iter().any(|pieces| pieces.len() > 1) => {
-                    PathError::EdgeSplit
-                }
-                JoinError::Gap => PathError::Gap,
-                JoinError::Corner(a, b) if on_body(a) || on_body(b) => PathError::EdgeCorner,
-                JoinError::Corner(..) => PathError::Corner,
+        // Corners get a mitre.
+        let order = join(&ends, CurveEnd::meets, |_, _| true).map_err(|_| {
+            let split = pieces.iter().any(|pieces| pieces.len() > 1);
+            let error = if split {
+                PathError::EdgeSplit
+            } else {
+                PathError::Gap
             };
             (error.into(), None)
         })?;

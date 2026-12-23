@@ -1,3 +1,4 @@
+use super::corners::{mitred_sweep, turns_at_corner, Along};
 use super::naming::{boundary_name, cap_name};
 use super::path_part::{holds_profile, StartNear};
 use super::sketch::ArcSpan;
@@ -115,7 +116,8 @@ impl WalkState<'_> {
                             return Err(ProfileError::PartMissesProfile);
                         }
                         beside |= misses_plane(&edges, profile_frame, region);
-                        let middle = s.part.and_then(|_| region.face.centroid());
+                        let settled = s.part.is_some() || turns_at_corner(&edges, closed_in_space);
+                        let middle = settled.then(|| region.face.centroid()).flatten();
                         let start = match middle {
                             _ if !s.start_on_profile => StartCap::First,
                             Some(middle) => StartCap::Beside(profile_frame, point3(&middle)),
@@ -128,6 +130,32 @@ impl WalkState<'_> {
                                 .is_some_and(|path| path.sketch.stops_at_corner(&s.path))
                         };
                         let sweep = |edges: &[Edge]| {
+                            let in_plane = || {
+                                s.guide.is_none()
+                                    && s.orientation == SweepOrientation::Parallel
+                                    && edges.iter().any(|edge| runs_along(edge, profile_frame))
+                            };
+                            if turns_at_corner(edges, closed_in_space) {
+                                // A parallel profile meets itself at a corner without a mitre.
+                                if options.is_none() {
+                                    let along = Along {
+                                        edges,
+                                        keys: &keys,
+                                        plane: (profile_frame.origin, profile_frame.normal),
+                                        round: false,
+                                        closed_in_space,
+                                    };
+                                    return mitred_sweep(region, step, &along, start);
+                                }
+                                if s.orientation == SweepOrientation::Perpendicular
+                                    || s.guide.is_some()
+                                {
+                                    return Err(ProfileError::CornerOptions);
+                                }
+                                if in_plane() {
+                                    return Err(ProfileError::ParallelInPlane);
+                                }
+                            }
                             checked_sweep(
                                 region,
                                 step,
@@ -135,12 +163,17 @@ impl WalkState<'_> {
                                 (start, options),
                                 corner,
                             )
+                            .map_err(|error| match error {
+                                ProfileError::SweepSelfIntersects if in_plane() => {
+                                    ProfileError::ParallelInPlane
+                                }
+                                error => error,
+                            })
                         };
                         match sweep(&edges) {
                             Err(ProfileError::SweepFlat) => {
                                 reaching_plane(&edges, profile_frame, region)
-                                    .and_then(|moved| sweep(&moved).ok())
-                                    .ok_or(ProfileError::SweepFlat)
+                                    .map_or(Err(ProfileError::SweepFlat), |moved| sweep(&moved))
                             }
                             swept => swept,
                         }
@@ -222,7 +255,7 @@ pub(super) enum StartCap<'a> {
     /// The one where the spine starts.
     First,
     /// The one nearest the profile's plane. When both ends lie in it, rounding or the order the
-    /// path was picked in decides, as for every whole sweep saved so far.
+    /// path was picked in decides, as for every whole sweep without corners.
     On(&'a ResolvedFrame),
     /// The one nearest the profile's plane, and then the one nearest the profile's middle.
     Beside(&'a ResolvedFrame, Point3<f64>),
@@ -232,7 +265,7 @@ pub(super) enum StartCap<'a> {
 
 impl StartCap<'_> {
     /// Whether the end around `b` is the start rather than the one around `a`, the first.
-    fn is_last(&self, a: Point3<f64>, b: Point3<f64>) -> bool {
+    pub(super) fn is_last(&self, a: Point3<f64>, b: Point3<f64>) -> bool {
         let off = |p: Point3<f64>, plane: &ResolvedFrame| (p - plane.origin).dot(&plane.normal);
         match self {
             Self::First => false,
@@ -334,6 +367,16 @@ fn sides(edges: &[Edge], plane: &ResolvedFrame, tolerance: f64) -> Option<[bool;
         }
     }
     Some(sides)
+}
+
+/// Whether the edge keeps its distance from the plane from end to end.
+fn runs_along(edge: &Edge, plane: &ResolvedFrame) -> bool {
+    let points = edge.sample(64).unwrap_or_default();
+    let mut off = points
+        .iter()
+        .map(|p| (point3(p) - plane.origin).dot(&plane.normal));
+    off.next()
+        .is_some_and(|first| off.all(|off| (off - first).abs() <= 1e-6))
 }
 
 /// The spine moved along the plane's normal until its free end nearest the region lies on the
@@ -439,7 +482,7 @@ fn onto_profile_plane(
 /// Sweeps one region along the spine, naming caps like extrudes and side
 /// faces from (profile fragment, path fragment) pairs. `edges` are the path
 /// edges the spine was built from, each keyed by `keys`.
-fn sweep_region(
+pub(super) fn sweep_region(
     region: &SketchRegion,
     step: Uuid,
     (spine, edges, keys): (&Wire, &[Edge], &[CurveFragmentKey]),
