@@ -2207,7 +2207,6 @@ impl PartWorkspace {
         };
         self.active_field = Some(field);
         self.dialog.batch.end();
-        let steps = Self::steps(&cx.read());
         let preview =
             !field.hides_preview(&draft.item.operation) && !Self::preview_held(&cx.read());
         if draft.preview != preview {
@@ -2215,24 +2214,34 @@ impl PartWorkspace {
         }
         // The previewed step may have consumed what the field holds, like a Combine its tools.
         self.seed_on_land = draft.preview && !preview;
-        let seed_now = !self.seed_on_land;
-        let model = Self::model_in_view(&cx.read());
-        let built = || &*model;
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
-                if seed_now {
-                    field.seed(&draft.item.operation, s, &steps, &built);
-                }
             });
+        if !self.seed_on_land {
+            Self::show_picks(&cx.read(), field, &draft.item.operation);
+        }
         // Only picks made after activation change the field.
         self.read_picks = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .map(|s| pick_snapshot(&s));
+    }
+
+    /// Shows what `field` of `operation` holds as the picks of the model in view.
+    pub(crate) fn show_picks(cx: &ViewCx<'_>, field: PickField, operation: &ModelingOperation) {
+        let steps = Self::steps(cx);
+        let model = Self::model_in_view(cx);
+        let built = || &*model;
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                clear_picks(s);
+                field.seed(operation, s, &steps, &built);
+            });
     }
 
     /// Fills the pick fields of the new step `id` from `preselection`, reading
@@ -2768,6 +2777,50 @@ impl PartWorkspace {
         self.activate_field(cx, field);
     }
 
+    /// Reads the picks in `state` into `field` of `operation`, the drafted `step`, against the model in view.
+    pub(crate) fn read_picks_into(
+        cx: &ViewCx<'_>,
+        field: PickField,
+        step: &Step,
+        operation: &mut ModelingOperation,
+        state: &mut ModelingViewportState,
+    ) {
+        let steps = Self::steps(cx);
+        let built = Self::model_in_view(cx);
+        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
+        let circle_center = |edge: &TopoRef| {
+            built.circle_seat(edge).map(|(face, at)| PointPick::Face {
+                face: Box::new(to_pick(&face, SubshapeKind::Face)),
+                at,
+            })
+        };
+        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
+        let body_faces = |id: &BodyId| built.body_faces(id);
+        let gives_axis = |reference: &AxisRef| {
+            built
+                .axis_line(&Axis {
+                    reference: reference.clone(),
+                    flip: false,
+                })
+                .is_some()
+        };
+        field.read(
+            operation,
+            state,
+            &ReadContext {
+                steps: &steps,
+                draft_id: step.id,
+                gives_axis: &gives_axis,
+                face_frame: &face_frame,
+                hole_edge: &hole_edge,
+                circle_center: &circle_center,
+                body_of: &body_of,
+                body_faces: &body_faces,
+            },
+        );
+    }
+
     /// Copies the active field's viewport picks into the draft.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
@@ -2801,25 +2854,6 @@ impl PartWorkspace {
             )));
         }
         let mut operation = draft.item.operation.clone();
-        let built = Self::model_in_view(&cx.read());
-        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
-        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
-        let circle_center = |edge: &TopoRef| {
-            built.circle_seat(edge).map(|(face, at)| PointPick::Face {
-                face: Box::new(to_pick(&face, SubshapeKind::Face)),
-                at,
-            })
-        };
-        let body_of = |face: &TopoName| built.body_of_face(face).cloned();
-        let body_faces = |id: &BodyId| built.body_faces(id);
-        let gives_axis = |reference: &AxisRef| {
-            built
-                .axis_line(&Axis {
-                    reference: reference.clone(),
-                    flip: false,
-                })
-                .is_some()
-        };
         let curved = field == PickField::EndFace
             && matches!(operation, ModelingOperation::Hole(_))
             && read
@@ -2827,20 +2861,7 @@ impl PartWorkspace {
                 .selected
                 .iter()
                 .any(|p| p.kind == SubshapeKind::Face && !p.planar);
-        field.read(
-            &mut operation,
-            &mut read,
-            &ReadContext {
-                steps: &steps,
-                draft_id: draft.item.id,
-                gives_axis: &gives_axis,
-                face_frame: &face_frame,
-                hole_edge: &hole_edge,
-                circle_center: &circle_center,
-                body_of: &body_of,
-                body_faces: &body_faces,
-            },
-        );
+        Self::read_picks_into(&cx.read(), field, &draft.item, &mut operation, &mut read);
         let lost = self.lost_picks(&cx.read(), draft.item.id);
         field.fill_lost_places(
             &draft.item.operation,
