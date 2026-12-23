@@ -224,3 +224,16 @@ fn test_fillet_that_would_break_the_solid_at_a_corner_returns_err() {
     fillet.add(1.0, &edge_at(&shape, 20.0, 20.0, 3.0)).unwrap();
     assert!(fillet.build().is_err());
 }
+
+// The solid is a half disc and a rectangle joined by flat strips, with a point below.
+// The kernel extends the strips while it tries the fillet, and they belong to the solid.
+#[wasm_bindgen_test(unsupported = test)]
+fn test_failed_fillet_on_a_pointed_loft_leaves_the_solid_as_it_was() {
+    wasm_libc::init();
+    let shape = Shape::read_binary(include_bytes!("data/pointed-loft.bin")).unwrap();
+    let before = shape.write_binary().unwrap();
+    let mut fillet = shape.fillet().unwrap();
+    fillet.add(1.0, &edge_at(&shape, 0.0, -5.0, -5.0)).unwrap();
+    assert!(fillet.build().is_err());
+    assert!(shape.write_binary().unwrap() == before);
+}
