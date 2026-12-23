@@ -31,6 +31,8 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    /// Every gear a body still has, in step order.
+    pub gears: Vec<crate::operation::gear::BuiltGear>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
     /// The connected solids of the own body with their identities, oldest

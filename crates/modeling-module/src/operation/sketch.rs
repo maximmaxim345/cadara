@@ -3,7 +3,7 @@ use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
@@ -261,6 +261,17 @@ impl ResolvedFrame {
         Self {
             origin: self.origin + self.normal * distance,
             ..self.clone()
+        }
+    }
+
+    /// The frame moved along with the model by `placement`.
+    #[must_use]
+    pub fn moved(&self, placement: &Isometry3<f64>) -> Self {
+        Self {
+            origin: placement * self.origin,
+            x_axis: placement * self.x_axis,
+            y_axis: placement * self.y_axis,
+            normal: placement * self.normal,
         }
     }
 

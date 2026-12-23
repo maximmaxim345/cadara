@@ -564,10 +564,13 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
             names.insert(name.clone(), sub);
         }
     }
+    let mut gears = built.gears.clone();
+    gears.retain(|gear| body.has_gear(gear.step));
     let model = Arc::new(BuiltModel {
         shape: body.shape.clone(),
         occurrences: Vec::new(),
         names,
+        gears,
         bodies: vec![body],
         unpreviewed_bodies: None,
         ..(*built).clone()
@@ -1243,6 +1246,7 @@ fn placed_model(
         sketch_frames: Vec::new(),
         sketches: Vec::new(),
         datum_frames: Vec::new(),
+        gears: Vec::new(),
         images: Vec::new(),
         bodies: Vec::new(),
         unpreviewed_bodies: None,

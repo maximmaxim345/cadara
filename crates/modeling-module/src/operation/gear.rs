@@ -1,6 +1,7 @@
 //! Gear steps: a gear with straight teeth around a point of the model.
 
 use super::extrude::ExtrudeMode;
+use super::sketch::ResolvedFrame;
 use crate::gear_tooth::GearTooth;
 use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,15 @@ impl Gear {
             turn,
         }
     }
+}
+
+/// A gear of a built part, its numbers as the walk used them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuiltGear {
+    pub step: Uuid,
+    pub gear: Gear,
+    /// Its center, the way its first tooth points at no turn, and the way it grows.
+    pub frame: ResolvedFrame,
 }
 
 /// Where a second gear interlocks with a first one, its center along the first one's X.

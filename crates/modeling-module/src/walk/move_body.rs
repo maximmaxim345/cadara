@@ -20,7 +20,8 @@ impl WalkState<'_> {
         let turn = isometry(&m.placement);
         let about_pivot = Translation3::from(turn.rotation * -pivot.coords + pivot.coords);
         let mut shape = moved.shape.clone();
-        for transformation in kernel_steps(&(about_pivot * turn)) {
+        let placement = about_pivot * turn;
+        for transformation in kernel_steps(&placement) {
             let op = shape.transform_op(&transformation);
             let Ok(next) = op.shape() else {
                 self.fail(step, MoveError::Kernel);
@@ -35,6 +36,9 @@ impl WalkState<'_> {
             self.names.apply_history(&op, &model);
             shape = next;
             self.body = model;
+        }
+        for gear in self.gears.iter_mut().filter(|g| moved.has_gear(g.step)) {
+            gear.frame = gear.frame.moved(&placement);
         }
     }
 }

@@ -88,6 +88,7 @@ impl Writer {
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
+            gears: model.gears.clone(),
             images: model.images.clone(),
             bodies: self.bodies(&model.bodies),
             unpreviewed_bodies: model
@@ -293,6 +294,7 @@ impl Reader {
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
             datum_frames: model.datum_frames,
+            gears: model.gears,
             images: model.images,
             bodies,
             unpreviewed_bodies,
@@ -323,6 +325,7 @@ struct Model {
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     images: Vec<(Uuid, PlacedImage)>,
     bodies: Vec<WrittenBody>,
     unpreviewed_bodies: Option<Vec<WrittenBody>>,

@@ -380,6 +380,7 @@ struct WalkState<'a> {
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
+    gears: Vec<crate::operation::gear::BuiltGear>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
     /// Names of the suppressed steps, for the errors of steps reading them.
@@ -416,6 +417,7 @@ impl<'a> WalkState<'a> {
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             images: Vec::new(),
+            gears: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
                 .iter()
@@ -494,6 +496,8 @@ impl<'a> WalkState<'a> {
             }
             self.body = visible.build();
         }
+        let mut gears = self.gears;
+        gears.retain(|gear| bodies.iter().any(|body| body.has_gear(gear.step)));
         let (bodies, unpreviewed_bodies) = match self.preview_bodies {
             Some(previewed) => (previewed, Some(bodies)),
             None => (bodies, None),
@@ -522,6 +526,7 @@ impl<'a> WalkState<'a> {
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
             images: self.images,
+            gears,
             bodies,
             unpreviewed_bodies,
             origins,

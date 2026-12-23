@@ -1,7 +1,7 @@
 use super::{point3, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::gear_tooth::{GearTooth, OutlineCurve};
-use crate::operation::gear::{Gear, GearCenter};
+use crate::operation::gear::{BuiltGear, Gear, GearCenter};
 use crate::operation::sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame};
 use crate::snap::{face_center, upward, FaceNormal};
 use crate::step_error::{GearError, ProfileError, ProfileFeature, StepNote};
@@ -71,13 +71,19 @@ impl WalkState<'_> {
             );
             self.note(step, message);
         }
+        let samples = samples(gear, &tooth, &frame, 384);
+        self.gears.push(BuiltGear {
+            step,
+            gear: gear.clone(),
+            frame,
+        });
         self.merge_feature_tool(
             step,
             vec![part],
             gear.mode(),
             ProfileFeature::Gear,
             None,
-            Some(samples(gear, &tooth, &frame, 384)),
+            Some(samples),
         );
     }
 
