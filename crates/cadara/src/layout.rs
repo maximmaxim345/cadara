@@ -424,6 +424,11 @@ impl App {
             }
             self.dialog_shown = Some(key);
         }
+        self.close_drawer();
+    }
+
+    /// Closes the drawer of Compact and Phone, which would hide what just opened under it.
+    pub(crate) fn close_drawer(&mut self) {
         if self.page().small() {
             self.show_panels(false);
         }

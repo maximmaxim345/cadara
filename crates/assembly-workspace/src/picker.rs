@@ -82,6 +82,7 @@ impl AssemblyWorkspace {
         }
         self.close_analysis(&cx.read());
         workspace_kit::box_select::end_box_next(cx.viewport);
+        cx.request(workspace::Request::ShowView);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),
             ..InsertPicker::default()

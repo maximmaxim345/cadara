@@ -704,9 +704,12 @@ switcher next to the panel button, on the Projects page too (5.6).
   of a long build with its Stop included, so a refusal of one of its rows
   (a step move, `design-panel.md`) is seen. A tap on a notice there
   reaches the row under it, only Stop takes its own.
-- Selecting a row in the drawer selects in the view as on desktop. Editing
-  a step from the drawer (double tap on its row) closes the drawer on
-  Compact and Phone.
+- Selecting a row in the drawer selects in the view as on desktop. On
+  Compact and Phone the drawer closes over what a tap in it opens: a step
+  or joint to edit, any other dialog and the Insert picker, a part opened
+  in its tab or edited in place, `‹ Back to ...`, `Show assembly`, `Show in
+  project` and History. What only changes a row (the eye, a fold, ground,
+  suppress, a rename, a parameter) leaves it open.
 - When the panels don't fit the left column or the drawer, a Part's
   Parameters folds to its title row, which then shows its count (none
   while it has no parameters), before any panel gives up height

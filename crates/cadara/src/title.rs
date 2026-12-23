@@ -69,6 +69,7 @@ impl App {
             TitleMessage::TitleResized(size) => self.title_height = size.height,
             TitleMessage::ShowInProject => {
                 self.tabs[index].menu = None;
+                self.close_drawer();
                 let Some(path) = self.project_path().map(std::path::Path::to_path_buf) else {
                     return iced::Task::none();
                 };
