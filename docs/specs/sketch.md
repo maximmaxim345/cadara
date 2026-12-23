@@ -214,7 +214,7 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 | Concentric | 2 circles/arcs/ellipses | 1 circle/arc/ellipse |
 | Horizontal / Vertical | 1..n lines (applied to each), or 2 points (the line when they are its ends) | 1 point |
 | Parallel / Perpendicular | 2 lines | 1 line |
-| Tangent | line + circle/arc/ellipse, or 2 circles/arcs | 1 line, 1 circle/arc/ellipse |
+| Tangent | line + curve, or 2 curves (circles, arcs, ellipses, splines, projected curves) | 1 line, 1 curve |
 | Equal | 2..n lines, or 2..n circles/arcs (one type per use) | 1 line, 1 circle/arc |
 | Midpoint | point + line, or 2 points + the point between them | 1 point, 1 line, 2 points |
 | Symmetric | 2 points + 1 line (mirror), or 3 lines (2 mirrored about the third) | 1 point, 2 points, 1 line, point + line, 2 lines |

@@ -119,6 +119,14 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 7, Part module: ellipses and elliptical arcs in sketches
     (`docs/specs/sketch-ellipses.md`), and a circle seen at a slant projects
     as one. Args and drafts of older versions read unchanged.
+  - 8, Part module: a point may be held on a spline, a projected curve or an
+    ellipse, and a Tangent may name any two curves
+    (`docs/specs/sketch-splines.md`, Points and Tangents along it). They are
+    the constraints saved before with other curves in them, which an older
+    build doesn't hold. Args and drafts of older versions read unchanged.
+    Trim replaces the whole list of a spline's points (`SetEntity`), so a
+    point another writer added to the curve before seeing the cut stays in the
+    sketch as a loose point.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

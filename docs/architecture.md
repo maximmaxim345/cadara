@@ -727,7 +727,10 @@ work budget (`conflicts.rs`). Profiles and regions come from
 `src/profile.rs`. A spline's pieces come from `src/free_curve.rs`, worked
 out from its points and arms whenever a profile is built, their crossings
 from `src/curve_crossings.rs`, and its edits from
-`src/operation/sketch_spline.rs`. The walk turns a projected edge into a
+`src/operation/sketch_spline.rs`. `src/operation/sketch_curves.rs` hands
+splines, projected curves and ellipses to the solver as curves
+(`crates/sketch-solver/src/curve.rs`), which computes the place of one that a
+point or another curve is held against as a point of the system. The walk turns a projected edge into a
 line, circle, arc or ellipse where it is one (`src/walk/sketch.rs`, `recognize`),
 else into the same cubic pieces (`src/walk/projected_curve.rs`,
 `SketchEntity::Curve`). The geometry of ellipses is in `src/oval.rs`. A text is stored as its words on a line, and

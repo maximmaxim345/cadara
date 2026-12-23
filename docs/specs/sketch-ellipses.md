@@ -45,7 +45,9 @@ Constraints and dimensions:
   Vertical and the rest take them. A construction line from the center to the
   axis end takes Parallel, Perpendicular and Angle for it.
 - Coincident holds a point on it. Concentric takes it with a circle, an arc or
-  another ellipse. Tangent takes it with a line.
+  another ellipse. Tangent takes it with every curve.
+- Trim cuts an ellipse to an elliptical arc and an arc to a shorter one, or to
+  two of the same size. Extend runs an arc on along its ellipse.
 - `Dimension` gives the size along the clicked axis, and once that has one the
   size across. An ellipse is measured the whole way across, an elliptical arc
   by its radii. Both take formulas and parameters.
@@ -54,11 +56,8 @@ What the other tools say:
 
 | The user tries | They read |
 | --- | --- |
-| Trim | "Trim can't cut an ellipse yet. Its regions still work: finish the sketch and pick only the area you need." |
-| Extend | "Extend can't lengthen an elliptical arc yet. Drag its end instead." |
 | Offset, or a chain with one | "Offset takes lines, arcs and circles. Ellipse 1 is left out." |
 | sketch Fillet or Chamfer at an arc's end | "A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet." |
-| Tangent with a circle, arc or spline | "Tangent on an ellipse needs a line" |
 | Equal | "Equal can't take an ellipse. Dimension its axes instead." |
 
 Project makes an ellipse of a circle seen at a slant, and an elliptical arc of
@@ -92,7 +91,9 @@ sides of an Extrude are the surfaces along them.
 
 The solver holds points on an ellipse, a line against one and a line that leaves
 it at an end of an arc smoothly with `Constraint::PointOnEllipse`,
-`TangentLineEllipse` and `AlongEllipse`.
+`TangentLineEllipse` and `AlongEllipse`. A Tangent with another curve is held
+where the two touch, like one along a spline (`sketch-splines.md`, Points and
+Tangents along it).
 
 ## Tests
 
@@ -106,5 +107,4 @@ it at an end of an arc smoothly with `Constraint::PointOnEllipse`,
 
 ## Out of scope
 
-- Trim, Extend, Offset and Tangent with curves for now, and a sketch Fillet at
-  the end of an elliptical arc.
+- Offset for now, and a sketch Fillet at the end of an elliptical arc.
