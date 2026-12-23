@@ -88,6 +88,8 @@ fn a_click_on_a_sketch_point_makes_it_the_last_section() {
     let fields = dumped(&part, "debug dump fields:");
     assert!(fields.contains("1 sketch and 1 point"), "{fields}");
 
+    assert!(loft.follows_turns, "a new loft carries the mark");
+
     part.msg("accept");
     let view = part.view();
     let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
@@ -328,4 +330,26 @@ fn an_accepted_closed_loft_shows_its_numbers_when_edited() {
     assert!(!no_dialog.iter().any(|l| l.contains("dump sections:")));
     part.msg(&format!("edit:{}", steps(&part) - 1));
     all_numbered(&part);
+}
+
+#[test]
+fn a_loft_of_an_older_build_stays_unmarked_after_its_dialog() {
+    let archive = include_bytes!("data/baselines/closed-loft.cadara");
+    let data = serde_json::from_str("\"8c003f70-d0ad-4010-857d-5f6cd51b48cd\"").unwrap();
+    let mut part = WorkspaceHarness::import(archive, data);
+    let loft = steps(&part) - 1;
+    for change in [None, Some("closed"), Some("emode:newbody")] {
+        part.msg(&format!("edit:{loft}"));
+        assert!(!drafted(&part).follows_turns);
+        if let Some(change) = change {
+            part.msg(change);
+        }
+        part.msg("accept");
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        let ModelingOperation::Loft(saved) = &data.persistent.steps()[loft].operation else {
+            panic!("the last step is the loft");
+        };
+        assert!(!saved.follows_turns, "after {change:?}");
+    }
 }

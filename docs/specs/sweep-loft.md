@@ -203,7 +203,33 @@ again."
 And it gains `closed: bool`, changed by `LoftChange::SetClosed`, which reads
 as false when missing and is left out while false.
 
+And `follows_turns: bool`, which every new Loft has set and a loft saved
+before it reads as false. The dialog doesn't show it, and changing a saved
+loft leaves it as it was, so no saved loft changes its shape
+(`saved-format.md` section 11).
+
 ### How it builds
+
+The kernel matches the corners of the sections by where they lie. Where two
+sections face about 88 degrees or more apart it may join the inside of one to
+the outside of the other, depending on the corner each outline starts at, and
+the loft turns inside out. So a loft with `follows_turns` whose sections face
+80 degrees or more apart, any two of them, is matched as a straight stack:
+each section is turned back like a frame carried from one to the next, matched
+there and put back, and the kernel lofts through the matched outlines with its
+own check off. Below 80 degrees the kernel matches the sections itself and
+shape and names are the same with and without the flag. A loft with a
+centerline or with `Closed` doesn't need the flag and ignores it.
+
+Sections face the way that leads through them, so two on parallel planes face
+180 degrees apart where the way goes up to one and down to the other:
+
+- A section on the plane of the one beside it faces against it, as after a
+  bend over to it, however its outline was drawn.
+- A section over or under the one before folds straight back, as in a bowl with
+  a thick wall. It faces like that one and its corners join the ones they lie
+  over, as in the kernel. It counts as over the other when their middles lie
+  closer, seen along their planes' normals, than the wider of the two reaches.
 
 A point goes to the kernel as a vertex (`ThruSections::AddVertex`, or a
 vertex among the sections of the pipe shell). A loft with a point and two or
@@ -230,8 +256,8 @@ the closed cubic curve through the poles of the sections, which bends evenly
 at every section. The kernel then sews the sides into a solid. It matches the
 sections by where they lie, which joins the inside of one to the outside of
 the next when a ring turns by more than a right angle between them, so the
-sections are matched as a straight stack, each turned back like a frame carried
-from one to the next. That also holds for two sections that follow each other
+sections are always matched as the straight stack of an open loft that turns
+far. That also holds for two sections that follow each other
 on one plane. Around a ring that leaves its plane the frame comes back turned,
 and every section takes its share of that turn, so no part of the ring twists
 more than the others.

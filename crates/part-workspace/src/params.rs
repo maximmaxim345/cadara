@@ -560,7 +560,7 @@ impl PartWorkspace {
                 "Sweep",
             ),
             StepKind::Loft => (
-                ModelingOperation::Loft(modeling_module::operation::loft::Loft::default()),
+                ModelingOperation::Loft(modeling_module::operation::loft::Loft::new()),
                 "Loft",
             ),
             StepKind::Coil => (
