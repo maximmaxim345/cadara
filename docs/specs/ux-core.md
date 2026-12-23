@@ -441,9 +441,10 @@ suggestion bar can never disagree with the toolbar.
   changes.
 - While a menu, the pick list or a confirm question (the Delete parameter
   confirm) is open, digits and Enter do nothing to the dialog behind it.
-- While the question before deleting a step or a parameter shows, the letters
-  of the tools, F2, H, Delete, the arrow keys and Undo do nothing either. Esc
-  cancels it.
+- While the question before deleting a step, a part or a parameter shows,
+  the letters of the tools, S and Space for the tool search, F2, H,
+  Delete, the arrow keys and Undo do nothing either. Enter deletes, unless the
+  ring is on `Cancel`, and Esc cancels.
 - In sketch mode a digit nothing takes shows what to do ("Pick what to
   dimension first", `PartWorkspace::drop_sketch_typing`). Sketch notices
   like this float above the suggestion bar (`Panels::notice`), so the
