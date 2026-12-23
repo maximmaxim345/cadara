@@ -175,26 +175,22 @@ fn a_deleted_step_keeps_its_place_in_a_tab_opened_since() {
     assert_eq!(names(&part), ["Sketch 1", "Extrude 1", "Datum 1"]);
 }
 
-#[test]
-fn accept_keeps_what_a_step_got_elsewhere_before_it_was_deleted() {
-    let mut part = boxed();
-    let extrude = steps(&part)[1].clone();
-    part.msg("edit:1");
-    part.msg("emode:newbody");
-    let deeper = {
-        let mut other = part.another_window();
-        other.msg("edit:1");
-        other.msg("value:depth=20");
-        other.msg("accept");
-        other
-    };
-    part.take_in(&deeper);
+/// Another window on the box, in which the extrude got the depth 20 and then went.
+fn deepened_then_deleted(part: &WorkspaceHarness) -> WorkspaceHarness {
+    let mut other = part.another_window();
+    other.msg("edit:1");
+    other.msg("value:depth=20");
+    other.msg("accept");
+    other.msg("row:1");
+    other.msg("treekey:delete");
+    assert_eq!(names(&other), ["Sketch 1", "Datum 1"]);
+    other
+}
 
-    delete_step(&mut part, &extrude);
-    part.msg("accept");
-
-    let step = &steps(&part)[1];
-    assert!((depth(step) - 20.0).abs() < 1e-9);
+fn assert_new_body_of_20(part: &WorkspaceHarness) {
+    assert_eq!(names(part), ["Sketch 1", "Extrude 1", "Datum 1"]);
+    let step = &steps(part)[1];
+    assert!((depth(step) - 20.0).abs() < 1e-9, "{}", depth(step));
     let ModelingOperation::Extrude(extrude) = &step.operation else {
         panic!("the step is an extrude");
     };
@@ -202,6 +198,77 @@ fn accept_keeps_what_a_step_got_elsewhere_before_it_was_deleted() {
         extrude.mode(),
         modeling_module::operation::extrude::ExtrudeMode::NewBody
     );
+}
+
+#[test]
+fn accept_keeps_what_a_step_got_elsewhere_before_it_was_deleted() {
+    let mut part = boxed();
+    part.msg("edit:1");
+    part.msg("emode:newbody");
+    let other = deepened_then_deleted(&part);
+
+    // The change and the deletion arrive together, as after working offline.
+    part.take_in(&other);
+
+    assert!(says(&part, STEP_GONE), "{:#?}", part.dump());
+    part.msg("accept");
+    assert_new_body_of_20(&part);
+}
+
+#[test]
+fn a_tab_closed_with_its_dialog_open_puts_a_step_deleted_meanwhile_back_where_it_was() {
+    let mut part = boxed();
+    let data = part.data();
+    part.msg("edit:1");
+    part.msg("emode:newbody");
+    let other = deepened_then_deleted(&part);
+
+    // Only a tab of another part is open when the deletion arrives.
+    let kind = workspace_kit::kinds::Kind::of_workspace::<part_workspace::PartWorkspace>();
+    part.create_tab(kind, "/Other");
+    part.take_in(&other);
+    part.open_tab(data);
+
+    assert!(says(&part, STEP_GONE), "{:#?}", part.dump());
+    part.msg("accept");
+    assert_new_body_of_20(&part);
+}
+
+#[test]
+fn accept_keeps_what_this_window_wrote_and_the_deleting_one_never_saw() {
+    let mut part = boxed();
+    let mut other = part.another_window();
+    part.msg("edit:1");
+    part.msg("value:depth=20");
+    part.msg("accept");
+    part.msg("edit:1");
+    part.msg("emode:newbody");
+    other.msg("row:1");
+    other.msg("treekey:delete");
+
+    part.take_in(&other);
+    part.msg("accept");
+
+    assert_new_body_of_20(&part);
+}
+
+#[test]
+fn a_deleted_step_goes_back_with_the_names_it_and_its_parameter_got_in_the_same_join() {
+    let mut part = typed_with_width();
+    part.msg("accept");
+    let extrude = steps(&part)[1].clone();
+    part.msg("edit:1");
+    part.msg("emode:newbody");
+    let mut other = part.another_window();
+    rename_step(&mut other, &extrude, "Plate");
+    delete_step(&mut other, &extrude);
+    rename_width(&mut other);
+
+    part.take_in(&other);
+    part.msg("accept");
+
+    assert_eq!(names(&part), ["Sketch 1", "Plate", "Datum 1"]);
+    assert_eq!(depth_text(&part), "breadth*2");
 }
 
 /// Takes in what the other window changed on both sides, which then show the same steps.
@@ -280,6 +347,33 @@ fn two_windows_that_both_accept_a_deleted_step_keep_the_edits_of_both() {
         extrude.mode(),
         modeling_module::operation::extrude::ExtrudeMode::NewBody
     );
+}
+
+#[test]
+fn the_first_dimension_of_a_sketch_deleted_elsewhere_still_scales_it() {
+    // The extrude after the sketch builds a body, which only fixes the size of later sketches.
+    let mut part = boxed();
+    let sketch = steps(&part)[0].clone();
+    part.msg("edit:0");
+
+    delete_step(&mut part, &sketch);
+    part.msg("constraint:dimension");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, -10.0);
+    part.msg("dimval:80");
+    part.msg("dimcommit");
+    part.msg("finish");
+
+    let ModelingOperation::Sketch(sketch) = &steps(&part)[0].operation else {
+        panic!("the step is a sketch");
+    };
+    let height = sketch
+        .points
+        .iter()
+        .filter_map(|(id, _)| sketch.point_position(*id))
+        .map(|at| at.y)
+        .fold(0.0, f64::max);
+    assert!((height - 50.0).abs() < 1e-6, "{height}");
 }
 
 #[test]
@@ -606,6 +700,30 @@ fn a_parameter_that_takes_the_name_another_gave_up_is_read_as_itself() {
 }
 
 #[test]
+fn parameters_that_swapped_their_names_are_each_read_as_themselves() {
+    let mut part = typed_with_width();
+    part.msg("addparam:length=50");
+    part.msg("value:depth=width*2+length");
+
+    let rename = |from: &str, to: &str| ModelingTransaction::RenameParameter {
+        from: from.into(),
+        to: to.into(),
+    };
+    part.change_elsewhere::<ModelingModule>(
+        part.data(),
+        [
+            rename("width", "other"),
+            rename("length", "width"),
+            rename("other", "length"),
+        ],
+    );
+    part.msg("accept");
+
+    assert_eq!(depth_text(&part), "length*2+width");
+    assert!((depth(&steps(&part)[1]) - 70.0).abs() < 1e-9);
+}
+
+#[test]
 fn a_typed_row_of_a_parameter_deleted_elsewhere_stays_and_adds_it_again() {
     let mut part = typing_width();
     part.msg("paramexpr:25");
@@ -704,6 +822,60 @@ fn accept_keeps_the_name_a_joint_got_elsewhere() {
 }
 
 #[test]
+fn accept_keeps_what_a_joint_got_elsewhere_before_it_was_deleted() {
+    let mut assembly = joined();
+    let joint = assembly_of(&assembly).joints()[0].clone();
+    assembly.msg("editjoint:0");
+    assembly.msg("value:offset=7");
+    let mut other = assembly.another_window();
+    change_assembly(
+        &mut other,
+        AssemblyTransaction::EditJoint {
+            id: joint.id,
+            change: JointChange::Rename("Rail".into()),
+        },
+    );
+    other.msg("deljoint:0");
+
+    assembly.take_in(&other);
+
+    assert!(says(&assembly, STEP_GONE), "{:#?}", assembly.dump());
+    assembly.msg("accept");
+    let joints = assembly_of(&assembly).joints().to_vec();
+    assert_eq!(joints.len(), 1);
+    assert_eq!(joints[0].name, "Rail");
+    assert!((joints[0].offset.iter().sum::<f64>() - 7.0).abs() < 1e-9);
+}
+
+#[test]
+fn accept_keeps_what_a_placed_part_got_elsewhere_before_it_was_removed() {
+    let mut assembly = joined();
+    let moved = assembly_of(&assembly).instances()[1].clone();
+    let joint = assembly_of(&assembly).joints()[0].id;
+    change_assembly(&mut assembly, AssemblyTransaction::RemoveJoint(joint));
+    assembly.msg("move:1");
+    assembly.msg("value:x=70");
+    let mut other = assembly.another_window();
+    change_assembly(
+        &mut other,
+        AssemblyTransaction::EditInstance {
+            id: moved.id,
+            change: InstanceChange::Rename("Lid".into()),
+        },
+    );
+    change_assembly(&mut other, AssemblyTransaction::RemoveInstance(moved.id));
+
+    assembly.take_in(&other);
+    assembly.msg("accept");
+
+    let instances = assembly_of(&assembly).instances().to_vec();
+    assert_eq!(instances.len(), 2);
+    assert_eq!(instances[1].id, moved.id);
+    assert_eq!(instances[1].name, "Lid");
+    assert!((instances[1].placement.translation[0] - 70.0).abs() < 1e-9);
+}
+
+#[test]
 fn accept_adds_a_part_removed_elsewhere_again() {
     let mut assembly = joined();
     let moved = assembly_of(&assembly).instances()[1].clone();
@@ -794,11 +966,9 @@ fn a_joint_dialog_reads_a_parameter_renamed_elsewhere_by_its_new_name() {
     );
 }
 
-#[test]
-fn a_placement_whose_inline_part_is_gone_too_cannot_be_accepted() {
-    let mut assembly = joined();
+/// Adds an inline part with the design of the first placed part.
+fn add_inline_part(assembly: &mut WorkspaceHarness) -> project::DataId {
     let host = assembly.data();
-    let before = assembly_of(&assembly).instances().len();
     let part = {
         let view = assembly.view();
         let mut cb = project::ChangeBuilder::from(&**view);
@@ -815,7 +985,7 @@ fn a_placement_whose_inline_part_is_gone_too_cannot_be_accepted() {
     // An empty part can't be moved, so it takes the design of the first one.
     let design: Vec<ModelingTransaction> = assembly
         .view()
-        .open_data_by_id::<ModelingModule>(assembly_of(&assembly).instances()[0].source)
+        .open_data_by_id::<ModelingModule>(assembly_of(assembly).instances()[0].source)
         .expect("the first part is a part")
         .persistent
         .steps()
@@ -831,6 +1001,38 @@ fn a_placement_whose_inline_part_is_gone_too_cannot_be_accepted() {
         })
         .collect();
     assembly.change_elsewhere::<ModelingModule>(part, design);
+    part
+}
+
+#[test]
+fn a_step_of_an_inline_part_reads_an_assembly_parameter_renamed_elsewhere_by_its_new_name() {
+    let mut assembly = joined();
+    assembly.msg("addparam:width=10");
+    let host = assembly.data();
+    let part = add_inline_part(&mut assembly);
+    assembly.open_tab(part);
+    assembly.msg("edit:1");
+    assembly.msg("value:depth=width*2");
+
+    assembly.change_elsewhere::<AssemblyModule>(
+        host,
+        [AssemblyTransaction::RenameParameter {
+            from: "width".into(),
+            to: "breadth".into(),
+        }],
+    );
+    assembly.msg("accept");
+
+    assert!(!assembly.has_dialog(), "{:#?}", assembly.dump());
+    assert_eq!(depth_text(&assembly), "breadth*2");
+}
+
+#[test]
+fn a_placement_whose_inline_part_is_gone_too_cannot_be_accepted() {
+    let mut assembly = joined();
+    let host = assembly.data();
+    let before = assembly_of(&assembly).instances().len();
+    let part = add_inline_part(&mut assembly);
     assembly.msg(&format!("move:{before}"));
     assembly.msg("value:x=70");
     assert!(assembly.has_dialog());
