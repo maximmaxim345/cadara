@@ -15,6 +15,7 @@ use modeling_module::topo::name::{
 };
 use module::DataSection;
 use sketch_solver::{ConstraintState, SolveStatus};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
@@ -152,7 +153,7 @@ fn projected_slab_model() -> PersistentData {
             (
                 Uuid::from_u128(50 + i),
                 SketchEntity::Projected {
-                    reference: Box::new(TopoRef {
+                    reference: Arc::new(TopoRef {
                         name,
                         selector: RefSelector::Single,
                         fingerprint,

@@ -1,6 +1,7 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use std::sync::Arc;
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
@@ -266,7 +267,7 @@ impl PartWorkspace {
                 changes.push(SketchChange::AddEntity {
                     id: Uuid::new_v4(),
                     entity: SketchEntity::Projected {
-                        reference: Box::new(edge),
+                        reference: Arc::new(edge),
                     },
                 });
             }

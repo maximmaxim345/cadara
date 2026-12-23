@@ -85,7 +85,7 @@ pub enum ModelingChange {
 
 impl ModelingChange {
     #[must_use]
-    pub const fn undo_name(&self) -> &'static str {
+    pub fn undo_name(&self) -> &'static str {
         match self {
             Self::Sketch(c) => c.undo_name(),
             Self::Extrude(c) => c.undo_name(),

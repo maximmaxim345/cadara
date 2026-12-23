@@ -11,6 +11,7 @@ use sketch_solver::math;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -408,8 +409,8 @@ pub enum SketchEntity {
     /// every rebuild: an edge into a fixed line, circle or arc on
     /// [`projected_point_ids`], a vertex into the fixed point of the first id.
     Projected {
-        /// Boxed: a reference dwarfs the other variants.
-        reference: Box<TopoRef>,
+        /// Shared, since a sketch is copied and compared all the time and the names of the edges around a face each hold its whole outline.
+        reference: Arc<TopoRef>,
     },
 }
 
@@ -1601,7 +1602,7 @@ impl crate::operation::Operation for Sketch {
 
 impl SketchChange {
     #[must_use]
-    pub const fn undo_name(&self) -> &'static str {
+    pub fn undo_name(&self) -> &'static str {
         match self {
             Self::SetPlane(_) => "Set plane",
             Self::AddPoint { .. } => "Add point",
@@ -1613,7 +1614,7 @@ impl SketchChange {
                 SketchEntity::Circle { .. } => "Add circle",
                 SketchEntity::Arc { .. } => "Add arc",
                 SketchEntity::Projected { reference }
-                    if matches!(reference.name.kind, SubshapeKind::Vertex) =>
+                    if reference.name.kind == SubshapeKind::Vertex =>
                 {
                     "Project point"
                 }

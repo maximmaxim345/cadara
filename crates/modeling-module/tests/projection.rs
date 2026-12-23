@@ -20,6 +20,7 @@ use modeling_module::topo::name::{
 };
 use module::DataSection;
 use std::f64::consts::PI;
+use std::sync::Arc;
 use uuid::Uuid;
 
 const BASE_SKETCH: u128 = 100;
@@ -106,7 +107,7 @@ fn projected(pd: &PersistentData, n: u128, entity: u128) -> (Uuid, SketchEntity)
     (
         id(n),
         SketchEntity::Projected {
-            reference: Box::new(TopoRef {
+            reference: Arc::new(TopoRef {
                 name,
                 selector: RefSelector::Single,
                 fingerprint,
@@ -191,7 +192,7 @@ fn a_projected_fillet_arc_solves() {
     follower.entities.push((
         id(50),
         SketchEntity::Projected {
-            reference: Box::new(TopoRef {
+            reference: Arc::new(TopoRef {
                 name: built
                     .names
                     .name_of(&sub)
@@ -924,6 +925,25 @@ fn a_projected_edge_between_shared_corners_is_a_pattern_source() {
     };
     assert_eq!(walked.points.len(), 4);
     assert!(pattern.can_copy(&walked, ids[3]));
+}
+
+#[test]
+fn a_copy_of_a_sketch_shares_the_names_of_its_projected_edges() {
+    let pd = prism(unit_square());
+    let mut drawn = Sketch::default();
+    drawn.entities.push(projected(&pd, 1, 11));
+    let copy = drawn.clone();
+    let reference = |sketch: &Sketch| match &sketch.entities[0].1 {
+        SketchEntity::Projected { reference } => Arc::clone(reference),
+        other => panic!("expected a projected edge, got {other:?}"),
+    };
+    assert!(Arc::ptr_eq(&reference(&drawn), &reference(&copy)));
+
+    let SketchEntity::Projected { reference: renamed } = &mut drawn.entities[0].1 else {
+        panic!("still a projected edge");
+    };
+    Arc::make_mut(renamed).name.step = id(9);
+    assert_eq!(reference(&copy).name.step, id(BASE_EXTRUDE));
 }
 
 /// The point projection `p` puts at `at`.
