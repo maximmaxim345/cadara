@@ -134,7 +134,8 @@ impl PartWorkspace {
         if let Some(own) = self.own_values(cx) {
             let status = Self::tool(cx).status(step, &self.dialog, &own.errors, &own.warnings, &[]);
             for error in status.errors.into_iter().filter(|e| !errors.contains(e)) {
-                let line = icara::StatusLine::error(format!("With {name}'s own values: {error}"));
+                let text = error.text(Self::units(cx));
+                let line = icara::StatusLine::error(format!("With {name}'s own values: {text}"));
                 lines.push(match self.failed_input(cx, &error.error, step) {
                     Some((_, repair)) => line.action("Pick again", repair),
                     None => line,
@@ -199,7 +200,7 @@ impl PartWorkspace {
                     .iter()
                     .find(|o| o.id == *instance)
                     .and_then(|o| o.source.errors.iter().find(|e| e.step == *step))
-                    .map_or_default(|e| format!(" {e}"));
+                    .map_or_default(|e| format!(" {}", e.text(Self::units(cx))));
                 icara::StatusLine::error(format!(
                     "With {placement}'s values: {name} fails.{reason}"
                 ))
