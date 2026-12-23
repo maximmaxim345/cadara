@@ -103,6 +103,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - Modeling 3: `Import::placed_as_written` (section 11). Version 2 args
     and drafts read unchanged.
+  - Modeling 4 and Assembly 3: STEP files as Assemblies (`Import::part`,
+    `Assembly::files` with `AddFile`, `Instance::origin`). Older args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -551,8 +554,9 @@ message:
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), two imported STEP files with
-  chamfered bodies (`step-import`) and one of mirrored and scaled parts
-  (`step-import-mirrored`), all in
+  chamfered bodies (`step-import`), one of mirrored and scaled parts
+  (`step-import-mirrored`) and two imported as Assemblies, one
+  placing a mirrored and scaled part (`step-assembly`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

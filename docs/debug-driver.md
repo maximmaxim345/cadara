@@ -708,7 +708,10 @@ without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,
 like `Import STEP…`, and opens it once it is read, which `shot` and `dump` wait
-for. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
+for. A file with several parts opens its import dialog instead: `msg stepimport:assembly` and
+`msg stepimport:part` choose what it becomes, `msg stepimport:accept` presses Import and
+`msg stepimport:cancel` Cancel. `msg stepimport:open` opens the dialog of the oldest file that waits
+in a notice. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
