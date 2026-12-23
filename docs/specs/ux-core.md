@@ -76,7 +76,7 @@ on every size.
 
 ## 1. Gestures
 
-One recognizer (`viewport/gesture.rs`) turns mouse, touch and touchpad
+One recognizer (`crates/viewport/src/gesture.rs`) turns mouse, touch and touchpad
 input into gestures, and the viewport, the view cube and the handles read
 gestures, never raw events. The same physical
 idea maps to every input: the primary pointer pans and picks, the secondary
@@ -241,7 +241,7 @@ only navigate once a pen was seen".
 
 ### 1.6 Recognizer
 
-- `modeling-workspace` gets `gesture.rs` with a `Recognizer` that eats
+- `viewport` has `gesture.rs` with a `Recognizer` that eats
   `mouse::Event`, `touch::Event` and the keyboard modifiers and emits
   `Gesture { Tap, DoubleTap, LongPress, DragStart, Drag, DragEnd, Orbit,
   Pan, Zoom, Cancel }`, each with position, pointer kind (mouse or touch)

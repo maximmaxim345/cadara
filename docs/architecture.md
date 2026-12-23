@@ -56,7 +56,7 @@ the browser.
 | `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
-| `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
+| `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget, and the recognizer that turns pointer input into gestures |
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
@@ -290,8 +290,8 @@ Step by step, with the code that does it:
    (`crates/modeling-workspace/src/viewport/scene_nodes.rs`). It copies
    the `ModelingViewportState`, which shares its parts with the old one
    until it writes them (section 3.7), feeds the raw input to the gesture
-   recognizer (`viewport/gesture.rs`, `Recognizer`, which decides click
-   versus drag by travel), and dispatches the gesture. For a sketch tool,
+   recognizer (`crates/viewport/src/gesture.rs`, `Recognizer`, which
+   decides click versus drag by travel), and dispatches the gesture. For a sketch tool,
    `viewport/sketch_input.rs` and `viewport/sketch_mode.rs` compute the
    shape, `viewport/inference.rs` adds the inferred constraints, and the
    result goes into the view state's outbox as `ViewRequest::SketchChange`s.
@@ -993,8 +993,9 @@ nodes (`sketch_overlay.rs`) and reference images.
   the profiles of a shown sketch. `ViewState` also holds the pointer and
   gesture state and so changes on every pointer move: a renderer gathers
   what it draws into its own values rather than keying on these parts.
-- **Gestures and navigation.** `gesture.rs` (`Recognizer`) turns mouse,
-  touch and touchpad input into gestures, `navigation.rs` and `camera.rs`
+- **Gestures and navigation.** `Recognizer`
+  (`crates/viewport/src/gesture.rs`) turns mouse, touch and touchpad input
+  into gestures, `navigation.rs` and `camera.rs`
   orbit, pan, zoom and frame. Semantics: `docs/specs/ux-core.md`
   section 1.
 - **Picking.** CPU ray picking over the `RichMesh`
@@ -1108,7 +1109,8 @@ workspace gives the shell: viewport plugins, toolbar groups, the history
 group, panels and the dialog (`panels.rs`, `Panels`, a modal dialog
 letting only Undo and Redo take presses and keys outside it), `update`, `refresh`
 after every message, shortcuts, subscription, undo, one level of the Esc
-ladder, enter and leave, a word when the side panels went off screen
+ladder, how its view reads the pointer (`pointer`, for the scroll settings
+and native pinches), enter and leave, a word when the side panels went off screen
 (`side_panels_hidden`), the draft for the recovery file
 (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
@@ -2072,7 +2074,8 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
   through `PersistentData::build` (`src/walk.rs`).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
   the web worker's path).
-- The view, picking and gestures: `crates/modeling-workspace/tests/`.
+- The view and picking: `crates/modeling-workspace/tests/`, gestures:
+  `crates/viewport/tests/gesture.rs`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
   `crates/cadara/tests/baseline_meshes.rs`.

@@ -494,6 +494,9 @@ pub trait Workspace {
     fn refresh(&mut self, cx: &mut Context<'_, Self::Shared>) -> iced::Task<Self::Message>;
     fn shortcut(&self, cx: &ViewContext<'_, Self::Shared>, key: &Key, modifiers: Modifiers) -> Option<Self::Message>;
     fn subscription(&self, cx: &ViewContext<'_, Self::Shared>) -> iced::Subscription<Self::Message>;
+    /// Hands `read` how the view of `viewport` reads the pointer, for the scroll settings and
+    /// native pinches of the shell. Calls nothing before the view drew.
+    fn pointer(&self, viewport: &Viewport, read: &mut dyn FnMut(Pointer<'_>));
     /// Undo or redo of the open draft, else of the data's history through
     /// `Context::step_history`, naming what it changed for a notice.
     fn undo(&mut self, cx: &mut Context<'_, Self::Shared>, redo: bool) -> Option<String>;
