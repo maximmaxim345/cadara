@@ -477,14 +477,70 @@ part are compared once, when the file is replaced, and saved
 - Names saved for a file with other bodies, faces, edges or vertices fail the
   step rather than name the wrong ones.
 
+### A new file for an Assembly
+
+The title menu of an Assembly imported from a file has `Replace file…`. It reads
+the new file like Part 2, compares every part and shows:
+
+```
+┌ Replace file ──────────────────────────────┐
+│ File: gearbox_revB.step (4 MB)             │
+│ was gearbox.step                           │
+│ 9 parts unchanged, 2 changed, 1 new, 1 gone│
+│ 3 placements new, 2 moved, 1 gone          │
+│ 1 part you moved or joined stays here.     │
+│ No longer in the file, checked to remove   │
+│ [x] Spacer, placed 2 times                 │
+│ [ ] Cover, used in Winch                   │
+│ Has a file of its own, check to take the   │
+│ new one                                    │
+│ [ ] Plate keeps plate_v2.step              │
+│                    [ Cancel ] [ Accept ]   │
+└────────────────────────────────────────────┘
+```
+
+- Accept waits until every part is compared. It writes one entry of the undo
+  history of this Assembly, with the new parts, the new placements and what
+  goes, so one Undo brings all of the old file back.
+- Parts and nested Assemblies pair by product name, `nth` and scale
+  (`model_io::step_import::replace::Plan`). A paired part takes the new file as
+  its own `Replace file…` would, also one whose file was replaced alone. A
+  renamed part is one gone and one new.
+- A part the user gave a file that names it differently keeps that file. The
+  dialog lists it, "Plate keeps plate_v2.step", with a box to take the new file
+  instead, off by default. When that part can't be compared, the box can be
+  unchecked again.
+- Each Assembly is compared with the file it has itself, so a nested one whose
+  file was replaced alone gets nothing twice.
+- Placements pair within one Assembly of the file and one part: first those in
+  the same place, then those of the same occurrence name in the order of the
+  files. So a screw taken out of the middle of a row leaves the others alone.
+- An instance the file places elsewhere goes there. One the user moved or joined
+  stays (`FileOrigin::placement` against `Instance::placement`).
+- A new part gets a Part in the folder of the Assembly, a new placement a
+  grounded instance. One the user removed does not come back, also when it was
+  the last of its part.
+- What is gone is listed. It is checked for removal when nothing uses it, else
+  the line says why: another document places it ("used in Winch"), its Part or
+  Assembly was changed ("changed here"), or an instance was moved or joined
+  ("moved or joined here"). What stays keeps the old file and its instances no
+  longer belong to a file. What an Assembly places stays while that Assembly
+  stays, also when another one placing it goes, unless you check it yourself
+  after that.
+- A nested Assembly can take a new file alone: it uses the assembly of its name in
+  it, also when it was replaced alone before, and "It has no assembly named
+  "Leg"." when there is none.
+- When the project changes while the dialog is open, it plans again.
+
 ### On the web
 
 The project's worker reads and compares (`Replica::compare`). The page sends it
-what changed in the project, the import and the new file. Without a worker the
-page does it itself.
+what changed in the project, the imports and the new file, once for all parts of
+an Assembly. Without a worker the page does it itself.
 
 Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
-`msg replacepart:<n>` (`docs/debug-driver.md`).
+`msg replacepart:<n>` for a step, `msg replaceassembly:<path>` and
+`msg stepimport:gone=<n>` for an Assembly (`docs/debug-driver.md`).
 
 ## Part 5: STEP export in the browser
 
@@ -507,7 +563,6 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
 
 - Garbage collection of blobs.
 - Fetching missing blobs from a peer.
-- Replacing the file of an Assembly as a whole.
 - Finding by how much a file with another origin moved.
 - Direct edits (delete face, defeaturing), colors, IGES, STL and other
   formats.

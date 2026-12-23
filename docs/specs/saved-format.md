@@ -109,6 +109,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   - Modeling 5: a new file for an Import step (`Import::names` with the
     attachment it refers to, `ImportChange::ReplaceFile`). Older args and
     drafts read unchanged.
+  - Assembly 4: a new file for an imported Assembly (`ReplaceFile`,
+    `InstanceChange::SetOrigin`). Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -499,8 +501,9 @@ promise covers more than the bytes:
 - Placements of an imported file: an Import step saved without
   `Import::placed_as_written` keeps the parts its STEP file mirrors or
   scales as the kernel read them, unmirrored and scaled by the inverse, and
-  warns to import the file again. New steps set the flag
-  (`attachments-and-step-import.md`).
+  warns to import the file again. A step saved before loses the bodies that lay
+  in another file and warns, as only the picked file is kept. New steps set the
+  flag (`attachments-and-step-import.md`).
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -559,8 +562,9 @@ message:
   that can't hold (`joint-conflict`), two imported STEP files with
   chamfered bodies (`step-import`), one of mirrored and scaled parts
   (`step-import-mirrored`), two imported as Assemblies, one placing a
-  mirrored and scaled part (`step-assembly`), and an Import step whose file
-  was replaced (`step-replaced`), all in
+  mirrored and scaled part (`step-assembly`), an Import step whose file was
+  replaced (`step-replaced`) and an Assembly whose file was
+  (`step-assembly-replaced`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

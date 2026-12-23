@@ -432,7 +432,7 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker), reading a picked STEP file and comparing it with the import it
+the worker), reading a picked STEP file and comparing it with the imports it
 replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
 `Replica::compare`) and, natively, meshing
 of built models.
@@ -1315,7 +1315,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   imports as in `crates/model-io/src/step_import.rs` (`add_document` for one
   Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about,
   `add_step` and `add_instance` for a file imported into an open document,
-  which its workspace asks for with `Request::ImportFile`).
+  which its workspace asks for with `Request::ImportFile`). `replace_file.rs`
+  compares a new file with an imported Assembly and records
+  `step_import::replace::Plan`, which pairs parts and placements of both files.
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
@@ -2386,7 +2388,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   `three_mf`), `occara::step::write` and `model_io::measure`.
 - Import: `model_io::step_import::add_assembly` records a STEP file as an
   Assembly and its Parts, `add_document` as a
-  new Part document whose Import step holds it as an attachment.
+  new Part document whose Import step holds it as an attachment, and
+  `step_import::replace::Plan` plans and records a new file for an Assembly.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
   (section 7.5), picked against its world triangles and named by the
   mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI
