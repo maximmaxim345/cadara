@@ -4,7 +4,7 @@
 use crate::branch::BranchId;
 use crate::history::LogKey;
 use crate::module_data::ModuleRegistry;
-use crate::oplog::{LogEntry, LogPayload};
+use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::replay::Upto;
 use crate::review::{Choice, Reviewed};
 use crate::rules::Rules;
@@ -321,8 +321,33 @@ impl MergeProposal {
     /// Whether the source has nothing the open branch lacks, so the merge changes nothing.
     #[must_use]
     pub fn brings_nothing(&self, reg: &ModuleRegistry) -> bool {
-        self.before.applied_changes(reg, self.into)
-            == self.merged.project.applied_changes(reg, self.into)
+        self.brings(reg).is_empty()
+    }
+
+    /// The changes the merge adds to the open branch and those it takes back, as the source undid
+    /// them since an earlier merge, in key order. Changes every branch shows anyway, such as the
+    /// name of the source in the branch list, are none.
+    #[must_use]
+    pub fn brings(&self, reg: &ModuleRegistry) -> Vec<LogKey> {
+        let before = self.before.applied_changes(reg, self.into);
+        let after = self.merged.project.applied_changes(reg, self.into);
+        let wide = |change: &Change| {
+            let module = change.module();
+            module.is_some_and(|module| reg.hooks(module).project_wide)
+        };
+        let log = self.merged.project.log.iter();
+        let everywhere: BTreeSet<LogKey> = log
+            .filter(|entry| {
+                matches!(&entry.payload, LogPayload::Changes(changes)
+                    if changes.iter().all(wide))
+            })
+            .map(LogEntry::key)
+            .collect();
+        let brought = before.symmetric_difference(&after);
+        brought
+            .filter(|key| !everywhere.contains(key))
+            .copied()
+            .collect()
     }
 
     /// Which of the two branches hold the change at each of `keys`, `None` for one neither

@@ -135,6 +135,18 @@ fn a_proposal_shows_before_source_and_result_and_writes_nothing() {
 }
 
 #[test]
+fn a_branch_without_changes_brings_nothing_though_it_has_a_name() {
+    let reg = modules::registry();
+    let (mut peer, tall) = workshop(&reg);
+    assert!(propose(&peer, tall, &reg).brings_nothing(&reg));
+    on(&mut peer, tall, |peer| {
+        peer.commit(&reg, depth(12.0));
+    });
+    let written = propose(&peer, tall, &reg).brings(&reg);
+    assert_eq!(written.len(), 1, "the depth");
+}
+
+#[test]
 fn a_merge_without_a_choice_leaves_one_item_and_one_with_a_choice_none() {
     let reg = modules::registry();
     for choice in [None, Some(8.0), Some(12.0)] {
