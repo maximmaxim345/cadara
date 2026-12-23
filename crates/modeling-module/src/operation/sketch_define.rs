@@ -207,6 +207,18 @@ impl Definer {
                 SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {}
             }
         }
+        // A saved sketch can hold a curve one of whose points is gone, which nothing can define.
+        let placed = |id: Uuid| read.at.contains_key(&id);
+        lines.retain(|l| {
+            [l.ends.0, l.ends.1, l.span.0, l.span.1]
+                .into_iter()
+                .all(placed)
+        });
+        rounds.retain(|r| {
+            placed(r.center)
+                && r.ends
+                    .is_none_or(|(start, end)| placed(start) && placed(end))
+        });
         Self {
             sketch: sketch.clone(),
             translated: read.translated,

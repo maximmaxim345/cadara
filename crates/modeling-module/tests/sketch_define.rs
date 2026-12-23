@@ -741,6 +741,34 @@ fn a_defined_or_empty_sketch_lacks_nothing() {
 }
 
 #[test]
+fn curves_without_one_of_their_points_are_left_out() {
+    let mut pen = Pen::new(1);
+    let lines = pen.path(&[(0.0, 0.0), (30.0, 8.0), (22.0, 25.0)], false);
+    let good = define(&pen.sketch);
+    let missing = pen.id();
+    let end = pen.sketch.points[0].0;
+    pen.line(end, missing);
+    pen.entity(SketchEntity::Circle {
+        center: missing,
+        radius: 4.0,
+    });
+    pen.entity(SketchEntity::Arc {
+        center: end,
+        start: pen.sketch.points[1].0,
+        end: missing,
+    });
+
+    let rest = define(&pen.sketch);
+
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        (rest.constraints, rest.dimensions),
+        (good.constraints, good.dimensions),
+        "the two good lines are defined as without the others"
+    );
+}
+
+#[test]
 fn two_hundred_curves_are_all_defined() {
     let mut pen = Pen::new(7);
     while pen.sketch.entities.len() < 200 {
