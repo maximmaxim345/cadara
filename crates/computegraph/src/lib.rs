@@ -114,6 +114,10 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
+mod background;
+
+pub use background::{Background, Job, Spawn};
+
 /// Define custom nodes for a [`ComputeGraph`]
 ///
 /// This macro simplifies the creation of custom nodes by generating the necessary boilerplate code.
@@ -247,10 +251,8 @@
 /// # assert_eq!(<Node as NodeFactory>::inputs(), <Node2 as NodeFactory>::inputs());
 /// # assert_eq!(<Node as NodeFactory>::outputs(), <Node2 as NodeFactory>::outputs());
 /// ```
-mod background;
-
-pub use background::{Background, Job, Spawn};
 pub use computegraph_macros::node;
+
 use dyn_clone::DynClone;
 use std::{
     any::{Any, TypeId},
