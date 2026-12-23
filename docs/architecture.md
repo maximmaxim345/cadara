@@ -1194,17 +1194,29 @@ mesh cache. Stopping commits an empty list, which puts the parts back.
 modeling view. `SheetPlugin` (`sheet_view.rs`) draws paper, border and views
 with a pipeline of its own (`sheet_view/paint.rs`, `sheet.wgsl`): one quad per
 stroke, in millimeters of paper around the middle of its view, so panning,
-zooming and dragging write only offsets. It takes the gestures of the modeling
+zooming and dragging write only offsets. The shader leaves out the spaces of
+hidden lines by the length a line ran before each stroke, so how many strokes
+a view has doesn't grow with its scale. Strokes over the limit of one buffer go
+into several. It takes the gestures of the modeling
 view (`viewport::gesture::Recognizer`), which the shell reaches through
 `Workspace::pointer`, and hands the workspace what they ask
 as `SheetRequest`s in its state. After every message `refresh` lays out the
 sheet on screen from the drawing, with the inputs of the open View dialog in
 place of the saved ones, and puts it into that state.
 
+What each view looks at and where it lies is worked out in `drawing-module`
+(`layout.rs`): `Drawing::seen` follows a side view to its model and turns it, and
+`Drawing::places` lays sides beside their views by the projection angle, so no
+line depends on the angle. The open dialog (`dialog.rs`) is a list of changes:
+the sheet on screen is the saved drawing with them applied, and Accept writes the
+same ones.
+
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
-of what a view shows, kept by data and direction, and again only once the
+of what a view shows, kept by data and how it is turned, and again only once the
 cache holds another model of it. So moving a view asks for nothing, two views
 alike share their lines, and a view shows its last lines until new ones land.
+Of the pictures it makes of them, one per scale and with hidden lines or
+without, it keeps those on the sheet.
 `failure.rs` then looks for a failed step or a part without a place in the
 model, following an assembly into its parts, and `sizes.rs` keeps the exact box
 of each model, since measuring it is slow.
