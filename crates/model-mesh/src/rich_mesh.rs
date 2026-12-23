@@ -315,7 +315,7 @@ fn between_turns(built: &BuiltModel) -> std::collections::HashSet<u64> {
     let mut between = std::collections::HashSet::new();
     for face in built.shape.faces() {
         let name = built.names.name_of(&Shape::from_face(&face));
-        let Some(name) = name.filter(|name| matches!(name.tag, NameTag::Thread { .. })) else {
+        let Some(name) = name.filter(|name| name.thread_face().is_some()) else {
             continue;
         };
         for edge in face.edges() {

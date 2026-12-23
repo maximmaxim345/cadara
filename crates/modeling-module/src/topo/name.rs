@@ -215,6 +215,16 @@ impl TopoName {
         }
     }
 
+    /// The face of a thread this names, also on the copy of a pattern.
+    #[must_use]
+    pub fn thread_face(&self) -> Option<ThreadFace> {
+        match self.tag {
+            NameTag::Thread { face, .. } => Some(face),
+            _ if self.is_copy() => self.parents.first()?.thread_face(),
+            _ => None,
+        }
+    }
+
     /// Whether this names the same strip of a thread as `other`, maybe on another turn.
     #[must_use]
     pub fn same_strip(&self, other: &Self) -> bool {
@@ -222,8 +232,40 @@ impl TopoName {
             (NameTag::Thread { face, .. }, NameTag::Thread { face: of, .. }) => {
                 face == of && self.step == other.step && self.parents == other.parents
             }
-            _ => false,
+            _ => self.is_same_copy(other, Self::same_strip),
         }
+    }
+
+    /// Whether this names a face of a thread cut into `wall`, also when both are copies.
+    #[must_use]
+    pub fn is_cut_into(&self, wall: &Self) -> bool {
+        match self.tag {
+            NameTag::Thread { .. } => self.parents.first() == Some(wall),
+            _ => self.is_same_copy(wall, Self::is_cut_into),
+        }
+    }
+
+    /// Whether this names a subshape after the one it was copied or split from.
+    const fn is_copy(&self) -> bool {
+        matches!(
+            self.tag,
+            NameTag::PatternInstance { .. }
+                | NameTag::Inserted
+                | NameTag::SplitPiece { .. }
+                | NameTag::CombineTool
+        )
+    }
+
+    /// Whether this and `other` are copies made alike whose sources are `alike`.
+    fn is_same_copy(&self, other: &Self, alike: impl Fn(&Self, &Self) -> bool) -> bool {
+        self.is_copy()
+            && self.tag == other.tag
+            && self.step == other.step
+            && self
+                .parents
+                .first()
+                .zip(other.parents.first())
+                .is_some_and(|(a, b)| alike(a, b))
     }
 
     /// Whether `shared` is this name with every [`NameTag::Twin`] replaced by

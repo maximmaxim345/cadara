@@ -5,7 +5,7 @@ use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
 };
-use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
+use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
@@ -419,9 +419,7 @@ impl WalkState<'_> {
     fn on_thread(&self, edges: &[Edge]) -> bool {
         let edges: Vec<Shape> = edges.iter().map(Shape::from_edge).collect();
         self.body.faces().any(|face| {
-            let grooved = |name: &TopoName| {
-                matches!(name.tag, NameTag::Thread { face, .. } if face.in_groove())
-            };
+            let grooved = |name: &TopoName| name.thread_face().is_some_and(ThreadFace::in_groove);
             self.names
                 .name_of(&Shape::from_face(&face))
                 .is_some_and(grooved)

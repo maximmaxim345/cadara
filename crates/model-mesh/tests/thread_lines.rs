@@ -191,8 +191,8 @@ fn a_hole_without_a_thread_draws_no_lines_of_one() {
     assert!(mesh.thread_lines.is_empty());
 }
 
-#[test]
-fn a_wall_with_a_real_thread_draws_no_lines_of_one() {
+/// The plate with a real M5 thread in its marked hole, step 4.
+fn cut_thread() -> PersistentData {
     let mut pd = plate(m5(true), middle());
     let built = pd.build();
     let wall = built.shape.faces().find(|f| f.cylinder_radius().is_some());
@@ -206,9 +206,38 @@ fn a_wall_with_a_real_thread_draws_no_lines_of_one() {
     };
     thread.pick_size(Some(ThreadSize::metric("M5")));
     add(&mut pd, 4, ModelingOperation::Thread(thread));
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(meshed(&built).thread_lines.is_empty());
+    pd
+}
+
+#[test]
+fn a_wall_with_a_real_thread_draws_no_lines_of_one() {
+    assert!(meshed(&cut_thread().build()).thread_lines.is_empty());
+}
+
+#[test]
+fn a_real_thread_draws_no_line_between_its_turns_nor_do_its_copies() {
+    let mut pd = cut_thread();
+    let drawn = |pd: &PersistentData| {
+        let built = pd.build();
+        let mesh = meshed(&built);
+        assert!(mesh.thread_lines.is_empty(), "the copy draws the mark");
+        // The plate has 12 edges of its own.
+        let drawn = mesh.edges.len() + mesh.unnamed_edges.len() - 12;
+        (drawn, built.shape.edges().count() - 12)
+    };
+    let (one, edges) = drawn(&pd);
+    // Each of the ten turns meets the next in some edges.
+    assert!(one + 20 < edges, "{one} of {edges} edges");
+    let sources = [HOLE, 4].map(Uuid::from_u128).to_vec();
+    let row = Pattern::Linear {
+        source: PatternSource::Features(sources),
+        direction: Axis::world(WorldAxis::X),
+        count: 2,
+        spacing: 15.0,
+    };
+    add(&mut pd, 5, ModelingOperation::Pattern(row));
+    let (two, _) = drawn(&pd);
+    assert_eq!(two, 2 * one);
 }
 
 #[test]

@@ -2,7 +2,6 @@
 //! flat openings, the sign for a thread on a drawing.
 
 use modeling_module::persistent_data::{BuiltModel, WallThread};
-use modeling_module::topo::name::NameTag;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Face, FaceSpan, Shape};
@@ -78,7 +77,7 @@ pub fn lines(
 fn edges_of_cut_threads(built: &BuiltModel) -> HashSet<u64> {
     let cut = |face: &Face| {
         let name = built.names.name_of(&Shape::from_face(face));
-        name.is_some_and(|name| matches!(name.tag, NameTag::Thread { .. }))
+        name.is_some_and(|name| name.thread_face().is_some())
     };
     built
         .shape
