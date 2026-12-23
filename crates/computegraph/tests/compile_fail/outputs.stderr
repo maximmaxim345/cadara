@@ -28,7 +28,7 @@ error: function has 2 return values, but 1 names were specified
 26 | #[node(TooFewNames -> (value))]
    |                    ^^
 
-error: function has a single return type, use #[node(#node_name -> ...)] instead of #[node(#node_name -> (...))]
+error: function has a single return type, use #[node(NamesForOneValue -> ...)] instead of #[node(NamesForOneValue -> (...))]
   --> tests/compile_fail/outputs.rs:32:25
    |
 32 | #[node(NamesForOneValue -> (a, b))]

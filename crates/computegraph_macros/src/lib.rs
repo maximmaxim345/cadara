@@ -208,7 +208,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                         if mutability.is_some() {
                             return Error::new_spanned(
                                 r,
-                                "All input parameters mut be immutable references",
+                                "All input parameters must be immutable references",
                             )
                             .to_compile_error()
                             .into();
@@ -354,7 +354,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
                     OutputNames::Tuple(_names, token) => {
                         return Error::new_spanned(
                         token,
-                            "function has a single return type, use #[node(#node_name -> ...)] instead of #[node(#node_name -> (...))]",
+                            format!("function has a single return type, use #[node({node_name} -> ...)] instead of #[node({node_name} -> (...))]"),
                         )
                         .to_compile_error()
                         .into();

@@ -4,7 +4,7 @@ error: All input types must be behind a `&`
 5 | fn run(&self, value: usize) -> usize {
   |                      ^^^^^
 
-error: All input parameters mut be immutable references
+error: All input parameters must be immutable references
   --> tests/compile_fail/inputs.rs:11:22
    |
 11 | fn run(&self, value: &mut usize) -> usize {
