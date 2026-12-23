@@ -30,7 +30,7 @@ pub struct Facts {
     /// Name of the sketch the first solid is made from, else of the first sketch.
     pub sketch: Option<String>,
     /// The longer side, in micrometers, of the finished sketch the first solid is made from.
-    pub size_um: Option<u64>,
+    pub size_um: Option<i64>,
     /// The number that sketch shows for its longer side, `None` where no dimension sets it.
     pub size_number: Option<String>,
     /// The actions the suggestion bar offers once nothing is selected, empty while nothing is.

@@ -79,7 +79,7 @@ fn solid(operation: &ModelingOperation) -> Option<(ExtrudeMode, RegionSelection)
 }
 
 /// The longer side of the box around the curves of `sketch`, in micrometers.
-fn longer_side(sketch: &Sketch) -> Option<u64> {
+fn longer_side(sketch: &Sketch) -> Option<i64> {
     let around = |center, radius: f64| {
         sketch.point_position(center).map(|c| {
             [
@@ -111,12 +111,12 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
         high - low
     };
     let side = extent(|p| p.x).max(extent(|p| p.y));
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    (side.is_finite() && side > 0.0).then(|| (side * 1000.0).round() as u64)
+    #[allow(clippy::cast_possible_truncation)]
+    (side.is_finite() && side > 0.0).then(|| (side * 1000.0).round() as i64)
 }
 
 /// The driving dimension that sets the longer side of `sketch`, `um` micrometers long, in millimeters.
-fn sizing(sketch: &Sketch, um: u64) -> Option<f64> {
+fn sizing(sketch: &Sketch, um: i64) -> Option<f64> {
     sketch
         .constraints
         .iter()
