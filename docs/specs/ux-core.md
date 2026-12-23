@@ -804,7 +804,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   When even three tools of each don't fit, the groups after the history
   group scroll sideways as a whole the same ways (`side_scroll_fill`), a
   group's own tools first, while Undo and Redo stay at the left and `All
-  tools` stays whole at the right. A tool armed while less than half of it
+  tools` stays whole at the right. A finger scrolls only what shows under
+  it, never one scrolled out of view beneath those two ends. A tool armed while less than half of it
   shows, by its key, the gallery or the suggestion bar, scrolls into view
   (`side_scroll::armed`), in the Phone tool strip too.
   The tool cut at an edge with more fades out, the border stays solid, so
