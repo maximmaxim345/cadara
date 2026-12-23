@@ -78,6 +78,9 @@ state (`saved-format.md` section 9).
 - Where the text would not fit, a line above it says what to do first:
   open the sketch again, close the gap in the shape, leave the sketch, or
   open the Design list while its panel is closed.
+- While something is selected the suggestion bar offers other actions. If the
+  page then shows no control the step names, but the bar would once nothing
+  is selected, a line above the text says to click an empty spot first.
 - The text names the sketch and its longer side as the part has them now.
   An outline drawn without typed sizes has no number to click, and the text
   then says to drag a side.
