@@ -582,23 +582,7 @@ impl<'a> WalkState<'a> {
         let arguments = self.overlaps.arguments(&reached);
         let touching = touching::share_argument(&reached, arguments.as_ref());
         let fuse_as = |arguments: Option<&overlaps::Arguments>, fuzzy: Option<f64>| {
-            let op = match (arguments, fuzzy) {
-                (None, None) => target.fuse_op(&tool),
-                (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(&tool), fuzzy),
-                (Some(arguments), fuzzy) => {
-                    let (first, rest) = arguments.shapes.split_first().expect("two solids overlap");
-                    let mut tools = rest.to_vec();
-                    tools.push(tool.clone());
-                    fuzzy.map_or_else(
-                        || first.fuse_all_op(&tools),
-                        |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
-                    )
-                }
-            };
-            let fused = op.shape()?;
-            if fused.solids().is_empty() {
-                return Err(OperationError::Invalid);
-            }
+            let (op, fused) = fuse_solids(&target, arguments, &tool, fuzzy)?;
             Ok((op, with_untouched(fused, &untouched)))
         };
         let fuse = |fuzzy| fuse_as(arguments.as_ref(), fuzzy);
@@ -1352,6 +1336,33 @@ fn compound_of(solids: &[Shape]) -> Shape {
         compound.add(solid);
     }
     compound.build()
+}
+
+/// `target` fused with `tool`, its solids given to the kernel as `arguments` when they are not to be one.
+fn fuse_solids(
+    target: &Shape,
+    arguments: Option<&overlaps::Arguments>,
+    tool: &Shape,
+    fuzzy: Option<f64>,
+) -> Result<(ShapeOperation, Shape), OperationError> {
+    let op = match (arguments, fuzzy) {
+        (None, None) => target.fuse_op(tool),
+        (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(tool), fuzzy),
+        (Some(arguments), fuzzy) => {
+            let (first, rest) = arguments.shapes.split_first().expect("two solids overlap");
+            let mut tools = rest.to_vec();
+            tools.push(tool.clone());
+            fuzzy.map_or_else(
+                || first.fuse_all_op(&tools),
+                |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
+            )
+        }
+    };
+    let fused = op.shape()?;
+    if fused.solids().is_empty() {
+        return Err(OperationError::Invalid);
+    }
+    Ok((op, fused))
 }
 
 /// `solids` fused into one shape, `None` when the fuse fails.
