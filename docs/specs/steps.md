@@ -145,6 +145,11 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- The size in such a text reads in the unit of the document that shows it,
+  rounded down to two digits there as well ("Try a radius of 0.031 in or
+  less." for 0.8 mm), so typing it builds. The build keeps the size in
+  millimeters whatever the unit is, so the text follows a switch of the
+  unit. An Assembly shows millimeters.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
 - A fillet or chamfer whose new faces (not the faces it trims) meet a
