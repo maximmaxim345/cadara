@@ -674,6 +674,12 @@ bool Shape::has_two_sided_face(double step, const Shape *before) const {
   return false;
 }
 
+double Shape::accurate_volume(double relative) const {
+  GProp_GProps props;
+  BRepGProp::VolumeProperties(shape, props, relative);
+  return props.Mass();
+}
+
 void Shape::centroid_and_volume(double *out) const {
   GProp_GProps props;
   BRepGProp::VolumeProperties(shape, props);
