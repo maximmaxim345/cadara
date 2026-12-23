@@ -67,6 +67,14 @@ pub struct Attachment {
     memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
+impl PartialEq for Attachment {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
+impl Eq for Attachment {}
+
 /// The bytes of an attachment as a file of the store holds them.
 struct Deflated(Vec<u8>);
 

@@ -385,7 +385,11 @@ impl PartWorkspace {
             title_menu: Self::units_menu_items(cx),
             strip: self.tool_strip(cx),
             bar,
-            notice: self.sketch_notice.as_ref().map(|n| n.text.clone().into()),
+            notice: self
+                .sketch_notice
+                .as_ref()
+                .map(|n| n.text.clone().into())
+                .or_else(|| self.picked_image_notice(cx)),
         }
     }
 }

@@ -97,6 +97,8 @@ pub struct PartWorkspace {
     calibration: Option<crate::reference_images::CalibrationInput>,
     /// The file picked to replace that of the open Import dialog.
     new_file: Option<crate::replace_file::NewFile>,
+    /// The image file picked for a new reference image, until its dialog opens.
+    picked_image: Option<crate::reference_images::PickedImage>,
     /// Row selected in the Design panel.
     tree_selected: Option<Uuid>,
     /// Body row selected in the Parts panel.
@@ -234,6 +236,7 @@ impl PartWorkspace {
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
             new_file: None,
+            picked_image: None,
             tree_selected: None,
             body_selected: None,
             origin_planes: false,

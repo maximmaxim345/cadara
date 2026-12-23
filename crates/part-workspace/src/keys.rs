@@ -311,6 +311,9 @@ impl PartWorkspace {
         let drafting = session.draft.is_some();
         let changed =
             session.draft.as_ref().is_some_and(Draft::has_changes) || self.new_file.is_some();
+        if !drafting && self.picked_image.take().is_some() {
+            return true;
+        }
         // The picks of an active field or a dialog are the draft's inputs, not a selection.
         let model_picks = !drafting && self.active_field.is_none();
         let has_selection = cx

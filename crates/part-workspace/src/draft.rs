@@ -351,8 +351,8 @@ impl PartWorkspace {
         let picked_image = Self::picked_image_file(&cx.read());
         let writes = Self::tool(&cx.read()).accept();
         Self::commit(cx, |data, cb| {
-            if let Some(bytes) = picked_image {
-                cb.add_attachment(bytes);
+            if let Some(file) = picked_image {
+                cb.add_shared_attachment(file);
             }
             if let Some(replaced) = replaced_file {
                 replaced.record(data, cb);

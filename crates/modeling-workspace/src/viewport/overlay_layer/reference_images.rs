@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
-use project::AttachmentId;
+use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 
 use super::Vertex;
@@ -156,7 +156,7 @@ impl ImageRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         data: &ImageDrawData,
-        picked: Option<&(AttachmentId, Arc<[u8]>)>,
+        picked: Option<&Arc<Attachment>>,
         retained: &BTreeSet<AttachmentId>,
     ) {
         self.textures.retain(|id, _| {
@@ -168,8 +168,8 @@ impl ImageRenderer {
             }
             let bytes = quad.file.as_ref().map(|file| &**file.0).or_else(|| {
                 picked
-                    .filter(|(id, _)| *id == quad.image)
-                    .map(|(_, bytes)| &**bytes)
+                    .filter(|picked| picked.id() == quad.image)
+                    .map(|picked| &***picked)
             });
             let Some(bytes) = bytes else {
                 continue;
