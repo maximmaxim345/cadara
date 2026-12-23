@@ -637,9 +637,9 @@ impl App {
         let root = storage::layout::projects_root();
         match draft {
             Draft::NewCollection(name) => match library::create_collection(&root, &name) {
-                Ok(()) => {
+                Ok(name) => {
                     self.rescan();
-                    self.navigate(HomeView::Collection(name.trim().to_string()));
+                    self.navigate(HomeView::Collection(name));
                 }
                 Err(e) => self.report_file_error(format!("Creating the collection failed. {e}")),
             },
@@ -705,7 +705,13 @@ impl App {
             return;
         }
         if let Err(e) = storage::fs::store().rename(from, &to) {
-            self.report_file_error(format!("Renaming the project failed: {e}."));
+            // Another window took the name since.
+            let taken = !case_only && storage::fs::store().exists(&to);
+            self.report_file_error(if taken {
+                format!("A project named {name} already exists here.")
+            } else {
+                format!("Renaming the project failed: {e}.")
+            });
             return;
         }
         let _ = library::rename_opened(&storage::layout::projects_root(), from, &to);

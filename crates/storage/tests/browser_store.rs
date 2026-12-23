@@ -1211,6 +1211,73 @@ async fn projects_created_with_one_name_in_two_tabs_are_both_kept() {
 }
 
 #[wasm_bindgen_test]
+async fn collections_created_with_one_name_in_two_tabs_are_both_kept() {
+    let (dir, mut other, _, _) = two_tabs().await;
+    let beside = |name: &str| PathBuf::from(format!("{} {name}", dir.display()));
+    let (shop, second) = (beside("shop"), beside("shop (2)"));
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().create_folder(&shop, None).unwrap(), shop);
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(fs::store().create_folder(&shop, None).unwrap(), shop);
+    // Before it learns of the other one, and with a file to store first.
+    fs::store()
+        .write_blob(&dir.join("attachment"), &vec![7; 2_000_000])
+        .unwrap();
+    assert_eq!(empty_project(&shop.join("Lamp")), shop.join("Lamp"));
+    stored_or_told().await;
+    let renamed = FolderChange::Renamed {
+        from: shop.clone(),
+        to: second.clone(),
+    };
+    assert_eq!(told(), [renamed]);
+    assert!(projects_in(&shop).await.is_empty());
+    assert_eq!(projects_in(&second).await, [second.join("Lamp")]);
+    assert!(fs::store().exists(&log_path(&second.join("Lamp"))));
+}
+
+#[wasm_bindgen_test]
+async fn a_project_created_in_two_tabs_and_renamed_or_deleted_at_once_is_the_right_one() {
+    let (dir, mut other, _, _) = two_tabs().await;
+    let (lamp, light) = (dir.join("Lamp"), dir.join("Light"));
+    fs::swap_tab(&mut other);
+    empty_project(&lamp);
+    empty_project(&light);
+    stored().await;
+    let first = in_storage(&lamp).await;
+    let kept = in_storage(&light).await;
+
+    // Moved on before the tab learns that both names were taken.
+    fs::swap_tab(&mut other);
+    empty_project(&lamp);
+    let mine = fs::store().read(&log_path(&lamp)).unwrap();
+    fs::store().rename(&lamp, &light).unwrap();
+    stored_or_told().await;
+    let second = dir.join("Light (2)");
+    let renamed = FolderChange::Renamed {
+        from: light.clone(),
+        to: second.clone(),
+    };
+    assert_eq!(told(), [renamed]);
+    assert_eq!(in_storage(&second).await, mine);
+
+    empty_project(&lamp);
+    fs::store().remove_dir_all(&lamp).unwrap();
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    assert_eq!(in_storage(&lamp).await, first);
+    assert_eq!(in_storage(&light).await, kept);
+    let names = [lamp, light, second, dir.join("Old")];
+    assert_eq!(projects_in(&dir).await, sorted_paths(names));
+}
+
+fn sorted_paths(paths: impl Into<Vec<PathBuf>>) -> Vec<PathBuf> {
+    let mut paths = paths.into();
+    paths.sort();
+    paths
+}
+
+#[wasm_bindgen_test]
 async fn a_folder_change_that_failed_never_reaches_what_came_after_it() {
     let (dir, mut other, old, data) = two_tabs().await;
     // Deleted without and then with room for markers, both of which fail.

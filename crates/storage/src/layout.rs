@@ -200,8 +200,8 @@ pub(crate) fn next_folder(path: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf
 }
 
 /// The name of a project folder without its numeric suffix.
-#[cfg(target_arch = "wasm32")]
-fn unnumbered(name: &str) -> &str {
+#[must_use]
+pub fn unnumbered(name: &str) -> &str {
     name.strip_suffix(')')
         .and_then(|rest| rest.rsplit_once(" ("))
         .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
