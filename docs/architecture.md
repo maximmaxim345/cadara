@@ -1368,7 +1368,7 @@ thread locals. Few tests cover it.
 `maximmaxim345/cadara-occt` at the commit in
 `crates/occara/occt_commit_hash.lock` with CMake, always optimized. That
 commit lies on the fork's branch `cadara/8.0.2`: OpenCASCADE 8.0.2 with
-CADara's commits for `wasm32-unknown-unknown` and two kernel fixes. When
+CADara's commits for `wasm32-unknown-unknown` and its kernel fixes. When
 `CADARA_OCCT_PREBUILT`, or else `.cargo/occt-prebuilt`, names a prebuilt
 archive whose manifest matches the build, it links that instead: CI fetches
 one with `ci/occt-prebuilt.sh`, and `cargo make setup` unpacks them into
