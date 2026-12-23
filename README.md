@@ -95,7 +95,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider and cylindrical joints, ground them and model parts inline
 - [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
 - Section views and Measure
-- [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle and hidden lines, and follow their changes
+- [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle, dimensions, notes and a title block, follow their changes and export as PDF and DXF
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - STEP import, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
@@ -105,7 +105,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
 - Branching and merging in the app
 - Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
-- Dimensions and a title block in drawings and their PDF, bills of materials and scripting
+- Bills of materials and scripting
 
 ## 🔨 Building and Running
 

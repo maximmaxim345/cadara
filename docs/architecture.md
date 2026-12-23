@@ -48,7 +48,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
-| `drawing-module` | Drawing data: sheets and their views |
+| `drawing-module` | Drawing data: sheets with their views, dimensions and notes |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, PDF and DXF of the sheets of a drawing with the font they are written in, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -186,6 +186,7 @@ flowchart TD
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
+    drawing-module --> modeling-module
     drawing-module --> project
     drawing-module --> module
     modeling-module --> project
@@ -578,7 +579,7 @@ Three modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`),
 app, its web worker and the tests that need every module call it. The
 module crates' own tests register what they use, and `model-cache` takes
 the registry from its caller. A drawing keeps only `PersistentData`, its
-sheets and views. What the other two keep where:
+sheets with what is on them. What the other two keep where:
 
 - `PersistentData`: the steps, body names, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -731,7 +732,10 @@ neighbors. Names never hold B-Rep indices or coordinates. `NameRegistry`
 follows kernel history (`apply_history`), names what no rule names
 (`name_unnamed`) and resolves stored refs, repairing by neighbors or
 fingerprint and reporting when it did (`repaired_by_neighbors`,
-`found_by_fingerprint`). Spec: `docs/specs/naming.md`.
+`found_by_fingerprint`). A name that counts holes, pieces or edges can go to
+another subshape while it still resolves. `alike` gives those that share it but
+for an order and `holes` the axes of the holes of a step, by which a dimension of
+a drawing tells whether it is still on the same one. Spec: `docs/specs/naming.md`.
 
 **Sketches and the solver.** A `Sketch` (`src/operation/sketch.rs`) stores
 points with solved positions, entities, constraints, construction ids,
@@ -1223,6 +1227,16 @@ places `Sheet::border` and `Sheet::title_block` of `drawing-module` give, and
 shows too. No letter is kerned anywhere, so a text is as wide on screen
 (`words.rs`, a canvas over the sheet) as in the files. `export.rs` refuses a view
 without lines and hands the finished file to `workspace_kit::save`.
+
+A dimension names the edges and faces it measures with a `TopoRef` of
+`modeling-module`, the only thing `drawing-module` takes from it.
+`model_io::dimension` finds them again in the built model
+(`dimension/item.rs`), says how far the number can be trusted (`Trust`) and lays
+out lines, arrows and number for any place of the number, so a drag measures
+nothing. `Dimensions` (`measured.rs`) keeps what each dimension read from the
+model whose lines are on the sheet, and the old number while new lines are
+worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
+the sheet is of, which is how a click finds what to measure.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
 of what a view shows, kept by data and how it is turned, and again only once the

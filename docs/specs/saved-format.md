@@ -89,8 +89,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far. The Drawing module is at version 1
-  (`drawings.md`), and a project lists only the modules whose data it holds,
+- Module versions so far. The Drawing module (`drawings.md`) is at version 2,
+  which added dimensions, notes and center marks, and its version 1 args read
+  unchanged. A project lists only the modules whose data it holds,
   so one without a drawing still opens in builds without that module. The
   Part and the Assembly module share their versions:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
