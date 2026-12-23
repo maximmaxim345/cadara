@@ -614,8 +614,9 @@ One `tool_fits` answer drives four things, so they never disagree:
   - Look at sketch (only in sketch mode, in place of Home)
   - Modeling and Ray traced, with Studio floor, Edges and grid and
     Preview finish in Ray traced (see [the live view](ray-traced-view.md))
-  - Top, Front, Right, Iso (standard views, for touch where the cube's
-    edges and corners are small targets)
+  - Top, Bottom, Front, Back, Left, Right, Iso (standard views, for touch
+    where the cube's edges and corners are small targets, and for the sides
+    the cube hides)
   - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
     for the user in the library state and applied to every tab
 - Home view animates back to the iso view.
