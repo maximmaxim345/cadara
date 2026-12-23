@@ -614,6 +614,7 @@ baselines! {
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
     step_assembly: "step-assembly",
+    step_assembly_replaced: "step-assembly-replaced",
     step_import: "step-import",
     step_import_mirrored: "step-import-mirrored",
     step_replaced: "step-replaced",

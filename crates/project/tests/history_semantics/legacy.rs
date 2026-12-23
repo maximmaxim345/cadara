@@ -399,6 +399,7 @@ baselines!(
     "sketch-fillets",
     "sketch-offset",
     "slider-crank",
+    "step-assembly-replaced",
     "step-assembly",
     "step-import",
     "step-import-mirrored",
