@@ -10698,6 +10698,361 @@
       "id": "d0c00000-0000-4000-8000-000000000003",
       "path": "/Bracket copy",
       "primary": "da7a0000-0000-4000-8000-000000000003"
+    },
+    {
+      "data": [
+        {
+          "id": "da7a0000-0000-4000-8000-000000000005",
+          "part": {
+            "body_names": [],
+            "parameters": [],
+            "steps": [
+              {
+                "expressions": [],
+                "id": "3ba2c246-3d3a-4a37-be58-25d06f70b40f",
+                "name": "Sketch 1",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "c8966899-e48b-4477-a500-be7535a746c4",
+                        "c4adaad4-cd62-4e4c-88f9-5fa7b8ff12ba"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "c8966899-e48b-4477-a500-be7535a746c4",
+                        {
+                          "Coincident": {
+                            "a": "c4adaad4-cd62-4e4c-88f9-5fa7b8ff12ba",
+                            "b": "bea70eaf-e327-4028-bc61-bec340af51f9"
+                          }
+                        }
+                      ],
+                      [
+                        "bd58eead-1ac9-4c88-81bb-28d04006088d",
+                        {
+                          "Horizontal": {
+                            "line": "cc40c520-c10f-4a7f-b7ad-533f4fac962c"
+                          }
+                        }
+                      ],
+                      [
+                        "270d2415-1c3e-43fb-817b-a09fbacdfaa8",
+                        {
+                          "Horizontal": {
+                            "line": "5f9e4623-317f-422a-9dfb-e56edc55d4e0"
+                          }
+                        }
+                      ],
+                      [
+                        "f5e92b12-b82c-4d74-8017-276a59243b66",
+                        {
+                          "Vertical": {
+                            "line": "e73f9f18-b76f-4545-9289-20323920138e"
+                          }
+                        }
+                      ],
+                      [
+                        "72efb724-5416-47c6-a4f1-a914dcdcd268",
+                        {
+                          "Vertical": {
+                            "line": "ceb8989d-f6d1-4c2f-b126-755d9996ac29"
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [],
+                    "dimension_labels": [],
+                    "driven": [],
+                    "entities": [
+                      [
+                        "cc40c520-c10f-4a7f-b7ad-533f4fac962c",
+                        {
+                          "Line": {
+                            "end": "caa848ed-5d0b-4965-8a18-56e6571e2b9f",
+                            "start": "c4adaad4-cd62-4e4c-88f9-5fa7b8ff12ba"
+                          }
+                        }
+                      ],
+                      [
+                        "e73f9f18-b76f-4545-9289-20323920138e",
+                        {
+                          "Line": {
+                            "end": "d8b09156-536b-42df-b6f1-68d751768df3",
+                            "start": "caa848ed-5d0b-4965-8a18-56e6571e2b9f"
+                          }
+                        }
+                      ],
+                      [
+                        "5f9e4623-317f-422a-9dfb-e56edc55d4e0",
+                        {
+                          "Line": {
+                            "end": "5aef3a68-2e0f-4d8c-a62d-8854a32a3532",
+                            "start": "d8b09156-536b-42df-b6f1-68d751768df3"
+                          }
+                        }
+                      ],
+                      [
+                        "ceb8989d-f6d1-4c2f-b126-755d9996ac29",
+                        {
+                          "Line": {
+                            "end": "c4adaad4-cd62-4e4c-88f9-5fa7b8ff12ba",
+                            "start": "5aef3a68-2e0f-4d8c-a62d-8854a32a3532"
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [],
+                    "patterns": [],
+                    "plane": {
+                      "World": "XY"
+                    },
+                    "points": [
+                      [
+                        "c4adaad4-cd62-4e4c-88f9-5fa7b8ff12ba",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 0.0,
+                            "y": 0.0
+                          }
+                        }
+                      ],
+                      [
+                        "d8b09156-536b-42df-b6f1-68d751768df3",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 40.0,
+                            "y": 25.0
+                          }
+                        }
+                      ],
+                      [
+                        "caa848ed-5d0b-4965-8a18-56e6571e2b9f",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 40.0,
+                            "y": 0.0
+                          }
+                        }
+                      ],
+                      [
+                        "5aef3a68-2e0f-4d8c-a62d-8854a32a3532",
+                        {
+                          "fixed": false,
+                          "pos": {
+                            "x": 0.0,
+                            "y": 25.0
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "dc2f74a2-143a-4080-8bca-59bc29f56512",
+                "name": "Extrude 1",
+                "operation": {
+                  "Extrude": {
+                    "ends_on_plane": true,
+                    "extent": {
+                      "Blind": {
+                        "depth": 10.0
+                      }
+                    },
+                    "faces": [],
+                    "faces_oriented": true,
+                    "picked_mode": null,
+                    "regions": {
+                      "Regions": [
+                        {
+                          "boundary": [
+                            {
+                              "entity": "5f9e4623-317f-422a-9dfb-e56edc55d4e0",
+                              "start": "Own"
+                            },
+                            {
+                              "entity": "cc40c520-c10f-4a7f-b7ad-533f4fac962c",
+                              "start": "Own"
+                            },
+                            {
+                              "entity": "ceb8989d-f6d1-4c2f-b126-755d9996ac29",
+                              "start": "Own"
+                            },
+                            {
+                              "entity": "e73f9f18-b76f-4545-9289-20323920138e",
+                              "start": "Own"
+                            }
+                          ],
+                          "key": {
+                            "boundary": [
+                              {
+                                "entity": "5f9e4623-317f-422a-9dfb-e56edc55d4e0",
+                                "start": "Own"
+                              },
+                              {
+                                "entity": "cc40c520-c10f-4a7f-b7ad-533f4fac962c",
+                                "start": "Own"
+                              },
+                              {
+                                "entity": "ceb8989d-f6d1-4c2f-b126-755d9996ac29",
+                                "start": "Own"
+                              },
+                              {
+                                "entity": "e73f9f18-b76f-4545-9289-20323920138e",
+                                "start": "Own"
+                              }
+                            ],
+                            "ordinal": 0,
+                            "sketch": "3ba2c246-3d3a-4a37-be58-25d06f70b40f"
+                          },
+                          "pattern": null,
+                          "probe": {
+                            "x": 20.0,
+                            "y": 12.5
+                          }
+                        }
+                      ]
+                    },
+                    "sketch_id": "3ba2c246-3d3a-4a37-be58-25d06f70b40f"
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              }
+            ],
+            "units": {
+              "angle": "Degree",
+              "length": "Millimeter"
+            }
+          },
+          "user": {
+            "hidden_parts": [],
+            "sections": [],
+            "step_visibility": {},
+            "view": null
+          }
+        }
+      ],
+      "id": "d0c00000-0000-4000-8000-000000000005",
+      "path": "/Block",
+      "primary": "da7a0000-0000-4000-8000-000000000005"
+    },
+    {
+      "data": [
+        {
+          "assembly": {
+            "instances": [
+              {
+                "grounded": true,
+                "id": "0ccc0000-0000-4000-8000-000000000001",
+                "name": "Block",
+                "number": 1,
+                "placement": {
+                  "rotation_deg": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "translation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                },
+                "source": "da7a0000-0000-4000-8000-000000000005",
+                "target": "Whole"
+              },
+              {
+                "grounded": false,
+                "id": "0ccc0000-0000-4000-8000-000000000002",
+                "name": "Block",
+                "number": 2,
+                "placement": {
+                  "rotation_deg": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "translation": [
+                    60.0,
+                    0.0,
+                    0.0
+                  ]
+                },
+                "source": "da7a0000-0000-4000-8000-000000000005",
+                "target": "Whole"
+              }
+            ],
+            "joints": [],
+            "parts": []
+          },
+          "id": "da7a0000-0000-4000-8000-000000000006",
+          "user": {
+            "hidden": [],
+            "sections": [],
+            "view": null
+          }
+        }
+      ],
+      "id": "d0c00000-0000-4000-8000-000000000006",
+      "path": "/Two blocks",
+      "primary": "da7a0000-0000-4000-8000-000000000006"
+    },
+    {
+      "data": [
+        {
+          "assembly": {
+            "instances": [
+              {
+                "grounded": true,
+                "id": "0ccc0000-0000-4000-8000-000000000003",
+                "name": "Two blocks",
+                "number": 1,
+                "placement": {
+                  "rotation_deg": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "translation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                },
+                "source": "da7a0000-0000-4000-8000-000000000006",
+                "target": "Whole"
+              }
+            ],
+            "joints": [],
+            "parts": []
+          },
+          "id": "da7a0000-0000-4000-8000-000000000007",
+          "user": {
+            "hidden": [],
+            "hidden_inside": [
+              [
+                "0ccc0000-0000-4000-8000-000000000003",
+                "0ccc0000-0000-4000-8000-000000000002"
+              ]
+            ],
+            "sections": [],
+            "view": null
+          }
+        }
+      ],
+      "id": "d0c00000-0000-4000-8000-000000000007",
+      "path": "/Outer",
+      "primary": "da7a0000-0000-4000-8000-000000000007"
     }
   ],
   "folders": [

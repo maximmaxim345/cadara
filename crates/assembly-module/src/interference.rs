@@ -128,13 +128,14 @@ struct PairKey {
 impl PairKey {
     fn of(a: &Occurrence, b: &Occurrence) -> Self {
         Self {
-            sources: [Arc::downgrade(&a.source), Arc::downgrade(&b.source)],
+            sources: [a, b].map(|part| Arc::downgrade(part.shown_source())),
             placements: [a.placement, b.placement],
         }
     }
 
     fn side(&self, side: usize, part: &Occurrence) -> bool {
-        same_model(&self.sources[side], &part.source) && self.placements[side] == part.placement
+        same_model(&self.sources[side], part.shown_source())
+            && self.placements[side] == part.placement
     }
 
     fn holds(&self, a: &Occurrence, b: &Occurrence) -> bool {
@@ -250,7 +251,7 @@ impl Check {
             .iter()
             .map(|part| {
                 Some(placed_bounds(
-                    kept.local_box(&part.source)?,
+                    kept.local_box(part.shown_source())?,
                     &part.placement,
                 ))
             })

@@ -230,8 +230,8 @@ impl WrittenAssembly {
 
 impl Assembly {
     /// Places the instances and applies the joints in creation order, then fills the patterns. With a session, its
-    /// draft, dragged item and animated joints are spliced in and its hidden instances are
-    /// left out of the shape.
+    /// draft, dragged item and animated joints are spliced in and what it hides is left out of
+    /// the shape.
     #[must_use]
     pub fn build(&self, session: Option<&AssemblySession>, sources: &dyn Sources) -> BuiltAssembly {
         self.build_shown(session.map(AssemblySession::shown), sources)
@@ -279,7 +279,7 @@ impl Assembly {
                 state.pattern_errors.push((pattern.id, error));
             }
         }
-        state.into_built(session.map(|s| s.hidden))
+        state.into_built(session)
     }
 }
 
@@ -716,7 +716,7 @@ impl BuildState {
         moves
     }
 
-    fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
+    fn into_built(mut self, session: Option<ShownSession<'_>>) -> BuiltAssembly {
         self.joint_moves = self.moves();
         let applied = self
             .joints
@@ -740,9 +740,17 @@ impl BuildState {
         let mut shape = Compound::builder();
         let mut placed = Vec::new();
         for occurrence in &mut self.occurrences {
-            if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
+            if session.is_some_and(|s| s.hidden.contains(&occurrence.id)) {
                 continue;
             }
+            let inside: Vec<Vec<Uuid>> = session
+                .iter()
+                .flat_map(|s| s.hidden_inside)
+                .filter_map(|path| path.split_first())
+                .filter(|(id, _)| **id == occurrence.id)
+                .map(|(_, below)| below.to_vec())
+                .collect();
+            occurrence.hide_inside(&inside);
             match occurrence.placed_shape() {
                 Some(moved) => {
                     shape.add(&moved);
