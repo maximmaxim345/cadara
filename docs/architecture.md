@@ -615,6 +615,9 @@ Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil.
 suppresses and edits steps, sets expressions and parameters, and replaces
 references. An edit carries a `ModelingChange` that each operation applies
 to itself (`Operation::apply_change`).
+Expressions of one walk share a `Values` table
+(`src/expression/values.rs`), which works each parameter out once, without
+recursion.
 
 **Drafts.** An open dialog is a `Draft`, the engine of section 3.2 over a
 `Step`, in `SessionData` (`src/session_data.rs`): the step as edited, where
@@ -718,7 +721,9 @@ with its owner. `sketch_solve.rs` maps a sketch onto
 `sketch_solver::System` (`crates/sketch-solver/src/system.rs`), a
 Levenberg-Marquardt solver with numeric Jacobians (`jacobian.rs`), rank
 analysis for what is defined (`rank.rs`) and a conflict search with a fixed
-work budget (`conflicts.rs`). Profiles and regions come from
+work budget (`conflicts.rs`). A solve counts the multiplications its
+structure asks for (`work.rs`) and ends as `SolveStatus::TooLarge` past
+`MAX_WORK`, leaving the sketch as it was. Profiles and regions come from
 `src/profile.rs`. Specs: `docs/specs/sketch.md`, `drag-constrain.md`,
 `sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
 `sketch-offset.md`.
@@ -1627,7 +1632,14 @@ What replay computes takes `atan2`, `hypot`, `sin`, `cos` and `acos` from
 the `libm` crate (`sketch_solver::math`, a `clippy.toml` in
 `sketch-solver` and `modeling-module` refuses the `f64` methods), and the
 solver adds its products unfused, so a solve or a cascade gives the same
-bits natively and on the web. `crates/replay-check` checks that the
+bits natively and on the web. Replaying a change also ends after an amount
+of work every device agrees on, counted in bytes, items or multiplications
+and never in time or memory: `MAX_NESTING` and `MAX_REPLACED_TEXT`
+(`crates/modeling-module/src/expression.rs`), `MAX_COPIES`
+(`src/operation/sketch_pattern.rs`), `MAX_WORK` and `MAX_READS`
+(`crates/sketch-solver`). A new `apply` whose work can grow faster than the
+change that asks for it gets such a bound, and moving one raises the
+module's version (`docs/specs/saved-format.md` section 11). `crates/replay-check` checks that the
 baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 
