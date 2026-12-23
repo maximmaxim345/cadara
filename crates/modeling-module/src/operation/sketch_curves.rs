@@ -74,6 +74,10 @@ impl PlacedCurve for PlacedChain {
     fn nearest(&self, p: Vec2) -> f64 {
         self.0.nearest(point(p)).0
     }
+
+    fn nearest_from(&self, p: Vec2, start: f64) -> f64 {
+        self.0.nearest_from(point(p), start).0
+    }
 }
 
 /// The whole ellipse around the first point through the second, also for a part of one.

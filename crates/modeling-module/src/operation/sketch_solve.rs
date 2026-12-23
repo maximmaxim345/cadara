@@ -205,13 +205,14 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
 
     // Constraints referencing missing ids are skipped, data may be mid-edit.
     let mut constraints = Vec::new();
+    let mut curves = HashMap::new();
     for (id, constraint) in sketch
         .constraints
         .iter()
         .filter(|(id, _)| !sketch.is_driven(*id))
     {
         let index = sys.constraint_count();
-        translate_constraint(sketch, &points, &scalars, constraint, &mut sys);
+        translate_constraint(sketch, &points, &scalars, &mut curves, constraint, &mut sys);
         if sys.constraint_count() > index {
             constraints.push((*id, index));
         }
@@ -828,11 +829,29 @@ fn tangent_curves(sys: &mut System, curves: [CurveHandle; 2], touch: Option<Poin
     sys.constrain(Constraint::Touch { contact, other });
 }
 
+/// The curve of `id` in `sys`, added by [`add_curve`] the first time and kept in `curves`, so all held on it share the work of placing it.
+fn curve_handle(
+    sketch: &Sketch,
+    points: &HashMap<Uuid, PointHandle>,
+    scalars: &HashMap<Uuid, ScalarHandle>,
+    curves: &mut HashMap<Uuid, CurveHandle>,
+    id: Uuid,
+    sys: &mut System,
+) -> Option<CurveHandle> {
+    if let Some(curve) = curves.get(&id) {
+        return Some(*curve);
+    }
+    let curve = add_curve(sketch, points, scalars, id, sys)?;
+    curves.insert(id, curve);
+    Some(curve)
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
 fn translate_constraint(
     sketch: &Sketch,
     points: &HashMap<Uuid, PointHandle>,
     scalars: &HashMap<Uuid, ScalarHandle>,
+    curves: &mut HashMap<Uuid, CurveHandle>,
     constraint: &SketchConstraint,
     sys: &mut System,
 ) {
@@ -951,7 +970,7 @@ fn translate_constraint(
                 ));
                 return;
             }
-            let curves = [a, b].map(|id| add_curve(sketch, points, scalars, id, sys));
+            let curves = [a, b].map(|id| curve_handle(sketch, points, scalars, curves, id, sys));
             if curves.iter().any(Option::is_some) {
                 let other = |id: Uuid| line(id).map(Straight).or_else(|| round(id).map(Round));
                 match curves {
@@ -1036,7 +1055,7 @@ fn translate_constraint(
                 });
             } else if let Some(ellipse) = oval(entity) {
                 sys.constrain(Constraint::PointOnEllipse { point: p, ellipse });
-            } else if let Some(curve) = add_curve(sketch, points, scalars, entity, sys) {
+            } else if let Some(curve) = curve_handle(sketch, points, scalars, curves, entity, sys) {
                 // On the line along the curve at the place nearest to it, so the point is held to the curve and slides along.
                 let (a, b) = sys.add_contact(curve, Contact::Nearest(p));
                 sys.constrain(Constraint::PointOnLine { point: p, a, b });

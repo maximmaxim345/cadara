@@ -707,18 +707,51 @@ impl Chain {
     #[must_use]
     pub fn nearest(&self, p: Point2D) -> (f64, f64) {
         let mut best = (0.0, f64::INFINITY);
-        for (i, piece) in self.pieces.iter().enumerate() {
-            let (t, distance) = nearest_on(piece, p, best.1);
-            if distance < best.1 {
-                #[allow(clippy::cast_precision_loss)]
-                let start = i as f64;
-                best = (start + t, distance);
+        for index in 0..self.pieces.len() {
+            self.look_at(index, p, &mut best);
+        }
+        self.wrapped(best)
+    }
+
+    /// The same as [`Self::nearest`] to the last bit, found faster where the curve comes near `p` around `start`.
+    #[must_use]
+    pub fn nearest_from(&self, p: Point2D, start: f64) -> (f64, f64) {
+        let reached = self.at(start).distance(p);
+        // Wide against rounding, so nothing the whole search would take is left out.
+        let margin = 1e-9 * (1.0 + p.x.abs() + p.y.abs() + reached);
+        let mut size: f64 = 0.0;
+        let mut best = (0.0, reached + margin);
+        for (index, piece) in self.pieces.iter().enumerate() {
+            if !is_beyond(piece, p, best.1 + margin) {
+                let [left, bottom, right, top] = piece.bounds();
+                size = size.max(-left).max(-bottom).max(right).max(top);
+                self.look_at(index, p, &mut best);
             }
         }
-        if self.closed && best.0 >= self.end() {
-            best.0 = 0.0;
+        // What lies as near as the limit may be ruled out by rounding alone.
+        if best.1 < reached + margin / 2.0 && size * 1e-12 <= margin {
+            self.wrapped(best)
+        } else {
+            self.nearest(p)
         }
-        best
+    }
+
+    /// Moves `best`, a parameter and its distance from `p`, to piece `index` if that comes nearer.
+    fn look_at(&self, index: usize, p: Point2D, best: &mut (f64, f64)) {
+        let (t, distance) = nearest_on(&self.pieces[index], p, best.1);
+        if distance < best.1 {
+            #[allow(clippy::cast_precision_loss)]
+            let start = index as f64;
+            *best = (start + t, distance);
+        }
+    }
+
+    /// A place found, with the end of a closed curve as its start.
+    fn wrapped(&self, (param, distance): (f64, f64)) -> (f64, f64) {
+        if self.closed && param >= self.end() {
+            return (0.0, distance);
+        }
+        (param, distance)
     }
 
     /// The lowest and highest corner of a box around the curve.
@@ -745,19 +778,39 @@ pub(crate) fn distance_to(pieces: &[Cubic], p: Point2D) -> f64 {
     })
 }
 
+/// Whether all of `piece` lies further than `gap` to one side of `p`, judged by its control points and past any rounding of their coordinates.
+fn is_beyond(piece: &Cubic, p: Point2D, gap: f64) -> bool {
+    let above = |value: f64, limit: f64| value - 1e-12 * value.abs() > limit;
+    let c = &piece.control;
+    c.iter().all(|c| above(c.x, p.x + gap))
+        || c.iter().all(|c| above(-c.x, gap - p.x))
+        || c.iter().all(|c| above(c.y, p.y + gap))
+        || c.iter().all(|c| above(-c.y, gap - p.y))
+}
+
+/// Whether `a` and `b` are surely further apart than `gap`, which most are and takes no root to tell.
+fn is_farther(a: Point2D, b: Point2D, gap: f64) -> bool {
+    let (dx, dy) = (a.x - b.x, a.y - b.y);
+    // Past any rounding, so the exact comparison would agree.
+    let gap = gap * (1.0 + 1e-9) + 1e-100;
+    dx * dx + dy * dy > gap * gap
+}
+
 /// The place on `piece` nearest to `p` with its distance, if it is under `limit`.
 fn nearest_on(piece: &Cubic, p: Point2D, limit: f64) -> (f64, f64) {
     let mut best = (0.0, limit);
-    let offer = |t: f64, best: &mut (f64, f64)| {
-        let distance = piece.at(t).distance(p);
+    let offer = |t: f64, at: Point2D, best: &mut (f64, f64)| {
+        if is_farther(at, p, best.1) {
+            return;
+        }
+        let distance = at.distance(p);
         if distance < best.1 {
             *best = (t, distance);
         }
     };
     let bend = piece.bend();
-    let mut open = vec![(0.0, 1.0)];
-    while let Some((t0, t1)) = open.pop() {
-        let (a, b): (Point2D, Point2D) = (piece.at(t0), piece.at(t1));
+    let mut open = vec![((0.0, piece.at(0.0)), (1.0, piece.at(1.0)))];
+    while let Some(((t0, a), (t1, b))) = open.pop() {
         let bow = bend * (t1 - t0) * (t1 - t0) / 8.0;
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let chord = dx * dx + dy * dy;
@@ -766,12 +819,14 @@ fn nearest_on(piece: &Cubic, p: Point2D, limit: f64) -> (f64, f64) {
         } else {
             0.5
         };
-        if along(a, b, share).distance(p) - bow >= best.1 {
+        let foot = along(a, b, share);
+        if is_farther(foot, p, best.1 + bow) || foot.distance(p) - bow >= best.1 {
             continue;
         }
         if bow * bow > 1e-4 * chord && t1 - t0 > 1e-6 {
             let middle = f64::midpoint(t0, t1);
-            open.extend([(middle, t1), (t0, middle)]);
+            let middle = (middle, piece.at(middle));
+            open.extend([(middle, (t1, b)), ((t0, a), middle)]);
             continue;
         }
         let mut t = t0 + share * (t1 - t0);
@@ -789,8 +844,8 @@ fn nearest_on(piece: &Cubic, p: Point2D, limit: f64) -> (f64, f64) {
                 break;
             }
         }
-        for t in [t0, t, t1] {
-            offer(t, &mut best);
+        for (t, at) in [(t0, a), (t, piece.at(t)), (t1, b)] {
+            offer(t, at, &mut best);
         }
     }
     best
