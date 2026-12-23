@@ -11,6 +11,7 @@
 //! density.
 
 use crate::layout::{Page, SizeClass};
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::camera::Camera;
@@ -180,7 +181,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn create(kinds: Kinds, kind: Kind, path: &str) -> Self {
         Self::open(kinds, |blank, cb| {
-            kind.create(blank, cb, path.try_into().expect("a valid document path"))
+            kind.create(
+                blank,
+                cb,
+                path.try_into().expect("a valid document path"),
+                LengthUnit::default(),
+            )
         })
     }
 
@@ -394,6 +400,7 @@ impl WorkspaceHarness {
             &self.view,
             &mut cb,
             path.try_into().expect("a valid document path"),
+            LengthUnit::default(),
         );
         self.project
             .apply_changes(cb, &self.reg)

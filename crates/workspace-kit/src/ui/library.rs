@@ -143,6 +143,9 @@ pub struct LibraryState {
     /// Controls show at touch size even without a touch.
     #[serde(default)]
     pub touch_density: bool,
+    /// The length unit a new document starts in.
+    #[serde(default)]
+    pub new_document_length: modeling_module::expression::LengthUnit,
     /// Fields this build does not know, kept so a newer build finds them again.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -325,6 +328,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         joint_intro_dismissed: field(&mut fields, "joint_intro_dismissed", &mut lossy),
         scroll_input: field(&mut fields, "scroll_input", &mut lossy),
         touch_density: field(&mut fields, "touch_density", &mut lossy),
+        new_document_length: field(&mut fields, "new_document_length", &mut lossy),
         unknown: fields,
     };
     (state, lossy)
@@ -528,6 +532,19 @@ pub fn set_scroll_input(
 pub fn set_touch_density(root: &Path, forced: bool) -> Result<(), SaveStateError> {
     let mut state = load_state(root);
     state.touch_density = forced;
+    save_state(root, &state)
+}
+
+/// Remembers the length unit new documents start in.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn set_new_document_length(
+    root: &Path,
+    length: modeling_module::expression::LengthUnit,
+) -> Result<(), SaveStateError> {
+    let mut state = load_state(root);
+    state.new_document_length = length;
     save_state(root, &state)
 }
 

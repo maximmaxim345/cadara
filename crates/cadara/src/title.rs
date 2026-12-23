@@ -5,6 +5,7 @@ use crate::history_mode::HistoryMessage;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
+use modeling_module::expression::LengthUnit;
 
 /// Title messages, see `App::update_title`.
 #[derive(Debug, Clone)]
@@ -18,6 +19,8 @@ pub enum TitleMessage {
     MoveToOwnDocument,
     DocRenameDraft(String),
     CommitDocRename,
+    /// Sets the length unit new documents start in.
+    NewDocumentsUse(LengthUnit),
 }
 
 impl App {
@@ -109,8 +112,34 @@ impl App {
                 let (path, part) = (self.tabs[index].path.clone(), self.tabs[index].data);
                 self.move_to_own_document(&path, host, part, Some(part));
             }
+            TitleMessage::NewDocumentsUse(length) => self.start_new_documents_in(length),
         }
         iced::Task::none()
+    }
+
+    /// Sets the length unit new documents start in and saves it.
+    fn start_new_documents_in(&mut self, length: LengthUnit) {
+        self.new_document_length = length;
+        let root = storage::layout::projects_root();
+        if let Err(e) = workspace_kit::ui::library::set_new_document_length(&root, length) {
+            self.report_file_error(format!("Saving the unit of new documents failed. {e}"));
+        }
+    }
+
+    /// The title menu's entry with the length unit new documents start in.
+    fn new_documents_item(&self) -> icara::MenuItem<Message> {
+        let lengths = LengthUnit::ALL
+            .into_iter()
+            .map(|length| {
+                let choose = Message::Title(TitleMessage::NewDocumentsUse(length));
+                menu_item(length.name(), Some(Message::MenuPick(Box::new(choose))))
+                    .checked(length == self.new_document_length)
+            })
+            .collect();
+        // On a line of its own, which has the room the longer names need.
+        menu_item("New documents use", None)
+            .detail(self.new_document_length.name())
+            .submenu(lengths)
     }
 
     /// The document name as plain text opening the document menu, or the
@@ -272,12 +301,15 @@ impl App {
             })
             .into_iter()
             .flatten();
+        // Beside the document's own units, so a kind without them does not offer it.
+        let new_documents = (!entries.is_empty()).then(|| self.new_documents_item());
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
         .chain(inline_entries)
         .chain(entries)
+        .chain(new_documents)
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(
                 || {

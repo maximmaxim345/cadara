@@ -3,6 +3,7 @@
 
 use crate::ui::library::LibraryState;
 use crate::ui::recovery::PreviewGuards;
+use modeling_module::expression::LengthUnit;
 use project::{ChangeBuilder, DataId, DocumentId, ModuleId, ProjectView};
 use std::any::Any;
 use std::borrow::Cow;
@@ -28,7 +29,16 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// What a new document of the kind records so it shows lengths in `length`, nothing for a
+    /// kind without a unit of its own.
+    #[must_use]
+    fn start_in(_length: LengthUnit) -> Vec<PersistentArgs<Self::Module>> {
+        Vec::new()
+    }
 }
+
+type PersistentArgs<M> = <<M as module::Module>::PersistentData as module::DataSection>::Args;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -37,7 +47,7 @@ pub struct Kind {
     label: &'static str,
     detail: &'static str,
     icon: icara::Icon,
-    create: fn(&ProjectView, &mut ChangeBuilder, project::Path) -> (DocumentId, DataId),
+    create: fn(&ProjectView, &mut ChangeBuilder, project::Path, LengthUnit) -> (DocumentId, DataId),
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
@@ -60,7 +70,7 @@ impl Kind {
             label: W::LABEL,
             detail: W::DETAIL,
             icon: W::ICON,
-            create: create::<W::Module>,
+            create: create::<W>,
             shared: shared::<W>,
             open: open::<W>,
             has_draft: W::has_draft,
@@ -96,14 +106,16 @@ impl Kind {
         kind.map_or(icara::Icon::Part, Self::icon)
     }
 
-    /// Plans a new document of this kind at `at`, returning it and its primary data.
+    /// Plans a new document of this kind at `at` that shows lengths in `length`, returning it and
+    /// its primary data.
     pub fn create(
         self,
         view: &ProjectView,
         cb: &mut ChangeBuilder,
         at: project::Path,
+        length: LengthUnit,
     ) -> (DocumentId, DataId) {
-        (self.create)(view, cb, at)
+        (self.create)(view, cb, at, length)
     }
 }
 
@@ -121,12 +133,17 @@ impl std::fmt::Debug for Kind {
     }
 }
 
-fn create<M: module::Module>(
+fn create<W: KindWorkspace>(
     view: &ProjectView,
     cb: &mut ChangeBuilder,
     at: project::Path,
+    length: LengthUnit,
 ) -> (DocumentId, DataId) {
-    let planned = view.create_document::<M>(cb, at);
+    let mut planned = view.create_document::<W::Module>(cb, at);
+    let mut data = planned.primary_data::<W::Module>();
+    for change in W::start_in(length) {
+        data.apply_persistent(change);
+    }
     (planned.id, planned.primary)
 }
 
