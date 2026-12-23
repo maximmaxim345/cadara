@@ -286,6 +286,9 @@ impl PartWorkspace {
                     *flipped = !*flipped;
                 }
             }),
+            // The list has no such sizes there, a hexagon or D fits no round face.
+            DraftMessage::SetHoleSize(Some((HoleStandard::HexNut | HoleStandard::DShaft, _)))
+                if Self::hole_on_cylinder(&cx.read()) => {}
             DraftMessage::SetHoleSize(size) => {
                 let fit = Self::drafted_hole(&cx.read()).map_or(HoleFit::Normal, |hole| {
                     let unsized_fit = if hole.thread.is_some() {
@@ -387,12 +390,20 @@ impl PartWorkspace {
     }
 
     /// Switches the drafted hole's type, keeping what was typed for each since it was sized.
+    /// Whether the drafted hole sits on a cylinder.
+    fn hole_on_cylinder(cx: &ViewCx<'_>) -> bool {
+        Self::drafted_hole(cx).is_some_and(|hole| hole.on_cylinder().is_some())
+    }
+
     fn set_hole_type(&mut self, cx: &mut Cx<'_>, kind: HoleType) {
         let shape = match kind {
             HoleType::Simple | HoleType::Counterbore | HoleType::Countersink => HoleShape::Round,
             HoleType::Hexagon => HoleShape::Hexagon,
             HoleType::DShaft => HoleShape::DShaft,
         };
+        if shape != HoleShape::Round && Self::hole_on_cylinder(&cx.read()) {
+            return;
+        }
         let reshaped = Self::tool(&cx.read()).reshaped(shape);
         if shape != HoleShape::Round {
             if let Some(hole) = reshaped {

@@ -277,9 +277,17 @@ const ROUND_GROUPS: &[HoleStandard] = &[
     HoleStandard::HexNut,
 ];
 
-/// The groups the list of `hole` has tabs for, none for a D, whose sizes are all shafts.
-const fn size_groups(hole: &Hole) -> &'static [HoleStandard] {
+const ON_CYLINDER_GROUPS: &[HoleStandard] = &[
+    HoleStandard::IsoMetric,
+    HoleStandard::HeatSetInsert,
+    HoleStandard::WoodScrew,
+];
+
+/// The groups the list of `hole` has tabs for, no nuts on a round face and none for a D, whose
+/// sizes are all shafts.
+fn size_groups(hole: &Hole) -> &'static [HoleStandard] {
     match HoleShape::of(&hole.kind) {
+        HoleShape::Round if hole.on_cylinder().is_some() => ON_CYLINDER_GROUPS,
         HoleShape::Round | HoleShape::Hexagon => ROUND_GROUPS,
         HoleShape::DShaft => &[],
     }
@@ -312,6 +320,9 @@ fn size_hint(hole: &Hole) -> String {
         return hole.thread.as_ref().map_or_else(
             || {
                 match HoleShape::of(&hole.kind) {
+                    HoleShape::Round if hole.on_cylinder().is_some() => {
+                        "Pick a screw or insert to fill the numbers below."
+                    }
                     HoleShape::Round => "Pick a screw, insert or nut to fill the numbers below.",
                     HoleShape::Hexagon => "Pick a nut to fill the numbers below.",
                     HoleShape::DShaft => "Pick a shaft to fill the numbers below.",

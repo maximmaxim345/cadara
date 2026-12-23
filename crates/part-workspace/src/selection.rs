@@ -13,6 +13,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
+    on_cylinder::OnCylinder,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::CurveChain,
@@ -189,6 +190,9 @@ impl PickField {
                 | HoleError::MissingRound
                 | HoleError::NotRound
                 | HoleError::RoundAtPoints
+                | HoleError::MissingCylinder
+                | HoleError::NotCylinder
+                | HoleError::PocketOnRound
                 | HoleError::MissingAlong,
             ) => Self::Centers,
             WalkError::Hole(
@@ -343,7 +347,7 @@ impl PickField {
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
-            Self::Centers => "Pick a face or sketch points for the hole.",
+            Self::Centers => "Pick a flat face, a cylinder or sketch points for the hole.",
             Self::References => "Pick up to two straight edges to place the hole from.",
             Self::Path => "Pick the path to sweep along.",
             Self::GuideRail => "Pick the guide rail.",
@@ -491,6 +495,7 @@ impl PickField {
             (Self::Axis, operation) => axis_of(operation).map(|axis| axis_summary(&axis.reference)),
             (Self::Centers, ModelingOperation::Hole(h)) => match &h.points {
                 Some(points) => count(points.points.len(), "point", "points"),
+                None if h.on_cylinder().is_some() => Some("1 point on a round face".into()),
                 None if h.followed().is_some() => Some("Center of a round edge".into()),
                 None if h.drill.is_some() => {
                     (!h.centers.is_empty()).then(|| "1 point on a face".into())
@@ -574,12 +579,7 @@ impl PickField {
                     ..
                 }),
             ) => *second = None,
-            (Self::Centers, ModelingOperation::Hole(h)) => {
-                h.centers.clear();
-                h.points = None;
-                h.references.clear();
-                h.concentric = None;
-            }
+            (Self::Centers, ModelingOperation::Hole(h)) => unplace(h),
             (Self::References, ModelingOperation::Hole(h)) => h.references.clear(),
             (Self::Plane, ModelingOperation::Datum(d)) => {
                 d.base = SketchPlane::World(Plane::XY);
@@ -1153,6 +1153,8 @@ struct ReadContext<'a> {
     draft_id: Uuid,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
+    /// The place a click on a cylinder gives a hole, `None` on any other face.
+    cylinder_place: &'a dyn Fn(&TopoRef, [f64; 3]) -> Option<OnCylinder>,
     /// A straight edge flattened onto a face hole's plane.
     hole_edge: &'a dyn Fn(&TopoRef, &ResolvedFrame) -> Option<EdgeLine>,
     /// Where a hole's first center lies in its plane.
@@ -1989,14 +1991,20 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
+/// Takes everything away that says where `hole` drills but its plane.
+fn unplace(hole: &mut Hole) {
+    hole.centers.clear();
+    hole.points = None;
+    hole.references.clear();
+    hole.concentric = None;
+    hole.cylinder = None;
+}
+
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
 fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
     settle_round_pick(state, context);
     let Some(last) = state.view.picked_points.last().cloned() else {
-        hole.centers.clear();
-        hole.points = None;
-        hole.references.clear();
-        hole.concentric = None;
+        unplace(hole);
         return;
     };
     match last {
@@ -2008,10 +2016,8 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
             state.view.picked_points.retain(
                 |p| matches!(p, PointPick::Sketch { sketch: s, point } if *s == sketch && has(point)),
             );
+            unplace(hole);
             hole.plane = SketchPlane::default();
-            hole.centers.clear();
-            hole.references.clear();
-            hole.concentric = None;
             hole.points = Some(SketchPoints {
                 sketch,
                 points: state
@@ -2024,6 +2030,19 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                     })
                     .collect(),
             });
+        }
+        PointPick::Face { face, at, .. } if !face.planar => {
+            let placed = (context.cylinder_place)(&face.reference(), at);
+            let Some(placed) = placed.filter(|_| !hole.is_pocket()) else {
+                // A face the hole doesn't fit on leaves the place picked before.
+                state.view.picked_points.pop();
+                return;
+            };
+            let kept = state.view.picked_points.len() - 1;
+            state.view.picked_points.drain(..kept);
+            unplace(hole);
+            hole.plane = SketchPlane::default();
+            hole.cylinder = Some(Box::new(rounded(placed)));
         }
         PointPick::Face { face, at, round } => {
             let edge = round.as_ref().map(|edge| Box::new(edge.reference()));
@@ -2069,6 +2088,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                 Vec::new()
             };
             hole.points = None;
+            hole.cylinder = None;
             hole.plane = SketchPlane::Face {
                 reference: Box::new(reference),
                 frame_hint,
@@ -2079,8 +2099,30 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     }
 }
 
-/// The lines from a face hole's reference edges to the center they hold, in the world.
+/// `placed` with its numbers to the finest steps their handles snap to, the distance never 0
+/// and the angle at most half a turn either way.
+fn rounded(placed: OnCylinder) -> OnCylinder {
+    let degrees = (placed.angle.to_degrees() * 10.0).round() / 10.0;
+    let degrees = if degrees <= -180.0 { 180.0 } else { degrees };
+    OnCylinder {
+        distance: round_distance(placed.distance).max(0.01),
+        angle: degrees.to_radians(),
+        ..placed
+    }
+}
+
+/// The lines from what holds a hole on a face to its center, in the world: from the reference
+/// edges of one on a flat face, from the end of its cylinder for one on a round face.
 fn hole_guides(hole: &Hole, model: &BuiltModel, steps: &[Step]) -> Vec<[glam::Vec3; 2]> {
+    if let Some(placed) = hole.on_cylinder() {
+        #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+        let world = |p: [f64; 3]| glam::Vec3::from_array(p.map(|v| v as f32));
+        return model
+            .cylinder_seat(placed)
+            .map(|seat| [world(seat.end_point().into()), world(seat.point().into())])
+            .into_iter()
+            .collect();
+    }
     let (
         SketchPlane::Face {
             reference,
@@ -2193,6 +2235,20 @@ fn seed_centers<'a>(
                 sketch: points.sketch,
                 point: *point,
             })
+            .collect();
+    }
+    if let Some(placed) = hole.on_cylinder() {
+        return built()
+            .cylinder_seat(placed)
+            .map(|seat| PointPick::Face {
+                face: Box::new(SelectedPick {
+                    planar: false,
+                    ..to_pick(&placed.face, SubshapeKind::Face)
+                }),
+                at: seat.point().into(),
+                round: None,
+            })
+            .into_iter()
             .collect();
     }
     let SketchPlane::Face {
@@ -2324,6 +2380,7 @@ impl PartWorkspace {
         let row_face = preselection.row.and_then(|step| model.face_of_step(step));
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
+        let cylinder_place = |face: &TopoRef, at: [f64; 3]| model.place_on_cylinder(face, at);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| model.hole_edge(edge, frame).ok();
         let hole_center =
             |hole: &Hole, frame: &ResolvedFrame| model.hole_center(hole, frame, &steps);
@@ -2346,6 +2403,7 @@ impl PartWorkspace {
                 draft_id: id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
+                cylinder_place: &cylinder_place,
                 hole_edge: &hole_edge,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
@@ -2903,6 +2961,7 @@ impl PartWorkspace {
         let mut operation = draft.item.operation.clone();
         let built = self.model_picked_on(&cx.read(), field);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
+        let cylinder_place = |face: &TopoRef, at: [f64; 3]| built.place_on_cylinder(face, at);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
         let hole_center =
             |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
@@ -2925,6 +2984,21 @@ impl PartWorkspace {
                 .selected
                 .iter()
                 .any(|p| p.kind == SubshapeKind::Face && !p.planar);
+        let refused = match read.view.picked_points.last() {
+            Some(PointPick::Face { face, at, .. })
+                if field == PickField::Centers && !face.planar =>
+            {
+                let cylinder = built.place_on_cylinder(&face.reference(), *at).is_some();
+                let pocket =
+                    matches!(&operation, ModelingOperation::Hole(hole) if hole.is_pocket());
+                match (cylinder, pocket) {
+                    (true, false) => None,
+                    (true, true) => Some("Hexagon and D shaft are for flat faces. Pick a flat face, or another type."),
+                    (false, _) => Some("Hole takes flat faces and cylinders. For another face, sketch a point on a plane and pick that point."),
+                }
+            }
+            _ => None,
+        };
         field.read(
             &mut operation,
             &mut read,
@@ -2933,6 +3007,7 @@ impl PartWorkspace {
                 draft_id: draft.item.id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
+                cylinder_place: &cylinder_place,
                 hole_edge: &hole_edge,
                 hole_center: &hole_center,
                 circle_center: &circle_center,
@@ -2945,6 +3020,9 @@ impl PartWorkspace {
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
             ));
         }
+        if let Some(notice) = refused {
+            cx.request(workspace::Request::Notice(notice.into()));
+        }
         self.read_picks = Some(pick_snapshot(&read));
         if read != *state {
             cx.viewport
@@ -2954,8 +3032,10 @@ impl PartWorkspace {
         // A face takes one hole, so its click ends picking like a field taking one pick.
         let face_hole = field == PickField::Centers
             && matches!(&operation, ModelingOperation::Hole(h) if h.points.is_none());
-        // A pick of what the field holds ends picking too, like Plane and Axis.
-        let ends = (field.takes_one() || face_hole) && field.summary(&operation).is_some();
+        // A pick of what the field holds ends picking too, like Plane and Axis, a refused one doesn't.
+        let ends = (field.takes_one() || face_hole)
+            && refused.is_none()
+            && field.summary(&operation).is_some();
         // The Target's pick moves picking on to Tools while they are empty.
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
@@ -2978,7 +3058,8 @@ impl PartWorkspace {
         if first_pick {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
-        self.edit_draft(cx, |op| *op = operation);
+        let edits = Self::tool(&cx.read()).picked_edits(&operation);
+        self.write_draft_edits(cx, None, edits);
         if first_pick {
             self.load_numbers();
         }
@@ -3098,6 +3179,10 @@ impl PartWorkspace {
                 points: Some(points),
                 ..
             }) => frame_of(&built.sketch_frames, points.sketch),
+            ModelingOperation::Hole(h) if h.on_cylinder().is_some() => built
+                .cylinder_seat(h.on_cylinder()?)
+                .ok()
+                .map(|seat| seat.out.into()),
             ModelingOperation::Hole(h) => match h.plane.base() {
                 SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane).normal.into()),
                 SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),

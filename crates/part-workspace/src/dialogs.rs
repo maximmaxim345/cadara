@@ -1129,7 +1129,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face and for a pocket.
+/// The Type, Extent and Tip switches of the hole dialog, the pockets greyed on a round face, the tip for a hole through all or to a face and for a pocket.
 fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let seg = |label, active, message| {
@@ -1153,11 +1153,21 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
                 | (HoleType::Hexagon, HoleKind::Hexagon { .. })
                 | (HoleType::DShaft, HoleKind::DShaft { .. })
         );
-        seg(label, active, DraftMessage::SetHoleType(kind))
+        let fits =
+            hole.on_cylinder().is_none() || !matches!(kind, HoleType::Hexagon | HoleType::DShaft);
+        icara::segment_button(
+            label,
+            active,
+            fits.then_some(Message::Draft(DraftMessage::SetHoleType(kind))),
+        )
     };
     let rows = column![
         caption(
-            "Type",
+            if hole.on_cylinder().is_some() {
+                "Type, hexagon and D shaft for flat faces"
+            } else {
+                "Type"
+            },
             column![
                 row![
                     kind("Simple", HoleType::Simple),
