@@ -10,9 +10,12 @@ use crate::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
+use modeling_module::expression::Parameter;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::StepDraft;
-use modeling_module::session_data::{Draft, FilletDraft, PatternDraft, SessionChange, SketchTool};
+use modeling_module::session_data::{
+    replace_parameter, Draft, FilletDraft, PatternDraft, SessionChange, SketchTool,
+};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
@@ -32,6 +35,10 @@ pub struct KeptDraft {
     pattern: Option<PatternDraft>,
     /// The sketch fillet dialog open over the sketch.
     fillet: Option<FilletDraft>,
+    /// The parameters in reach when the recovery file was written, to follow one renamed or
+    /// deleted since. Empty when the draft names none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parameters: Vec<Parameter>,
 }
 
 impl KeptDraft {
@@ -43,7 +50,18 @@ impl KeptDraft {
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
             fillet: data.session_data.sketch_fillet.clone(),
+            parameters: Vec::new(),
         })
+    }
+
+    fn with_parameters(mut self, scope: &[Parameter]) -> Self {
+        let checkpoints = self.draft.history.iter().chain(&self.draft.redo);
+        let texts = checkpoints
+            .flat_map(|checkpoint| &checkpoint.snapshot.expressions)
+            .chain(&self.draft.item.expressions)
+            .map(|(_, expression)| expression.text.as_str());
+        self.parameters = workspace_kit::parameters::kept_with(texts, scope);
+        self
     }
 
     /// The draft with only the newest checkpoints the recovery file keeps.
@@ -564,8 +582,12 @@ impl Workspace for PartWorkspace {
         data: DataId,
     ) -> Result<Option<serde_json::Value>, serde_json::Error> {
         view.open_data_by_id::<ModelingModule>(data)
-            .and_then(|data| KeptDraft::of(&data))
-            .map(|kept| serde_json::to_value(kept.capped()))
+            .and_then(|part| {
+                let outer = model_cache::outer_parameters(view, data);
+                let scope = part.persistent.parameters().scoped(&outer);
+                Some(KeptDraft::of(&part)?.capped().with_parameters(&scope))
+            })
+            .map(serde_json::to_value)
             .transpose()
     }
 
@@ -576,11 +598,20 @@ impl Workspace for PartWorkspace {
         held: bool,
         cb: &mut ChangeBuilder,
     ) -> Result<(), RestoreError> {
-        let kept: KeptDraft = serde_json::from_value(draft)?;
-        let data = view
+        let mut kept: KeptDraft = serde_json::from_value(draft)?;
+        let part = view
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(RestoreError::Gone)?;
-        kept.reopen(&data, held, cb);
+        let outer = model_cache::outer_parameters(view, data);
+        let (was, now) = (
+            &kept.parameters,
+            part.persistent.parameters().scoped(&outer),
+        );
+        // Before the draft is put on the step as it is now, which reads the new names already.
+        for (from, to) in workspace_kit::parameters::replaced(was, &now, was) {
+            replace_parameter(&mut kept.draft, &from, &to);
+        }
+        kept.reopen(&part, held, cb);
         Ok(())
     }
 

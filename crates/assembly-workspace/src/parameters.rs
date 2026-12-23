@@ -9,12 +9,12 @@ use workspace_kit::parameters::{
     ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
 
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
-use project::DataId;
+use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 /// Per-tab state of the Parameters panel and of typing names into dialog numbers.
@@ -146,17 +146,24 @@ impl AssemblyWorkspace {
 
     /// Whether `instance` places an inline part without a parameter `name` of its own and has an override reading `name`.
     fn override_reads(cx: &ViewCx<'_>, instance: &Instance, name: &str) -> bool {
-        Self::assembly(cx)
-            .parts()
-            .iter()
-            .any(|p| p.data == instance.source)
-            && instance
-                .overrides
-                .values()
-                .any(|e| expression::names(&e.text).iter().any(|n| n == name))
-            && cx
-                .view
-                .open_data_by_id::<ModelingModule>(instance.source)
+        instance
+            .overrides
+            .values()
+            .any(|e| expression::names(&e.text).iter().any(|n| n == name))
+            && Self::overrides_read(cx.view, Self::assembly(cx), instance.source, name)
+    }
+
+    /// Whether `name` in an override of an instance of `part` reads the parameter of `assembly`:
+    /// the part sits inline and has none of that name.
+    pub(crate) fn overrides_read(
+        view: &ProjectView,
+        assembly: &Assembly,
+        part: DataId,
+        name: &str,
+    ) -> bool {
+        assembly.parts().iter().any(|p| p.data == part)
+            && view
+                .open_data_by_id::<ModelingModule>(part)
                 .is_some_and(|part| part.persistent.parameters().iter().all(|p| p.name != name))
     }
 

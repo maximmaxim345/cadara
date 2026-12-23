@@ -325,7 +325,7 @@ impl StepDraft for Draft {
 }
 
 /// Puts `to` in place of parameter `from` in the draft's expressions, undo steps and edits.
-fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
+pub fn replace_parameter(draft: &mut Draft, from: &str, to: &str) {
     let replace = |expressions: &mut Vec<(crate::number::Input, crate::expression::Expression)>| {
         for (_, expression) in expressions {
             expression.text = crate::expression::replace_name(&expression.text, from, to);
