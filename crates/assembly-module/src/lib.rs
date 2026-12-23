@@ -9,6 +9,7 @@
 pub mod assembly;
 pub mod build;
 pub mod freedom;
+pub mod held;
 mod inline_part;
 pub mod interference;
 pub mod joint;

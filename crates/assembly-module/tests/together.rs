@@ -2,6 +2,7 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::held::HeldNumber;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
@@ -640,6 +641,31 @@ fn an_angle_with_an_expression_stays_while_the_others_can_follow() {
     let built = assembly.build(None, &bars.sources());
     assert_built(&built);
     assert!((turned(&built, CRANK) - 45.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_number_the_others_stop_says_where_it_is_held() {
+    let mut bars = closed_bars(104.2).limit(ROCKER_JOINT, 104.5, 180.0);
+    let change = JointChange::SetExpression(
+        Number::Angle,
+        Some(Expression::new("lean", Units::default())),
+    );
+    bars.joint(CRANK_JOINT).apply_change(change);
+    let (mut assembly, sources) = (bars.assembly(), bars.sources());
+    let mut held = |lean: &str| {
+        assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+            "lean", lean,
+        )));
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        (built.held_numbers().to_vec(), stands(&built, CRANK_JOINT))
+    };
+    assert_eq!(held("104.2 deg").0, []);
+    let (numbers, at) = held("84.2 deg");
+    assert!((at - 94.4).abs() < 0.1, "{at}");
+    let joint = Uuid::from_u128(CRANK_JOINT);
+    let number = Number::Angle;
+    assert_eq!(numbers, [HeldNumber { joint, number, at }]);
 }
 
 /// Applies what accepting `joint` stores of the build of `assembly`, and how many changes.

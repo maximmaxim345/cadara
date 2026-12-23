@@ -354,6 +354,39 @@ fn an_angle_the_other_joints_stop_says_where_and_is_stored_as_reached() {
 }
 
 #[test]
+fn a_joint_row_says_where_its_expression_is_held() {
+    let mut harness = parallelogram();
+    harness.msg("editjoint:1");
+    harness.msg("jlimit:maximum_angle");
+    harness.msg("value:maximum_angle=-45");
+    harness.msg("accept");
+    harness.msg("addparam:lean=60 deg");
+    harness.msg("editjoint:0");
+    harness.msg("value:angle=lean");
+    harness.msg("accept");
+    let warned = |harness: &WorkspaceHarness| {
+        let joints = lines(harness, "debug dump joint:");
+        let warning = |line: &String| line.split_once(" warning=").map(|(_, w)| w.to_owned());
+        joints.iter().map(warning).collect::<Vec<_>>()
+    };
+    assert_eq!(warned(&harness), [None, None, None, None]);
+
+    // The coupler turns back as the crank turns, so it stops that at 45 degrees.
+    harness.msg("editparamvalue:lean");
+    harness.msg("paramexpr:30 deg");
+    harness.msg("paramcommit");
+    let held = "\"Angle is 30\u{b0}, held at 45\u{b0} by the other joints.\"";
+    assert_eq!(warned(&harness), [Some(held.into()), None, None, None]);
+
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:minimum_angle");
+    harness.msg("value:minimum_angle=50");
+    harness.msg("accept");
+    let held = "\"Angle is 30\u{b0}, held at the minimum, 50\u{b0}.\"";
+    assert_eq!(warned(&harness), [Some(held.into()), None, None, None]);
+}
+
+#[test]
 fn solving_an_old_assembly_together_waits_for_its_build() {
     let mut shell = ShellHarness::new();
     std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();

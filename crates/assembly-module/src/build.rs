@@ -2,6 +2,7 @@
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::freedom::Freedom;
+use crate::held::HeldNumber;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::linkage::{Before, JointValue, Jointed};
@@ -95,6 +96,8 @@ pub struct BuiltAssembly {
     pub(crate) applied: Vec<AppliedJoint>,
     /// How far each instance can move, found when a view first asks.
     pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
+    /// The numbers the other joints hold off their expression, found when a view first asks.
+    pub(crate) held: OnceLock<Vec<HeldNumber>>,
 }
 
 /// A joint as it holds the built placements.
@@ -221,6 +224,7 @@ impl WrittenAssembly {
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
             freedoms: OnceLock::new(),
+            held: OnceLock::new(),
         })
     }
 }
@@ -863,6 +867,7 @@ impl BuildState {
             joined: self.joined,
             applied,
             freedoms: OnceLock::new(),
+            held: OnceLock::new(),
         }
     }
 }
