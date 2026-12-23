@@ -1,0 +1,35 @@
+error: function does not return, but output names are specified
+ --> tests/compile_fail/outputs.rs:4:22
+  |
+4 | #[node(NothingToName -> value)]
+  |                      ^^
+
+error: ambiguous return type, use #[node(OneTuple -> output)] (to return the whole tuple) or #[node(OneTuple -> (output))] (to return the first element of the tuple)
+ --> tests/compile_fail/outputs.rs:8:8
+  |
+8 | #[node(OneTuple)]
+  |        ^^^^^^^^
+
+error: specify return names for 2 elements: #[node(Unnamed -> (output1, output2, ...))]
+  --> tests/compile_fail/outputs.rs:14:8
+   |
+14 | #[node(Unnamed)]
+   |        ^^^^^^^
+
+error: All output arguments must have a unique identifier
+  --> tests/compile_fail/outputs.rs:20:28
+   |
+20 | #[node(SameName -> (value, value))]
+   |                            ^^^^^
+
+error: function has 2 return values, but 1 names were specified
+  --> tests/compile_fail/outputs.rs:26:20
+   |
+26 | #[node(TooFewNames -> (value))]
+   |                    ^^
+
+error: function has a single return type, use #[node(#node_name -> ...)] instead of #[node(#node_name -> (...))]
+  --> tests/compile_fail/outputs.rs:32:25
+   |
+32 | #[node(NamesForOneValue -> (a, b))]
+   |                         ^^
