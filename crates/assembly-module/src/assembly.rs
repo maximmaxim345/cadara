@@ -103,6 +103,8 @@ pub enum InstanceChange {
     SetOverrides(ParameterOverrides),
     /// Types a number as an expression, `None` leaving it its stored value.
     SetExpression(Number, Option<Expression>),
+    /// Notes where a new file places the instance, `None` when it no longer does.
+    SetOrigin(Option<Box<FileOrigin>>),
 }
 
 impl InstanceChange {
@@ -127,6 +129,7 @@ impl Instance {
                 self.set_expression(number, expression);
             }
             InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
+            InstanceChange::SetOrigin(origin) => self.origin = origin,
         }
     }
 }
@@ -166,6 +169,8 @@ pub enum AssemblyTransaction {
     },
     /// Notes a file the assembly is imported from.
     AddFile(ImportedFile),
+    /// Takes the place of the noted file with its id as a whole.
+    ReplaceFile(ImportedFile),
 }
 
 impl AssemblyTransaction {
@@ -370,6 +375,11 @@ impl Assembly {
                     self.files.push(file);
                 }
             }
+            AssemblyTransaction::ReplaceFile(file) => {
+                if let Some(noted) = self.files.iter_mut().find(|f| f.id == file.id) {
+                    *noted = file;
+                }
+            }
             AssemblyTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             AssemblyTransaction::RenameParameter { from, to } => {
                 if self.parameters.rename(&from, &to) {
@@ -419,6 +429,7 @@ impl DataSection for Assembly {
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
                 InstanceChange::SetOverrides(_) => "Set part parameters",
+                InstanceChange::SetOrigin(_) => "Replace file",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",
@@ -435,6 +446,7 @@ impl DataSection for Assembly {
             AssemblyTransaction::RenameParameter { .. } => "Rename parameter",
             AssemblyTransaction::DeleteParameter { .. } => "Delete parameter",
             AssemblyTransaction::AddFile(_) => "Import file",
+            AssemblyTransaction::ReplaceFile(_) => "Replace file",
         }
         .into()
     }
