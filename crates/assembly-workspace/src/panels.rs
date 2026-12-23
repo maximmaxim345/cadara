@@ -181,7 +181,12 @@ impl AssemblyWorkspace {
         let from = if Self::is_inline(cx, instance.source) {
             IN_THIS_ASSEMBLY.to_string()
         } else {
-            format!("from {}", Self::source_name(cx, instance.source))
+            format!("from {}", Self::placed_name(cx, instance))
+        };
+        let from = if instance.kept.is_some() {
+            format!("kept, {from}")
+        } else {
+            from
         };
         match Self::overrides_note(cx, instance) {
             Some(overrides) => format!("{from}, {overrides}"),
@@ -194,7 +199,7 @@ impl AssemblyWorkspace {
     /// Whether the Parts row of `instance` shows the pencil: its part keeps an open draft, made
     /// while it is edited in place at any of its placements or in its own tab.
     pub(crate) fn keeps_draft(cx: &ViewCx<'_>, instance: &Instance) -> bool {
-        cx.shared.kinds.has_draft(cx.view, instance.source)
+        cx.shared.kinds.has_draft(cx.view, instance.placed())
     }
 
     fn row_marks<'a>(
@@ -216,7 +221,26 @@ impl AssemblyWorkspace {
         };
         let kept = Self::keeps_draft(cx, instance)
             .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK));
+        let version = instance.kept.is_some().then(|| {
+            icara::tooltip(
+                icara::icon(icara::Icon::Recent, 14.0, icara::theme::INK),
+                format!(
+                    "Keeps the version of {} it has. Later changes don't reach it.",
+                    Self::placed_name(cx, instance)
+                ),
+            )
+        });
+        let update = Self::can_update(cx, instance).then(|| {
+            let free = Self::draft(cx).is_none();
+            let message = Message::Row(RowMessage::KeepVersion(id));
+            icara::tooltip(
+                icara::link_button("Update", free.then_some(message)),
+                format!("{} changed since", Self::placed_name(cx, instance)),
+            )
+        });
         row![]
+            .push(update)
+            .push(version)
             .push(kept)
             .push(mark)
             .push(eye)
@@ -250,7 +274,7 @@ impl AssemblyWorkspace {
             let target = RowTarget::Instance(id);
             let kind = cx
                 .view
-                .module_of(instance.source)
+                .module_of(instance.placed())
                 .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
@@ -432,7 +456,10 @@ impl AssemblyWorkspace {
                         when(RowMessage::ToggleGround(id)),
                     )
                     .shortcut("G"),
-                    menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
+                    Self::deleted_source(cx, id).map_or_else(
+                        || menu_item("Open", Some(Message::Row(RowMessage::Open(id)))),
+                        |reason| menu_item("Open", None).detail(reason),
+                    ),
                     Self::in_place_blocker(cx, id).map_or_else(
                         || menu_item("Edit in place", when(RowMessage::EditInPlace(id))),
                         |reason| menu_item("Edit in place", None).detail(reason),
@@ -443,6 +470,9 @@ impl AssemblyWorkspace {
                         "Move to own document",
                         when(RowMessage::OwnDocument(id)),
                     ));
+                }
+                if let Some(instance) = Self::assembly(cx).instance(id) {
+                    items.extend(Self::version_items(cx, instance, free));
                 }
                 items.push(menu_item("Delete", when(RowMessage::Delete(id))));
                 items
@@ -572,7 +602,11 @@ impl AssemblyWorkspace {
         match message {
             RowMessage::Select(id) => self.select_row(&cx.read(), id),
             RowMessage::Open(id) => {
-                if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
+                if let Some(reason) = Self::deleted_source(&cx.read(), id) {
+                    cx.request(workspace::Request::Notice(reason));
+                } else if let Some(source) =
+                    Self::assembly(&cx.read()).instance(id).map(|i| i.source)
+                {
                     if let Some(document) = cx.view.owner_of(source) {
                         cx.request(workspace::Request::OpenTab {
                             document,
@@ -585,6 +619,8 @@ impl AssemblyWorkspace {
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
+            RowMessage::KeepVersion(id) if editable => Self::keep_version(cx, id),
+            RowMessage::FollowChanges(id) if editable => Self::follow_changes(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
                 if Self::assembly(&cx.read())
@@ -657,6 +693,8 @@ impl AssemblyWorkspace {
             | RowMessage::EditInPlace(_)
             | RowMessage::Parameters(_)
             | RowMessage::ToggleGround(_)
+            | RowMessage::KeepVersion(_)
+            | RowMessage::FollowChanges(_)
             | RowMessage::Delete(_)
             | RowMessage::OwnDocument(_)
             | RowMessage::Place(_)

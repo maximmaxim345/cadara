@@ -29,12 +29,12 @@ impl AssemblyWorkspace {
 
     /// Why `id` has no parameters to set, `None` when it has some.
     pub(crate) fn parameters_blocker(cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        let source = Self::assembly(cx).instance(id)?.source;
-        match Self::placed_part(cx, source) {
+        let instance = Self::assembly(cx).instance(id)?;
+        match Self::placed_part(cx, instance.placed()) {
             None => Some("Only parts have parameters".into()),
             Some(part) if part.parameters().is_empty() => Some(format!(
                 "{} has no parameters",
-                Self::source_name(cx, source)
+                Self::placed_name(cx, instance)
             )),
             Some(_) => None,
         }
@@ -55,14 +55,14 @@ impl AssemblyWorkspace {
 
     /// What the Parts row of `instance` says about its overrides.
     pub(crate) fn overrides_note(cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
-        let part = Self::placed_part(cx, instance.source)?;
+        let part = Self::placed_part(cx, instance.placed())?;
         let effective = part.effective_overrides(&instance.overrides);
         match effective.len() {
             0 => None,
             1 => {
                 let (id, expression) = effective.first_key_value()?;
                 let parameter = part.parameters().iter().find(|p| p.id == *id)?;
-                let outer = model_cache::outer_parameters(cx.view, instance.source);
+                let outer = model_cache::outer_parameters(cx.view, instance.placed());
                 let overridden = overridden(part, &instance.overrides);
                 let value = overridden.iter().find(|p| p.id == *id).and_then(|set| {
                     let unit = parameter_unit(part, &outer, parameter);
@@ -85,7 +85,7 @@ impl AssemblyWorkspace {
 
     /// Why `instance`'s part fails with its overrides where it builds with its own values.
     pub(crate) fn override_failure(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
-        let part = Self::placed_part(cx, instance.source)?;
+        let part = Self::placed_part(cx, instance.placed())?;
         if part.effective_overrides(&instance.overrides).is_empty() {
             return None;
         }
@@ -97,7 +97,7 @@ impl AssemblyWorkspace {
         {
             return Some(format!(
                 "{} builds nothing with these values.",
-                Self::source_name(cx, instance.source)
+                Self::placed_name(cx, instance)
             ));
         }
         let (_, failed) = built
@@ -149,10 +149,10 @@ impl AssemblyWorkspace {
         let Some(instance) = Self::draft_instance(cx) else {
             return false;
         };
-        let Some(part) = Self::placed_part(cx, instance.source) else {
+        let Some(part) = Self::placed_part(cx, instance.placed()) else {
             return false;
         };
-        let outer = model_cache::outer_parameters(cx.view, instance.source);
+        let outer = model_cache::outer_parameters(cx.view, instance.placed());
         self.typed_overrides
             .iter()
             .any(|(id, text)| Self::typed_overrides(part, &outer, instance, *id, text).is_err())
@@ -163,10 +163,10 @@ impl AssemblyWorkspace {
         let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
             return;
         };
-        let Some(part) = Self::placed_part(&cx.read(), instance.source) else {
+        let Some(part) = Self::placed_part(&cx.read(), instance.placed()) else {
             return;
         };
-        let outer = model_cache::outer_parameters(cx.view, instance.source);
+        let outer = model_cache::outer_parameters(cx.view, instance.placed());
         let overrides = Self::typed_overrides(part, &outer, &instance, id, &text);
         self.typed_overrides.insert(id, text);
         self.typed_override = Some(id);
@@ -212,12 +212,12 @@ impl AssemblyWorkspace {
         instance: &Instance,
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row, text};
-        let part = Self::placed_part(cx, instance.source)?;
+        let part = Self::placed_part(cx, instance.placed())?;
         if part.parameters().is_empty() {
             return None;
         }
-        let source = Self::source_name(cx, instance.source);
-        let outer = model_cache::outer_parameters(cx.view, instance.source);
+        let source = Self::placed_name(cx, instance);
+        let outer = model_cache::outer_parameters(cx.view, instance.placed());
         let own_scope = part.parameters().scoped(&outer);
         let overridden = overridden(part, &instance.overrides);
         let scope = overridden.scoped(&outer);

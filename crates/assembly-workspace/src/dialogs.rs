@@ -810,7 +810,7 @@ impl AssemblyWorkspace {
             )));
         }
         fields = fields.push(
-            text(format!("From {}", Self::source_name(cx, instance.source)))
+            text(format!("From {}", Self::placed_name(cx, instance)))
                 .size(icara::theme::TEXT_SMALL),
         );
         for number in PLACEMENT {

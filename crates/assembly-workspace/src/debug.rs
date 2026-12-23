@@ -158,7 +158,7 @@ impl AssemblyWorkspace {
                 let instance = Self::draft_instance(cx)?;
                 let part = cx
                     .view
-                    .open_data_by_id::<modeling_module::ModelingModule>(instance.source)?;
+                    .open_data_by_id::<modeling_module::ModelingModule>(instance.placed())?;
                 let id = part
                     .persistent
                     .parameters()
@@ -173,6 +173,8 @@ impl AssemblyWorkspace {
             "partinplace" | "embedpart" => {
                 Message::Row(RowMessage::EditInPlace(nth_instance(arg)?))
             }
+            "partkeep" => Message::Row(RowMessage::KeepVersion(nth_instance(arg)?)),
+            "partfollow" => Message::Row(RowMessage::FollowChanges(nth_instance(arg)?)),
             "partdelete" => Message::Row(RowMessage::Delete(nth_instance(arg)?)),
             "partowndoc" => Message::Row(RowMessage::OwnDocument(nth_instance(arg)?)),
             "place" => Message::Row(RowMessage::Place(nth_part(arg)?)),
@@ -274,12 +276,17 @@ impl AssemblyWorkspace {
                 .map(|e| e.text.as_str())
                 .collect();
             lines.push(format!(
-                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} overrides={overrides:?} note={:?} errors={errors:?} expressions={:?}",
+                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} overrides={overrides:?} note={:?} errors={errors:?} expressions={:?} version={}",
                 Self::instance_name(cx, instance.id),
                 instance.grounded,
                 instance.placement,
                 Self::overrides_note(cx, &instance),
                 expressions(&instance.expressions),
+                match (&instance.kept, Self::can_update(cx, &instance)) {
+                    (None, _) => "latest",
+                    (Some(_), false) => "kept",
+                    (Some(_), true) => "kept, changed since",
+                },
             ));
         }
         for instance in Self::instances(cx)
@@ -289,7 +296,7 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump kept draft: {} under {}",
                 Self::instance_name(cx, instance.id),
-                Self::source_name(cx, instance.source)
+                Self::placed_name(cx, instance)
             ));
         }
         for parameter in Self::assembly(cx).parameters().iter() {

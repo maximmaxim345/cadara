@@ -138,6 +138,10 @@ pub enum RowMessage {
     /// Opens the dialog setting the instance's part parameters.
     Parameters(Uuid),
     ToggleGround(Uuid),
+    /// Keeps the instance's part at the version it has now.
+    KeepVersion(Uuid),
+    /// Lets the instance's part change with its document again.
+    FollowChanges(Uuid),
     ToggleHidden(Uuid),
     Delete(Uuid),
     /// Moves the inline part the instance places into a document of its own.

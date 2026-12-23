@@ -9,7 +9,14 @@ use workspace::Read;
 impl AssemblyWorkspace {
     /// Why the source of instance `id` can't be edited in place, `None` when it can.
     pub(crate) fn in_place_blocker(cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        let source = Self::assembly(cx).instance(id)?.source;
+        let instance = Self::assembly(cx).instance(id)?;
+        if let Some(reason) = Self::deleted_source(cx, id) {
+            return Some(reason);
+        }
+        if instance.kept.is_some() {
+            return Some("Follow changes first".into());
+        }
+        let source = instance.source;
         if cx.view.open_data_by_id::<AssemblyModule>(source).is_some() {
             return Some(format!(
                 "Open {} to edit its parts in place",

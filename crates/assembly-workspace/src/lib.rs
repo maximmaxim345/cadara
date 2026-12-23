@@ -16,6 +16,7 @@ mod export;
 mod in_place;
 mod inline;
 mod joints;
+mod kept;
 mod offset_box;
 mod overlay;
 mod overrides;

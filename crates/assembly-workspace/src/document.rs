@@ -6,7 +6,7 @@ use crate::dialogs::Number;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::{instance_name, source_name};
+use workspace_kit::documents::{instance_name, placed_name, source_name};
 use workspace_kit::history::Cancelled;
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
@@ -94,6 +94,11 @@ impl AssemblyWorkspace {
     /// The name of `source`: its document's, or the inline part's.
     pub(crate) fn source_name(cx: &ViewCx<'_>, source: DataId) -> String {
         source_name(cx.view, source)
+    }
+
+    /// The name of what `instance` places.
+    pub(crate) fn placed_name(cx: &ViewCx<'_>, instance: &Instance) -> String {
+        placed_name(cx.view, instance)
     }
 
     /// The name an instance shows: its own, else its source's, numbered when placed several times.
@@ -575,6 +580,18 @@ impl AssemblyWorkspace {
                     id,
                     change: InstanceChange::SetPlacement(_),
                 } => Some(workspace_kit::history::moving(&part(*id))),
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetKept(kept),
+                } => Some(format!(
+                    "{} {}",
+                    if kept.is_some() {
+                        "keeping the version of"
+                    } else {
+                        "following changes of"
+                    },
+                    part(*id)
+                )),
                 _ => None,
             })
         })
