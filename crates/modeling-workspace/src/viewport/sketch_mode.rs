@@ -357,7 +357,7 @@ use modeling_module::operation::Operation;
 
 use super::inference::{
     end_tangent, holds_point, infer, infer_direction, is_fixed, mark_automatic, rim_tangent,
-    Classified, Inference, ModelSnaps, ENTITY_SNAP_PX, POINT_SNAP_PX,
+    Classified, Inference, ModelSnaps, Rules, ENTITY_SNAP_PX, POINT_SNAP_PX,
 };
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
@@ -669,8 +669,10 @@ fn infer_drawn(
         &trial,
         subject,
         cursor,
-        &excluded,
-        &[],
+        Rules {
+            excluded: &excluded,
+            refused: &[],
+        },
         &state.model,
         classified,
     )

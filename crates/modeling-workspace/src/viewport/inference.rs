@@ -29,6 +29,15 @@ pub(super) const SNAP_SETTLE: Duration = Duration::from_millis(120);
 /// Logical pixels a direction must be closer by to win over a curve or axis, so rounding never decides a tie.
 const CLOSER_PX: f64 = 1.0;
 
+/// What inference leaves out.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Rules<'a> {
+    /// Points and entities that are never targets.
+    pub(super) excluded: &'a [Uuid],
+    /// Constraints that are never inferred.
+    pub(super) refused: &'a [SketchConstraint],
+}
+
 /// The cursor against the zones a snap catches and holds in, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Zone {
@@ -650,7 +659,7 @@ fn nearest_direction(
 
 /// Infers only the direction the lines through `subject` snap onto, turning `cursor` about their other end at its distance from it.
 #[must_use]
-pub fn infer_direction(
+pub(super) fn infer_direction(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
@@ -684,6 +693,28 @@ pub fn infer_direction(
     Inference { pos, constraints }
 }
 
+/// The Tangents the arcs ending at `subject` take with a line they leave along with it at `at`.
+fn arc_tangents(
+    sketch: &Sketch,
+    subject: Uuid,
+    at: Point2D,
+) -> impl Iterator<Item = SketchConstraint> + '_ {
+    sketch.entities.iter().filter_map(move |(arc, entity)| {
+        let SketchEntity::Arc { center, start, end } = entity else {
+            return None;
+        };
+        if *start != subject && *end != subject {
+            return None;
+        }
+        let center = point_pos(sketch, *center, &[])?;
+        Some(SketchConstraint::Tangent {
+            a: arc_end_tangent(sketch, subject, at, center)?,
+            b: *arc,
+            internal: false,
+        })
+    })
+}
+
 /// Infers where the point `subject` of `sketch` lands near `cursor` and what holds it there.
 ///
 /// The nearest stored point or the origin wins, then a line midpoint, then the
@@ -695,19 +726,17 @@ pub fn infer_direction(
 /// Arcs ending at it pick up Tangent with a line they leave along.
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
-/// refused. `refused` constraints are never inferred.
-/// `excluded` points and entities, the subject and the entities using it
-/// are never targets.
+/// refused. The subject and the entities using it are never targets.
 #[must_use]
-pub fn infer(
+pub(super) fn infer(
     sketch: &Sketch,
     subject: Uuid,
     cursor: Cursor,
-    excluded: &[Uuid],
-    refused: &[SketchConstraint],
+    rules: Rules,
     model: &ModelSnaps,
     classified: &mut Classified,
 ) -> Inference {
+    let Rules { excluded, refused } = rules;
     let uses_subject = |id: Uuid| {
         sketch
             .entities
@@ -782,28 +811,8 @@ pub fn infer(
             );
         }
     }
-    let arcs = sketch
-        .entities
-        .iter()
-        .filter_map(|(id, entity)| match entity {
-            SketchEntity::Arc { center, start, end } if *start == subject || *end == subject => {
-                Some((*id, *center))
-            }
-            _ => None,
-        });
-    for (arc, center) in arcs {
-        let line = point_pos(sketch, center, &[])
-            .and_then(|center| arc_end_tangent(sketch, subject, pos, center));
-        if let Some(line) = line {
-            keep(
-                &mut constraints,
-                SketchConstraint::Tangent {
-                    a: line,
-                    b: arc,
-                    internal: false,
-                },
-            );
-        }
+    for tangent in arc_tangents(sketch, subject, pos) {
+        keep(&mut constraints, tangent);
     }
     Inference { pos, constraints }
 }
@@ -1104,5 +1113,9 @@ pub fn drag_inference(
         .chain(rims)
         .chain(carried.iter().copied())
         .collect();
-    infer(sketch, point, cursor, &excluded, refused, model, classified)
+    let rules = Rules {
+        excluded: &excluded,
+        refused,
+    };
+    infer(sketch, point, cursor, rules, model, classified)
 }
