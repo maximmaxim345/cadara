@@ -49,6 +49,15 @@ impl Look {
         0.3
     }
 
+    /// The look of a body an imported file gives the color of these sRGB codes and nothing else.
+    #[must_use]
+    pub fn of_file(codes: [u8; 3]) -> Self {
+        Self {
+            base_color: codes.map(|code| linear_from_srgb(f64::from(code) / 255.0)),
+            ..Self::default()
+        }
+    }
+
     /// The look to draw with: every value clamped to 0 to 1, a value that is not a number taking
     /// its default, as a damaged or hand edited file may hold.
     #[must_use]

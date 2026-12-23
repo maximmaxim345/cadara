@@ -267,9 +267,9 @@ fn bases(bodies: Vec<Option<Arc<materials::Resolved>>>) -> Vec<[f32; 3]> {
     bodies
         .into_iter()
         .map(|body| {
-            body.and_then(|body| Some(body.material.as_ref()?.look.base_color))
-                .map_or(thumbnail::BASE, |color| {
-                    thumbnail::material_base(materials::srgb8(color))
+            body.and_then(|body| body.look())
+                .map_or(thumbnail::BASE, |look| {
+                    thumbnail::material_base(materials::srgb8(look.base_color))
                 })
         })
         .collect()

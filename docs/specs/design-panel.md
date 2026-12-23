@@ -304,9 +304,10 @@ Rules:
   when a step on its source moves above the Pattern. Export names the part
   the same way.
 - The cube glyph is filled with the color of the part's material, a near
-  black one a little lighter so its lines stay readable, and stays an
-  outline on a part without a material. The tip of the row names the
-  material and its density ("PLA, 1.24 g/cm³", "No material").
+  black one a little lighter so its lines stay readable. A part without a
+  material has the color its imported file gives it, else an outline. The tip
+  of the row names the material and its density ("PLA, 1.24 g/cm³", "No
+  material", "No material, color from gearbox.step").
 - Context menu: `Rename`, `Material…`, `Show`/`Hide`, `Isolate` and
   `Export…`. `Material…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is

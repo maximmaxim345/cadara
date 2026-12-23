@@ -44,8 +44,7 @@ impl AssemblyWorkspace {
             return Some(Arc::clone(bodies));
         }
         let occurrence = model.occurrences.iter().find(|o| o.id == instance)?;
-        let bodies: Bodies =
-            materials::of_solids(&**cx.view, occurrence.data, &occurrence.source).into();
+        let bodies: Bodies = materials::of_occurrence(&**cx.view, occurrence).into();
         held.instances.insert(instance, Arc::clone(&bodies));
         Some(bodies)
     }

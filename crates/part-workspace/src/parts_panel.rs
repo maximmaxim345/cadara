@@ -256,10 +256,10 @@ impl PartWorkspace {
             );
             let PartId::Body(id) = &part;
             let body = self.body_material(cx, id);
-            let glyph = body.as_ref().and_then(|b| b.material.as_ref()).map_or(
+            let glyph = body.as_ref().and_then(|b| b.look()).map_or(
                 icara::RowIcon::Icon(icara::Icon::Part),
-                |material| {
-                    let fill = workspace_kit::materials::glyph_fill(&material.look);
+                |look| {
+                    let fill = workspace_kit::materials::glyph_fill(&look);
                     icara::RowIcon::Filled(icara::Icon::Part, fill)
                 },
             );
