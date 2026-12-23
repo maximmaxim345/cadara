@@ -252,6 +252,7 @@ baselines! {
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
     shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
