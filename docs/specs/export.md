@@ -213,7 +213,7 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 | A chamfered or rounded rim, also on both sides | The largest outline of the sheet | "The part is larger below this face. The file has its full outline." |
 | A boss or rib on it | Nothing | "1 raised part on the face left out." |
 | A hole through a boss and the sheet | Nothing | Warning: "1 hole through a raised part left out." |
-| Another hole through the part that the face doesn't show, as beyond a groove | Nothing | Warning: "1 hole through the part is not in the file. Check the part before cutting." |
+| Another hole through the part that the face doesn't show, as beyond a groove, or one in a pocket that can't be followed to the other side | Nothing | Warning: "1 hole through the part is not in the file. Check the part before cutting." |
 | A window with a flat bar in it | Layer `POCKET`, the gaps beside a bar flush with the other side on `CUT` | Warning when the bar lies between the two sides: "1 hole is not clear all the way. Check it before cutting." |
 | A hole with a round bar, a key or other material in it | Layer `CUT` | The same warning |
 | A step, channel, boss or flange of the other side | Nothing | "The other side is not flat. What is on it is left out." |
@@ -225,6 +225,8 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 - A flat step in a hole is a counterbore when its edges are circles around one
   center, with any number of steps. Any other flat step is the floor of a
   pocket.
+- Holes in the floor of a pocket that lead into one recess of the other side are
+  each cut, also from floors of different depths.
 - A hole ends at the nearest flat face behind that looks the other way, unless
   that is a counterbore of the other side, which it is followed through.
 - A hole is followed along its own walls only, not into a bore that meets it
