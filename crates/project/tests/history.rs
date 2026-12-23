@@ -1231,6 +1231,32 @@ fn marks_on_another_branch_are_those_of_that_branch() {
 }
 
 #[test]
+fn a_step_of_another_branch_counts_only_while_the_merge_that_brought_its_edit_does() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let main = project.current_branch();
+    let side = BranchId::new();
+    project.switch_branch(side);
+    project.merge_branch(main, side);
+    edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
+    project.switch_branch(main);
+    project.merge_branch(side, main);
+    let mut counted = Vec::new();
+    let steps: [fn(&mut Project); 3] = [|_| {}, Project::undo, Project::redo];
+    for step in steps {
+        step(&mut project);
+        project.switch_branch(side);
+        project.undo_in(data[0]);
+        project.redo_in(data[0]);
+        project.switch_branch(main);
+        let newest = project.log_len() - 1;
+        let marks = project.history(&reg).unwrap().marks_on(data[0], main);
+        counted.push(marks.iter().any(|mark| mark.position == newest));
+    }
+    assert_eq!(counted, [true, false, true], "merged, undone and restored");
+}
+
+#[test]
 fn a_branch_lacks_what_its_writer_had_not_seen() {
     let reg = registry();
     let (mut project, _) = documents(&reg, &["Part"]);

@@ -103,14 +103,16 @@ impl History {
             reached
         };
         let mut marks = Vec::new();
+        let mut merges = Merges::new();
         for (position, entry) in self.entries.iter().enumerate() {
+            self.follow_merges(position, &mut merges);
             let here = entry.branch == Some(branch);
             let target = match entry.kind {
                 EntryKind::Undo { target } | EntryKind::Redo { target } => target,
                 _ => None,
             };
             let via = first.get(&position).copied();
-            let steps_shown = !here && target.is_some_and(|t| self.shown_at(t, branch, position));
+            let steps_shown = !here && target.is_some_and(|t| self.shown_on(t, branch, &merges));
             if !here && via.is_none() && !steps_shown {
                 continue;
             }
@@ -159,25 +161,43 @@ impl History {
             .collect()
     }
 
-    /// Whether `branch` shows the edit at `edit` of another branch right before `position`.
-    fn shown_at(&self, edit: usize, branch: BranchId, position: usize) -> bool {
+    /// Whether `branch` shows the edit at `edit` of another branch while `merges` are in effect.
+    fn shown_on(&self, edit: usize, branch: BranchId, merges: &Merges) -> bool {
         let Some(from) = self.entries[edit].branch else {
             return false;
         };
         from != branch
             && matches!(self.entries[edit].kind, EntryKind::Edit { .. })
-            && resolve::op_is_visible(
-                self.log[edit].lamport,
-                from,
-                branch,
-                u64::MAX,
-                &live_merges(&self.log[..position]),
-            )
+            && resolve::op_is_visible(self.log[edit].lamport, from, branch, u64::MAX, merges)
+    }
+
+    /// Makes `merges`, those in effect before the entry at `position`, those in effect after it.
+    fn follow_merges(&self, position: usize, merges: &mut Merges) {
+        let (at, ends) = match self.entries[position].kind {
+            EntryKind::Merge { .. } => (position, false),
+            EntryKind::Undo { target: Some(at) } => (at, true),
+            EntryKind::Redo { target: Some(at) } => (at, false),
+            _ => return,
+        };
+        let EntryKind::Merge { from, into, .. } = self.entries[at].kind else {
+            return;
+        };
+        let merge = (from, self.log[at].lamport);
+        let into = merges.entry(into).or_default();
+        if !ends {
+            into.push(merge);
+        } else if let Some(ended) = into.iter().position(|other| *other == merge) {
+            into.remove(ended);
+        }
     }
 }
 
+/// The merges in effect into each branch with their sources and clocks, as
+/// [`resolve::op_is_visible`] reads them.
+type Merges = HashMap<BranchId, Vec<(BranchId, u64)>>;
+
 /// The merges in effect at the end of `prefix`, as [`resolve::op_is_visible`] reads them.
-fn live_merges(prefix: &[LogEntry]) -> HashMap<BranchId, Vec<(BranchId, u64)>> {
+fn live_merges(prefix: &[LogEntry]) -> Merges {
     let (active, _) = resolve_sessions(prefix);
     let live: Vec<&LogEntry> = active
         .iter()
