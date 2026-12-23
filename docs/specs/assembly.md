@@ -197,6 +197,12 @@ Rules:
 - A joint that conflicts with existing joints (cannot be satisfied): the
   preview shows the parts where they would go in `DANGER` tint, Accept disabled,
   message names the conflicting joint.
+- A joint closing a loop of some 400 loose parts or more fails with "This
+  joint closes a loop of too many parts to solve. Build some of them as an
+  assembly of their own." instead of being solved, and so does one whose
+  parts have not met after about a minute of work, counted in
+  multiplications so every device stops at the same place
+  (`joint_solver::MAX_WORK`).
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
 - A joint between parts other joints already hold closes a loop: the motion
@@ -293,6 +299,15 @@ when others go, like Fusion,
 secondary text "from Bolt", pin when grounded, eye. Right side shows `●` in
 `DANGER` when the part is involved in a failing joint, its tooltip naming
 each failed joint on it and why ("Revolute 1 failed: ...").
+
+An assembly shows at most 200,000 faces, in a browser 50,000 since a page
+gets at most 4 GB (`MAX_FACES`). Parts are counted in the order they were
+inserted, hidden ones left out, each placement of a part counting again. A
+part that no longer fits is not drawn, and its row's `●` says "Not shown, since an
+assembly shows at most 200,000 faces. Hide or delete other parts to make
+room.", in a browser also "The desktop app shows more." It keeps its
+place, its joints hold as always and an export contains it, so the same
+assembly differs between devices only in what it draws.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`

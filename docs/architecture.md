@@ -687,6 +687,14 @@ bounds how long the walk spends explaining a failed fillet or chamfer
 (`DIAGNOSIS_TIME`), so the text of such an error can differ between a fast
 and a slow machine. Errors are not saved, so this touches no file.
 
+**Bounds of a build.** A build counts what it is asked for before it starts
+and fails that one step, joint or instance with a reason past a bound:
+`MAX_COUNT` of a Pattern, `MAX_TURNS` of a Coil and `MAX_CROSSINGS` of a
+sketch's regions here, `MAX_FACES` and `joint_solver::MAX_WORK` in
+`assembly-module`. Nothing they decide is saved, so they can move, or differ
+on the web as `MAX_FACES` does, without a new module version. One operation of
+the kernel can't be counted ahead, Stop ends its build.
+
 **Topological names.** A pick is stored as a `TopoRef`
 (`src/topo/name.rs`): a `TopoName` (the step that made the subshape, its
 kind, a `NameTag` saying why it exists, and parent names), a selector, a

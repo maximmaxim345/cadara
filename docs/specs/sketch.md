@@ -194,6 +194,11 @@ In sketch mode the header replaces the Document and Create groups with:
   step changes, its warning says "A picked region changed, so the shape
   may be wrong. Its regions can't be shown or picked while its sketch has
   this many crossing curves." with Looks right and without Pick again.
+- A sketch whose curves cross at more than 20,000 points (`MAX_CROSSINGS`,
+  counted the same way, about ten seconds of finding regions) builds none.
+  Its row fails with "The curves of this sketch cross too often to find its
+  regions. Split it into several sketches.", its curves stay visible, and a
+  step built from its regions fails because they are gone.
 
 ## 3. Constraint model: both directions, one state machine
 
