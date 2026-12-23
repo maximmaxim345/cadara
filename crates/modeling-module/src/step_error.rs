@@ -674,6 +674,11 @@ pub enum CombineError {
     GapHollow { tool: Box<BodyId> },
     #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
     GapKernel { tool: Box<BodyId> },
+    /// Like `GapKernel`, but the time ran out before every smaller gap was tried.
+    #[error(
+        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+    )]
+    GapUntried { tool: Box<BodyId> },
 }
 
 impl CombineError {
@@ -683,7 +688,8 @@ impl CombineError {
         match self {
             Self::GapTooLarge { tool, .. }
             | Self::GapHollow { tool }
-            | Self::GapKernel { tool } => Some(tool),
+            | Self::GapKernel { tool }
+            | Self::GapUntried { tool } => Some(tool),
             _ => None,
         }
     }

@@ -131,20 +131,26 @@ impl WalkState<'_> {
         let sources = self.sources;
         let started = sources.now();
         let budget = self.diagnosis_left;
-        let works = TRIALS
+        let mut trials = TRIALS
             .iter()
             .map(|share| round_down(gap * share))
-            .filter(|trial| *trial >= SMALLEST)
+            .filter(|trial| *trial >= SMALLEST);
+        let error = loop {
+            let Some(trial) = trials.next() else {
+                break CombineError::GapKernel { tool: id };
+            };
             // A smaller gap takes about as long as the one that failed.
-            .take_while(|_| sources.now().duration_since(started) + spent < budget)
-            .find(|trial| grown(&tool.shape, *trial).is_some());
+            if sources.now().duration_since(started) + spent >= budget {
+                break CombineError::GapUntried { tool: id };
+            }
+            if grown(&tool.shape, trial).is_some() {
+                break CombineError::GapTooLarge {
+                    tool: id,
+                    works: Length::mm(trial),
+                };
+            }
+        };
         self.diagnosis_left = budget.saturating_sub(sources.now().duration_since(started));
-        match works {
-            Some(works) => CombineError::GapTooLarge {
-                tool: id,
-                works: Length::mm(works),
-            },
-            None => CombineError::GapKernel { tool: id },
-        }
+        error
     }
 }

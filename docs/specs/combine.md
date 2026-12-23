@@ -105,6 +105,8 @@ says which one it is, and offers Pick again on Tools.
   open the hollow first."
 - "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
   when none of the smaller gaps works either.
+- "The app can't grow this tool by this gap. Try a smaller gap, or cut with a
+  simpler body." when the second was over before all of them were tried.
 
 What grows was measured on 83 made bodies and 61 bodies of saved projects:
 

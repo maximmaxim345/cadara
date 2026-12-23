@@ -19,9 +19,10 @@ use module::DataSection;
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, Wire};
 use occara::step::{Content, Product};
+use std::cell::Cell;
 use std::f64::consts::PI;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const COMBINE: u128 = 20;
@@ -366,21 +367,33 @@ fn the_preview_removes_what_the_grown_tool_takes() {
     assert!(preview.added.is_empty());
 }
 
-/// A project with one file and a clock that stands still, so a busy machine still gets every cause explained.
-struct File(Arc<project::Attachment>, Instant);
+/// A project with one file and a clock that moves by `per_read` on each read and else stands still.
+struct File {
+    file: Arc<project::Attachment>,
+    started: Instant,
+    per_read: Duration,
+    reads: Cell<u32>,
+}
 
 impl ProjectInputs for File {
     fn attachment(&self, _id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
-        Some(Arc::clone(&self.0))
+        Some(Arc::clone(&self.file))
     }
 
     fn now(&self) -> Instant {
-        self.1
+        self.reads.set(self.reads.get() + 1);
+        self.started + self.per_read * self.reads.get()
     }
 }
 
 /// A 60 mm cube around the origin cut by `tool`, both imported, with the volume the cut took.
+/// The clock stands still, so a busy machine still gets every cause explained.
 fn cut_out(tool: &Shape, gap: f64) -> (BuiltModel, BodyId, f64) {
+    cut_out_in(tool, gap, Duration::ZERO)
+}
+
+/// Like [`cut_out`], with a clock that moves by `per_read` on each read.
+fn cut_out_in(tool: &Shape, gap: f64, per_read: Duration) -> (BuiltModel, BodyId, f64) {
     const NOWHERE: occara::step::Location = [
         [1.0, 0.0, 0.0, 0.0],
         [0.0, 1.0, 0.0, 0.0],
@@ -404,10 +417,12 @@ fn cut_out(tool: &Shape, gap: f64) -> (BuiltModel, BodyId, f64) {
     let attachment = cb.add_attachment(file);
     project.apply_changes(cb, &reg).unwrap();
     let view = project.create_view(&reg).unwrap();
-    let inputs = File(
-        Arc::clone(view.attachment(attachment).unwrap()),
-        Instant::now(),
-    );
+    let inputs = File {
+        file: Arc::clone(view.attachment(attachment).unwrap()),
+        started: Instant::now(),
+        per_read,
+        reads: Cell::new(0),
+    };
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -566,4 +581,20 @@ fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
     assert_eq!(error, CombineError::GapHollow { tool });
     let (error, tool) = failed(&crossed, 0.2);
     assert_eq!(error, CombineError::GapKernel { tool });
+}
+
+#[test]
+fn a_tool_out_of_time_for_smaller_gaps_is_not_said_to_grow_by_none() {
+    let drilled = cuboid([-10.0; 3], [10.0; 3])
+        .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 0.3, 22.0))
+        .unwrap();
+    let (built, id, taken) = cut_out_in(&drilled, 0.4, Duration::from_secs(3600));
+    assert!(taken.abs() < 1e-6, "a failed cut leaves the target alone");
+    let [error] = combine_errors(&built).try_into().expect("one error");
+    assert_eq!(error.ungrown(), Some(&id));
+    assert_eq!(error, CombineError::GapUntried { tool: Box::new(id) });
+    assert_eq!(
+        error.to_string(),
+        "The app can't grow this tool by this gap. Try a smaller gap, or cut with a simpler body."
+    );
 }
