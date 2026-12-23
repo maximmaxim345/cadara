@@ -330,6 +330,7 @@ impl App {
             }
         }
         self.tab_strip.reveal(self.active_doc, self.tabs.len());
+        self.end_messages_of_deleted_project();
     }
 
     /// Replaces the App fields with an empty project that no tab shows.

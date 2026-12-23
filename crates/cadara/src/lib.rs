@@ -28,6 +28,7 @@ mod layout;
 mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
+mod page_message;
 mod place_drop;
 mod project_io;
 mod recent;
@@ -100,6 +101,11 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
+    /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
+    /// as it ends.
+    kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
+    /// The page `file_error` showed on first, `None` until it did.
+    message_page: Option<page_message::MessagePage>,
     /// Whether closing kept the window open because of a failed save, so closing again closes.
     close_refused: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
@@ -292,6 +298,8 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            kept_messages: Vec::new(),
+            message_page: None,
             close_refused: false,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
@@ -306,7 +314,7 @@ impl App {
             debug: debug_driver::DebugDriver::from_env(),
         };
         if let Some(reset) = state_reset {
-            app.report_file_error(reset.to_string());
+            app.report_error_on(reset.to_string(), project_io::ErrorOn::Reset);
         }
         app.poll_user();
         app.rescan();
@@ -342,7 +350,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let panels_shown = self.panels_shown();
+        self.end_message_of_left_page();
         let task = self.handle(message);
+        self.end_message_of_left_page();
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
                 tab.workspace.side_panels_hidden();

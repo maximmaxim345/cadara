@@ -205,6 +205,8 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// The last write failed.
+    failed: bool,
 }
 
 impl Autosave {
@@ -242,6 +244,7 @@ impl Autosave {
             backed_up: None,
             backup_at: None,
             held: false,
+            failed: false,
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -281,6 +284,12 @@ impl Autosave {
     #[must_use]
     pub const fn held(&self) -> bool {
         self.held
+    }
+
+    /// The last write failed, so what it was to write still waits.
+    #[must_use]
+    pub const fn failed(&self) -> bool {
+        self.failed
     }
 
     /// The log has entries not written yet that call for a write. While the stored log waits
@@ -342,7 +351,9 @@ impl Autosave {
             None if now - last < Self::QUIET && now - first < Self::MAX_DELAY => return None,
             _ => {}
         }
-        match self.write_changes(project, view, registry) {
+        let written = self.write_changes(project, view, registry);
+        self.failed = written.is_err();
+        match written {
             Ok(wrote) => wrote.then_some(Ok(())),
             Err(e) => {
                 let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
@@ -364,7 +375,9 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<(), SaveError> {
-        self.write_changes(project, view, registry).map(|_| ())
+        let written = self.write_changes(project, view, registry);
+        self.failed = written.is_err();
+        written.map(|_| ())
     }
 
     /// Writes every change not yet on disk, `true` when anything was written.

@@ -169,13 +169,13 @@ Builds on: the CRDT log of the `project` crate, attachments
   folder that was only looked at leaves no copy.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
-  not the error red), until it is closed or replaced: "This project was
-  upgraded for this version of CADara. Its old version is kept as
-  backups/<date>.log in the project folder, for older versions." In the
-  browser: "This project was upgraded for this version of CADara. Its old
-  version is kept in this browser." Nothing blocks and nothing asks.
-  Where the banner sits on the document page is in `ux-core.md` section
-  3.1.
+  not the error red), until it is closed or replaced or another page
+  shows: "This project was upgraded for this version of CADara. Its old
+  version is kept as backups/<date>.log in the project folder, for older
+  versions." In the browser: "This project was upgraded for this version
+  of CADara. Its old version is kept in this browser." Nothing blocks and
+  nothing asks. Where the banner sits on the document page is in
+  `ux-core.md` section 3.1.
 - A `.cadara` export holds the log as stored and no copies, so an upgraded
   export is refused by an older build as "saved by a newer CADara" (section
   2). Export an older copy by hand from `backups/` (it is a `project.log`).
@@ -672,8 +672,9 @@ write checks that it replaces what its window read.
   damaged or it is another project), it keeps its own version as a new
   project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
   that copy and says: "Another window saved this project in a way this
-  CADara can't join, so your changes are kept as “<copy>”. <reason>" The
-  original stays as the other window wrote it.
+  CADara can't join, so your changes are kept as “<copy>”. <reason>" This
+  message stays on every page until it is closed. The original stays as
+  the other window wrote it.
 - A window that closes, or lets go of a project, writes the joined log
   before it goes. A browser tab learns that its write was refused only
   after the write ends, so a tab that goes away right then (a reload, a

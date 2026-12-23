@@ -1255,6 +1255,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   show its user state. While the user is not stored, the projects hold user
   state back from their logs (`Project::hold_user_state`, `private.rs` of
   `project`) and only the views show it.
+- **File banner.** `project_io.rs` holds the one banner of file errors and
+  notices (`ErrorOn` says where a message shows) and `page_message.rs` ends
+  its messages: those of a page once another page shows, and brings back
+  one that lasts after a later message took its place.
 - **Stores.** Every file of the projects root goes through one
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the

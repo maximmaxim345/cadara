@@ -5,7 +5,8 @@ use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
-/// Where a file error shows and what ends it.
+/// Where a file error shows and what ends it. Another page showing ends the ones of a page too:
+/// `Shell`, `Tab` and `Notice` (`page_message.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
@@ -18,6 +19,11 @@ pub enum ErrorOn {
     Tab(project::DataId),
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
+    /// Every page, until dismissed or replaced, telling where changes that could not be saved
+    /// are kept.
+    Copy,
+    /// Every page, until dismissed or replaced, telling of stored settings that start over.
+    Reset,
 }
 
 /// What a failed save adds to its message, outside the browser where closing ends the app.
@@ -178,10 +184,10 @@ impl App {
     }
 
     /// Tells of a user file that held no user once no other error shows.
-    fn tell_user_reset(&mut self) {
+    pub(crate) fn tell_user_reset(&mut self) {
         if self.shows_no_error() {
             if let Some(reset) = self.user.take_reset() {
-                self.report_file_error(reset.to_string());
+                self.report_error_on(reset.to_string(), ErrorOn::Reset);
             }
         }
     }
@@ -190,7 +196,11 @@ impl App {
     const fn shows_no_error(&self) -> bool {
         matches!(
             self.file_error,
-            None | Some((_, true, ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice))
+            None | Some((
+                _,
+                true,
+                ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice | ErrorOn::Copy | ErrorOn::Reset
+            ))
         )
     }
 
@@ -223,9 +233,7 @@ impl App {
                     .expect("modules of a loaded project are registered"),
             );
         }
-        if matches!(self.file_error, Some((_, _, ErrorOn::User))) {
-            self.file_error = None;
-        }
+        self.end_messages_on(ErrorOn::User);
         self.tell_user_reset();
     }
 
@@ -467,23 +475,17 @@ impl App {
         let copy = ui::library::project_name(&target);
         self.report_error_on(
             format!("Another window saved this project in a way this CADara can't join, so your changes are kept as \u{201c}{copy}\u{201d}. {error}"),
-            ErrorOn::Notice,
+            ErrorOn::Copy,
         );
     }
 
-    /// Ends the banner of a failed save, unless a project's writes are still held back since
-    /// another window replaced its log and joining it failed.
+    /// Ends the banner of a failed save, unless a project still waits for one that works.
     fn end_save_error(&mut self) {
-        let held = self.autosave.iter().any(storage::files::Autosave::held)
-            || self.open_projects.iter().any(|open| open.autosave.held());
-        if held {
+        if self.save_waits() {
             return;
         }
         self.close_refused = false;
-        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
-            self.file_error = None;
-            self.tell_user_reset();
-        }
+        self.end_messages_on(ErrorOn::Saving);
     }
 
     /// View of the open project at `path`.
@@ -709,6 +711,7 @@ impl App {
                 .expect("modules of an applied change are registered"),
         );
         self.rescan();
+        self.end_answered_error();
         Ok(())
     }
 
@@ -790,6 +793,9 @@ impl App {
             .as_ref()
             .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
         {
+            return;
+        }
+        if !self.make_way_for(&message, on) {
             return;
         }
         self.file_error = Some((message, false, on));
@@ -1026,10 +1032,7 @@ impl App {
                 let _ = self.flush_autosave();
             }
             FileMessage::DismissFileError => {
-                if let Some((_, dismissed, _)) = &mut self.file_error {
-                    *dismissed = true;
-                }
-                self.tell_user_reset();
+                self.dismiss_message();
             }
         }
     }
@@ -1044,7 +1047,7 @@ impl App {
         let Some((error, false, tab)) = &self.file_error else {
             return None;
         };
-        let notice = *tab == ErrorOn::Notice;
+        let notice = matches!(tab, ErrorOn::Notice | ErrorOn::Copy);
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
