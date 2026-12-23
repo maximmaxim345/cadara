@@ -452,6 +452,8 @@ and then the distance values of the sketch's offsets:
   is clear of them. Without a clear spot it crosses a curve before it
   covers another value, and values left on another value take their spots
   first in a second try.
+- Of values left lying on each other a press takes the one drawn on top, a
+  finger's like the mouse's.
 - The value of a length's ruler or of a new length being typed takes the
   other side of its span when its usual spot lies there, and moves out
   until its pill, at the size it draws, clears the span by a curve's pick

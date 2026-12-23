@@ -117,8 +117,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grab<'_, M
             {
                 shell.publish(self.on_release.clone());
             }
-            Event::Touch(touch::Event::FingerPressed { position, .. })
-                if layout.bounds().contains(*position) && !shell.is_event_captured() =>
+            _ if !shell.is_event_captured()
+                && crate::pointer::finger_down(event, cursor, layout.bounds()).is_some() =>
             {
                 shell.publish(self.on_press.clone());
                 return;

@@ -119,6 +119,24 @@ impl Pointer {
     }
 }
 
+/// The finger `event` puts down on a widget with `bounds`, and where it is in the window.
+///
+/// The widget's `cursor` says whether the finger reaches it: the finger's own position also lies
+/// in the bounds of a widget under another one and of one scrolled out of view.
+#[must_use]
+pub fn finger_down(
+    event: &Event,
+    cursor: mouse::Cursor,
+    bounds: Rectangle,
+) -> Option<(touch::Finger, Point)> {
+    match *event {
+        Event::Touch(touch::Event::FingerPressed { id, position }) if cursor.is_over(bounds) => {
+            Some((id, position))
+        }
+        _ => None,
+    }
+}
+
 /// What a finger did on a widget, reported by [`Tracker::update`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Gesture {
