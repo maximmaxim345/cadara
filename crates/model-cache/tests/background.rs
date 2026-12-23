@@ -1,4 +1,4 @@
-use model_cache::{Background, Copies, Held, ModelCache};
+use model_cache::{Background, Copies, Held, ModelCache, Soon};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
@@ -89,6 +89,27 @@ fn a_build_left_running_shows_the_last_model_until_it_lands() {
         cache.shown_ready(&view, part).unwrap().model().bodies.len(),
         2
     );
+}
+
+#[test]
+fn asking_for_a_model_starts_its_build_and_never_waits() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let view = f.view();
+    let asked = std::time::Instant::now();
+    assert!(matches!(cache.built_or_asked(&view, part), Soon::Building));
+    let shown = cache.shown_or_asked(&view, part);
+    assert!(matches!(shown, Some(Soon::Building)));
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(1),
+        "it waited"
+    );
+    queue.run();
+    let Soon::Built(Ok(built)) = cache.built_or_asked(&view, part) else {
+        panic!("it landed");
+    };
+    assert!(built.errors.is_empty());
 }
 
 #[test]
