@@ -13,6 +13,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
 use modeling_module::topo::name::{RefSelector, TopoRef};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::{Edge, Shape};
 use sketch_solver::math::hypot;
@@ -1061,7 +1062,7 @@ fn draw_circle(pd: &mut PersistentData, n: u128, center: At, radius: f64) {
 }
 
 #[test]
-fn a_rim_drawn_again_is_found_and_one_of_another_pillar_is_not() {
+fn a_pillar_drawn_again_is_found_and_another_like_it_is_not() {
     let mut pd = plate();
     // Two pillars behind the plate.
     extrude_all(&mut pd);
@@ -1081,6 +1082,12 @@ fn a_rim_drawn_again_is_found_and_one_of_another_pillar_is_not() {
         panic!("one rim lies on the left");
     };
     let [_, pick] = picks(&was, &Shape::from_edge(left));
+    let round = |s: &Shape| {
+        let c = NameRegistry::fingerprint(s).centroid;
+        s.as_face().unwrap().cylinder_radius().is_some() && near(c, [20.0, 80.0, HIGH / 2.0])
+    };
+    let mut faces = was.shape.faces().map(|f| Shape::from_face(&f));
+    let [_, side] = picks(&was, &faces.find(round).expect("the left pillar is round"));
     let delete = |pd: &mut PersistentData| {
         pd.apply(ModelingTransaction::Edit {
             step_id: id(SKETCH),
@@ -1090,11 +1097,15 @@ fn a_rim_drawn_again_is_found_and_one_of_another_pillar_is_not() {
         });
     };
     delete(&mut pd);
-    assert_eq!(found(&pd.build(), &pick).len(), 0);
+    let without = pd.build();
+    assert_eq!(found(&without, &pick).len(), 0);
+    assert_eq!(without.names.resolve_all(&side).len(), 0);
     draw_circle(&mut pd, 2, (20.0, 80.0), 5.0);
-    let [again] = &found(&pd.build(), &pick)[..] else {
+    let with = pd.build();
+    let [again] = &found(&with, &pick)[..] else {
         panic!("the rim is there again");
     };
+    assert!(matches!(with.names.resolve_all(&side)[..], [again] if round(again)));
     assert!(near(middle(again), [20.0, 80.0, HIGH]));
 }
 

@@ -124,7 +124,10 @@ impl Place {
             return self.holds(&sub.centroid, 0.0);
         }
         let apart = Vector3::from(sub.centroid) - Vector3::from(old.centroid);
-        let beside = match &old.geometry {
+        if apart.norm() > self.size() {
+            return false;
+        }
+        match &old.geometry {
             GeometryKey::Line { direction } => {
                 apart.dot(&Vector3::from(*direction)).abs() <= old.size.max(sub.size) / 2.0
             }
@@ -133,8 +136,7 @@ impl Place {
                 self.shares_middle(old, off, shape, sub, ON_PLACE * self.size())
             }
             _ => !is_closed(shape) || self.holds(&sub.centroid, 0.0),
-        };
-        apart.norm() <= self.size() && beside
+        }
     }
 
     /// Whether `sub` lies deeper in the material than the line or plane of `old` that lay here.
@@ -213,10 +215,29 @@ impl Place {
             ) => {
                 straight(a, b, self.size())
                     && close(*radius, *other)
+                    && self.lies_around(old, shape, b, *other)
                     && self.shares_middle(old, Vector3::zeros(), shape, sub, slack)
             }
             _ => false,
         }
+    }
+
+    /// Whether the cylinder of `old` that lay here can have run around the axis of the cylinder
+    /// `shape`, along `axis` and of the same `radius`, unlike the next pin beside it.
+    fn lies_around(&self, old: &Fingerprint, shape: &Shape, axis: &[f64; 3], radius: f64) -> bool {
+        let Some(at) = shape.as_face().and_then(|f| f.revolution_axis()) else {
+            return false;
+        };
+        let at = at.location();
+        let center = [at.x(), at.y(), at.z()];
+        let axis = Vector3::from(*axis);
+        let apart = Vector3::from(old.centroid) - Vector3::from(center);
+        // The box of a triangulated face reaches a little past it.
+        let reach = radius * 1.1;
+        (apart - axis * apart.dot(&axis)).norm() <= reach
+            && (0..3)
+                .filter(|&i| axis[i].abs() <= ON_PLACE)
+                .all(|i| self.min[i] >= center[i] - reach && self.max[i] <= center[i] + reach)
     }
 
     /// Whether `shape`, moved back by `off`, has its middle within the old subshape or the old middle in it.
