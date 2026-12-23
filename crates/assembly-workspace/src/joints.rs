@@ -52,17 +52,13 @@ const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
     }
 }
 
-/// The faces of `instance`'s source that touch `edge`, as references in the source's names.
+/// The faces of `instance`'s source that touch the stored `edge`, as an instance stores them.
 fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRef> {
-    let Some(source) = model
-        .occurrences
-        .iter()
-        .find(|o| o.id == instance)
-        .map(|o| &o.source)
-    else {
+    let Some(part) = model.occurrences.iter().find(|o| o.id == instance) else {
         return Vec::new();
     };
-    let Some(edge) = source.names.resolve_single(edge) else {
+    let source = &part.source;
+    let Some(edge) = source.names.resolve_single(&part.placed_reference(edge)) else {
         return Vec::new();
     };
     source
@@ -70,6 +66,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
         .faces()
         .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
         .filter_map(|f| source.names.reference(&Shape::from_face(&f), &source.shape))
+        .map(|face| part.stored_reference(&face))
         .collect()
 }
 
@@ -387,20 +384,11 @@ impl AssemblyWorkspace {
         let index = faces_along(&model, snap.instance, snap_edge(snap)?)
             .iter()
             .position(|face| face.name == on.name)?;
-        let source = &model
-            .occurrences
-            .iter()
-            .find(|o| o.id == snap.instance)?
-            .source;
-        let normal = modeling_module::snap::frame_at(
-            &source.names,
-            &source.shape,
-            &snap.at,
-            snap.on.as_ref(),
-            snap.face_normal(),
-        )
-        .ok()
-        .map(|frame| frame * nalgebra::Vector3::z());
+        let part = (model.occurrences.iter()).find(|o| o.id == snap.instance)?;
+        let normal = part
+            .frame_at(&snap.at, snap.on.as_ref(), snap.face_normal())
+            .ok()
+            .map(|frame| part.placement.inverse() * frame * nalgebra::Vector3::z());
         Some(normal.map_or_else(
             || format!("face {}", index + 1),
             |n| format!("the {} face", facing(n)),

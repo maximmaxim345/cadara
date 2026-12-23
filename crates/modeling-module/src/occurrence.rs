@@ -21,6 +21,34 @@ pub struct Occurrence {
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
     pub shown: bool,
+    /// The source as its own document has it, where the joint values of a flexible instance move
+    /// parts of it, else `None`. A stored reference holds the position its subshape has there.
+    pub document: Option<Arc<BuiltModel>>,
+}
+
+/// The fingerprint of the subshape `name`, which lies at `fingerprint` in the placed assembly
+/// `from`, where the assembly `to` with the same instances has it.
+fn reposed(
+    name: &TopoName,
+    fingerprint: Fingerprint,
+    from: &BuiltModel,
+    to: &BuiltModel,
+) -> Fingerprint {
+    let placed = |model: &'_ BuiltModel| {
+        let part = model.occurrences.iter().find(|o| o.id == name.step)?;
+        Some((part.placement, Arc::clone(&part.source)))
+    };
+    let (Some(inner), NameTag::Inserted) = (name.parents.first(), &name.tag) else {
+        return fingerprint;
+    };
+    let (Some((there, from)), Some((here, to))) = (placed(from), placed(to)) else {
+        return fingerprint;
+    };
+    if there == here && Arc::ptr_eq(&from, &to) {
+        return fingerprint;
+    }
+    let own = fingerprint.transformed(&there.inverse());
+    reposed(inner, own, &from, &to).transformed(&here)
 }
 
 /// Rotations about the X, Y and Z axes through the origin, then the translation.
@@ -77,7 +105,27 @@ pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
 }
 
 impl Occurrence {
-    /// The frame at `at` on the source model, placed. `on` is the face an
+    /// `reference` into the source as an instance stores it.
+    #[must_use]
+    pub fn stored_reference(&self, reference: &TopoRef) -> TopoRef {
+        let mut stored = reference.clone();
+        if let Some(document) = &self.document {
+            stored.fingerprint = reposed(&stored.name, stored.fingerprint, &self.source, document);
+        }
+        stored
+    }
+
+    /// The stored `reference` where its subshape lies in the source.
+    #[must_use]
+    pub fn placed_reference(&self, reference: &TopoRef) -> TopoRef {
+        let mut placed = reference.clone();
+        if let Some(document) = &self.document {
+            placed.fingerprint = reposed(&placed.name, placed.fingerprint, document, &self.source);
+        }
+        placed
+    }
+
+    /// The frame at the stored `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
     ///
     /// # Errors
@@ -88,7 +136,10 @@ impl Occurrence {
         on: Option<&TopoRef>,
         normal: FaceNormal,
     ) -> Result<Isometry3<f64>, SnapError> {
-        Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on, normal)?)
+        let at = at.map(|r| self.placed_reference(r));
+        let on = on.map(|r| self.placed_reference(r));
+        let source = &self.source;
+        Ok(self.placement * frame_at(&source.names, &source.shape, &at, on.as_ref(), normal)?)
     }
 
     /// The source shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.

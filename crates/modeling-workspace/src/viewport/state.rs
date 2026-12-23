@@ -1303,13 +1303,14 @@ fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uui
     ))
 }
 
-/// The pick showing `reference` on `instance`, `None` when `built` lacks the instance.
+/// The pick showing the stored `reference` on `instance`, `None` when `built` lacks the instance.
 fn stored_pick(instance: Uuid, reference: &TopoRef, built: &BuiltModel) -> Option<SelectedPick> {
     let occurrence = built.occurrences.iter().find(|o| o.id == instance)?;
     Some(SelectedPick {
         name: placed_name(instance, &reference.name),
         kind: reference.name.kind,
-        fingerprint: reference.fingerprint.transformed(&occurrence.placement),
+        fingerprint: (occurrence.placed_reference(reference).fingerprint)
+            .transformed(&occurrence.placement),
         planar: true,
         adjacency: reference
             .adjacency
@@ -1387,29 +1388,41 @@ impl SnapPick {
         let (Some(instance), at, on) = self.geometry(built)? else {
             return None;
         };
-        Some(Snap::new(instance, at, on))
+        let part = built.occurrences.iter().find(|o| o.id == instance)?;
+        let on = on.map(|face| part.stored_reference(&face));
+        Some(Snap::new(
+            instance,
+            at.map(|r| part.stored_reference(r)),
+            on,
+        ))
     }
 
     /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
     #[must_use]
     pub fn frame(&self, built: &BuiltModel) -> Option<Isometry3<f64>> {
         let (instance, at, on) = self.geometry(built)?;
-        match instance {
-            None => frame_at(
-                &built.names,
-                &built.shape,
-                &at,
-                on.as_ref(),
-                FaceNormal::Outward,
+        let part = part_model(instance, built)?;
+        let frame = frame_at(
+            &part.names,
+            &part.shape,
+            &at,
+            on.as_ref(),
+            FaceNormal::Outward,
+        )
+        .ok()?;
+        let placement = |instance| {
+            Some(
+                built
+                    .occurrences
+                    .iter()
+                    .find(|o| o.id == instance)?
+                    .placement,
             )
-            .ok(),
-            Some(instance) => built
-                .occurrences
-                .iter()
-                .find(|o| o.id == instance)?
-                .frame_at(&at, on.as_ref(), FaceNormal::Outward)
-                .ok(),
-        }
+        };
+        Some(match instance {
+            None => frame,
+            Some(instance) => placement(instance)? * frame,
+        })
     }
 
     /// The pick showing a stored snap, `None` when `built` lacks its instance or geometry.
@@ -1422,9 +1435,10 @@ impl SnapPick {
             SnapGeometry::CylinderEnd { rim, .. } => (SnapKind::CylinderEnd, rim),
             SnapGeometry::EdgeMidpoint(r) => (SnapKind::EdgeMidpoint, r),
             SnapGeometry::Vertex { vertex, edge } => {
-                let model = part_model(Some(snap.instance), built)?;
+                let part = built.occurrences.iter().find(|o| o.id == snap.instance)?;
+                let placed = part.placed_reference(edge);
                 let end = (0..2).find(|end| {
-                    edge_end(model, edge, *end)
+                    edge_end(&part.source, &placed, *end)
                         .is_some_and(|v| v.name == vertex.name || v.name.untwins_to(&vertex.name))
                 })?;
                 (SnapKind::EdgeEnd(end), edge)

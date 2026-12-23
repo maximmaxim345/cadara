@@ -6,7 +6,7 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Found, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
-use modeling_module::expression::ParameterOverrides;
+use assembly_module::flexible::PlacedWith;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
@@ -538,13 +538,7 @@ impl ModelCache {
         }
         let build_here = || {
             (
-                self.entry(
-                    view,
-                    key.0,
-                    key.1,
-                    &ParameterOverrides::new(),
-                    &Chain::default(),
-                ),
+                self.entry(view, key.0, key.1, PlacedWith::NOTHING, &Chain::default()),
                 true,
             )
         };
@@ -629,7 +623,7 @@ impl ModelCache {
             // `entry` notes the failure, the thread only lives on to land it.
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 Building::keeping_only(|| {
-                    self.entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain)
+                    self.entry(&view, key.0, key.1, PlacedWith::NOTHING, &chain)
                 })
             }));
             let mut running = self.running();

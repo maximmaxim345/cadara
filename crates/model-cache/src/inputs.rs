@@ -3,9 +3,10 @@
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
-use assembly_module::build::{SourceError, Sources};
+use assembly_module::build::{BuiltAssembly, SourceError, Sources};
+use assembly_module::flexible::PlacedWith;
 use assembly_module::references::insertable;
-use modeling_module::expression::{Parameter, ParameterOverrides};
+use modeling_module::expression::Parameter;
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
 use modeling_module::persistent_data::BuiltModel;
 use project::{Attachment, AttachmentId, DataId, ProjectView, TrackedProjectView};
@@ -158,15 +159,13 @@ impl<'a> Inputs<'a> {
         }
     }
 
-    fn source(&self, data: DataId, overrides: &ParameterOverrides) -> Built {
+    fn source(&self, data: DataId, with: PlacedWith<'_>) -> Built {
         if self.showing == Some(data) {
             // Whether a draft is open decides the build, so a draft opening or closing is a change.
             self.note(Read::Session(data));
         }
-        let build = crate::shown_source_build(self.view, data, overrides, self.showing);
-        let found = self
-            .cache
-            .entry(self.view, data, build, overrides, self.chain);
+        let build = crate::shown_source_build(self.view, data, with, self.showing);
+        let found = self.cache.entry(self.view, data, build, with, self.chain);
         for read in found.reads.iter() {
             self.note(*read);
         }
@@ -187,18 +186,18 @@ impl<'a> Inputs<'a> {
 }
 
 impl Sources for Inputs<'_> {
-    fn built(
-        &self,
-        data: DataId,
-        overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError> {
+    fn built(&self, data: DataId, with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError> {
         self.note(Read::Placeable {
             host: self.host,
             source: data,
         });
         insertable(self.tracked, self.host, data)?;
-        self.source(data, overrides)
+        self.source(data, with)
             .map(|shown| Arc::clone(shown.model()))
+    }
+
+    fn assembly(&self, data: DataId, with: PlacedWith<'_>) -> Option<Arc<BuiltAssembly>> {
+        self.source(data, with).ok()?.output()
     }
 }
 

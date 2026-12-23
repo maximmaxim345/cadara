@@ -114,7 +114,7 @@ impl<'a> ItemTool<'a> {
     }
 
     /// Opens a dialog on `item`, a new one or an edit of the committed item with its id,
-    /// showing only the placed part's parameters for `parameters_only`.
+    /// showing only what an instance sets in its source for `parameters_only`.
     #[must_use]
     pub fn open(item: DraftItem, new: bool, parameters_only: bool) -> Writes {
         let origin = if new {

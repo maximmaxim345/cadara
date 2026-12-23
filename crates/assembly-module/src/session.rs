@@ -57,7 +57,8 @@ pub struct ShownSession<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AssemblyDraft {
     pub draft: ItemDraft,
-    /// The dialog shows only the placed part's parameters, not the placement.
+    /// The dialog shows only what the instance sets in its source, not the placement: a part's
+    /// parameters or the positions of a flexible assembly.
     pub parameters_only: bool,
 }
 

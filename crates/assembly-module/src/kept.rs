@@ -40,8 +40,8 @@ impl BuiltAssembly {
         self.stored(assembly, |part| jointed.group_of(part) == group)
     }
 
-    /// The changes to `assembly` that store where the parts go that `edits`, which move a part or
-    /// set a joint, take along, for when a joint fails later. This is a build with these edits or
+    /// The changes to `assembly` that store where the parts go that `edits`, which move a part, set
+    /// a joint or flex an instance, take along, for when a joint fails later. This is a build with these edits or
     /// others of the same drag. Empty unless all joints are solved together, like [`Self::kept`].
     #[must_use]
     pub fn taken_along(
@@ -55,6 +55,7 @@ impl BuiltAssembly {
         let mut dropped = assembly.clone();
         let mut turned = HashSet::new();
         let mut moved = HashSet::new();
+        let mut flexed = HashSet::new();
         for edit in edits {
             match edit {
                 AssemblyTransaction::EditJoint { id, .. } => turned.insert(*id),
@@ -62,6 +63,10 @@ impl BuiltAssembly {
                     id,
                     change: InstanceChange::SetPlacement(_),
                 } => moved.insert(*id),
+                AssemblyTransaction::EditInstance {
+                    id,
+                    change: InstanceChange::SetFlexible(_) | InstanceChange::SetPosition(_),
+                } => flexed.insert(*id),
                 _ => continue,
             };
             dropped.apply(edit.clone());
@@ -70,7 +75,7 @@ impl BuiltAssembly {
         let groups: HashSet<Uuid> = (self.applied.iter())
             .filter(|joint| turned.contains(&joint.id))
             .map(|joint| joint.parts()[0])
-            .chain(moved.iter().copied())
+            .chain(moved.iter().chain(&flexed).copied())
             .map(|part| jointed.group_of(part))
             .collect();
         let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(dropped.parameters()).0);

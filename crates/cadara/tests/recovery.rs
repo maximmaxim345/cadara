@@ -170,12 +170,16 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
-    use assembly_module::joint::{Joint, JointKind};
-    use assembly_module::session::{
-        AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
-    };
+/// Keeps `draft` of an assembly made by `changes`, reopens it as after a crash and returns the
+/// assembly with its session then.
+fn reopened_assembly(
+    changes: Vec<assembly_module::assembly::AssemblyTransaction>,
+    draft: &assembly_module::session::AssemblyDraft,
+) -> (
+    assembly_module::assembly::Assembly,
+    assembly_module::session::AssemblySession,
+) {
+    use assembly_module::session::SessionChange;
     use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
@@ -185,10 +189,42 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
         .create_document::<AssemblyModule>(&mut cb, "/Table".try_into().unwrap())
         .primary;
     project.apply_changes(cb, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    for change in changes {
+        view.open_data_by_id::<AssemblyModule>(data)
+            .unwrap()
+            .apply_persistent(change, &mut cb);
+    }
+    project.apply_changes(cb, &reg).unwrap();
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
     let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = project::ChangeBuilder::from(&view);
+    view.open_data_by_id::<AssemblyModule>(data)
+        .unwrap()
+        .apply_session(SessionChange::OpenDraft(draft.clone()), &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    autosave.flush(&project, &view, &reg).unwrap();
+
+    let kept = storage::recovery::read(&dir, &reg).unwrap();
+    assert_eq!(kept.len(), 1);
+    let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let view = reopened.create_view(&reg).unwrap();
+    let opened = view.open_data_by_id::<AssemblyModule>(data).unwrap();
+    (opened.persistent.clone(), opened.session_data.clone())
+}
+
+#[test]
+fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
+    use assembly_module::joint::{Joint, JointKind};
+    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
     let draft = AssemblyDraft {
         draft: ItemDraft {
             item: DraftItem::Joint(Joint {
@@ -204,28 +240,55 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
         },
         parameters_only: false,
     };
-    let view = project.create_view(&reg).unwrap();
-    let mut cb = project::ChangeBuilder::from(&view);
-    view.open_data_by_id::<AssemblyModule>(data)
-        .unwrap()
-        .apply_session(SessionChange::OpenDraft(draft.clone()), &mut cb);
-    project.apply_changes(cb, &reg).unwrap();
-    let view = Arc::new(project.create_view(&reg).unwrap());
-    autosave.flush(&project, &view, &reg).unwrap();
-
-    let kept = storage::recovery::read(&dir, &reg).unwrap();
-    assert_eq!(kept.len(), 1);
-    let mut reopened = deserialize_project(&std::fs::read(log_path(&dir)).unwrap(), &reg).unwrap();
-    let mut guards = recovery::PreviewGuards::default();
-    recovery::reopen(&dir, &mut reopened, &reg, &kinds(), kept, &mut guards).unwrap();
-    let view = reopened.create_view(&reg).unwrap();
-    let session_data = view
-        .open_data_by_id::<AssemblyModule>(data)
-        .unwrap()
-        .session_data;
+    let (_, session_data) = reopened_assembly(vec![], &draft);
     assert_eq!(session_data.draft.as_ref(), Some(&draft));
     assert_eq!(session_data.draft_notice, None);
-    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_open_positions_dialog_is_kept_and_reopened() {
+    use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+    use assembly_module::flexible::Position;
+    use assembly_module::number::Number;
+    use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
+    let instance: Instance = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(1),
+        "source": Uuid::from_u128(2),
+        "target": "Whole",
+        "name": "",
+        "number": 1,
+        "placement": {"translation": [0.0, 0.0, 0.0], "rotation_deg": [0.0, 0.0, 0.0]},
+        "grounded": true,
+        "flexible": {"values": [{"joint": Uuid::from_u128(3), "angle_deg": 20.0}]},
+    }))
+    .unwrap();
+    let slid = AssemblyTransaction::EditInstance {
+        id: instance.id,
+        change: InstanceChange::SetPosition(Position {
+            path: vec![Uuid::from_u128(4)],
+            joint: Uuid::from_u128(5),
+            number: Number::Offset,
+            value: Some(12.5),
+        }),
+    };
+    let mut draft = AssemblyDraft {
+        draft: ItemDraft {
+            item: DraftItem::Instance(instance.clone()),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
+        parameters_only: true,
+    };
+    draft.draft.checkpoint();
+    draft.draft.edit(slid.clone());
+
+    let placed = vec![AssemblyTransaction::AddInstance(instance)];
+    let (assembly, session_data) = reopened_assembly(placed, &draft);
+    assert_eq!(session_data.draft.as_ref(), Some(&draft));
+    let accepted = session_data.draft.unwrap().accept(&assembly);
+    assert_eq!(accepted, [slid], "Accept stores what was moved alone");
 }
 
 struct Parts {
@@ -463,7 +526,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         })
     };
     assert_eq!(modules(&written), versions(1, 1));
-    assert_eq!(modules(&again_written), versions(2, 3));
+    assert_eq!(modules(&again_written), versions(2, 4));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

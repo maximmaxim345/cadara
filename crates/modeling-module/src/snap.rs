@@ -29,6 +29,26 @@ pub enum SnapGeometry {
 }
 
 impl SnapGeometry {
+    /// The snap with `f` applied to each subshape it names.
+    #[must_use]
+    pub fn map(&self, f: impl Fn(&TopoRef) -> TopoRef) -> Self {
+        match self {
+            Self::FaceCenter(r) => Self::FaceCenter(f(r)),
+            Self::CircleCenter(r) => Self::CircleCenter(f(r)),
+            Self::CylinderAxis(r) => Self::CylinderAxis(f(r)),
+            Self::EdgeMidpoint(r) => Self::EdgeMidpoint(f(r)),
+            Self::CylinderEnd { face, rim } => Self::CylinderEnd {
+                face: Box::new(f(face)),
+                rim: f(rim),
+            },
+            Self::Vertex { vertex, edge } => Self::Vertex {
+                vertex: Box::new(f(vertex)),
+                edge: f(edge),
+            },
+            Self::Origin { axis } => Self::Origin { axis: *axis },
+        }
+    }
+
     /// The subshapes the snap names on its part.
     #[must_use]
     pub fn references(&self) -> Vec<&TopoRef> {

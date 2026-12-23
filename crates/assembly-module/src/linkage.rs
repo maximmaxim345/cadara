@@ -8,6 +8,7 @@
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointKind, Limits};
 use crate::mechanism::{nearest_turn, Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::number::Number;
 use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
@@ -111,6 +112,10 @@ impl Loop {
     pub fn places(&self, joint: usize) -> bool {
         self.links.contains(&joint)
     }
+
+    pub fn has(&self, joint: usize) -> bool {
+        self.places(joint) || self.closings.contains(&joint)
+    }
 }
 
 /// How far a joint has turned and slid.
@@ -120,6 +125,17 @@ pub struct JointValue {
     pub angle_deg: f64,
     /// Shift along the joint axis in millimeters.
     pub offset: f64,
+}
+
+impl JointValue {
+    /// The offset, or the angle for every other `number`.
+    #[must_use]
+    pub const fn get(&self, number: Number) -> f64 {
+        match number {
+            Number::Offset => self.offset,
+            Number::Angle | Number::Position(_) | Number::Rotation(_) => self.angle_deg,
+        }
+    }
 }
 
 /// A joint the build left beyond a limit, until a drag brings it back.

@@ -102,8 +102,13 @@ impl Fixture {
 
     /// Adds a unit cube with its corner at (`x0`, 0, 0) as steps `step` and `step + 1`.
     pub fn cube(&mut self, data: DataId, x0: f64, step: u128) {
+        self.bar(data, [x0, x0 + 1.0], step, ExtrudeMode::Add);
+    }
+
+    /// Extrudes a bar 1 mm wide and high from `x0` to `x1` as steps `step` and `step + 1`.
+    pub fn bar(&mut self, data: DataId, [x0, x1]: [f64; 2], step: u128, mode: ExtrudeMode) {
         let ids = step * 100;
-        let corners = [(x0, 0.0), (x0 + 1.0, 0.0), (x0 + 1.0, 1.0), (x0, 1.0)];
+        let corners = [(x0, 0.0), (x1, 0.0), (x1, 1.0), (x0, 1.0)];
         let sketch = Sketch {
             plane: SketchPlane::World(Plane::XY),
             points: (0..4)
@@ -137,7 +142,7 @@ impl Fixture {
             ModelingOperation::Extrude(Extrude {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
-                picked_mode: Some(ExtrudeMode::Add),
+                picked_mode: Some(mode),
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
@@ -307,6 +312,7 @@ pub fn instance(id: u128, source: DataId, x: f64) -> Instance {
         grounded: false,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
+        flexible: None,
     }
 }
 

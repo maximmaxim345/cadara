@@ -157,6 +157,7 @@ impl Fixture {
                 grounded: true,
                 expressions: Default::default(),
                 overrides: ParameterOverrides::new(),
+                flexible: None,
             }),
             &mut cb,
         );

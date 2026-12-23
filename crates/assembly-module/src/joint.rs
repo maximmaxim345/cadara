@@ -246,8 +246,9 @@ impl Joint {
             return false;
         };
         let end = |snap: &Snap| {
-            let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
-            open_cylinder_end(&source.names, &source.shape, &snap.at, snap.face_normal())
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let (source, at) = (&part.source, snap.at.map(|r| part.placed_reference(r)));
+            open_cylinder_end(&source.names, &source.shape, &at, snap.face_normal())
         };
         let (Some(a), Some(b)) = (end(first), end(second)) else {
             return false;
