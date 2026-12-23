@@ -21,6 +21,7 @@ pub mod overlays;
 pub mod part_drag;
 pub mod pick_list;
 pub mod picking;
+pub mod pins;
 pub mod plane_pick;
 pub mod point_drag;
 pub mod reference_images;

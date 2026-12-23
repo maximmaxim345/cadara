@@ -131,6 +131,27 @@ pub fn turned(yaw: f32, pitch: f32, roll: f32, rotation: Quat) -> (f32, f32, f32
     (yaw, pitch, roll)
 }
 
+/// Where world points show inside the widget bounds, from [`Camera::to_screen`].
+#[derive(Debug, Clone, Copy)]
+pub struct ToScreen {
+    matrix: Mat4,
+    bounds: iced::Rectangle,
+}
+
+impl ToScreen {
+    /// Where `world` shows, `None` when it falls outside the camera's depth range.
+    #[must_use]
+    pub fn at(&self, world: Vec3) -> Option<iced::Point> {
+        let ndc = self.matrix.project_point3(world);
+        (0.0..=1.0).contains(&ndc.z).then(|| {
+            iced::Point::new(
+                f32::midpoint(ndc.x, 1.0).mul_add(self.bounds.width, self.bounds.x),
+                ((1.0 - ndc.y) / 2.0).mul_add(self.bounds.height, self.bounds.y),
+            )
+        })
+    }
+}
+
 impl Camera {
     /// Moves the camera with the scene it looks at when `rotation`, then `translation`, moves
     /// that scene, so the moved scene shows as before.
@@ -423,20 +444,19 @@ impl Camera {
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
     pub fn world_to_screen(&self, world: [f64; 3], bounds: iced::Rectangle) -> Option<iced::Point> {
+        let world = Vec3::from_array(world.map(|n| n as f32));
+        self.to_screen(bounds).at(world)
+    }
+
+    /// [`Self::world_to_screen`] for many points, working the camera out once.
+    #[must_use]
+    pub fn to_screen(&self, bounds: iced::Rectangle) -> ToScreen {
         let mut camera = self.clone();
         camera.set_aspect(bounds.width, bounds.height);
-        let ndc = camera.view_projection_matrix().project_point3(Vec3::new(
-            world[0] as f32,
-            world[1] as f32,
-            world[2] as f32,
-        ));
-        if !(0.0..=1.0).contains(&ndc.z) {
-            return None;
+        ToScreen {
+            matrix: camera.view_projection_matrix(),
+            bounds,
         }
-        Some(iced::Point::new(
-            f32::midpoint(ndc.x, 1.0).mul_add(bounds.width, bounds.x),
-            ((1.0 - ndc.y) / 2.0).mul_add(bounds.height, bounds.y),
-        ))
     }
 
     /// Screen box around `points` inside the widget bounds, `None` without

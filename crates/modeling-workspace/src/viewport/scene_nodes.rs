@@ -374,6 +374,10 @@ pub fn run(
         state.outbox.sketch_conflicts = conflicts.to_vec();
     }
     apply_session_transitions(&mut state, session, mesh, &model.0);
+    let drawn = super::state::DrawnMesh(std::sync::Arc::clone(mesh));
+    if state.view.mesh.as_ref() != Some(&drawn) {
+        state.view.mesh = Some(drawn);
+    }
     let named_shown = state.inbox.named.as_ref().is_some_and(|named| {
         mesh.errors.iter().any(|e| {
             session
