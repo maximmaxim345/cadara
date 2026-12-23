@@ -12,6 +12,7 @@ impl App {
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
         self.poll_thumbnails();
+        self.renew_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();
         self.show_held_tab();

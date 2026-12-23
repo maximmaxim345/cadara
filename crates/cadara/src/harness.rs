@@ -1554,6 +1554,16 @@ impl ShellHarness {
         self.app.render_waiting_thumbnails();
     }
 
+    /// Renders the thumbnail that is next, as [`Self::render_thumbnails`] does, and returns the
+    /// folder of its project in the projects folder. `None` when none is left to render.
+    pub fn render_next_thumbnail(&mut self) -> Option<PathBuf> {
+        let (path, _) = self.app.render_waiting_thumbnail()?;
+        Some(
+            path.strip_prefix(&self.root)
+                .map_or_else(|_| path.clone(), std::path::Path::to_path_buf),
+        )
+    }
+
     /// The pixels of the thumbnail the shell holds for `document` of the project in the folder
     /// `project`.
     ///

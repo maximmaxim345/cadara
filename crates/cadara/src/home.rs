@@ -261,6 +261,9 @@ pub fn header_bottom(page: Page) -> f32 {
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
 
+/// Projects the first page lists as recent.
+const RECENT_PROJECTS: usize = 6;
+
 impl App {
     /// Shows `view` on the Projects tab and records it in the history.
     pub(crate) fn navigate(&mut self, view: HomeView) {
@@ -461,12 +464,7 @@ impl App {
                 self.home.recent_open = !self.home.recent_open;
                 if self.home.recent_open {
                     let recent = self.home_listing.recent_documents.clone();
-                    for (path, document, data) in &recent {
-                        match data {
-                            Some(data) => self.load_data_thumbnail(path, *data),
-                            None => self.load_thumbnail(path, *document),
-                        }
-                    }
+                    self.load_dropdown_thumbnails(recent);
                 }
             }
             HomeMessage::DragEnter(item, folder) => {
@@ -1262,16 +1260,29 @@ impl App {
         .into()
     }
 
+    /// The projects with a card on the page on screen, in its order.
+    pub(crate) fn shown_cards(&self) -> Vec<&ProjectCard> {
+        let projects = self.home_listing.projects.iter();
+        match &self.home_view {
+            HomeView::Overview => projects.take(RECENT_PROJECTS).collect(),
+            HomeView::Collection(name) => {
+                let filter = self.home.filter.to_lowercase();
+                projects
+                    .filter(|p| p.collection == *name && p.name.to_lowercase().contains(&filter))
+                    .collect()
+            }
+            HomeView::Project { .. } => Vec::new(),
+        }
+    }
+
     /// Recent projects and collections.
     fn overview(&self) -> iced::Element<'_, Message> {
         use iced::widget::column;
 
         let columns = self.page().card_columns();
         let recent: Vec<iced::Element<'_, Message>> = self
-            .home_listing
-            .projects
-            .iter()
-            .take(6)
+            .shown_cards()
+            .into_iter()
             .map(|p| self.project_card(p))
             .collect();
         let mut collections: Vec<iced::Element<'_, Message>> = self
@@ -1523,18 +1534,17 @@ impl App {
         use iced::widget::{column, row, text};
 
         let page = self.page();
-        let filter = self.home.filter.to_lowercase();
-        let in_collection = || {
-            self.home_listing
-                .projects
-                .iter()
-                .filter(move |p| p.collection == name)
-        };
-        let mut cards: Vec<iced::Element<'_, Message>> = in_collection()
-            .filter(|p| p.name.to_lowercase().contains(&filter))
+        let mut cards: Vec<iced::Element<'_, Message>> = self
+            .shown_cards()
+            .into_iter()
             .map(|p| self.project_card(p))
             .collect();
-        let count = in_collection().count();
+        let count = self
+            .home_listing
+            .projects
+            .iter()
+            .filter(|p| p.collection == name)
+            .count();
         let editing = matches!(
             &self.home.draft,
             Some(Draft::NewProject { collection, .. }) if collection == name

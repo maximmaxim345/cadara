@@ -102,6 +102,12 @@ pub fn shared_thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
     thumbnails_dir(root).join(thumbnail_name(data))
 }
 
+/// What the cached thumbnail of a data of the project folder `project` shows.
+#[must_use]
+pub fn thumbnail_note_path(root: &Path, project: &Path, data: project::DataId) -> PathBuf {
+    project_thumbnails_dir(root, project).join(format!("{}.json", data.uuid()))
+}
+
 fn thumbnail_name(data: project::DataId) -> String {
     format!("{}.png", data.uuid())
 }

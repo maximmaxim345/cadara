@@ -47,6 +47,8 @@ pub struct ProjectCard {
     pub opened: Option<u64>,
     pub documents: Vec<DocumentEntry>,
     pub folders: Vec<project::Path>,
+    /// What each data with a thumbnail is built from, to tell an outdated thumbnail.
+    pub contents: BTreeMap<project::DataId, model_cache::Content>,
     /// Documents with a draft kept in the recovery file.
     pub kept: BTreeSet<project::DocumentId>,
     /// Why the log can't be read, `None` when it can.
@@ -676,6 +678,19 @@ pub fn summarize(
     (documents, view.folders().into_iter().collect())
 }
 
+/// What the primary data and the inline parts of `documents` are built from.
+fn contents(
+    view: &project::ProjectView,
+    documents: &[DocumentEntry],
+) -> BTreeMap<project::DataId, model_cache::Content> {
+    let mut contents = model_cache::Contents::new(view);
+    documents
+        .iter()
+        .flat_map(|d| std::iter::once(d.primary).chain(d.parts.iter().map(|part| part.data)))
+        .filter_map(|data| Some((data, contents.of(data)?)))
+        .collect()
+}
+
 /// Folder names from the project root down to and including `folder`.
 #[must_use]
 pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
@@ -689,15 +704,28 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents and folders of the project folder at `path`.
+/// Documents and folders of a project with what its thumbnails show.
+type Summary = (
+    Vec<DocumentEntry>,
+    Vec<project::Path>,
+    BTreeMap<project::DataId, model_cache::Content>,
+);
+
+fn summary(project: &project::Project, view: &project::ProjectView) -> Summary {
+    let (documents, folders) = summarize(project, view);
+    let contents = contents(view, &documents);
+    (documents, folders, contents)
+}
+
+/// The summary of the project folder at `path`.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+) -> Result<Summary, storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
-    Ok(summarize(&project, &view))
+    Ok(summary(&project, &view))
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
@@ -711,7 +739,7 @@ fn read_card(
 ) -> ProjectCard {
     let contents = open.map_or_else(
         || read_contents(&path, reg),
-        |(project, view)| Ok(summarize(project, view)),
+        |(project, view)| Ok(summary(project, view)),
     );
     let (contents, error) = match contents {
         Ok(contents) => (contents, None),
@@ -732,6 +760,7 @@ fn read_card(
         opened: None,
         documents: contents.0,
         folders: contents.1,
+        contents: contents.2,
         kept,
         error,
     }

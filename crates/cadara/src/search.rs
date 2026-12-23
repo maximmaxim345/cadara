@@ -156,18 +156,13 @@ impl App {
     }
 
     fn load_hit_thumbnails(&mut self) {
-        let hits: Vec<Hit> = self
+        let rows = self
             .search_hits()
             .into_iter()
             .flat_map(|(_, hits)| hits)
+            .filter_map(|hit| Some((hit.path, hit.document?, hit.part)))
             .collect();
-        for hit in hits {
-            match (hit.part, hit.document) {
-                (Some(part), _) => self.load_data_thumbnail(&hit.path, part),
-                (None, Some(document)) => self.load_thumbnail(&hit.path, document),
-                (None, None) => {}
-            }
-        }
+        self.load_dropdown_thumbnails(rows);
     }
 
     pub(crate) fn update_search(&mut self, message: SearchMessage) -> iced::Task<Message> {
