@@ -9,8 +9,8 @@ use project::{
     ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId,
 };
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 /// The names of the branches of a project.
@@ -32,6 +32,7 @@ pub fn branch_names(
 }
 
 /// Who wrote each entry of a project.
+#[derive(Debug)]
 pub struct Writers {
     sessions: HashMap<SessionId, (UserId, Option<String>)>,
     times: HashMap<LogKey, SystemTime>,
@@ -64,56 +65,100 @@ impl Writers {
     }
 }
 
-/// A merge as its review reads it.
-pub struct States<'p> {
-    pub proposal: &'p MergeProposal,
+/// The changes a branch lost already, by their data, entry and object.
+pub type Known = HashSet<(DataId, LogKey, String)>;
+
+/// The two branches of a merge, which stay the same while the user chooses.
+#[derive(Debug)]
+pub struct Branches {
     pub before: Arc<ProjectView>,
     pub source: Arc<ProjectView>,
-    pub result: Arc<ProjectView>,
     /// The changes each branch applied.
     into: BTreeSet<LogKey>,
     from: BTreeSet<LogKey>,
-    entries: HashMap<LogKey, &'p LogEntry>,
+    /// The place of each entry in the log of the open branch before the merge.
+    entries: HashMap<LogKey, usize>,
     into_name: String,
     from_name: String,
     writers: Writers,
+    /// What the two lost without the merge, once a list asked for it.
+    lost: OnceLock<Known>,
 }
 
-impl<'p> States<'p> {
-    pub fn of(proposal: &'p MergeProposal, reg: &ModuleRegistry) -> Result<Self, ProjectViewError> {
+impl Branches {
+    pub fn of(proposal: &MergeProposal, reg: &ModuleRegistry) -> Result<Self, ProjectViewError> {
         let names = branch_names(proposal.before(), reg)?;
-        let log = proposal.result().log();
+        let entries = proposal.before().log().iter().enumerate();
         Ok(Self {
-            proposal,
             before: Arc::new(proposal.before().create_view(reg)?),
             source: Arc::new(proposal.source().create_view(reg)?),
-            result: Arc::new(proposal.result().create_view(reg)?),
             into: proposal.before().applied_changes(reg, proposal.into()),
             from: proposal.source().applied_changes(reg, proposal.from()),
-            entries: log.iter().map(|entry| (entry.key(), entry)).collect(),
+            entries: entries.map(|(at, entry)| (entry.key(), at)).collect(),
             into_name: names.of(proposal.into()),
             from_name: names.of(proposal.from()),
-            writers: Writers::of(proposal.result()),
+            writers: Writers::of(proposal.before()),
+            lost: OnceLock::new(),
         })
+    }
+}
+
+/// A merge as its review reads it.
+#[derive(Clone, Copy)]
+pub struct States<'s> {
+    pub proposal: &'s MergeProposal,
+    pub before: &'s Arc<ProjectView>,
+    pub source: &'s Arc<ProjectView>,
+    pub result: &'s Arc<ProjectView>,
+    branches: &'s Branches,
+}
+
+impl<'s> States<'s> {
+    pub const fn of(
+        proposal: &'s MergeProposal,
+        branches: &'s Branches,
+        result: &'s Arc<ProjectView>,
+    ) -> Self {
+        Self {
+            proposal,
+            before: &branches.before,
+            source: &branches.source,
+            result,
+            branches,
+        }
     }
 
     /// The views to find an object in, the result first.
-    pub fn views(&self) -> [&ProjectView; 3] {
-        [&self.result, &self.before, &self.source]
+    pub fn views(&self) -> [&'s ProjectView; 3] {
+        [self.result, self.before, self.source]
     }
 
     pub fn fields(&self) -> Fields<'_> {
         Fields {
-            view: &self.result,
-            writers: &self.writers,
+            view: self.result,
+            writers: &self.branches.writers,
             sides: Box::new(|key| self.side(key)),
-            into: &self.into_name,
-            from: Some(&self.from_name),
+            into: &self.branches.into_name,
+            from: Some(&self.branches.from_name),
         }
     }
 
+    /// What the two branches lost without the merge.
+    pub fn known_lost(&self, reg: &ModuleRegistry) -> Result<&'s Known, ProjectViewError> {
+        if let Some(known) = self.branches.lost.get() {
+            return Ok(known);
+        }
+        let merge = self.proposal;
+        let mut lost = merge.before().lost_edits(reg, merge.into())?;
+        lost.extend(merge.source().lost_edits(reg, merge.from())?);
+        let lost = lost.into_iter();
+        let known = lost.map(|lost| (lost.data, lost.entry, lost.object.to_string()));
+        Ok(self.branches.lost.get_or_init(|| known.collect()))
+    }
+
     pub fn side(&self, key: &LogKey) -> Option<MergeSide> {
-        match (self.into.contains(key), self.from.contains(key)) {
+        let Branches { into, from, .. } = self.branches;
+        match (into.contains(key), from.contains(key)) {
             (true, true) => Some(MergeSide::Both),
             (true, false) => Some(MergeSide::Into),
             (false, true) => Some(MergeSide::From),
@@ -121,28 +166,30 @@ impl<'p> States<'p> {
         }
     }
 
-    pub fn entry(&self, key: &LogKey) -> Option<&'p LogEntry> {
-        self.entries.get(key).copied()
+    pub fn entry(&self, key: &LogKey) -> Option<&'s LogEntry> {
+        let at = *self.branches.entries.get(key)?;
+        self.proposal.before().log().get(at)
     }
 
     /// The entries only one branch had, in key order, those of the open branch first.
-    pub fn apart(&self) -> [Vec<&'p LogEntry>; 2] {
+    pub fn apart(&self) -> [Vec<&'s LogEntry>; 2] {
         let only = |a: &BTreeSet<LogKey>, b: &BTreeSet<LogKey>| {
             a.difference(b).filter_map(|key| self.entry(key)).collect()
         };
-        [only(&self.into, &self.from), only(&self.from, &self.into)]
+        let Branches { into, from, .. } = self.branches;
+        [only(into, from), only(from, into)]
     }
 
     /// The entries both branches have, in key order.
-    pub fn shared(&self) -> Vec<&'p LogEntry> {
-        let shared = self.into.intersection(&self.from);
+    pub fn shared(&self) -> Vec<&'s LogEntry> {
+        let shared = self.branches.into.intersection(&self.branches.from);
         shared.filter_map(|key| self.entry(key)).collect()
     }
 
-    pub fn branch(&self, side: MergeSide) -> Option<&str> {
+    pub fn branch(&self, side: MergeSide) -> Option<&'s str> {
         match side {
-            MergeSide::Into => Some(&self.into_name),
-            MergeSide::From => Some(&self.from_name),
+            MergeSide::Into => Some(&self.branches.into_name),
+            MergeSide::From => Some(&self.branches.from_name),
             MergeSide::Both => None,
         }
     }
