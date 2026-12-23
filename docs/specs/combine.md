@@ -3,7 +3,8 @@
 Scope: the Combine step of a Part, Fusion's Combine and Onshape's Boolean
 for a first release. Combine joins, cuts or intersects bodies that already
 exist, like two bodies made with New body, or an imported body and a native
-one.
+one. A Cut can leave a gap around its tools, so two printed parts fit into
+each other.
 
 Builds on: pick fields and the Parts panel (`picking.md`,
 `design-panel.md`), body identity (`design-panel.md`, Parts panel), face
@@ -16,8 +17,9 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    with "Make two bodies first" while the part has fewer than two bodies.
    It has no key.
 2. The dialog shows, top to bottom: the mode as segment buttons Join, Cut
-   and Intersect, a Target field, a Tools field and a Keep tools checkbox.
-   A new Combine starts as Join with Keep tools off.
+   and Intersect, a Target field, a Tools field, a Keep tools checkbox, and
+   the Gap field with its three buttons.
+   A new Combine starts as Join with Keep tools off and a Gap of 0.
 3. Target takes one body, picked by any of its faces or its row in the
    Parts panel, and ends picking once it holds one, moving picking on to
    Tools when Tools is empty. A pick on another body replaces it.
@@ -39,7 +41,8 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    preview is off and the bodies show as before the step, like Move's
    Body.
 8. The rows keep their place: the mode buttons, fields and checkbox are the
-   same for every mode.
+   same for every mode. Under Join and Intersect the Gap field is greyed and
+   reads "Only for Cut", and its buttons are greyed.
 9. Errors and warnings show in the status block. A body that is gone
    offers Pick again on its field, and an error that asks for other tools
    offers it on Tools. Esc, Accept, Cancel, undo inside the
@@ -61,6 +64,68 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
   with their usual "no longer in the model" error and Pick again.
 - The order the Tools were picked in never changes the result or its
   names.
+
+## Gap
+
+1. Gap is how much room a Cut leaves around its tools, 0 mm in a new
+   Combine. Every tool grows by it on every side before it cuts, so a 10 mm
+   pin with a Gap of 0.2 mm leaves a 10.4 mm hole, also 0.2 mm deeper.
+2. The buttons under the field set the usual gaps between printed parts:
+   Tight 0.1, Sliding 0.2 and Loose 0.4 mm. The button of the gap the step
+   has is lit. They show the values in the project's unit, and the field
+   takes any other length and expressions like every number.
+3. Only the cut grows. A tool left in the model by Keep tools stays exactly
+   as it was, so the usual way to fit a part into another is Cut with Keep
+   tools and a Gap.
+4. Sharp outside edges and corners of a tool stay sharp: its faces move out
+   and are extended until they meet, so a box leaves a box. The hole is
+   therefore wider than the gap across a corner, 1.4 times the gap along the
+   diagonal of a square edge and more at a sharper one. The tip of a 5 degree
+   wedge moves out by 23 times the gap. Rounded edges stay rounded with a
+   larger radius, inner rounded edges get a smaller one.
+5. A slot in a tool gets narrower by twice the gap. One between flat faces
+   that is no wider closes.
+6. The preview shows the cut with the gap, like the cut itself.
+7. Join and Intersect have no gap. A step switched from Cut to one of them
+   and back has the gap it had, but no longer an expression typed for it.
+8. A Gap is 0 or at least 0.001 mm: "Enter 0 for no gap, or a length from
+   0.001 mm up, like 0.2 mm."
+
+### Tools that can't grow
+
+A tool the app can't grow fails the step, which leaves the bodies as they
+were. The line starts with the name of the tool, so a Cut with several tools
+says which one it is, and offers Pick again on Tools.
+
+- "This gap is too large for the tool. A gap of 0.2 mm works." when a smaller
+  gap works, for example when a round hole or an inner fillet of the tool is
+  smaller than the gap. The app tries a half, a quarter and a tenth of the gap
+  for about a second and names one only after the tool grew by it.
+- "The app can't grow a tool with a closed hollow inside. Set Gap to 0, or
+  open the hollow first."
+- "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
+  when none of the smaller gaps works either.
+
+What grows was measured on 83 made bodies and 58 bodies of saved projects:
+
+| Gap | made bodies | bodies of saved projects |
+| --- | --- | --- |
+| 0.1 mm | 64 of 83 | 47 of 58 |
+| 0.2 mm | 62 of 83 | 42 of 58 |
+| 0.4 mm | 58 of 83 | 33 of 58 |
+| 1 mm | 57 of 83 | 29 of 58 |
+
+- These grow: boxes, prisms, cylinders, cones, balls and rings, whole or
+  halved, with holes, pockets, bosses, fillets and chamfers, open shells,
+  revolved profiles, lofts between alike profiles, round springs, simple
+  sweeps, screws without a thread and simple imported parts.
+- These mostly don't: a closed hollow, holes and inner fillets smaller than
+  the gap, a round body met by another round one at the line where its face
+  closes (two crossed rods), threads, a loft from a square to a circle, a
+  sweep whose profile doesn't stand square to its path, and faces that meet
+  at a few degrees without being tangent, above a gap of 0.1 mm.
+- Most tools grow in about a tenth of a second. A spring takes seconds and a
+  thread up to half a minute before it fails.
 
 ## What the user sees, in errors and warnings
 
@@ -103,6 +168,7 @@ pub struct Combine {
     pub tools: Vec<BodyId>,
     pub mode: CombineMode,        // Join by default
     pub keep_tools: bool,         // false by default
+    pub gap: f64,                 // in mm, 0 by default and then not written
 }
 
 pub enum CombineMode { Join, Cut, Intersect }
@@ -112,8 +178,14 @@ pub enum CombineChange {
     SetTools(Vec<BodyId>),
     SetMode(CombineMode),
     SetKeepTools(bool),
+    SetGap(f64),                  // appended, modeling module version 2
 }
 ```
+
+A Combine saved before the Gap reads as one with a Gap of 0, builds the same
+and is written back the same. The gap is kept under every mode and read only
+under Cut. An expression of it is one of the step's expressions like any other
+number's, and is dropped when the mode leaves Cut.
 
 Bodies are stored by `BodyId` and found like a Move finds its body
 (`Origins::find`). The Combine references the steps that created its
@@ -134,6 +206,20 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   faces merge after the boolean like an Extrude's. So a Fillet on such an
   edge, a Sketch on a face of the result or a Hole keep their picks when
   an earlier step changes a size.
+- With a Gap each tool, or its copy with Keep tools on, is grown first
+  (`Shape::grow_op`): the kernel offsets its faces and extends them until
+  they meet. Every face, edge and corner of the grown tool takes the name of
+  the one it came from, so the names of the result don't depend on the gap
+  and picks on it survive a change of the gap. That holds from and to 0 too,
+  except for edges where a tool ended in a face of the Target, which a gap
+  moves out of it.
+- The kernel returns some broken solids as good ones, so a grown tool is used
+  only when it is one valid, closed solid that doesn't cross itself, has more
+  volume than the tool, has no edge more than 0.01 mm beside its faces, and
+  holds points spread over all faces of the tool moved out by 0.9 of the
+  gap. A tool that fails any of these can't grow. For a tool of flat faces the
+  app then tries once more, with every new face cut by every other instead
+  of only its neighbors, which is what closes a slot.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's
   (`NameTag::CombineTool`, the first parent the tool subshape's name), so
@@ -152,8 +238,20 @@ bodies, so the Design tree refuses to move it above them, like a Move.
 - Keep tools keeps the tools as they were (their ids and names) and gives
   the result's faces from the tools new names, rather than the reverse,
   so later steps on a kept tool keep working.
+- Gap grows the tool rather than moving the faces of the cut, since the
+  faces of the cut have lost the parts of the tool outside the target.
+- Sharp corners stay sharp rather than getting rounded, so a square pin
+  leaves a square hole, which is easier to print and to measure.
+- The gap is part of the Cut and not a step of its own, so the tool itself
+  never changes and one step holds both numbers of a fit.
+- A tool that can't grow fails the step rather than cutting with the shape
+  the kernel gave, since a fit that is wrong by a fraction of a millimetre is
+  not seen on the screen.
 
 ## Left out
 
 - Combine across documents or with bodies of an Assembly.
 - A New body output (Fusion's New Component option).
+- A drag handle for the Gap. Growing a tool takes from 10 ms to seconds, too
+  slow to follow a drag.
+- A gap on some faces of a tool only.

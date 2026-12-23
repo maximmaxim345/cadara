@@ -84,6 +84,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   too, so the sync handshake catches them) and for any change to what stored
   args mean when applied. Session and shared args are never stored, they
   only matter to the handshake.
+- Module versions so far:
+  - 1: the user test build of 2026-11-30 (8a68e48ac).
+  - 2, modeling only: the Gap of a Combine (`combine.md`). Version 1 args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
