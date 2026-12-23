@@ -11,7 +11,7 @@ use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{way_out, FaceNormal, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Vector3};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -21,6 +21,10 @@ const PARALLEL: f64 = 1e-9;
 const ALONG_AXIS: f64 = 1e-3;
 /// How far, in millimeters, a joint sits off the middle of the part it is on to tell the side it is on.
 const OFF_MIDDLE: f64 = 1e-6;
+/// Lengths in millimeters below this tell nothing about a part in a hole.
+const SLACK: f64 = 1e-3;
+/// How many points of each edge tell how wide a part is.
+const OUTLINE: usize = 9;
 
 /// What blocks Accept of an exploded view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +119,57 @@ impl BuiltAssembly {
         let out = way_out(&source.names, &source.shape, &snap.at, snap.on.as_ref())?;
         Some(self.placement(snap.instance)? * out)
     }
+
+    /// Which way along the Z axis of `axis` `part` comes out of the hole it goes through in
+    /// `other`: towards the end where it is wider than the hole, like a bolt's head. `None`
+    /// when it is in no hole around the axis, or wider at both ends or at none.
+    fn headed(&self, part: Uuid, other: Uuid, axis: &Isometry3<f64>) -> Option<f64> {
+        let from_axis = |of: Uuid| Some(axis.inverse() * self.placement(of)?);
+        let shape = |of: Uuid| {
+            let occurrence = self.model.occurrences.iter().find(|o| o.id == of)?;
+            Some(&occurrence.source.shape)
+        };
+        let into_axis = from_axis(other)?;
+        let mut holes: Vec<(f64, [f64; 2])> = Vec::new();
+        for face in shape(other)?.faces() {
+            let Some(span) = face.cylinder_span().filter(|span| !span.boss) else {
+                continue;
+            };
+            let ends = [span.start, span.end].map(|end| into_axis * Point3::from(end));
+            if ends.iter().all(|end| end.xy().coords.norm() < SLACK) {
+                let [a, b] = ends.map(|end| end.z);
+                holes.push((face.cylinder_radius()?, [a.min(b), a.max(b)]));
+            }
+        }
+        if holes.is_empty() {
+            return None;
+        }
+
+        let into_axis = from_axis(part)?;
+        let outline: Vec<(f64, f64)> = shape(part)?
+            .edges()
+            .filter_map(|edge| edge.sample(OUTLINE))
+            .flatten()
+            .map(|at| into_axis * Point3::new(at.x(), at.y(), at.z()))
+            .map(|at| (at.xy().coords.norm(), at.z))
+            .collect();
+        let above = |z: f64| outline.iter().any(|(_, at)| *at > z + SLACK);
+        let below = |z: f64| outline.iter().any(|(_, at)| *at < z - SLACK);
+        holes.retain(|(_, [low, high])| below(*high) && above(*low));
+        let narrowest = holes.iter().map(|(radius, _)| *radius);
+        let radius = narrowest.fold(f64::INFINITY, f64::min) + SLACK;
+        holes.retain(|(hole, _)| *hole <= radius);
+        let low = holes.iter().map(|(_, [low, _])| *low).reduce(f64::min)?;
+        let high = holes.iter().map(|(_, [_, high])| *high).reduce(f64::max)?;
+
+        let wide = outline.iter().filter(|(from, _)| *from > radius);
+        let (mut under, mut over) = (false, false);
+        for (_, at) in wide {
+            under |= *at < low - SLACK;
+            over |= *at > high + SLACK;
+        }
+        (under != over).then_some(if over { 1.0 } else { -1.0 })
+    }
 }
 
 /// A line the Explode dialog offers to move the parts of the open step along.
@@ -161,8 +216,9 @@ impl<'a> ItemTool<'a> {
     }
 
     /// The axis of the joint placing `part`, pointing the way the part comes off the one it is
-    /// joined to: out of the flat face the joint sits on, else out of the side it sits on, or
-    /// towards `part` where it sits on no side, as on its origin. `None` without a joint on `part`.
+    /// joined to: towards its head when it goes through a hole there, else out of the flat face
+    /// the joint sits on, else out of the side it sits on, or towards `part` where it sits on no
+    /// side, as on its origin. `None` without a joint on `part`.
     #[must_use]
     pub fn way_out(&self, built: &BuiltAssembly, part: Uuid) -> Option<Along> {
         let ((id, _), joint) = built
@@ -184,7 +240,9 @@ impl<'a> ItemTool<'a> {
             .and_then(|snap| built.snap_way_out(snap))
             .map(|out| out.dot(&axis))
             .filter(|along| along.abs() > ALONG_AXIS);
-        let side = if let Some(along) = out_of_face {
+        let side = if let Some(head) = built.headed(part, other, &joint.axis) {
+            head
+        } else if let Some(along) = out_of_face {
             along
         } else {
             let middle = built.middle(other)?;
