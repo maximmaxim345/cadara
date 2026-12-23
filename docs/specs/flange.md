@@ -93,6 +93,9 @@ Flange or an imported file.
   are gone. When only some are, the others keep their flanges and the step
   warns, as Fillet does.
 
+Sizes in these texts read in the document's unit. A least size is rounded up to
+two digits there, so typing it is enough ("by 0.079 in or more" for 2 mm).
+
 An edge no flange can be bent from is named, and the text says what to pick:
 
 - "Edge 1 is curved. Pick a straight edge at the rim of a sheet."

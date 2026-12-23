@@ -154,8 +154,8 @@ What it writes is what was selected before the dialog opened:
   placed part.
 - With DXF chosen the dialog lists no parts and has no `Save as` and no
   Refinement. It shows the face with its size and holes ("120 x 80 mm, 4
-  holes") or the sketch with its name and size, then its notes, and says
-  "Writes Plate.dxf in millimeters at full size."
+  holes") or the sketch with its name and size, in the unit of the document,
+  then its notes, and says "Writes Plate.dxf in millimeters at full size."
 - Without a face or sketch the format can still be chosen. Export is greyed
   and the line above it says what to do: "Select a flat face or a sketch,
   then open Export again." A curved face and a selection of several say so
@@ -181,7 +181,8 @@ What the file holds:
 - Lines, circles and arcs as such, one after another around each closed
   outline. Any other curve, like an ellipse or a spline, becomes short lines
   at most 0.01 mm off, and a note counts them ("1 curve is written as short
-  lines, at most 0.01 mm off."). There is no choice for it.
+  lines, at most 0.01 mm off.", in inches "0.0004 in"). There is no choice
+  for it.
 - DXF R2000, the oldest version that says its unit, which is always
   millimeters.
 - A face as seen from outside the part, with up where the part has it. The

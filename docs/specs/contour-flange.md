@@ -73,6 +73,9 @@ other step works on it.
 
 ## What the user sees, in errors
 
+Sizes in these texts read in the document's unit, rounded up to two digits
+there, so typing them is enough ("which need 0.28 in" for 7.1 mm).
+
 - "Pick a sketch curve for the sheet." under the dialog while Curve is empty.
 - "The sketch or a curve of the contour flange was deleted. Pick the curve
   again."
