@@ -1005,7 +1005,8 @@ Making one:
   the selected parts, fill the fields, one that moves several of them once. It
   is greyed with the reason while there are no two motions to link ("Add two
   joints that turn or slide first"), and in an assembly not solved together
-  (section 3), where it points to `Solve joints together`.
+  (section 3), where it points to `Solve joints together`. The menu says so in
+  one line.
 - The dialog has two joint fields. While one picks, a click on a joint row, or
   on a part in the view, fills it: the part stands for the joint that moves it,
   also through Rigid joints. A part no joint moves is refused with a notice, and
