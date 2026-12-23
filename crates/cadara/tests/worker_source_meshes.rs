@@ -3,6 +3,7 @@
 
 use model_cache::{ModelCache, Remote, Replica};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::rich_mesh::PickableFace;
 use scene::Geometry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,27 @@ fn bits(vectors: &[glam::Vec3]) -> Vec<[u32; 3]> {
         .collect()
 }
 
+/// Asserts that the faces are the same, their snaps within 1e-5 mm: the page takes a face's center
+/// from the shape it read, and one lying between two floats can round to either.
+fn assert_same_faces(read: &[PickableFace], made: &[PickableFace]) {
+    let unsnapped = |faces: &[PickableFace]| -> Vec<PickableFace> {
+        let faces = faces.iter().cloned();
+        faces
+            .map(|face| PickableFace { snap: None, ..face })
+            .collect()
+    };
+    assert_eq!(unsnapped(read), unsnapped(made));
+    for (read, made) in read.iter().zip(made) {
+        let near = match (&read.snap, &made.snap) {
+            (Some(read), Some(made)) => {
+                read.kind == made.kind && read.at.abs_diff_eq(made.at, 1e-5)
+            }
+            (read, made) => read == made,
+        };
+        assert!(near, "{:?} is not at {:?}", read.snap, made.snap);
+    }
+}
+
 #[test]
 fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
     let view = open("example-desk-lamp.cadara");
@@ -123,7 +145,7 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
             assert_eq!(bits(&mesh.normals), bits(&made.normals));
             assert_eq!(mesh.mesh.indices, made.mesh.indices);
             assert_eq!(mesh.bodies, made.bodies);
-            assert_eq!(mesh.faces, made.faces);
+            assert_same_faces(&mesh.faces, &made.faces);
             assert_eq!(mesh.edges, made.edges);
             compared += mesh.pieces.len();
         }
