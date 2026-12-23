@@ -951,10 +951,9 @@ impl Build<'_> {
                 was,
                 end,
             );
-            self.push(SketchChange::SetEntity {
-                id: side_curve,
-                entity: trimmed,
-            });
+            for change in self.work.redefined(side_curve, trimmed) {
+                self.push(change);
+            }
             sides.push(FilletSide {
                 curve: side_curve,
                 was,
@@ -1169,13 +1168,9 @@ pub fn corner_removal<S: std::hash::BuildHasher>(
             .entity(side.curve)
             .filter(|e| e.points().contains(&side.end))
         {
-            push(
-                &mut work,
-                SketchChange::SetEntity {
-                    id: side.curve,
-                    entity: with_end(&entity, side.end, side.was),
-                },
-            );
+            for change in work.redefined(side.curve, with_end(&entity, side.end, side.was)) {
+                push(&mut work, change);
+            }
         }
     }
     for cid in &corner.constraints {

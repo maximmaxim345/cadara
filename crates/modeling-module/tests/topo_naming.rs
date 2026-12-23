@@ -214,6 +214,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        from_circles: vec![],
     }
 }
 

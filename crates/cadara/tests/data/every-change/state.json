@@ -2354,12 +2354,7 @@
                 "name": "60c4cfea57d5881a05e9bf43f5db03018a3e764f2e8b45caf8379e5da0c2bd53",
                 "operation": {
                   "Sketch": {
-                    "automatic": [
-                      [
-                        "d33acac6-7ff6-f164-0913-60015b95c586",
-                        "be136423-9bf9-4f8d-a1d6-2fabf7c8fe52"
-                      ]
-                    ],
+                    "automatic": [],
                     "constraints": [
                       [
                         "8891e3d4-1652-39a2-da3a-6c550766b551",
@@ -2375,18 +2370,8 @@
                     "construction": [
                       "bd820533-7dfa-ec0a-b86c-522f8e9f5b52"
                     ],
-                    "dimension_labels": [
-                      [
-                        "4b0b8c55-3b8e-bb2e-6811-6317fe82add8",
-                        {
-                          "across": 7.75,
-                          "along": 10.0
-                        }
-                      ]
-                    ],
-                    "driven": [
-                      "928a4e8b-3b0a-2642-e59e-c9c26e21e28e"
-                    ],
+                    "dimension_labels": [],
+                    "driven": [],
                     "entities": [
                       [
                         "36d1d40c-2859-1f2c-ef02-faf2c98fe612",
@@ -2400,6 +2385,12 @@
                       ]
                     ],
                     "fillets": [],
+                    "from_circles": [
+                      [
+                        "36d1d40c-2859-1f2c-ef02-faf2c98fe612",
+                        "36d1d40c-2859-1f2c-ef02-faf2c98fe612"
+                      ]
+                    ],
                     "patterns": [
                       [
                         "aec374a7-db42-c2cb-8077-18eb3701958e",

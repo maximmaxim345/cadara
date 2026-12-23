@@ -4,7 +4,7 @@ use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPo
 use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use crate::number::Number;
-use crate::profile::{Profile, RegionRef};
+use crate::profile::{same_circle, Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
@@ -668,6 +668,88 @@ impl Sketch {
         }
     }
 
+    /// The id that names the cuts by each arc of [`Sketch::from_circles`] and by each pattern copy
+    /// of one: that of the circle it was trimmed from, for a copy of the one the pattern makes of
+    /// that circle. Arcs that no longer lie on it have a name of their own
+    /// ([`Sketch::named_by_circle`]).
+    pub(crate) fn circles_of_arcs(&self) -> HashMap<Uuid, Uuid> {
+        let mut circles = HashMap::new();
+        if self.from_circles.is_empty() {
+            return circles;
+        }
+        let copies = self.pattern_copies();
+        let mut arcs = self.from_circles.clone();
+        while !arcs.is_empty() {
+            circles.extend(self.named_by_circle(arcs));
+            // Copies of copies follow in the next round.
+            arcs = (copies.iter())
+                .filter(|(id, _)| !circles.contains_key(id))
+                .filter_map(|(id, copy)| {
+                    let circle = circles.get(&copy.source)?;
+                    Some((*id, copy_id(copy.pattern, *circle, copy.index)))
+                })
+                .collect();
+        }
+        circles
+    }
+
+    /// The center and radius of the circle arc `id` lies on.
+    fn circle_under(&self, id: Uuid) -> Option<(Point2D, f64)> {
+        let Some(SketchEntity::Arc { center, start, .. }) = self.entity(id) else {
+            return None;
+        };
+        let center = self.point_position(center)?;
+        Some((center, center.distance(self.point_position(start)?)))
+    }
+
+    /// `arcs`, each with the circle it was trimmed from, with the name of its cuts instead. Arcs
+    /// of one circle can come apart when their radii change, so only those on one circle now share
+    /// a name. The circle's own goes with the arc that has its id, or with the first one when that
+    /// arc is gone. The others go by the first of those on their circle. The first is the one
+    /// recorded first, as the arc a later trim adds can have any id and must not rename the rest.
+    fn named_by_circle(&self, mut arcs: Vec<(Uuid, Uuid)>) -> Vec<(Uuid, Uuid)> {
+        arcs.sort_by_key(|(id, circle)| id != circle);
+        let mut found: Vec<(Uuid, Uuid, (Point2D, f64))> = Vec::new();
+        let mut named = Vec::new();
+        for (id, circle) in arcs {
+            // A pattern can fail to make a copy, which cuts nothing then.
+            let Some(lies_on) = self.circle_under(id) else {
+                named.push((id, id));
+                continue;
+            };
+            let mut known = found.iter().filter(|(of, ..)| *of == circle).peekable();
+            let first = known.peek().is_none();
+            let there = known.find(|(.., other)| same_circle(*other, lies_on));
+            let name = there.map_or(if first { circle } else { id }, |(_, name, _)| *name);
+            if there.is_none() {
+                found.push((circle, name, lies_on));
+            }
+            named.push((id, name));
+        }
+        named
+    }
+
+    /// Keeps the names of the cuts by each arc as they were in `before`, after a change that
+    /// deleted an arc. Without its arc the name of a circle would go to one that had left it, so
+    /// such an arc is recorded with the name it had.
+    pub(super) fn keep_circles(&mut self, before: &HashMap<Uuid, Uuid>) {
+        // The name an arc gives back can go to the next one, so this ends when none changes.
+        loop {
+            let now = self.circles_of_arcs();
+            let mut kept = true;
+            for (id, circle) in &mut self.from_circles {
+                let name = before.get(id).filter(|name| now.get(id) != Some(name));
+                if let Some(name) = name.filter(|name| *name != circle) {
+                    *circle = *name;
+                    kept = false;
+                }
+            }
+            if kept {
+                return;
+            }
+        }
+    }
+
     /// Every point and entity the patterns generate, in generation order.
     #[must_use]
     pub fn pattern_copies(&self) -> Vec<(Uuid, PatternCopy)> {
@@ -1129,6 +1211,11 @@ impl Sketch {
             .into_iter()
             .filter(|(_, c)| c.pattern == id)
             .collect();
+        let circles = self.circles_of_arcs();
+        let cutter = |id: Uuid| circles.get(&id).copied().unwrap_or(id);
+        let cutters: HashMap<Uuid, Uuid> = (copies.iter())
+            .map(|(id, copy)| (cutter(*id), cutter(copy.source)))
+            .collect();
         let mut instance = None;
         let mut sources = Vec::new();
         for key in boundary {
@@ -1143,7 +1230,7 @@ impl Sketch {
             }
             let start = match key.start {
                 FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                    by: copies.get(&by).map_or(by, |copy| copy.source),
+                    by: cutters.get(&by).copied().unwrap_or(by),
                     nth,
                 },
                 FragmentStart::Own => FragmentStart::Own,
@@ -1166,7 +1253,10 @@ impl Sketch {
     ) -> Option<Vec<Vec<CurveFragmentKey>>> {
         let (_, sources) = self.region_instance(id, boundary)?;
         let pattern = self.pattern(id)?;
-        let sources_of = &pattern.sources;
+        let circles = self.circles_of_arcs();
+        let cutters: Vec<Uuid> = (pattern.sources.iter())
+            .map(|source| circles.get(source).copied().unwrap_or(*source))
+            .collect();
         let instances = pattern.kind.instances();
         Some(
             std::iter::once(sources.clone())
@@ -1177,7 +1267,7 @@ impl Sketch {
                             entity: copy_id(id, k.entity, index),
                             start: match k.start {
                                 FragmentStart::Cut { by, nth } => FragmentStart::Cut {
-                                    by: if sources_of.contains(&by) {
+                                    by: if cutters.contains(&by) {
                                         copy_id(id, by, index)
                                     } else {
                                         by

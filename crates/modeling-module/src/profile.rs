@@ -7,6 +7,7 @@ use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -238,6 +239,15 @@ impl EntityGeom {
         }
     }
 
+    const fn full_circle(c: Point2D, r: f64) -> Self {
+        Self::Arc {
+            c,
+            r,
+            start: 0.0,
+            sweep: TAU,
+        }
+    }
+
     /// The two ends with their parameters, none for a full circle.
     fn ends(&self) -> Vec<(Point2D, f64)> {
         if self.is_full_circle() {
@@ -303,6 +313,11 @@ impl EntityGeom {
     }
 }
 
+/// Whether two circles, each a center and a radius, are one within the point tolerance.
+pub(crate) fn same_circle((c1, r1): (Point2D, f64), (c2, r2): (Point2D, f64)) -> bool {
+    c1.distance(c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE
+}
+
 /// Split-point candidates of two entity geometries: proper intersections,
 /// plus curve endpoints when the geometries overlap along a shared span.
 /// Callers keep only candidates lying on both curves.
@@ -316,7 +331,7 @@ fn intersections(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
             line_circle(*la, *lb, *c, *r)
         }
         (EntityGeom::Arc { c: c1, r: r1, .. }, EntityGeom::Arc { c: c2, r: r2, .. }) => {
-            if c1.distance(*c2) < POINT_TOLERANCE && (r1 - r2).abs() < POINT_TOLERANCE {
+            if same_circle((*c1, *r1), (*c2, *r2)) {
                 // Same circle: split each arc at the other's endpoints, the
                 // coincident spans deduplicate into one fragment later.
                 return [a, b]
@@ -520,25 +535,32 @@ fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<EntityGeom> {
     }
 }
 
-/// A split point's parameter with every cut there and the order of that cut.
-type SplitPoint = (f64, Vec<(Option<Uuid>, f64)>);
+/// The cuts at a split point, each with its order.
+type Cuts = Vec<(Option<Uuid>, f64)>;
+
+/// A split point's parameter with every cut there.
+type SplitPoint = (f64, Cuts);
 
 /// Every start the fragment beginning at each split point takes when one
 /// entity cutting there (`None` for the entity's own end) names it, counting
-/// the cuts by that entity before this one in its order. The first is its key:
-/// the own end wins, then the smallest id.
-fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
-    let order_at = |i: usize, by: Uuid| {
-        splits[i]
-            .1
-            .iter()
+/// the cuts by that entity before this one in its order, the `missing` ones
+/// too. The first is its key: the lowest `rank` wins, then the own end, then
+/// the smallest id.
+fn fragment_starts(
+    splits: &[SplitPoint],
+    missing: &[Cuts],
+    rank: impl Fn(Option<Uuid>) -> u8,
+) -> Vec<Vec<FragmentStart>> {
+    let order_in = |cuts: &Cuts, by: Uuid| {
+        cuts.iter()
             .find(|(c, _)| *c == Some(by))
             .map(|(_, order)| *order)
     };
+    let order_at = |i: usize, by: Uuid| order_in(&splits[i].1, by);
     (0..splits.len())
         .map(|i| {
             let mut cutters: Vec<Option<Uuid>> = splits[i].1.iter().map(|(c, _)| *c).collect();
-            cutters.sort_unstable();
+            cutters.sort_unstable_by_key(|cutter| (rank(*cutter), *cutter));
             cutters.dedup();
             cutters
                 .into_iter()
@@ -550,8 +572,12 @@ fn fragment_starts(splits: &[SplitPoint]) -> Vec<Vec<FragmentStart>> {
                             .filter_map(|j| order_at(j, by).map(|order| (order, j)))
                             .filter(|&(order, j)| order.total_cmp(&mine).then(j.cmp(&i)).is_lt())
                             .count();
-                        let nth =
-                            u32::try_from(earlier).expect("an entity has fewer than u32::MAX cuts");
+                        let missing = (missing.iter())
+                            .filter_map(|cuts| order_in(cuts, by))
+                            .filter(|order| *order < mine)
+                            .count();
+                        let nth = u32::try_from(earlier + missing)
+                            .expect("an entity has fewer than u32::MAX cuts");
                         FragmentStart::Cut { by, nth }
                     })
                 })
@@ -581,11 +607,33 @@ fn parameter_spans(geom: &EntityGeom, unique: &[f64]) -> Vec<(f64, f64)> {
 /// A split parameter on a curve, the entity cutting there and the order of that cut among its cuts.
 type Cut = (f64, Option<Uuid>, f64);
 
-/// Where each curve splits, plus the split positions no sketch point holds.
-fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
-    // The order of a cut among the cuts by the same entity: its parameter along
+/// Where each curve splits, plus the split positions no sketch point holds. An
+/// arc in `circles` orders and cuts other curves as the circle it was trimmed from.
+fn split_parameters(
+    geoms: &[(Uuid, EntityGeom)],
+    circles: &HashMap<Uuid, Uuid>,
+) -> (Vec<Vec<Cut>>, Vec<Point2D>) {
+    let name = |i: usize| circles.get(&geoms[i].0).copied().unwrap_or(geoms[i].0);
+    // Arcs of one circle meet each other as plain arcs.
+    let apart = |i: usize, j: usize| name(i) != name(j);
+    let cutter = |i: usize, j: usize| Some(if apart(i, j) { name(j) } else { geoms[j].0 });
+    // The order of a cut of curve `i` among the cuts by the same entity `j`: its parameter along
     // that entity, or along the cut one when the cutter is a full circle,
     // whose parameter depends on where its angle 0 lies. Two full circles go by side.
+    let order = |(i, along_i): (usize, f64), (j, along_j): (usize, f64), p: Point2D| {
+        let round = |k: usize| {
+            geoms[k].1.is_full_circle() || apart(i, j) && circles.contains_key(&geoms[k].0)
+        };
+        match (&geoms[i].1, &geoms[j].1) {
+            (EntityGeom::Arc { c: ci, .. }, EntityGeom::Arc { c: cj, .. })
+                if round(i) && round(j) =>
+            {
+                side_of(*ci, *cj, p)
+            }
+            _ if round(j) => along_i,
+            _ => along_j,
+        }
+    };
     let mut split_params: Vec<Vec<Cut>> = geoms
         .iter()
         .map(|(_, g)| {
@@ -606,18 +654,9 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
                 ) else {
                     continue;
                 };
-                let (order_i, order_j) = match (&geoms[i].1, &geoms[j].1) {
-                    (a @ EntityGeom::Arc { c: ci, .. }, b @ EntityGeom::Arc { c: cj, .. })
-                        if a.is_full_circle() && b.is_full_circle() =>
-                    {
-                        (side_of(*ci, *cj, p), side_of(*cj, *ci, p))
-                    }
-                    (_, b) if b.is_full_circle() => (pi, pi),
-                    (a, _) if a.is_full_circle() => (pj, pj),
-                    _ => (pj, pi),
-                };
-                split_params[i].push((pi, Some(geoms[j].0), order_i));
-                split_params[j].push((pj, Some(geoms[i].0), order_j));
+                let (at_i, at_j) = ((i, pi), (j, pj));
+                split_params[i].push((pi, cutter(i, j), order(at_i, at_j, p)));
+                split_params[j].push((pj, cutter(j, i), order(at_j, at_i, p)));
                 crossing_points.push(p);
             }
         }
@@ -633,12 +672,8 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
                 let Some(pi) = geoms[i].1.touch_param(end) else {
                     continue;
                 };
-                let order = if geoms[j].1.is_full_circle() {
-                    pi
-                } else {
-                    along_j
-                };
-                split_params[i].push((pi, Some(geoms[j].0), order));
+                let order = order((i, pi), (j, along_j), end);
+                split_params[i].push((pi, cutter(i, j), order));
                 crossing_points.push(end);
             }
         }
@@ -653,6 +688,43 @@ fn split_parameters(geoms: &[(Uuid, EntityGeom)]) -> (Vec<Vec<Cut>>, Vec<Point2D
         crossing_points.extend(g.ends().into_iter().map(|(end, _)| end));
     }
     (split_params, crossing_points)
+}
+
+/// The cuts each curve has besides its `splits` when every arc in `circles` is the whole circle it
+/// lies on now, with the radius its start point gives it. That is the circle it was trimmed from,
+/// at another size after an edit of its radius. Counting them keeps the numbers of the others
+/// whatever is left of the circle.
+fn missing_cuts(
+    geoms: &[(Uuid, EntityGeom)],
+    splits: &[Vec<SplitPoint>],
+    circles: &HashMap<Uuid, Uuid>,
+) -> Vec<Vec<Cuts>> {
+    if circles.is_empty() {
+        return vec![Vec::new(); geoms.len()];
+    }
+    let whole: Vec<(Uuid, EntityGeom)> = (geoms.iter())
+        .map(|&(id, geom)| match geom {
+            EntityGeom::Arc { c, r, .. } if circles.contains_key(&id) => {
+                (id, EntityGeom::full_circle(c, r))
+            }
+            _ => (id, geom),
+        })
+        .collect();
+    let (mut params, _) = split_parameters(&whole, circles);
+    (whole.iter().zip(&mut params))
+        .zip(geoms.iter().zip(splits))
+        .map(|(((_, whole), params), ((_, geom), splits))| {
+            let mut all = group_splits(whole, params);
+            for (at, cuts) in &mut all {
+                let at = whole.point_at(*at);
+                let here = |p: f64| geom.point_at(p).distance(at) < POINT_TOLERANCE;
+                if let Some((_, there)) = splits.iter().find(|(p, _)| here(*p)) {
+                    cuts.retain(|(by, _)| there.iter().all(|(cutter, _)| cutter != by));
+                }
+            }
+            all.into_iter().map(|(_, cuts)| cuts).collect()
+        })
+        .collect()
 }
 
 /// Whether a closed chain of drawn curves, joined end to end without a branch, crosses or touches itself.
@@ -821,16 +893,27 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
         .collect();
 
     // Each split parameter with the entity cutting there, `None` for the entity's own ends.
-    let (mut split_params, crossing_points) = split_parameters(&geoms);
+    let circles = sketch.circles_of_arcs();
+    let (mut split_params, crossing_points) = split_parameters(&geoms, &circles);
+    let splits: Vec<Vec<SplitPoint>> = (geoms.iter().zip(&mut split_params))
+        .map(|((_, geom), params)| group_splits(geom, params))
+        .collect();
+    let missing = missing_cuts(&geoms, &splits, &circles);
     let interner = VertexInterner::new(sketch, crossing_points);
 
     let mut fragments = Vec::new();
     for (idx, (entity_id, geom)) in geoms.iter().enumerate() {
-        let unique = group_splits(geom, &mut split_params[idx]);
+        let unique = &splits[idx];
         let mut starts = if unique.is_empty() {
             vec![vec![FragmentStart::Own]]
         } else {
-            fragment_starts(&unique)
+            let circle = circles.get(entity_id);
+            // The whole circle had no end of its own and no other arcs beside it.
+            fragment_starts(unique, &missing[idx], |cutter| match (circle, cutter) {
+                (None, _) => 0,
+                (_, None) => 1,
+                (_, Some(by)) => 2 * u8::from(circles.get(&by) == circle),
+            })
         };
         // A full circle cut at one point is still the whole circle, so it also keeps its uncut start.
         if let [only] = starts.as_mut_slice() {
@@ -921,7 +1004,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
         return Vec::new();
     };
     let geom = geoms[index].1;
-    let (mut split_params, _) = split_parameters(&geoms);
+    let (mut split_params, _) = split_parameters(&geoms, &HashMap::new());
     let unique = group_splits(&geom, &mut split_params[index]);
     let cutters = |i: usize| -> Vec<Uuid> {
         unique

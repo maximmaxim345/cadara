@@ -8,7 +8,7 @@ use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -369,6 +369,9 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
+    /// Arcs a trim cut from a circle, each with the id of that circle, which names their cuts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_circles: Vec<(Uuid, Uuid)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -784,6 +787,11 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Records that arc `id` is what a trim left of `circle`, whose id it may have.
+    SetFromCircle {
+        id: Uuid,
+        circle: Uuid,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -912,6 +920,11 @@ impl Hash for SketchChange {
                 25u8.hash(state);
                 id.hash(state);
                 constraint.hash(state);
+            }
+            Self::SetFromCircle { id, circle } => {
+                26u8.hash(state);
+                id.hash(state);
+                circle.hash(state);
             }
         }
     }
@@ -1398,6 +1411,11 @@ impl crate::operation::Operation for Sketch {
         } else {
             HashSet::new()
         };
+        let circles = if structural {
+            self.circles_of_arcs()
+        } else {
+            HashMap::new()
+        };
         let trimmed = structural
             || matches!(
                 change,
@@ -1571,6 +1589,12 @@ impl crate::operation::Operation for Sketch {
             }
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::SetFromCircle { id, circle } => {
+                match self.from_circles.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, stored)) => *stored = circle,
+                    None => self.from_circles.push((id, circle)),
+                }
+            }
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
@@ -1584,6 +1608,16 @@ impl crate::operation::Operation for Sketch {
             self.reconcile_patterns(&copies);
         } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
             self.place_copies_from(id);
+        }
+        if !self.from_circles.is_empty() {
+            let recorded = self.from_circles.len();
+            let entities = &self.entities;
+            self.from_circles.retain(|(id, _)| {
+                (entities.iter()).any(|(i, e)| i == id && matches!(e, SketchEntity::Arc { .. }))
+            });
+            if self.from_circles.len() < recorded {
+                self.keep_circles(&circles);
+            }
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -1621,7 +1655,7 @@ impl SketchChange {
                 SketchEntity::Projected { .. } => "Project edge",
             },
             Self::DeleteEntity { .. } => "Del entity",
-            Self::SetEntity { .. } => "Change entity",
+            Self::SetEntity { .. } | Self::SetFromCircle { .. } => "Change entity",
             Self::SetCircleRadius { .. } => "Set radius",
             Self::AddConstraint { .. }
             | Self::SetAutomatic {
