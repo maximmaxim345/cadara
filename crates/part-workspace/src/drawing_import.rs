@@ -238,15 +238,12 @@ impl PartWorkspace {
     /// Whether a drawing can come into the open sketch or a new one.
     pub(crate) fn takes_drawing(&self, cx: &ViewCx<'_>) -> bool {
         let sketching = Self::active_sketch(cx).is_some_and(|(id, _)| Self::drafting(cx, id));
-        let dialog = Self::pattern_draft(cx).is_some()
-            || Self::polygon_draft(cx).is_some()
-            || Self::fillet_draft(cx).is_some()
-            || self.drawing.is_some();
+        let dialog = Self::sketch_dialog_open(cx) || self.drawing.is_some();
         !dialog && (sketching || Self::draft(cx).is_none())
     }
 
     fn pick_drawing(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        if !self.takes_drawing(&cx.read()) {
+        if !self.takes_drawing(&cx.read()) || !self.finish_dimension_edit(cx) {
             return iced::Task::none();
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -285,6 +282,9 @@ impl PartWorkspace {
             return;
         }
         let new_sketch = Self::draft(&cx.read()).is_none();
+        if !new_sketch && !self.clear_for_dialog(cx) {
+            return;
+        }
         match DrawingImport::read(name, bytes, new_sketch) {
             Ok(import) => {
                 if new_sketch {
@@ -413,15 +413,15 @@ impl PartWorkspace {
         }
     }
 
-    /// Keeps gestures in the view off the sketch while the dialog is open. Its next choice or its
-    /// Cancel would take their changes away again.
-    pub(crate) fn guard_drawing(&self, cx: &Cx<'_>) {
-        let open = self.open_drawing().is_some();
+    /// Keeps gestures in the view off the sketch while a dialog would take their changes away again.
+    pub(crate) fn guard_sketch(&self, cx: &Cx<'_>) {
+        let held = self.sketch_held(&cx.read());
+        let importing = self.open_drawing().is_some();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                s.inbox.sketch_held = open;
-                if !open {
+                s.inbox.sketch_held = held;
+                if !importing {
                     return;
                 }
                 s.outbox.withdraw(|request| {

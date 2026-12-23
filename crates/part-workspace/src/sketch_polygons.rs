@@ -125,7 +125,7 @@ impl PartWorkspace {
 
     pub(crate) fn update_sketch_polygon(&mut self, cx: &mut Cx<'_>, message: PolygonMessage) {
         match message {
-            PolygonMessage::Edit(id) => Self::edit_polygon(cx, id),
+            PolygonMessage::Edit(id) => self.edit_polygon(cx, id),
             PolygonMessage::Fit(fit) => Self::change_polygon(cx, |edit| edit.polygon.fit = fit),
             PolygonMessage::TakeControl => self.take_control(cx),
             PolygonMessage::Accept => {
@@ -146,11 +146,8 @@ impl PartWorkspace {
         }
     }
 
-    pub(super) fn edit_polygon(cx: &mut Cx<'_>, id: Uuid) {
-        if Self::polygon_draft(&cx.read()).is_some()
-            || Self::pattern_draft(&cx.read()).is_some()
-            || Self::fillet_draft(&cx.read()).is_some()
-        {
+    pub(super) fn edit_polygon(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         let Some((_, sketch)) =
@@ -166,7 +163,6 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.tools.sketch_selection.clear();
             });
-        Self::end_tool(cx);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(
             cx,

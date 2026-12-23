@@ -49,7 +49,7 @@ impl PartWorkspace {
             })
             .flatten();
         match shape {
-            Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
+            Some(OwnedShape::Polygon(id)) => self.edit_polygon(cx, id),
             Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
             Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
             None => {}
@@ -137,7 +137,7 @@ impl PartWorkspace {
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
-        self.guard_drawing(cx);
+        self.guard_sketch(cx);
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.

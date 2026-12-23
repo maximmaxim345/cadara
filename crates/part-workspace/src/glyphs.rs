@@ -9,6 +9,7 @@ use crate::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
 use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
+use crate::toolbar::OPEN_STEP_TIP;
 
 use icara::Icon;
 use modeling_module::operation::sketch::{
@@ -490,6 +491,7 @@ impl PartWorkspace {
         }
         let conflicts = self.shown_conflicts(cx);
         let bar_shown = self.bar_shown(cx);
+        let held = self.sketch_held(cx);
         let mut overlays = Vec::new();
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
@@ -504,8 +506,9 @@ impl PartWorkspace {
                 Plate::Dimension(label, driven) => {
                     offset = dimension::pill_offset(&label);
                     pill_width = Some(dimension::drawn_pill_width(&label));
-                    let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
-                    let pill: iced::Element<'_, Message> = if driven {
+                    let select = (!held)
+                        .then_some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
+                    let pill: iced::Element<'_, Message> = if driven && !held {
                         icara::tooltip(
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
@@ -515,25 +518,34 @@ impl PartWorkspace {
                     } else {
                         icara::pill_button(label, select).into()
                     };
-                    row = row.push(icara::grab(
-                        pill,
-                        Message::Constraint(ConstraintMessage::GrabDimension(id)),
-                        Message::Constraint(ConstraintMessage::ReleaseDimension),
-                    ));
+                    row = row.push(if held {
+                        icara::tooltip(pill, OPEN_STEP_TIP)
+                    } else {
+                        icara::grab(
+                            pill,
+                            Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                            Message::Constraint(ConstraintMessage::ReleaseDimension),
+                        )
+                    });
                 }
                 Plate::Offset(label) => {
                     offset = dimension::pill_offset(&label);
                     pill_width = Some(dimension::drawn_pill_width(&label));
-                    row = row.push(icara::pill_button(
-                        label,
-                        Some(Message::SketchPattern(PatternMessage::Edit(id))),
-                    ));
+                    let edit = (!held).then_some(Message::SketchPattern(PatternMessage::Edit(id)));
+                    let pill = icara::pill_button(label, edit);
+                    row = row.push(if held {
+                        icara::tooltip(pill, OPEN_STEP_TIP)
+                    } else {
+                        pill.into()
+                    });
                 }
                 Plate::Glyph(glyph) => {
                     let selected = self.selected_constraint == Some(id);
                     let plate = icara::glyph_button(
                         glyph.icon,
-                        Some(Message::Constraint(ConstraintMessage::SelectConstraint(id))),
+                        (!held).then_some(Message::Constraint(
+                            ConstraintMessage::SelectConstraint(id),
+                        )),
                     )
                     .selected(selected || self.hovered_glyph == Some(id))
                     .alert(glyph.alert)

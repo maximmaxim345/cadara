@@ -347,7 +347,7 @@ impl PartWorkspace {
             }
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() || Self::polygon_draft(&cx.read()).is_some() {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         let Some((_, sketch)) =
@@ -409,10 +409,7 @@ impl PartWorkspace {
     }
 
     pub(super) fn edit_fillet(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::fillet_draft(&cx.read()).is_some()
-            || Self::pattern_draft(&cx.read()).is_some()
-            || Self::polygon_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         let Some((_, sketch)) =
@@ -429,7 +426,6 @@ impl PartWorkspace {
             values: stored_values(&sketch, id),
             flip: false,
         };
-        self.selected_constraint = None;
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -445,7 +441,6 @@ impl PartWorkspace {
         dialog: FilletDialog,
         existing: bool,
     ) {
-        Self::end_tool(cx);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.fillet_picking = true;
         self.fillet_curve = None;

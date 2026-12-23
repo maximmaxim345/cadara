@@ -462,11 +462,25 @@ impl PartWorkspace {
             || Self::polygon_draft(cx).is_some()
     }
 
-    /// Ends the active tool and the shape it was drawing, as a dialog of the sketch opens.
-    pub(crate) fn end_tool(cx: &mut Cx<'_>) {
+    /// Whether an open dialog takes back what else changes the sketch, with its Cancel or its next choice.
+    pub(crate) fn sketch_held(&self, cx: &ViewCx<'_>) -> bool {
+        self.open_drawing().is_some() || Self::sketch_dialog_open(cx)
+    }
+
+    /// Finishes what edits the sketch before a dialog of it opens: the open value field and the
+    /// active tool with the shape it was drawing. The selection stays to seed the dialog. `false`
+    /// when the field holds text it can't read and stays open instead.
+    pub(crate) fn clear_for_dialog(&mut self, cx: &mut Cx<'_>) -> bool {
+        let (selection, picks) = Self::sketch_picks(&cx.read());
+        if !self.finish_dimension_edit(cx) {
+            return false;
+        }
+        self.selected_constraint = None;
+        Self::set_sketch_picks(&cx.read(), selection, picks);
         if Self::session(&cx.read()).active_tool != SketchTool::Select {
             Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
         }
+        true
     }
 
     /// Drops what the running tool starts from once the sketch no longer holds it, however it went.

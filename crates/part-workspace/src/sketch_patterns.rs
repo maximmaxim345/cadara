@@ -314,7 +314,7 @@ impl PartWorkspace {
             self.update_sketch_pattern(cx, PatternMessage::SetType(kind));
             return;
         }
-        if Self::sketch_dialog_open(&cx.read()) {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         if kind == PatternType::Offset {
@@ -390,10 +390,7 @@ impl PartWorkspace {
     }
 
     pub(super) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::pattern_draft(&cx.read()).is_some()
-            || Self::fillet_draft(&cx.read()).is_some()
-            || Self::polygon_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_dialog_open(&cx.read()) || !self.clear_for_dialog(cx) {
             return;
         }
         let Some((_, sketch)) =
@@ -408,7 +405,6 @@ impl PartWorkspace {
         if let Some(at) = slot(type_of(&pattern.kind)) {
             layouts[at] = pattern.kind.clone();
         }
-        self.selected_constraint = None;
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -429,7 +425,6 @@ impl PartWorkspace {
             Self::active_sketch(&cx.read()).is_some_and(|(_, stored)| stored.pattern(id).is_some());
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         self.pattern_field = field;
-        Self::end_tool(cx);
         Self::write_pattern(
             cx,
             PatternDraft {

@@ -429,6 +429,8 @@ once placed, like the other geometry first constraints.
 Existing dimensions: always visible while in sketch mode. Dragging the
 value moves it and stores where it was dropped, as one undo step, and from
 then on it stays there. A press and release in place opens its value.
+While a dialog of the sketch is open neither does (`sketch-patterns.md`
+section 4).
 Delete removes a selected one. Over-defining dimensions follow
 rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails

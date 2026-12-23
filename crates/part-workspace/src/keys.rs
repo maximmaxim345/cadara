@@ -6,7 +6,6 @@ use workspace_kit::analysis::SectionEscape;
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::starts_number;
 
-use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
@@ -386,7 +385,7 @@ impl PartWorkspace {
     }
 }
 
-/// Whether `message` arms a tool of the sketch or is a key that changes the selected curves.
+/// Whether `message` arms a tool of the sketch, changes the selected curves or works on a constraint.
 const fn arms_or_edits(message: &Message) -> bool {
     match message {
         Message::Sketch(SketchMessage::SetTool(tool)) => !matches!(tool, SketchTool::Select),
@@ -396,7 +395,7 @@ const fn arms_or_edits(message: &Message) -> bool {
             | SketchMessage::ToggleConstruction
             | SketchMessage::DeleteSelection,
         )
-        | Message::Constraint(ConstraintMessage::ConstraintButton(_))
+        | Message::Constraint(_)
         | Message::DimensionKey => true,
         _ => false,
     }

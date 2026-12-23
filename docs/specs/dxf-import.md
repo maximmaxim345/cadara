@@ -22,7 +22,7 @@ rules (`steps.md`). Writing DXF files is in `export.md`.
 
 While the dialog is open the sketch tools are greyed. A drag on a point or curve
 moves the view, and a double click on a polygon, pattern or fillet or a click on
-a dimension's value opens nothing. Undo stays, also while nothing came in yet.
+a dimension's greyed value opens nothing. Undo stays, also while nothing came in yet.
 
 ## The dialog
 
