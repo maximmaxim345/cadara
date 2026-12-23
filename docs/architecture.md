@@ -324,8 +324,8 @@ Step by step, with the code that does it:
    appeared (`view_changed`, which is how draft edits reach the recovery
    file without a log entry). After 250 ms without change (at most 1 s,
    `Autosave::QUIET`, `MAX_DELAY`) `write_changes` writes the whole log with
-   `Project::to_bytes` when it grew, and the recovery file of open drafts
-   when they changed. The log write is guarded (`write_guarded`): it replaces
+   `Project::to_bytes` when it grew, and the drafts of this window in the
+   recovery file when they changed. The log write is guarded (`write_guarded`): it replaces
    only the log this autosave read or wrote (a BLAKE3 `Revision`) and first
    keeps the stored log under `backups/` when loading upgraded it. While
    that copy is due, a log that only grew by user state is not written
@@ -1259,7 +1259,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
-  reports refusals), lists, folders, moves, deletes and the Trash, blobs for
+  reports refusals), the write of a file made from what it holds
+  (`rewrite`), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
   and `poll_writes` and `busy` for writes that land later. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
@@ -1280,6 +1281,12 @@ through the parts (`overlay_layer/ghosts.rs`).
     hands the stored bytes once to `take_changed`. Of two writers replacing
     the same content, at most one lands (a lock beside the log on disk, a
     marker record in the browser).
+  - `rewrite` replaces a file with what a function makes of its content, and
+    of two writers the second starts from what the first stored. A store
+    whose writes land later may write first and find out then that another
+    writer had stored something else: it runs the function again on that and
+    stores the outcome. So the function gives the same for the same versions
+    and never calls the store.
   - The copy at `backup` is stored before the new bytes or in the same
     transaction. When it can not be kept, nothing is written and the write
     returns `GuardedWriteError::Backup`. A retry with the same backup path
@@ -1299,10 +1306,11 @@ through the parts (`overlay_layer/ghosts.rs`).
   - `take_changed` and `take_blobs` report to the caller that wrote: per
     thread on disk, per store in memory.
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
-  `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
-  workspaces, reopens them and guards a draft whose preview crashed the
-  app (`draft.opening`). Spec:
-  `docs/specs/saved-format.md` section 7.
+  `draft.recovery`, which windows of one project share: `OpenDrafts` replaces
+  the entries of this window and keeps the others. `ui/recovery.rs` of
+  `workspace-kit` finds the open drafts through the workspaces, reopens them
+  and guards a draft whose preview crashed the app (`draft.opening`). Spec:
+  `docs/specs/saved-format.md` sections 7 and 12.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,

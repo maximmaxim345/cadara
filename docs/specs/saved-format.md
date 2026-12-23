@@ -37,10 +37,11 @@ Builds on: the CRDT log of the `project` crate, attachments
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
   Once the desktop app wrote the log, the folder also holds an empty
-  `project.lock`, the lock of section 12, and after an upgrade `backups/`
-  (section 3). Neither is read when a project opens or lists, neither goes
-  into a `.cadara` export or a copy of the project, and the browser has
-  neither file (its copy is a record, its check a marker).
+  `project.lock`, once it kept a draft an empty `draft.lock`, the locks of
+  section 12, and after an upgrade `backups/` (section 3). None is read
+  when a project opens or lists, none goes into a `.cadara` export or a copy
+  of the project, and the browser has none of these files (its copy is a
+  record, its check a marker).
   The version lives inside the file, never in a file name. The browser
   build uses the same paths as records.
 - Projects page: a visible folder in the root holding `project.log` is a
@@ -346,9 +347,9 @@ step would revert it.
 
 - `draft.recovery` in the project folder next to `project.log` (a second
   record in the browser build). Same prefix, format and module versions and
-  compression. Body: `modules` and one entry per document with an open
-  draft, holding the serialized `Draft` with `history` and `redo` each
-  capped to the newest 50 checkpoints. An open Assembly draft (Insert,
+  compression. Body: `modules` and one entry per open draft, naming its
+  document, data and module and holding the serialized `Draft` with
+  `history` and `redo` each capped to the newest 50 checkpoints. An open Assembly draft (Insert,
   Move, Joint) is kept and guarded by `draft.opening` like a step draft.
 - It exists only while some document of the project has an open draft. It
   is written on the autosave timing when a draft changes, kept on quit and
@@ -356,6 +357,14 @@ step would revert it.
   a sketch) or Cancel (the file goes with the last one). The draft a tab
   keeps for Undo after Cancel (`steps.md`, Undo) is never written, so it
   doesn't come back after a restart or a crash.
+- The file holds the drafts of every window that has the project open. A
+  window replaces only its own entries (section 12), so another window's
+  draft stays when this one accepts or cancels, quits or crashes. Entries
+  don't expire: whichever window opens the project next, a week later or
+  after a crash, reopens them.
+- Two windows may keep a draft of the same part. The one written last
+  reopens. The other stays in the file, with its pencil mark in the Projects
+  page, and opens the next time the project opens after the first ended.
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
@@ -680,19 +689,57 @@ write checks that it replaces what its window read.
   closed tab) loses the edits it made since its last stored write, and
   the other tab's log stays.
 
+The recovery file (section 7) is shared by the windows as well:
+
+- It names no window, and its format did not change for this. A window
+  knows its entries by their content: a write reads the file, takes out what
+  this window wrote or reopened itself, adds the drafts it has open now and
+  leaves every other entry (`OpenDrafts` in `crates/storage/src/recovery.rs`).
+  Its own entries go last. The file goes when no entry is left.
+- Natively the read and the write are one step under a lock on `draft.lock`
+  beside it, waited for like the one of the log, so of two windows writing in
+  the same moment the second keeps what the first wrote.
+- A window that opens a project reopens its drafts, also those another window
+  still has open. Such a copy counts as the window's own only once it is
+  changed: when the other window accepts or cancels the draft, an unchanged
+  copy never writes it back.
+- When a window saves at once (it quits, a browser tab hides or shows, the
+  desktop app lets the project go), it looks whether the drafts it has open are still in the file
+  and puts back those another window took out, by cancelling its copy or, as
+  the builds before this one do, by writing the file whole.
+- A file this build can't read (damaged, or saved by a newer CADara) is
+  overwritten once a draft is open, as before, and otherwise stays.
+- In the browser a tab writes from what it knows of the file and commits at
+  once, since a page that goes away drops a transaction that waits for a
+  read. The same transaction reads what it replaced. When that is not what
+  the tab knew, another tab had written, and it joins those entries in a
+  second write a moment later (`Store::rewrite`). A tab looks at the stored
+  file when it shows or hides. So a draft of another tab is lost only when
+  that tab wrote it since this one last wrote or looked, this one changes a
+  draft and goes away before the second write, and the other tab never saves
+  again.
+- A window of a build before this one still writes the file whole. While it
+  runs beside a window of this build, its last write wins until that window
+  saves at once. Such a build reopens only the last of two drafts of one
+  part and drops the other when it writes.
+
 Tests: `crates/storage/tests/upgrade.rs` (opening alone writes nothing,
 the first upgraded write keeps the old log once and byte equal, the camera
 alone leaves an upgraded file, a failed copy blocks the write and its
 retries keep one copy, two writers from one file and across an upgrade,
 two writers in the same moment, a write that waits briefly for the lock,
 kept drafts across an upgrade),
+`crates/storage/tests/two_recoveries.rs` (the drafts of two windows in one
+recovery file, also written in the same moment, a cancelled copy, two
+drafts of one part and a file that does not read),
 `crates/cadara/tests/two_windows.rs` (two app windows saving one project,
-also when one lets the project go, and an older window keeping its edits
-as a copy), `crates/cadara/tests/closing.rs` (closing the window after
+also when one lets the project go, an older window keeping its edits
+as a copy, and sketches open in two windows reopening after one quit and one
+crashed), `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
-(two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
-real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
+(two tabs across an upgrade with the held writes, a project deleted and made
+again from the same file, and the open drafts of two tabs, in a real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
 
 ## 13. Settled sketch positions
 

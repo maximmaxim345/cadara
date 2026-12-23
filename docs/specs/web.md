@@ -37,9 +37,9 @@ runs only in the desktop app" (`interference.md`).
 
 ## Leaving the page
 
-When the page hides or goes away (`visibilitychange`, `pagehide`,
-`web::hides`) the app writes what autosave holds and the shown camera at
-once (`App::save_now`, `saved-format.md` section 10).
+When the page hides, shows again or goes away (`visibilitychange`,
+`pagehide`, `web::hides`) the app writes what autosave holds and the shown
+camera at once (`App::save_now`, `saved-format.md` section 10).
 
 ## Upgrades and other tabs
 
@@ -54,6 +54,8 @@ once (`App::save_now`, `saved-format.md` section 10).
   tab of a build from before this check, or a project made again at the
   same place from another file) is overwritten, and tabs of those builds
   still write without it.
+- Two tabs with drafts open in one project keep both
+  (`saved-format.md` section 12).
 
 ## Ray traced view
 
