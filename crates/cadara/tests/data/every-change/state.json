@@ -447,6 +447,18 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "Gap"
+                    },
+                    {
+                      "text": "ba250d0f2659b9d254e0761dfa094c647e97494609123338a8515bbce609e326",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Millimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4344,6 +4356,7 @@
                 "name": "a19efcbe5eceead44dd96bde725036b3a00bc9fd32e3f46e5c22c65782aad0ef",
                 "operation": {
                   "Combine": {
+                    "gap": 1.25,
                     "keep_tools": false,
                     "mode": "Join",
                     "target": null,

@@ -235,6 +235,7 @@ macro_rules! baselines {
 
 baselines! {
     coil: "coil",
+    combine_gap: "combine-gap",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     example: "example",
