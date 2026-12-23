@@ -13,7 +13,7 @@ use occara::shape::{FaceSpan, MappedMesh, Shape};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
@@ -394,35 +394,64 @@ impl Derive for RichMesh {
 
     /// About how many bytes the mesh takes, without the source meshes its pieces share.
     fn size(&self) -> usize {
-        fn points(lines: &[Vec<glam::Vec3>]) -> usize {
-            size_of_val(lines) + lines.iter().map(|l| size_of_val(&l[..])).sum::<usize>()
-        }
         fn mesh(mesh: &MeshData) -> usize {
             size_of_val(&mesh.vertices[..]) + size_of_val(&mesh.indices[..])
         }
-        fn names(names: &[TopoName]) -> usize {
-            size_of_val(names) + names.iter().map(TopoName::heap_size).sum::<usize>()
-        }
-        let faces = self.faces.iter().map(|face| {
-            size_of_val(face) + face.name.heap_size() + names(&face.adjacency) + names(&face.edges)
-        });
-        let edges = self.edges.iter().map(|edge| {
-            size_of_val(edge)
-                + edge.name.heap_size()
-                + names(&edge.adjacency)
-                + size_of_val(&edge.polyline[..])
-                + size_of_val(&edge.snaps[..])
+        let named = || {
+            let faces = self.faces.iter().map(|f| face_size(f, TopoName::heap_size));
+            let edges = self.edges.iter().map(|edge| {
+                let (points, snaps) = (edge.polyline.len(), edge.snaps.len());
+                edge_size(edge, points, snaps, TopoName::heap_size)
+            });
+            faces.chain(edges).sum::<usize>() + lines_size(&self.unnamed_edges)
+        };
+        // Walking every name of an assembly takes longer than moving one of its parts.
+        let placed = self.pieces.iter().map(|piece| {
+            let source = piece.mesh.as_ref()?;
+            Some(source.placed_size())
         });
         let ghosts = self.preview.iter().flat_map(|p| [&p.added, &p.removed]);
         mesh(&self.mesh)
             + size_of_val(&self.normals[..])
             + size_of_val(&self.bodies[..])
-            + points(&self.unnamed_edges)
-            + faces.chain(edges).sum::<usize>()
+            + placed.sum::<Option<usize>>().unwrap_or_else(named)
             + ghosts
-                .map(|g| mesh(&g.mesh) + points(&g.edges))
+                .map(|g| mesh(&g.mesh) + lines_size(&g.edges))
                 .sum::<usize>()
     }
+}
+
+/// The bytes of `lines` with a [`glam::Vec3`] for each point.
+fn lines_size<P>(lines: &[Vec<P>]) -> usize {
+    let points: usize = lines.iter().map(Vec::len).sum();
+    size_of_val(lines) + points * size_of::<glam::Vec3>()
+}
+
+/// The bytes of `names`, each holding `heap` of it besides its own struct.
+fn names_size(names: &[TopoName], heap: impl Fn(&TopoName) -> usize) -> usize {
+    size_of_val(names) + names.iter().map(heap).sum::<usize>()
+}
+
+/// The bytes of `face` with names holding `heap` of theirs.
+fn face_size(face: &PickableFace, heap: impl Fn(&TopoName) -> usize) -> usize {
+    size_of_val(face)
+        + heap(&face.name)
+        + names_size(&face.adjacency, &heap)
+        + names_size(&face.edges, &heap)
+}
+
+/// The bytes of `edge` with so many `points` and `snaps` and names holding `heap` of theirs.
+fn edge_size(
+    edge: &PickableEdge,
+    points: usize,
+    snaps: usize,
+    heap: impl Fn(&TopoName) -> usize,
+) -> usize {
+    size_of_val(edge)
+        + heap(&edge.name)
+        + names_size(&edge.adjacency, &heap)
+        + points * size_of::<glam::Vec3>()
+        + snaps * size_of::<SnapPoint>()
 }
 
 impl RichMesh {
@@ -618,6 +647,8 @@ pub struct SourceMesh {
     edges: Vec<(PickableEdge, Vec<Exact>, Option<Anchor>)>,
     unnamed_edges: Vec<Vec<Exact>>,
     unnamed: usize,
+    /// [`Self::placed_size`], counted on first use.
+    placed_size: OnceLock<usize>,
 }
 
 /// Two source meshes are equal when they are one meshing of a model.
@@ -634,6 +665,20 @@ impl SourceMesh {
     #[must_use]
     pub const fn id(&self) -> uuid::Uuid {
         self.id
+    }
+
+    /// About how many bytes the faces and edges of each placement of it take with their names.
+    fn placed_size(&self) -> usize {
+        // A placed name has the source's as its parent.
+        let heap = |name: &TopoName| size_of::<TopoName>() + name.heap_size();
+        *self.placed_size.get_or_init(|| {
+            let faces = self.faces.iter().map(|(face, _)| face_size(face, heap));
+            let edges = self.edges.iter().map(|(edge, polyline, anchor)| {
+                let snaps = anchor.map_or(0, |a| a.snaps(&point).len());
+                edge_size(edge, polyline.len(), snaps, heap)
+            });
+            faces.chain(edges).sum::<usize>() + lines_size(&self.unnamed_edges)
+        })
     }
 
     /// The vertices in the model's own frame, as the kernel made them.
@@ -768,6 +813,7 @@ impl SourceMesh {
             edges,
             unnamed_edges,
             unnamed,
+            placed_size: OnceLock::new(),
         }
     }
 

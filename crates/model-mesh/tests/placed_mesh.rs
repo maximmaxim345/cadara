@@ -360,6 +360,29 @@ fn the_size_of_a_gear_counts_the_outline_each_cap_name_holds() {
 }
 
 #[test]
+fn the_size_of_placed_parts_is_counted_once_per_source() {
+    let sources = sources();
+    let inner = assembly(&sources, 1.0, HIDDEN);
+    let nested = Table(vec![sources.0[0].clone(), (data_id(), inner)]);
+    for built in [
+        assembly(&sources, 0.0, HIDDEN),
+        assembly(&nested, 0.0, HIDDEN),
+    ] {
+        let mut mesh = rich_mesh(&built);
+        let size = mesh.size();
+        // Read back without its sources, it counts every face and edge it holds.
+        let read = MeshCache::default().mesh(&SharedModel(sent(&built), true));
+        assert!(read.pieces.iter().all(|piece| piece.mesh.is_none()));
+        assert_eq!(size, read.size());
+
+        // Moving one part of many must not read the names of all.
+        mesh.faces.clear();
+        mesh.edges.clear();
+        assert_eq!(size, mesh.size());
+    }
+}
+
+#[test]
 fn meshes_nothing_shows_are_kept_up_to_a_size() {
     let sources = sources();
     let models: Vec<SharedModel> = (0..4)
