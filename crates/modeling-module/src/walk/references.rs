@@ -3,7 +3,7 @@ use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchPlane, SketchRegion};
 use crate::operation::sketch_pattern::CopyPick;
-use crate::profile::{build_profile, Profile, RegionRef};
+use crate::profile::{build_profile, Profile, RegionLookup, RegionRef};
 use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
 use crate::topo::name::{RegionKey, TopoRef};
@@ -11,6 +11,7 @@ use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom;
 use occara::shape::Shape;
+use std::cell::OnceCell;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -171,7 +172,9 @@ pub(super) fn choose_regions(
         };
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
-    let mut profile: Option<Profile> = None;
+    let profile: OnceCell<Profile> = OnceCell::new();
+    let drawn = || profile.get_or_init(|| build_profile(sketch_id, sketch));
+    let mut lookup: Option<RegionLookup> = None;
     let mut missing = false;
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
@@ -205,25 +208,19 @@ pub(super) fn choose_regions(
         {
             now.push(r.clone());
             vec![key.clone()]
-        } else if let Some(traced) = profile
-            .get_or_insert_with(|| build_profile(sketch_id, sketch))
-            .traced_region(sketch, r)
-        {
+        } else if let Some(traced) = drawn().traced_region(sketch, r) {
             now.push(r.clone());
             vec![traced.key.clone()]
         } else {
-            let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
-            let covered: Vec<RegionKey> = profile
-                .picked_by(sketch, r)
-                .unwrap_or_default()
-                .into_iter()
+            let lookup = lookup.get_or_insert_with(|| RegionLookup::new(drawn(), sketch));
+            let picked = lookup.pick(r);
+            let same_outline = picked.as_ref().is_some_and(|p| p.same_outline);
+            let covered: Vec<RegionKey> = (picked.into_iter().flat_map(|p| p.regions))
                 .map(|c| c.key.clone())
                 .collect();
             let accepted =
                 covered.len() == r.accepted.len() && covered.iter().all(|k| r.accepted.contains(k));
-            let outlined =
-                matches!(covered.as_slice(), [only] if profile.same_outline(&r.key, only));
-            found_again |= !covered.is_empty() && !accepted && !outlined;
+            found_again |= !covered.is_empty() && !accepted && !same_outline;
             now.push(RegionRef {
                 accepted: covered.clone(),
                 ..r.clone()

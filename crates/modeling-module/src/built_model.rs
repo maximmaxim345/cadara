@@ -3,7 +3,7 @@ use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
-use crate::profile::ProfileRegion;
+use crate::profile::{ProfileRegion, RegionLookup};
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -305,11 +305,12 @@ impl BuiltModel {
         let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
             RegionSelection::All => shown.regions.iter().collect(),
-            RegionSelection::Regions(list) => list
-                .iter()
-                .filter_map(|r| shown.picked_by(sketch, r))
-                .flatten()
-                .collect(),
+            RegionSelection::Regions(list) => {
+                let mut lookup = RegionLookup::new(&shown, sketch);
+                (list.iter().filter_map(|r| lookup.pick(r)))
+                    .flat_map(|picked| picked.regions)
+                    .collect()
+            }
         };
         let (low, high) = regions
             .iter()
