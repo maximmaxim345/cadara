@@ -778,22 +778,27 @@ pub(super) fn apply_candidate(
 fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
     state.view.selected_parts.clear();
     state.view.selected_sketch = None;
-    let picked = |p: &SelectedPick, e: &SelectedPick| state.pick_is(p, &e.name, &e.fingerprint);
     let missing: Vec<SelectedPick> = edges
         .iter()
-        .filter(|e| state.view.selected.iter().all(|p| !picked(p, e)))
+        .filter(|e| {
+            let mut picks = state.view.selected.iter();
+            picks.all(|p| !state.uses(p, &e.name, &e.fingerprint))
+        })
         .cloned()
         .collect();
     if missing.is_empty() {
-        let dropped: Vec<SelectedPick> = state
-            .view
-            .selected
-            .iter()
-            .filter(|p| edges.iter().any(|e| picked(p, e)))
-            .cloned()
-            .collect();
-        for p in &dropped {
-            state.view.selected.remove(p);
+        for edge in edges {
+            if state.unpick_repaired(edge) {
+                continue;
+            }
+            let picks = state.view.selected.iter();
+            let dropped: Vec<SelectedPick> = picks
+                .filter(|p| state.pick_is(p, &edge.name, &edge.fingerprint))
+                .cloned()
+                .collect();
+            for pick in &dropped {
+                state.view.selected.remove(pick);
+            }
         }
     } else {
         state.view.last_pick = missing.last().map(|e| e.name.clone());

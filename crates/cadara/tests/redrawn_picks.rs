@@ -2,10 +2,12 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::sketch::{Sketch, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{HoleError, PlaneError, StepWarning, WalkError};
 use modeling_module::topo::name::TopoRef;
 use modeling_module::ModelingModule;
@@ -242,4 +244,170 @@ fn a_click_on_a_piece_of_a_cut_edge_unpicks_only_that_piece() {
     let volume = built(&part).shape.volume();
     let expected = (30.0f64 + 80.0).mul_add(-rounded_off(), NOTCHED);
     assert!((volume - expected).abs() < 1.0, "{volume} for {expected}");
+}
+
+/// The middles of the edges the view outlines as picked over the model before the third step, by x.
+fn outlined(part: &WorkspaceHarness) -> Vec<f64> {
+    use model_mesh::mesh_cache::SharedModel;
+    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
+    let model = SharedModel(
+        std::sync::Arc::new(data(part).build_until(Rollback::After(data(part).steps()[1].id))),
+        true,
+    );
+    let mesh = std::sync::Arc::new(RichMesh {
+        model: Some(model.clone()),
+        ..rich_mesh(&model.0)
+    });
+    let content = OverlayContent {
+        state: (*part.view_state()).clone(),
+        mesh: std::sync::Arc::clone(&mesh),
+        before_draft: None,
+        sketch: std::sync::Arc::default(),
+        images: Default::default(),
+    };
+    let edges = Highlights::of(&content).edges.into_iter();
+    let mut middles: Vec<f64> = edges
+        .filter(|(_, look)| *look == EdgeLook::Selected)
+        .map(|(index, _)| mesh.edges[index].fingerprint.centroid[0].round())
+        .collect();
+    middles.sort_by(f64::total_cmp);
+    middles
+}
+
+#[test]
+fn a_repaired_edge_stays_marked_once_the_field_is_idle() {
+    let mut part = filleted_plate(&[FRONT, BACK]);
+    redraw(&mut part, &NOTCHED_FRONT);
+    part.msg("edit:2");
+    assert_eq!(outlined(&part), [-25.0, 0.0, 25.0]);
+    part.msg("escape");
+    assert_eq!(outlined(&part), [-25.0, 0.0, 25.0]);
+}
+
+#[test]
+fn a_hole_marks_the_repaired_edge_it_keeps_its_distance_to() {
+    let corners = [(-40.0, -25.0), (40.0, -25.0), (40.0, 25.0), (-40.0, 25.0)];
+    let mut part = extruded("plane:xy", &corners, &["value:10"]);
+    part.msg("add:hole");
+    part.click_world([30.0, 10.0, 10.0]);
+    part.msg("field:references");
+    part.click_world(FRONT);
+    part.msg("accept");
+    assert_eq!(warnings_of(&part, 2), []);
+    redraw(&mut part, &NOTCHED_FRONT);
+    let [cut] = &warnings_of(&part, 2)[..] else {
+        panic!("one warning on the cut edge");
+    };
+    assert_eq!(
+        cut.message,
+        "A picked edge was cut and its nearest piece is used, check it."
+    );
+    part.msg("edit:2");
+    assert_eq!(outlined(&part), [-25.0]);
+    part.msg("field:references");
+    assert_eq!(outlined(&part), [-25.0]);
+    part.msg("escape");
+    assert_eq!(outlined(&part), [-25.0]);
+}
+
+#[test]
+fn a_click_on_a_face_adds_and_drops_the_repaired_edges_of_it() {
+    let mut part = filleted_plate(&[FRONT]);
+    redraw(&mut part, &NOTCHED_FRONT);
+    let top = [0.0, 10.0, 10.0];
+    part.msg("edit:2");
+    part.click_world(top);
+    // The lost pick stands for both halves of the front, the click adds the other six edges.
+    assert_eq!(held(&part).len(), 1 + 6);
+    part.click_world(top);
+    assert_eq!(held(&part), []);
+}
+
+/// The top of a bar below the ground, an arc of radius 25 which `ARC` runs through.
+const ARC: [At; 3] = [(24.0, -43.0), (0.0, -25.0), (-24.0, -43.0)];
+
+fn draw_arc(part: &mut WorkspaceHarness, [start, middle, end]: [At; 3]) {
+    part.msg("tool:arc");
+    for (x, y) in [start, end, middle] {
+        part.click_sketch(x, y);
+    }
+    part.msg("escape");
+}
+
+/// A post from the ground down to the round top of a bar, and where the bar is drawn again with
+/// a notch in its top when `cut`, else with the same top.
+fn post_on_a_redrawn_bar(cut: bool) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    let sides = [ARC[2], (-24.0, -60.0), (24.0, -60.0), ARC[0]];
+    draw(&mut part, sides.into_iter());
+    draw_arc(&mut part, ARC);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:symmetric");
+    part.msg("value:50");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(15.0, 0.0);
+    part.click_sketch(17.0, 0.0);
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("add:extrude");
+    part.msg("extent:toface");
+    part.click_world([-15.0, 0.0, -30.0]);
+    part.msg("accept");
+    assert_eq!(built(&part).errors, []);
+
+    part.msg("edit:0");
+    part.click_sketch(-7.0, -26.0);
+    part.ui_key("Delete");
+    if cut {
+        draw_arc(&mut part, [ARC[0], (20.0, -35.0), (7.0, -26.0)]);
+        let notch = [(7.0, -26.0), (7.0, -40.0), (-7.0, -40.0), (-7.0, -26.0)];
+        draw(&mut part, notch.into_iter());
+        draw_arc(&mut part, [(-7.0, -26.0), (-20.0, -35.0), ARC[2]]);
+    } else {
+        draw_arc(&mut part, ARC);
+    }
+    part.msg("finish");
+    part.msg("view:iso");
+    part
+}
+
+/// The face the post ends on.
+fn end_face(part: &WorkspaceHarness) -> TopoRef {
+    match &data(part).steps()[3].operation {
+        ModelingOperation::Extrude(Extrude {
+            extent: ExtrudeExtent::UpToFace(face),
+            ..
+        }) => (**face).clone(),
+        other => panic!("the post ends on a face, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_click_on_the_repaired_end_face_stores_the_clicked_piece() {
+    for (cut, middles) in [(false, vec![0.0]), (true, vec![-15.0, 15.0])] {
+        for x in middles {
+            let mut part = post_on_a_redrawn_bar(cut);
+            let lost = end_face(&part);
+            assert_eq!(warnings_of(&part, 3).len(), 1);
+            part.msg("edit:3");
+            part.msg("field:endface");
+            part.click_world([x, 0.0, if cut { -30.0 } else { -25.0 }]);
+            part.msg("accept");
+            let picked = end_face(&part);
+            assert_ne!(picked.name, lost.name);
+            let at = picked.fingerprint.centroid[0];
+            assert!(
+                at * x > 0.0 || (x == 0.0 && at.abs() < 1e-3),
+                "{at} for {x}"
+            );
+            assert_eq!(warnings_of(&part, 3), []);
+        }
+    }
 }

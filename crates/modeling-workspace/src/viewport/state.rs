@@ -393,11 +393,9 @@ pub struct Inbox {
     pub held_plane: Option<PlaneCandidate>,
     /// The axis of the open step dialog, set by the application.
     pub shown_axis: Option<ShownAxis>,
-    /// The reference edges of the open Hole, drawn picked, set by the application.
-    pub held_edges: Vec<TopoName>,
-    /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet or Chamfer while its field is idle and the reference edges of the open Hole, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
-    /// Lines from those edges to the hole center, set by the application.
+    /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
@@ -549,8 +547,14 @@ impl ModelingViewportState {
     /// Whether the edge `name` is one the application holds picked for the open dialog.
     #[must_use]
     pub fn holds(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        self.inbox.held_edges.contains(name)
-            || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
+        (self.inbox.held_picks.iter()).any(|pick| self.uses(pick, name, fingerprint))
+    }
+
+    /// Whether `pick` stands for the subshape `name` and `fingerprint` describe or the last build found it again there.
+    #[must_use]
+    pub fn uses(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
+        self.pick_is(pick, name, fingerprint)
+            || (self.repaired_to(name, fingerprint).iter()).any(|from| pick.stores(from))
     }
 
     /// The lost references the last build repaired to the subshape `name` and `fingerprint` describe.
@@ -562,8 +566,14 @@ impl ModelingViewportState {
     }
 
     /// Takes `entry` out of the picks it was repaired for, leaving the other pieces each of them
-    /// was cut into, `false` when it was repaired for none.
+    /// was cut into, `false` when it was repaired for none or a click replaces the only pick.
     pub(crate) fn unpick_repaired(&mut self, entry: &SelectedPick) -> bool {
+        if !matches!(
+            self.inbox.pick_mode,
+            PickMode::Edges | PickMode::Faces | PickMode::Profiles
+        ) {
+            return false;
+        }
         let lost: Vec<TopoRef> = (self.repaired_to(&entry.name, &entry.fingerprint))
             .into_iter()
             .filter(|from| self.view.selected.iter().any(|pick| pick.stores(from)))
@@ -607,11 +617,7 @@ impl ModelingViewportState {
             .selected
             .iter()
             .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
-            .any(|pick| self.pick_is(pick, name, fingerprint))
-            || self
-                .repaired_to(name, fingerprint)
-                .iter()
-                .any(|from| self.view.selected.iter().any(|pick| pick.stores(from)))
+            .any(|pick| self.uses(pick, name, fingerprint))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a

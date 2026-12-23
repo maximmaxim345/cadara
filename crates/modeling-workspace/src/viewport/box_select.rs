@@ -322,7 +322,7 @@ impl BoxDrag {
                 .view
                 .selected
                 .iter()
-                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
+                .any(|p| state.uses(p, &pick.name, &pick.fingerprint))
             {
                 state.view.last_pick = Some(pick.name.clone());
                 state.view.selected.insert(pick);

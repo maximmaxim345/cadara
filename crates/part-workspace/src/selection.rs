@@ -2723,7 +2723,7 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the reference edges of the open Hole picked, with a line from each to the center it holds.
+    /// Draws a line from each reference edge of the open Hole to the center it holds.
     pub(crate) fn sync_hole_guides(cx: &ViewCx<'_>) {
         let hole = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
@@ -2731,26 +2731,19 @@ impl PartWorkspace {
                 ModelingOperation::Hole(hole) if hole.points.is_none() => Some(hole.clone()),
                 _ => None,
             });
-        let held: Vec<TopoName> = hole
-            .iter()
-            .flat_map(|h| h.references.iter().map(|r| r.edge.name.clone()))
-            .collect();
         let guides = hole
             .zip(Self::shown_model(cx))
             .map_or_else(Vec::new, |(hole, model)| hole_guides(&hole, &model));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.held_edges != held {
-                    s.inbox.held_edges = held;
-                }
                 if s.inbox.guide_lines != guides {
                     s.inbox.guide_lines = guides;
                 }
             });
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    /// Draws the edges of the open Fillet or Chamfer and the reference edges of the open Hole as picked while the Edges field does not pick.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| {
@@ -2765,6 +2758,9 @@ impl PartWorkspace {
                 ModelingOperation::Chamfer(c) => {
                     let ChamferTarget::Edges(edges) = &c.target;
                     edges.clone()
+                }
+                ModelingOperation::Hole(hole) if hole.points.is_none() => {
+                    hole.references.iter().map(|r| r.edge.clone()).collect()
                 }
                 _ => Vec::new(),
             })
