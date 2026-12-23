@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod three_mf;
+
 use serde_json::Value;
 
 /// Whether this run writes its records instead of checking them, which only `CADARA_RECORD=1` asks for.
