@@ -17,6 +17,7 @@ mod joint_solver;
 mod kept;
 pub mod linkage;
 pub mod mechanism;
+pub mod motion_link;
 pub mod number;
 mod opened;
 mod own_document;
@@ -52,9 +53,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Versions 2 to 4 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Versions 2 to 5 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        4
+        5
     }
 }
 

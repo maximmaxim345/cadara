@@ -2,6 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
+use crate::motion_link::MotionLink;
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
 use module::draft::Drafted;
@@ -74,6 +75,7 @@ pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 pub struct Items {
     pub instances: Vec<Instance>,
     pub joints: Vec<Joint>,
+    pub motion_links: Vec<MotionLink>,
 }
 
 impl Items {
@@ -82,6 +84,7 @@ impl Items {
         Self {
             instances: assembly.instances().to_vec(),
             joints: assembly.joints().to_vec(),
+            motion_links: assembly.motion_links().to_vec(),
         }
     }
 }

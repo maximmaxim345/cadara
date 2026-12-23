@@ -5,7 +5,8 @@ use crate::flexible::PlacedWith;
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{Before, Bodies, Edited, JointValue, Jointed, Stand};
+use crate::linkage::{AppliedLink, Before, Bodies, Edited, JointValue, Jointed, Stand};
+use crate::motion_link::{LinkError, MotionLink};
 use crate::number::{Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::together::{self, Failure};
@@ -85,6 +86,7 @@ pub struct BuiltAssembly {
     /// each with the instances from that one down to the assembly holding the joint.
     pub position_failures: Vec<(Vec<Uuid>, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
+    pub link_errors: Vec<(Uuid, LinkError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// Instances and joints with an expression that does not evaluate, which keep their stored value.
@@ -105,6 +107,8 @@ pub struct BuiltAssembly {
     /// Per part and joint inside an opened instance the instances from that one down to it,
     /// itself as the last.
     pub(crate) paths: Vec<(Uuid, Vec<Uuid>)>,
+    /// The motion links that hold.
+    pub(crate) motion_links: Vec<AppliedLink>,
     /// The flexible instances, each with its source as it places it.
     pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
@@ -118,6 +122,8 @@ pub(crate) struct AppliedJoint {
     pub name: String,
     pub constraint: JointConstraint,
     pub angle_deg: f64,
+    /// The angle a motion link turned it to, which tells its whole turns.
+    pub counted_deg: Option<f64>,
     /// Shift along the joint axis.
     pub offset: f64,
     pub limits: JointLimits,
@@ -149,6 +155,7 @@ impl AppliedJoint {
                 axis: joint.axis.from_z(),
             },
             angle_deg: joint.angle_deg,
+            counted_deg: None,
             offset: joint.set_to().offset,
             limits: joint.limits,
             bound: [Number::Angle, Number::Offset]
@@ -173,6 +180,7 @@ impl AppliedJoint {
         let mut moved = self.clone();
         moved.angle_deg = self.limits.angle.clamp(value.angle_deg);
         moved.offset = self.limits.offset.clamp(value.offset);
+        moved.counted_deg = None;
         let axis = self.constraint.axis * Vector3::z();
         moved.constraint.rest = Isometry3::from_parts(
             Translation3::from(
@@ -218,6 +226,7 @@ pub struct WrittenAssembly {
     override_failures: Vec<(Uuid, Uuid)>,
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    link_errors: Vec<(Uuid, LinkError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
@@ -227,6 +236,7 @@ pub struct WrittenAssembly {
     applied: Vec<AppliedJoint>,
     moves: Vec<(Uuid, Option<Uuid>)>,
     paths: Vec<(Uuid, Vec<Uuid>)>,
+    motion_links: Vec<AppliedLink>,
     flexible: Vec<(Uuid, Self)>,
 }
 
@@ -247,6 +257,7 @@ impl BuiltAssembly {
             override_failures: self.override_failures.clone(),
             position_failures: self.position_failures.clone(),
             joint_errors: self.joint_errors.clone(),
+            link_errors: self.link_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
@@ -256,6 +267,7 @@ impl BuiltAssembly {
             applied: self.applied.clone(),
             moves: self.moves.clone(),
             paths: self.paths.clone(),
+            motion_links: self.motion_links.clone(),
             flexible: (self.flexible.iter())
                 .map(|(id, inner)| (*id, inner.write(writer)))
                 .collect(),
@@ -273,6 +285,7 @@ impl WrittenAssembly {
             override_failures: self.override_failures,
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
+            link_errors: self.link_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
@@ -282,6 +295,7 @@ impl WrittenAssembly {
             applied: self.applied,
             moves: self.moves,
             paths: self.paths,
+            motion_links: self.motion_links,
             flexible: (self.flexible.into_iter())
                 .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
                 .collect::<Option<_>>()?,
@@ -349,19 +363,27 @@ impl Assembly {
                 None => {}
             }
         }
-        let mut built = self.joined(&state, items.joints);
+        let mut built = self.joined(&state, items.joints, &items.motion_links);
         built.name_conflicts();
         built.into_built(session.map(|s| s.hidden))
     }
 
-    /// `state` with all `joints` applied to its parts.
-    fn joined(&self, state: &BuildState, mut joints: Vec<Joint>) -> BuildState {
+    /// `state` with all `joints` applied to its parts, then all `links` between them.
+    fn joined(
+        &self,
+        state: &BuildState,
+        mut joints: Vec<Joint>,
+        links: &[MotionLink],
+    ) -> BuildState {
         let joined = |joints: &[Joint]| {
             let mut state = state.clone();
             for joint in joints {
                 let (resolved, error) = joint.resolved(self.parameters());
                 state.input_errors.extend(error.map(|e| (joint.id, e)));
                 state.join(&resolved);
+            }
+            for link in links {
+                state.link(link, joints);
             }
             state
         };
@@ -413,7 +435,7 @@ impl Assembly {
         state.open_flexible(&joints, &|id| around(self.instances(), id));
         let placed = state.stands.iter();
         state.placements = placed.map(|part| (part.id, part.placement)).collect();
-        let mut state = self.joined(&state, joints);
+        let mut state = self.joined(&state, joints, self.motion_links());
         state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
@@ -579,6 +601,11 @@ pub(crate) struct BuildState {
     override_failures: Vec<(Uuid, Uuid)>,
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    /// The motion links applied so far.
+    motion_links: Vec<AppliedLink>,
+    link_errors: Vec<(Uuid, LinkError)>,
+    /// The motion links that did not hold, as places in `link_errors`, whose cause isn't found yet.
+    loose: Vec<(usize, LoopParts)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
     open: Vec<(usize, LoopParts)>,
     joint_warnings: Vec<(Uuid, usize)>,
@@ -595,6 +622,9 @@ pub(crate) struct BuildState {
 struct LoopParts {
     stands: Vec<Stand>,
     applied: Vec<AppliedJoint>,
+    links: Vec<AppliedLink>,
+    /// Whether the last of `links` is to hold, else the last joint.
+    linking: bool,
     moves: Vec<(Uuid, Option<Uuid>)>,
     joined: HashMap<Uuid, Uuid>,
     placements: HashMap<Uuid, Isometry3<f64>>,
@@ -603,11 +633,11 @@ struct LoopParts {
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
 /// assembly builds them again.
-static OPEN: Mutex<VecDeque<(LoopParts, JointError)>> = Mutex::new(VecDeque::new());
+static OPEN: Mutex<VecDeque<(LoopParts, Failure)>> = Mutex::new(VecDeque::new());
 /// The most loops [`OPEN`] keeps.
 const MOST_OPEN: usize = 16;
 
-fn open() -> std::sync::MutexGuard<'static, VecDeque<(LoopParts, JointError)>> {
+fn open() -> std::sync::MutexGuard<'static, VecDeque<(LoopParts, Failure)>> {
     OPEN.lock()
         .expect("no code panics while holding the open loops")
 }
@@ -619,6 +649,7 @@ impl LoopParts {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.links,
         }
     }
 
@@ -632,6 +663,8 @@ impl LoopParts {
     /// Whether the solver gives the same for `other`.
     fn same(&self, other: &Self) -> bool {
         self.applied == other.applied
+            && self.links == other.links
+            && self.linking == other.linking
             && self.moves == other.moves
             && self.joined == other.joined
             && self.placements == other.placements
@@ -639,18 +672,19 @@ impl LoopParts {
             && self.stands == other.stands
     }
 
-    /// Why its last joint doesn't close its loop, if that was found lately.
-    fn known(&self) -> Option<JointError> {
+    /// Why its last joint or motion link doesn't hold, if that was found lately.
+    fn known(&self) -> Option<Failure> {
         (open().iter())
             .find(|(parts, _)| parts.same(self))
             .map(|(_, why)| why.clone())
     }
 
-    /// Finds why its last joint doesn't close its loop, naming `holding` where that takes too long.
-    fn why_open(self, holding: String) -> JointError {
-        let why = match together::why_open(self.jointed(), self.before()) {
-            Failure::Limits(limits) => JointError::Limits(limits),
-            Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
+    /// Finds why its last joint or motion link doesn't hold.
+    fn why_open(self) -> Failure {
+        let why = if self.linking {
+            together::why_loose(self.jointed(), self.before())
+        } else {
+            together::why_open(self.jointed(), self.before())
         };
         let mut open = open();
         open.truncate(MOST_OPEN - 1);
@@ -717,6 +751,7 @@ impl BuildState {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.motion_links,
         }
     }
 
@@ -871,18 +906,17 @@ impl BuildState {
             None
         };
         let Some(places) = places else {
-            let why = known.unwrap_or_else(|| {
+            let holding = self.holding(parts);
+            let why = if let Some(known) = known {
+                known.of_joint(holding)
+            } else {
                 self.open.push((self.joint_errors.len(), closing));
-                JointError::Conflict(self.holding(parts))
-            });
+                JointError::Conflict(holding)
+            };
             self.joint_errors.push((joint.id, why));
             return;
         };
-        for stand in &mut self.stands {
-            if let Some(place) = places.get(&stand.id) {
-                stand.placement = *place;
-            }
-        }
+        self.go(&places);
         let [first, second] = parts.map(|part| self.group_of(part));
         if first != second {
             self.joined.insert(first, second);
@@ -891,15 +925,103 @@ impl BuildState {
         self.applied.extend(closing.applied.into_iter().next_back());
     }
 
+    fn go(&mut self, places: &HashMap<Uuid, Isometry3<f64>>) {
+        for stand in &mut self.stands {
+            if let Some(place) = places.get(&stand.id) {
+                stand.placement = *place;
+            }
+        }
+    }
+
+    /// Applies `link`, moving the parts of its joints so that it holds with all of them within
+    /// their limits. Leaves them where they were when they can't.
+    fn link(&mut self, link: &MotionLink, joints: &[Joint]) {
+        if link.motion.both().is_none() {
+            return;
+        }
+        if let Err(e) = self.try_link(link, joints) {
+            self.link_errors.push((link.id, e));
+        }
+    }
+
+    fn try_link(&mut self, link: &MotionLink, joints: &[Joint]) -> Result<(), LinkError> {
+        let mut groups = Vec::new();
+        for side in link.motion.sides.iter().flatten() {
+            let joint = joints.iter().find(|joint| joint.id == side.joint);
+            let joint = joint.ok_or(LinkError::MissingJoint)?;
+            if !joint.frees(side.number) {
+                return Err(match side.number {
+                    Number::Offset => LinkError::NoOffset(joint.name.clone()),
+                    _ => LinkError::NoAngle(joint.name.clone()),
+                });
+            }
+            let applied = self.applied.iter().position(|j| j.id == side.joint);
+            let applied = applied.ok_or_else(|| LinkError::FailedJoint(joint.name.clone()))?;
+            if Bodies::of(self.jointed()).between_fixed(applied) {
+                return Err(LinkError::Fixed(joint.name.clone()));
+            }
+            if !(side.per.is_finite() && side.per > 0.0) {
+                return Err(LinkError::Ratio);
+            }
+            groups.push(self.group_of(self.applied[applied].parts()[0]));
+        }
+        if let Some([first, second]) = link.motion.both() {
+            if (first.joint, first.number) == (second.joint, second.number) {
+                return Err(LinkError::SameMotion);
+            }
+        }
+        let mut parts = self.of_groups(groups);
+        parts.links.push(AppliedLink {
+            id: link.id,
+            name: link.name.clone(),
+            motion: link.motion.clone(),
+        });
+        parts.linking = true;
+        let known = parts.known();
+        let goes = if known.is_none() {
+            together::link(parts.jointed(), parts.before())
+        } else {
+            None
+        };
+        let Some(goes) = goes else {
+            return Err(known.map_or_else(
+                || {
+                    self.loose.push((self.link_errors.len(), parts));
+                    Failure::Conflict(None).of_link()
+                },
+                Failure::of_link,
+            ));
+        };
+        self.go(&goes.places);
+        for (joint, angle) in goes.angles {
+            let applied = self.applied.iter_mut().find(|j| j.id == joint);
+            applied.expect("a link turns applied joints").counted_deg = Some(angle);
+        }
+        self.motion_links.extend(parts.links.pop());
+        Ok(())
+    }
+
     /// The groups of the parts of `closing` with their joints and it as the last.
     fn with(&self, closing: AppliedJoint) -> LoopParts {
         let groups = closing.parts().map(|part| self.group_of(part));
+        let mut parts = self.of_groups(groups.to_vec());
+        parts.moves.push((closing.id, None));
+        parts.applied.push(closing);
+        parts.moves = parts.jointed().hung();
+        parts
+    }
+
+    /// `groups` and those motion links hold with them, with their joints and links.
+    fn of_groups(&self, groups: Vec<Uuid>) -> LoopParts {
+        let groups = self.jointed().linked_groups(groups);
         let within = |part: Uuid| groups.contains(&self.group_of(part));
         let mut parts = LoopParts {
             stands: (self.stands.iter().filter(|part| within(part.id)))
                 .cloned()
                 .collect(),
             applied: Vec::new(),
+            links: Vec::new(),
+            linking: false,
             moves: Vec::new(),
             joined: (self.joined.iter().filter(|(part, _)| within(**part)))
                 .map(|(part, on)| (*part, *on))
@@ -915,19 +1037,27 @@ impl BuildState {
                 parts.moves.push(*moves);
             }
         }
-        parts.moves.push((closing.id, None));
-        parts.applied.push(closing);
+        for link in &self.motion_links {
+            let sides = link.motion.sides.iter().flatten();
+            if (parts.applied.iter()).any(|joint| sides.clone().any(|s| s.joint == joint.id)) {
+                parts.links.push(link.clone());
+            }
+        }
         parts.moves = parts.jointed().hung();
         parts
     }
 
-    /// Finds which joints or limits each joint that closed no loop can't hold with.
+    /// Finds which joints or limits each joint that closed no loop and each motion link that
+    /// moved nothing can't hold with.
     fn name_conflicts(&mut self) {
         for (index, parts) in std::mem::take(&mut self.open) {
             if let JointError::Conflict(holding) = &mut self.joint_errors[index].1 {
                 let holding = std::mem::take(holding);
-                self.joint_errors[index].1 = parts.why_open(holding);
+                self.joint_errors[index].1 = parts.why_open().of_joint(holding);
             }
+        }
+        for (index, parts) in std::mem::take(&mut self.loose) {
+            self.link_errors[index].1 = parts.why_open().of_link();
         }
     }
 
@@ -990,6 +1120,7 @@ impl BuildState {
             override_failures: self.override_failures,
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
+            link_errors: self.link_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves,
@@ -999,6 +1130,7 @@ impl BuildState {
             applied: self.applied,
             moves: self.moves,
             paths: self.paths,
+            motion_links: self.motion_links,
             flexible: self.flexible,
             freedoms: OnceLock::new(),
         };

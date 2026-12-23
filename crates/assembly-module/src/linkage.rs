@@ -7,7 +7,8 @@
 
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointKind, Limits};
-use crate::mechanism::{nearest_turn, Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::mechanism::{nearest_turn, Closing, Link, Mechanism, Memory, On, Pull, Tie, Unknown};
+use crate::motion_link::LinkedMotion;
 use crate::number::Number;
 use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
@@ -45,6 +46,14 @@ impl Stand {
     }
 }
 
+/// A motion link that holds the built joints, or is to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AppliedLink {
+    pub id: Uuid,
+    pub name: String,
+    pub motion: LinkedMotion,
+}
+
 /// Placed parts and the joints applied to them.
 #[derive(Clone, Copy)]
 pub(crate) struct Jointed<'a> {
@@ -54,11 +63,39 @@ pub(crate) struct Jointed<'a> {
     pub moves: &'a [(Uuid, Option<Uuid>)],
     /// See [`BuiltAssembly::joined`].
     pub joined: &'a HashMap<Uuid, Uuid>,
+    /// The motion links between the applied joints.
+    pub links: &'a [AppliedLink],
 }
 
 impl<'a> Jointed<'a> {
     pub fn stand(&self, part: Uuid) -> Option<&'a Stand> {
         self.stands.iter().find(|stand| stand.id == part)
+    }
+
+    /// The applied joint of each side of the motion link `link`, `None` where one is not applied.
+    pub fn linked(&self, link: usize) -> Option<[usize; 2]> {
+        let sides = self.links[link].motion.both()?;
+        let of = |joint: Uuid| self.applied.iter().position(|applied| applied.id == joint);
+        Some([of(sides[0].joint)?, of(sides[1].joint)?])
+    }
+
+    /// `groups` and those motion links hold with them.
+    pub fn linked_groups(&self, mut groups: Vec<Uuid>) -> Vec<Uuid> {
+        let group = |joint: usize| self.group_of(self.applied[joint].parts()[0]);
+        let links = (0..self.links.len()).filter_map(|link| self.linked(link));
+        let links: Vec<[Uuid; 2]> = links.map(|joints| joints.map(group)).collect();
+        let mut before = 0;
+        while groups.len() > before {
+            before = groups.len();
+            for sides in &links {
+                if sides.iter().any(|group| groups.contains(group)) {
+                    groups.extend(sides);
+                }
+            }
+            groups.sort_unstable();
+            groups.dedup();
+        }
+        groups
     }
 
     pub fn grounded(&self, instance: Uuid) -> bool {
@@ -117,12 +154,15 @@ pub(crate) struct Bodies<'a> {
     pub loops: Vec<Loop>,
 }
 
-/// Loops that share joints, as indices of applied joints.
+/// Loops that share joints or have linked ones, and joints only links hold, as indices of applied
+/// joints.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Loop {
     /// The joints that place a body, those nearer to the root first.
     links: Vec<usize>,
     closings: Vec<usize>,
+    /// The motion links between them.
+    ties: Vec<usize>,
 }
 
 impl Loop {
@@ -132,6 +172,18 @@ impl Loop {
 
     pub fn has(&self, joint: usize) -> bool {
         self.places(joint) || self.closings.contains(&joint)
+    }
+
+    pub fn joints(&self) -> impl Iterator<Item = usize> + '_ {
+        self.links.iter().chain(&self.closings).copied()
+    }
+
+    pub fn closings(&self) -> &[usize] {
+        &self.closings
+    }
+
+    pub fn ties(&self) -> &[usize] {
+        &self.ties
     }
 }
 
@@ -165,6 +217,16 @@ pub struct Beyond {
     pub above: bool,
     /// The limit as stored.
     pub limit: f64,
+}
+
+/// Where a loop goes to close.
+#[derive(Default)]
+pub(crate) struct Closed {
+    /// Where the parts that move go.
+    pub places: HashMap<Uuid, Isometry3<f64>>,
+    /// Per joint of a loop with a motion link, the angle it turns to in degrees, whole turns
+    /// counted, which its parts alone don't tell.
+    pub angles: Vec<(Uuid, f64)>,
 }
 
 /// Where parts stood before what a build changes, which tells the way its loops go.
@@ -220,7 +282,10 @@ fn measured(joint: &AppliedJoint, [first, second]: [Isometry3<f64>; 2]) -> [f64;
     let motion = (second * before).inverse() * first * after.inverse();
     let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
     [
-        nearest_turn(turn, joint.angle_deg.to_radians()),
+        nearest_turn(
+            turn,
+            joint.counted_deg.unwrap_or(joint.angle_deg).to_radians(),
+        ),
         motion.translation.z,
     ]
 }
@@ -252,6 +317,9 @@ impl<'a> Bodies<'a> {
             if parts.moves[index].1.is_none() {
                 bodies.close(index, joint);
             }
+        }
+        for link in 0..parts.links.len() {
+            bodies.tie(link);
         }
         bodies
     }
@@ -314,22 +382,47 @@ impl<'a> Bodies<'a> {
             .chain(second.iter().filter(|j| !first.contains(j)))
             .copied()
             .collect();
-        let mut joined = Loop {
-            links,
+        let joined = Loop {
             closings: vec![index],
+            ties: Vec::new(),
+            links,
         };
-        let (shared, apart): (Vec<_>, Vec<_>) = std::mem::take(&mut self.loops)
+        self.join(joined, |l, joined| {
+            l.links.iter().any(|j| joined.links.contains(j))
+        });
+    }
+
+    /// Adds the motion link `index`, joining the loops of its joints.
+    fn tie(&mut self, index: usize) {
+        let Some(sides) = self.parts.linked(index) else {
+            return;
+        };
+        let mut links: Vec<usize> = sides.into_iter().filter(|j| !self.closes(*j)).collect();
+        links.dedup();
+        let joined = Loop {
+            links,
+            closings: Vec::new(),
+            ties: vec![index],
+        };
+        self.join(joined, |l, _| sides.iter().any(|joint| l.has(*joint)));
+    }
+
+    /// Adds `joined`, merged with the loops it `shares` something with.
+    fn join(&mut self, mut joined: Loop, shares: impl Fn(&Loop, &Loop) -> bool) {
+        let (others, apart): (Vec<_>, Vec<_>) = std::mem::take(&mut self.loops)
             .into_iter()
-            .partition(|l| l.links.iter().any(|j| joined.links.contains(j)));
-        for other in shared {
+            .partition(|l| shares(l, &joined));
+        for other in others {
             joined.links.extend(other.links);
             joined.closings.extend(other.closings);
+            joined.ties.extend(other.ties);
         }
         joined
             .links
             .sort_by_key(|j| (self.chain(self.parent(*j)).len(), *j));
         joined.links.dedup();
         joined.closings.sort_unstable();
+        joined.ties.sort_unstable();
         self.loops = apart;
         self.loops.push(joined);
     }
@@ -342,6 +435,9 @@ impl<'a> Bodies<'a> {
     /// stored or as two limits ask for.
     fn measured(&self, joint: &AppliedJoint) -> [f64; 2] {
         let [turn, slide] = measured(joint, joint.parts().map(|part| self.pose(part)));
+        if joint.counted_deg.is_some() {
+            return [turn, slide];
+        }
         [Moving::new(0, joint, true).within(turn), slide]
     }
 
@@ -379,7 +475,7 @@ impl<'a> Bodies<'a> {
         }
         (!self.stands_as_stored(&self.parts.applied[own])).then(|| Loop {
             links: vec![own],
-            closings: Vec::new(),
+            ..Loop::default()
         })
     }
 
@@ -398,7 +494,7 @@ impl<'a> Bodies<'a> {
     pub fn storable(&self, own: usize, group: Uuid) -> bool {
         let of = Loop {
             links: vec![own],
-            closings: Vec::new(),
+            ..Loop::default()
         };
         let all = self.beside(&of, group).all(|index| {
             let joint = &self.parts.applied[index];
@@ -468,18 +564,88 @@ impl<'a> Bodies<'a> {
     /// one, close within all limits, `None` when they don't. The edited joint keeps its values if
     /// the others can follow, else it gets as near as they let it, and so do numbers with an
     /// expression. Starts beside where the parts stand have as many values in all as `tried`.
-    pub fn closed(
-        &self,
-        index: usize,
-        before: Before<'_>,
-        tried: usize,
-    ) -> Option<HashMap<Uuid, Isometry3<f64>>> {
+    pub fn closed(&self, index: usize, before: Before<'_>, tried: usize) -> Option<Closed> {
         let of = self.loops.iter().find(|l| l.closings.contains(&index))?;
+        self.closed_loops(of, before, tried)
+    }
+
+    /// The loops and joints the motion link `link` holds.
+    pub fn tied(&self, link: usize) -> Option<&Loop> {
+        self.loops.iter().find(|l| l.ties.contains(&link))
+    }
+
+    /// Whether the motion link `link` holds where the parts stand.
+    pub fn link_holds(&self, link: usize) -> bool {
+        let (Some(joints), Some(sides)) = (
+            self.parts.linked(link),
+            self.parts.links[link].motion.both(),
+        ) else {
+            return false;
+        };
+        let at = [0, 1].map(|side| {
+            self.value(&self.parts.applied[joints[side]])
+                .get(sides[side].number)
+        });
+        self.parts.links[link].motion.holds(at)
+    }
+
+    /// Whether the motion link `link`, which holds, keeps its joints from moving, see
+    /// [`Mechanism::jams`].
+    pub fn link_jams(&self, link: usize) -> bool {
+        let Some(of) = self.tied(link) else {
+            return false;
+        };
+        let loops = self.mechanism(of, &|_, _| false);
+        let tie = of.ties.iter().position(|tie| *tie == link);
+        tie.is_some_and(|tie| loops.build().jams(&loops.values, tie))
+    }
+
+    /// Whether rigid joints or the ground fix the two parts of the applied joint `index` to each
+    /// other.
+    pub fn between_fixed(&self, index: usize) -> bool {
+        let [first, second] = self.parts.applied[index].parts();
+        let ground = (self.parts.stands.iter()).filter(|stand| stand.grounded);
+        let ground: Vec<Uuid> = ground.map(|stand| stand.id).collect();
+        let rigid = |joint: &&AppliedJoint| joint.kind() == JointKind::Rigid;
+        let mut fixed: Vec<Vec<Uuid>> = (self.parts.applied.iter().filter(rigid))
+            .map(|joint| joint.parts().to_vec())
+            .chain([ground])
+            .collect();
+        let mut reached = vec![first];
+        while let Some(at) = fixed
+            .iter()
+            .position(|parts| parts.iter().any(|part| reached.contains(part)))
+        {
+            reached.extend(fixed.swap_remove(at));
+        }
+        reached.contains(&second)
+    }
+
+    /// As [`Self::closed`] for all of the loops `of`, each motion link holding too.
+    #[allow(clippy::float_cmp, reason = "a value that did not change is the same")]
+    pub fn closed_loops(&self, of: &Loop, before: Before<'_>, tried: usize) -> Option<Closed> {
         let loops = self.mechanism(of, &|_, _| false);
         let beside = BESIDE.min(tried / loops.moving.len().max(1));
-        let edited = |moving: &Moving| {
+        let edit = |moving: &Moving| {
             let joint = self.parts.applied[moving.joint].id;
-            moving.places && before.edited.iter().any(|edited| edited.joint == joint)
+            before.edited.iter().find(|edited| edited.joint == joint)
+        };
+        let changed = |moving: &Moving| {
+            let number = if moving.turns {
+                Number::Angle
+            } else {
+                Number::Offset
+            };
+            edit(moving).is_some_and(|edited| {
+                (edited.before).is_none_or(|stood| stood.get(number) != moving.stored)
+            })
+        };
+        // A thread between the turn and the slide of one joint leaves the edit one of them.
+        let threaded =
+            |joint: usize| (loops.moving.iter()).any(|m| m.joint == joint && m.tied && changed(m));
+        let edited = |moving: &Moving| {
+            let own = moving.places && edit(moving).is_some();
+            own && (!moving.tied || changed(moving) || !threaded(moving.joint))
         };
         let bound = |moving: &Moving| moving.places && self.bound(moving.joint, moving.turns);
         let given: Vec<f64> = (loops.moving.iter())
@@ -518,6 +684,7 @@ impl<'a> Bodies<'a> {
                 loops.closings.clone(),
                 loops.size,
             )
+            .tied(loops.ties.clone())
         };
         let any = |holds: &dyn Fn(&Moving) -> bool| loops.moving.iter().any(holds);
         let both = |moving: &Moving| edited(moving) || bound(moving);
@@ -532,7 +699,17 @@ impl<'a> Bodies<'a> {
         for start in starts {
             let ways = loops.ways(&start, &given);
             if let Some(values) = free.closed(&start, &held, &ways, beside) {
-                return Some(self.carried(&loops.bodies, &free.poses(&values)));
+                let turned = loops.moving.iter().zip(&values);
+                let turned = turned.filter(|(moving, _)| moving.turns && !of.ties.is_empty());
+                return Some(Closed {
+                    places: self.carried(&loops.bodies, &free.poses(&values)),
+                    angles: turned
+                        .map(|(moving, turn)| {
+                            let joint = &self.parts.applied[moving.joint];
+                            (joint.id, moving.to_store(*turn))
+                        })
+                        .collect(),
+                });
             }
             if free.holds(&start) {
                 break;
@@ -615,41 +792,60 @@ impl<'a> Bodies<'a> {
         self.parts.moves[index].1.is_none()
     }
 
+    /// The body of a mechanism, by the `index` of its own, that carries `part`, 0 where none of
+    /// them moves it.
+    fn carrier(&self, index: &HashMap<Body, usize>, part: Uuid) -> (usize, Body) {
+        let mut body = self.body(part);
+        loop {
+            match (index.get(&body), body.and_then(|p| self.placed_by.get(&p))) {
+                (Some(at), _) => break (*at, body),
+                (None, Some(joint)) => body = self.parent(*joint),
+                (None, None) => break (0, None),
+            }
+        }
+    }
+
+    /// The place of `part` in the frame of its [`Self::carrier`], that of the root being the
+    /// world's.
+    fn within(&self, index: &HashMap<Body, usize>, part: Uuid) -> Isometry3<f64> {
+        match self.carrier(index, part) {
+            (1.., Some(body)) => self.pose(body).inverse() * self.pose(part),
+            _ => self.pose(part),
+        }
+    }
+
     /// The loops as a mechanism with where its joints stand. The angle or offset of an applied
     /// joint that `holds` names keeps its value, unless the loops already pushed it off or it
     /// closes a loop.
     fn mechanism(&self, of: &Loop, holds: &dyn Fn(usize, bool) -> bool) -> LoopMechanism {
         let root = of.links.first().and_then(|j| self.parent(*j));
         let mut index = HashMap::from([(root, 0)]);
-        // A part's place in the frame of its body, that of the root being the world's.
-        let within = |part: Uuid| match self.body(part) {
-            body if body == root => self.pose(part),
-            Some(body) => self.pose(body).inverse() * self.pose(part),
-            None => self.pose(part),
-        };
         let mut links = Vec::new();
         for joint in &of.links {
             let applied = &self.parts.applied[*joint];
             let placed = self.parts.moves[*joint]
                 .1
                 .expect("the links of a loop are the joints that place a part");
-            let [first, second] = applied.parts();
+            let [first, _] = applied.parts();
             let [before, after] = sides(applied);
+            let on = applied.other(placed);
+            let (parent, _) = self.carrier(&index, on);
+            let on = self.within(&index, on);
+            index.insert(self.body(placed), links.len() + 1);
+            let own = self.within(&index, placed).inverse();
             let (before, after) = if placed == first {
-                (within(second) * before, after * within(first).inverse())
+                (on * before, after * own)
             } else {
                 (
-                    within(first) * after.inverse() * reversed(),
-                    reversed() * before.inverse() * within(second).inverse(),
+                    on * after.inverse() * reversed(),
+                    reversed() * before.inverse() * own,
                 )
             };
-            let parent = index[&self.parent(*joint)];
             links.push(Link {
                 parent,
                 before,
                 after,
             });
-            index.insert(Some(placed), links.len());
         }
         let closings: Vec<Closing> = of
             .closings
@@ -659,10 +855,10 @@ impl<'a> Bodies<'a> {
                 let parts = applied.parts();
                 let [before, after] = sides(applied);
                 Closing {
-                    bodies: parts.map(|part| index[&self.body(part)]),
+                    bodies: parts.map(|part| self.carrier(&index, part).0),
                     frames: [
-                        within(parts[0]) * after.inverse(),
-                        within(parts[1]) * before,
+                        self.within(&index, parts[0]) * after.inverse(),
+                        self.within(&index, parts[1]) * before,
                     ],
                 }
             })
@@ -689,6 +885,7 @@ impl<'a> Bodies<'a> {
                 let value = Moving {
                     places,
                     kept: self.bound(joint, turns) && !places,
+                    tied: (of.ties.iter()).any(|tie| self.drives(*tie, joint, turns)),
                     ..Moving::new(joint, applied, turns)
                 };
                 let at = value.settled(measured[usize::from(!turns)]);
@@ -704,8 +901,13 @@ impl<'a> Bodies<'a> {
                 moving.push(value);
             }
         }
+        let ties = (of.ties.iter())
+            .map(|tie| self.tie_of(*tie, &moving))
+            .map(|tie| tie.expect("the build applies only links of motions its joints leave free"))
+            .collect();
         LoopMechanism {
             size: self.size(of),
+            ties,
             links,
             closings,
             unknowns,
@@ -713,6 +915,36 @@ impl<'a> Bodies<'a> {
             moving,
             bodies: index,
         }
+    }
+
+    /// Whether the motion link `link` moves the angle, or the offset, of the applied `joint`.
+    fn drives(&self, link: usize, joint: usize, turns: bool) -> bool {
+        let id = self.parts.applied[joint].id;
+        let motion = &self.parts.links[link].motion;
+        (motion.sides.iter().flatten())
+            .any(|side| side.joint == id && (side.number == Number::Angle) == turns)
+    }
+
+    /// The motion link `link` between two of the values `moving`.
+    fn tie_of(&self, link: usize, moving: &[Moving]) -> Option<Tie> {
+        let motion = &self.parts.links[link].motion;
+        let joints = self.parts.linked(link)?;
+        let sides = motion.both()?;
+        let mut unknowns = [0; 2];
+        for (side, unknown) in unknowns.iter_mut().enumerate() {
+            let turns = sides[side].number == Number::Angle;
+            *unknown = (moving.iter()).position(|m| m.joint == joints[side] && m.turns == turns)?;
+        }
+        let [first, second] = [0, 1].map(|side| {
+            let of = &moving[unknowns[side]];
+            (of.solved(sides[side].per), of.solved(sides[side].at))
+        });
+        let factors = [1.0 / first.0, -motion.sign() / second.0];
+        Some(Tie {
+            unknowns,
+            factors,
+            rest: factors[0] * first.1 + factors[1] * second.1,
+        })
     }
 
     /// The largest distance between two joints of the loops, or of the assembly without a loop,
@@ -764,6 +996,7 @@ struct LoopMechanism {
     size: f64,
     links: Vec<Link>,
     closings: Vec<Closing>,
+    ties: Vec<Tie>,
     unknowns: Vec<Unknown>,
     /// Where each unknown stands.
     values: Vec<f64>,
@@ -779,6 +1012,7 @@ impl LoopMechanism {
             self.closings.clone(),
             self.size,
         )
+        .tied(self.ties.clone())
         .accepting(&self.values)
     }
 
@@ -797,6 +1031,7 @@ impl LoopMechanism {
 
 /// The angle or offset of a joint that moves in a loop, in radians or millimeters and as stored.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 struct Moving {
     /// The applied joint.
     joint: usize,
@@ -807,6 +1042,8 @@ struct Moving {
     places: bool,
     /// Whether it keeps its stored value, an expression that places nothing.
     kept: bool,
+    /// Whether a motion link counts its whole turns.
+    tied: bool,
     /// Where a drag snapped it last.
     snapped: Option<f64>,
 }
@@ -828,6 +1065,7 @@ impl Moving {
             ],
             places: true,
             kept: false,
+            tied: false,
             snapped: None,
         }
     }
@@ -852,7 +1090,7 @@ impl Moving {
     /// The ways from the value `from` to `to`: the shorter and the longer way round for a turn
     /// without limits, else those that stay within them.
     fn ways(&self, from: f64, to: f64) -> [f64; 2] {
-        if !self.turns {
+        if !self.turns || self.tied {
             return [to; 2];
         }
         let short = nearest_turn(to, from);

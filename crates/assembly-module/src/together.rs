@@ -1,11 +1,12 @@
 //! Closing loops where all joints of an assembly are solved together, and which joints keep one
 //! from closing.
 
-use crate::build::AppliedJoint;
+use crate::build::{AppliedJoint, JointError};
 use crate::joint::{JointLimits, Limits};
-use crate::linkage::{Before, Bodies, Jointed};
+use crate::linkage::{AppliedLink, Before, Bodies, Closed, Jointed};
+use crate::motion_link::LinkError;
 use nalgebra::Isometry3;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 /// How many joint values the starts beside where its parts stand have in all that closing a loop
@@ -18,12 +19,33 @@ const MOST_SEARCHED: usize = 30;
 /// The most joints a message names one by one.
 const MOST_NAMED: usize = 3;
 
-/// Why a loop doesn't close.
+/// Why a loop doesn't close or a motion link doesn't hold.
+#[derive(Debug, Clone)]
 pub enum Failure {
     /// It closes only beyond these limits.
     Limits(String),
     /// These joints keep it open, `None` when they are too many to search.
     Conflict(Option<String>),
+}
+
+impl Failure {
+    /// The error of a joint that does not close its loop, `holding` its parts where the search
+    /// names no joint.
+    pub fn of_joint(self, holding: String) -> JointError {
+        match self {
+            Self::Limits(limits) => JointError::Limits(limits),
+            Self::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
+        }
+    }
+
+    pub fn of_link(self) -> LinkError {
+        match self {
+            Self::Limits(limits) => LinkError::Limits(limits),
+            Self::Conflict(joints) => {
+                LinkError::Conflict(joints.unwrap_or_else(|| "the joints around it".into()))
+            }
+        }
+    }
 }
 
 /// Where the parts that move go so that the joint applied last, which closes a loop, holds with
@@ -34,7 +56,89 @@ pub fn close(parts: Jointed<'_>, before: Before<'_>) -> Option<HashMap<Uuid, Iso
     if bodies.holds(last) {
         return Some(HashMap::new());
     }
-    bodies.closed(last, before, TRIED)
+    let closed = bodies.closed(last, before, TRIED);
+    closed.map(|closed| closed.places)
+}
+
+/// Where the parts that move go so that the last motion link holds with all joints and the links
+/// before it, `None` when they can't or it keeps its own joints from moving.
+pub fn link(parts: Jointed<'_>, before: Before<'_>) -> Option<Closed> {
+    links(parts, before, TRIED)
+}
+
+fn links(parts: Jointed<'_>, before: Before<'_>, tried: usize) -> Option<Closed> {
+    let last = parts.links.len() - 1;
+    let bodies = Bodies::of(parts);
+    let goes = if bodies.link_holds(last) {
+        Closed::default()
+    } else {
+        bodies.closed_loops(bodies.tied(last)?, before, tried)?
+    };
+    let mut stands = parts.stands.to_vec();
+    for stand in &mut stands {
+        if let Some(place) = goes.places.get(&stand.id) {
+            stand.placement = *place;
+        }
+    }
+    let mut applied = parts.applied.to_vec();
+    for (joint, angle) in &goes.angles {
+        if let Some(applied) = applied.iter_mut().find(|j| j.id == *joint) {
+            applied.counted_deg = Some(*angle);
+        }
+    }
+    let there = Jointed {
+        stands: &stands,
+        applied: &applied,
+        ..parts
+    };
+    (!Bodies::of(there).link_jams(last)).then_some(goes)
+}
+
+/// Why the last motion link can't hold.
+pub fn why_loose(parts: Jointed<'_>, before: Before<'_>) -> Failure {
+    let last = parts.links.len() - 1;
+    let bodies = Bodies::of(parts);
+    let Some(of) = bodies.tied(last) else {
+        return Failure::Conflict(None);
+    };
+    let holds = |lifted: &[usize], tried| {
+        let mut applied = parts.applied.to_vec();
+        for index in lifted {
+            applied[*index].limits = JointLimits::default();
+        }
+        let applied = &applied;
+        links(Jointed { applied, ..parts }, before, tried).is_some()
+    };
+    if let Some(limited) = lifted(parts, of.joints(), holds) {
+        let limited = named(parts, &limited).unwrap_or_default();
+        return Failure::Limits(format!("the limits of {limited}"));
+    }
+    let own = parts.linked(last).unwrap_or_default();
+    let around: BTreeSet<usize> = (of.closings().iter())
+        .flat_map(|closing| bodies.around(*closing).into_iter().chain([*closing]))
+        .filter(|joint| !own.contains(joint))
+        .collect();
+    let others: Vec<usize> = of.ties().iter().copied().filter(|t| *t != last).collect();
+    if around.len() + others.len() > MOST_SEARCHED {
+        return Failure::Conflict(None);
+    }
+    // The links after the joints, as in the panel.
+    let offset = parts.applied.len();
+    let mut fighting: Vec<usize> = (around.into_iter())
+        .chain(others.into_iter().map(|link| offset + link))
+        .collect();
+    for item in fighting.clone() {
+        let fewer: Vec<usize> = fighting.iter().copied().filter(|i| *i != item).collect();
+        let joints = (0..offset).filter(|j| !of.has(*j) || own.contains(j) || fewer.contains(j));
+        let ties = (0..last).filter(|link| fewer.contains(&(offset + link)));
+        if !Subset::of(parts, joints)
+            .with_links(ties.chain([last]))
+            .last_link_holds(before)
+        {
+            fighting = fewer;
+        }
+    }
+    Failure::Conflict(named(parts, &fighting))
 }
 
 /// Why the joint applied last can't [`close`] its loop.
@@ -65,12 +169,30 @@ fn limits(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<St
         let applied = &applied;
         closes(Jointed { applied, ..parts }, before, tried)
     };
+    let mut lifted = lifted(parts, around.iter().copied().chain([last]), without)?;
+    let own = lifted.contains(&last);
+    lifted.retain(|index| *index != last);
+    let others = named(parts, &lifted);
+    Some(match (own, others) {
+        (true, None) => "its own limits".into(),
+        (true, Some(others)) => format!("its own limits and those of {others}"),
+        (false, others) => format!("the limits of {}", others.unwrap_or_default()),
+    })
+}
+
+/// Those of `joints` whose limits have to be lifted so that all holds `without` them, `None` when
+/// it does not then either.
+fn lifted(
+    parts: Jointed<'_>,
+    joints: impl Iterator<Item = usize>,
+    without: impl Fn(&[usize], usize) -> bool,
+) -> Option<Vec<usize>> {
     let limited = |joint: &AppliedJoint| {
         let JointLimits { angle, offset } = joint.limits;
         (joint.kind().turns() && angle != Limits::default())
             || (joint.kind().slides() && offset != Limits::default())
     };
-    let mut lifted: Vec<usize> = (around.iter().copied().chain([last]))
+    let mut lifted: Vec<usize> = joints
         .filter(|index| limited(&parts.applied[*index]))
         .collect();
     if lifted.is_empty() || !without(&lifted, TRIED) {
@@ -82,14 +204,7 @@ fn limits(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<St
             lifted = fewer;
         }
     }
-    let own = lifted.contains(&last);
-    lifted.retain(|index| *index != last);
-    let others = named(&lifted, parts.applied);
-    Some(match (own, others) {
-        (true, None) => "its own limits".into(),
-        (true, Some(others)) => format!("its own limits and those of {others}"),
-        (false, others) => format!("the limits of {}", others.unwrap_or_default()),
-    })
+    Some(lifted)
 }
 
 /// Joints of those `around` its loops the joint applied last can't hold with, none of which can be
@@ -106,13 +221,18 @@ fn conflict(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<
             fighting = fewer;
         }
     }
-    named(&fighting, parts.applied)
+    named(parts, &fighting)
 }
 
 /// "Rigid 1", "Rigid 1 and Rigid 3" or "Rigid 1, Rigid 3 and 2 more", `None` without a joint.
-fn named(joints: &[usize], applied: &[AppliedJoint]) -> Option<String> {
-    let mut listed: Vec<String> = (joints.iter())
-        .map(|index| applied[*index].name.clone())
+/// The indices of motion links go on after those of the joints.
+fn named(parts: Jointed<'_>, items: &[usize]) -> Option<String> {
+    let mut listed: Vec<String> = (items.iter())
+        .map(|index| {
+            let joint = parts.applied.get(*index).map(|joint| &joint.name);
+            let name = joint.unwrap_or_else(|| &parts.links[index - parts.applied.len()].name);
+            name.clone()
+        })
         .collect();
     if listed.len() > MOST_NAMED {
         let more = listed.len() + 1 - MOST_NAMED;
@@ -132,6 +252,7 @@ struct Subset<'a> {
     applied: Vec<AppliedJoint>,
     moves: Vec<(Uuid, Option<Uuid>)>,
     joined: HashMap<Uuid, Uuid>,
+    links: Vec<AppliedLink>,
 }
 
 impl<'a> Subset<'a> {
@@ -141,6 +262,7 @@ impl<'a> Subset<'a> {
             applied: Vec::new(),
             moves: Vec::new(),
             joined: HashMap::new(),
+            links: Vec::new(),
         };
         for index in joints {
             subset.add(AppliedJoint {
@@ -159,6 +281,7 @@ impl<'a> Subset<'a> {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.links,
         }
     }
 
@@ -176,6 +299,16 @@ impl<'a> Subset<'a> {
         let placed = hangs.then_some(parts[usize::from(first_grounded)]);
         self.moves.push((joint.id, placed));
         self.applied.push(joint);
+    }
+
+    fn with_links(mut self, links: impl IntoIterator<Item = usize>) -> Self {
+        (self.links).extend(links.into_iter().map(|link| self.whole.links[link].clone()));
+        self
+    }
+
+    /// Whether the last motion link can hold with the others and the joints.
+    fn last_link_holds(&self, before: Before<'_>) -> bool {
+        links(self.jointed(), before, TRIED_TO_NAME).is_some()
     }
 
     /// Whether the last joint can hold with the others.

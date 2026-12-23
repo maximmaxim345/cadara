@@ -40,6 +40,7 @@ impl BuiltAssembly {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.motion_links,
         }
     }
 

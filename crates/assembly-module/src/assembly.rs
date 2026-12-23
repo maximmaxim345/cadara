@@ -3,6 +3,7 @@
 use crate::build::BuiltAssembly;
 use crate::flexible::{Flexible, Position};
 use crate::joint::{Joint, JointChange};
+use crate::motion_link::{MotionLink, MotionLinkChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
@@ -22,6 +23,8 @@ pub struct Assembly {
     parts: Vec<InlinePart>,
     #[serde(default, skip_serializing_if = "Parameters::is_empty")]
     parameters: Parameters,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    motion_links: Vec<MotionLink>,
 }
 
 /// One placement of a part or assembly.
@@ -124,14 +127,21 @@ pub enum AssemblyTransaction {
         id: Uuid,
         change: InstanceChange,
     },
-    /// Also removes every joint with a snap on it.
+    /// Also removes every joint with a snap on it, and the motion links of those.
     RemoveInstance(Uuid),
     AddJoint(Joint),
     EditJoint {
         id: Uuid,
         change: JointChange,
     },
+    /// Also removes the motion links of the joint.
     RemoveJoint(Uuid),
+    AddMotionLink(MotionLink),
+    EditMotionLink {
+        id: Uuid,
+        change: MotionLinkChange,
+    },
+    RemoveMotionLink(Uuid),
     AddInlinePart(InlinePart),
     RenameInlinePart {
         data: DataId,
@@ -172,6 +182,16 @@ impl AssemblyTransaction {
                 },
             ) => id == earlier_id && change.same_field(earlier_change),
             (
+                Self::EditMotionLink { id, change },
+                Self::EditMotionLink {
+                    id: earlier_id,
+                    change: earlier_change,
+                },
+            ) => {
+                id == earlier_id
+                    && std::mem::discriminant(change) == std::mem::discriminant(earlier_change)
+            }
+            (
                 Self::RenameInlinePart { data, .. },
                 Self::RenameInlinePart {
                     data: earlier_data, ..
@@ -192,6 +212,12 @@ impl Assembly {
     #[must_use]
     pub fn joints(&self) -> &[Joint] {
         &self.joints
+    }
+
+    /// In creation order, which is the order they apply in.
+    #[must_use]
+    pub fn motion_links(&self) -> &[MotionLink] {
+        &self.motion_links
     }
 
     /// Whether all joints are solved together, see [`Joint::together`]. One joint saved without it
@@ -335,6 +361,15 @@ impl Assembly {
 }
 
 impl Assembly {
+    /// Removes the motion links with a joint that is gone.
+    fn drop_loose_links(&mut self) {
+        let joints = &self.joints;
+        self.motion_links.retain(|link| {
+            let mut sides = link.motion.sides.iter().flatten();
+            sides.all(|side| joints.iter().any(|joint| joint.id == side.joint))
+        });
+    }
+
     fn apply_change(&mut self, args: AssemblyTransaction) {
         match args {
             AssemblyTransaction::AddInstance(instance) => {
@@ -350,6 +385,7 @@ impl Assembly {
             AssemblyTransaction::RemoveInstance(id) => {
                 self.instances.retain(|i| i.id != id);
                 self.joints.retain(|j| !j.uses(id));
+                self.drop_loose_links();
             }
             AssemblyTransaction::AddJoint(joint) => {
                 if self.joint(joint.id).is_none() {
@@ -361,7 +397,21 @@ impl Assembly {
                     joint.apply_change(change);
                 }
             }
-            AssemblyTransaction::RemoveJoint(id) => self.joints.retain(|j| j.id != id),
+            AssemblyTransaction::RemoveJoint(id) => {
+                self.joints.retain(|j| j.id != id);
+                self.drop_loose_links();
+            }
+            AssemblyTransaction::AddMotionLink(link) => {
+                if self.motion_link(link.id).is_none() {
+                    self.motion_links.push(link);
+                }
+            }
+            AssemblyTransaction::EditMotionLink { id, change } => {
+                if let Some(link) = self.motion_links.iter_mut().find(|l| l.id == id) {
+                    link.apply_change(change);
+                }
+            }
+            AssemblyTransaction::RemoveMotionLink(id) => self.motion_links.retain(|l| l.id != id),
             AssemblyTransaction::AddInlinePart(part) => {
                 if self.parts.iter().all(|p| p.data != part.data) {
                     self.parts.push(part);
@@ -439,6 +489,13 @@ impl DataSection for Assembly {
             } => "Solve joints together",
             AssemblyTransaction::EditJoint { .. } => "Edit joint",
             AssemblyTransaction::RemoveJoint(_) => "Delete joint",
+            AssemblyTransaction::AddMotionLink(_) => "Add motion link",
+            AssemblyTransaction::EditMotionLink {
+                change: MotionLinkChange::Rename(_),
+                ..
+            } => "Rename motion link",
+            AssemblyTransaction::EditMotionLink { .. } => "Edit motion link",
+            AssemblyTransaction::RemoveMotionLink(_) => "Delete motion link",
             AssemblyTransaction::AddInlinePart(_) => "New part",
             AssemblyTransaction::RenameInlinePart { .. } => "Rename part",
             AssemblyTransaction::RemoveInlinePart(_) => "Delete part",
