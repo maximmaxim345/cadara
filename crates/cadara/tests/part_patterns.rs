@@ -1,13 +1,16 @@
 //! Patterns of placed parts in the Assembly workspace, driven without a window.
 #![cfg(debug_driver)]
 
-use assembly_module::assembly::Assembly;
-use assembly_module::pattern::InstancePatternKind;
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
+use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
+use assembly_module::pattern::{copy_id, CopyKey, InstancePatternChange, InstancePatternKind};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
-use modeling_module::operation::pattern::AxisRef;
+use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+use modeling_module::snap::SnapGeometry;
 use nalgebra::Point3;
+use project::{ChangeBuilder, DataId};
 use uuid::Uuid;
 
 /// A post of 10 x 10 x 5 mm around its origin, and a plate with a hole of 10 mm at its origin.
@@ -989,4 +992,92 @@ fn a_parameter_typed_into_a_box_keeps_the_box_until_it_is_done() {
     // Its box went with Enter, so a digit goes to the first number again.
     harness.ui_type("4");
     assert_eq!(dumped(&harness, "copy").len(), 3);
+}
+
+/// Applies `edits` to the saved assembly `data` without building it.
+fn edit_saved(folder: &std::path::Path, data: DataId, edits: Vec<AssemblyTransaction>) {
+    let path = storage::layout::log_path(folder);
+    let reg = modules::registry();
+    let log = std::fs::read(&path).expect("the project is saved");
+    let mut project = storage::files::deserialize_project(&log, &reg).expect("it reads");
+    let view = project.create_view(&reg).expect("modules are registered");
+    let data = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .expect("the project holds the assembly");
+    let mut cb = ChangeBuilder::from(&data);
+    for edit in edits {
+        data.apply_persistent(edit, &mut cb);
+    }
+    project.apply_changes(cb, &reg).expect("the edits apply");
+    storage::files::write_project(&path, &project, &reg).expect("the folder is writable");
+}
+
+/// Two free legs copied 20 mm along an edge of the first, and a third one that turns on the
+/// second and on the copy of the first, which lies there too.
+#[test]
+fn a_saved_loop_over_a_copy_between_two_free_legs_opens() {
+    let mut harness = stool();
+    for x in [70, 120] {
+        harness.msg("insertsrc:0");
+        harness.msg(&format!("value:x={x}"));
+        harness.msg("value:y=0");
+        harness.msg("accept");
+    }
+    harness.msg("part:0");
+    harness.msg("pattern");
+    harness.click_world([50.0, -5.0, 5.0]);
+    harness.msg("value:count=2");
+    harness.msg("value:spacing=20");
+    harness.msg("accept");
+    let saved = assembly(&harness);
+    let legs = [0, 2, 3].map(|i| saved.instances()[i].id);
+    let pattern = saved.patterns()[0].id;
+    let folder = std::env::temp_dir().join(format!("cadara-loop-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    harness.save(&folder);
+
+    let mut edits: Vec<_> = legs
+        .iter()
+        .map(|leg| AssemblyTransaction::EditInstance {
+            id: *leg,
+            change: InstanceChange::SetGrounded(false),
+        })
+        .collect();
+    edits.push(AssemblyTransaction::EditPattern {
+        id: pattern,
+        change: InstancePatternChange::SetParts(legs[..2].to_vec()),
+    });
+    let copy = copy_id(pattern, &CopyKey::Index(1), legs[0]);
+    for (name, onto) in [("Joint 1", legs[1]), ("Joint 2", copy)] {
+        let snap = |part| {
+            let origin = SnapGeometry::Origin { axis: WorldAxis::Z };
+            Some(Box::new(Snap::new(part, origin, None)))
+        };
+        edits.push(AssemblyTransaction::AddJoint(Joint {
+            id: Uuid::new_v4(),
+            name: name.to_owned(),
+            kind: JointKind::Revolute,
+            first: snap(legs[2]),
+            second: snap(onto),
+            axis: JointAxis::Z,
+            flip: true,
+            ..Joint::default()
+        }));
+    }
+    edit_saved(&folder, harness.data(), edits);
+
+    let mut opened = WorkspaceHarness::load(&folder, harness.data());
+    std::fs::remove_dir_all(&folder).unwrap();
+    opened.msg("view:top");
+    let joints = dumped(&opened, "joint");
+    assert_eq!(joints.len(), 2, "{joints:#?}");
+    assert!(
+        joints.iter().all(|j| j.contains("error=None")),
+        "{joints:#?}"
+    );
+    let placed = dumped(&opened, "instance");
+    for (leg, freedom) in [("Leg", "held"), ("Leg 2", "held"), ("Leg 3", "linkage")] {
+        let line = format!("instance: {leg} grounded=false freedom={freedom} ");
+        assert!(placed.iter().any(|p| p.contains(&line)), "{placed:#?}");
+    }
 }

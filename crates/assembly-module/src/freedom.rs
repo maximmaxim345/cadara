@@ -3,7 +3,7 @@
 use crate::build::BuiltAssembly;
 use crate::linkage::Bodies;
 use nalgebra::Isometry3;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,20 +69,16 @@ impl BuiltAssembly {
 
     fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {
         let bodies = Bodies::of(self);
-        let grounded: BTreeSet<Uuid> = self
-            .model
-            .occurrences
-            .iter()
-            .filter(|o| o.grounded)
-            .map(|o| self.group_of(o.id))
-            .collect();
+        let occurrences = self.model.occurrences.iter();
+        let fixed = occurrences.filter(|o| bodies.body(o.id).is_none());
+        let grounded: BTreeSet<Uuid> = fixed.map(|o| self.group_of(o.id)).collect();
         // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
         let mut moving: HashMap<(usize, Option<usize>), Vec<Uuid>> = HashMap::new();
         let mut freedom = |instance: Uuid| {
             let Some(body) = bodies.body(instance) else {
                 return Freedom::Held;
             };
-            let root = self.group_of(instance);
+            let root = self.group_of(body);
             let fixed = if grounded.contains(&root) {
                 Freedom::Held
             } else {
@@ -119,9 +115,10 @@ impl BuiltAssembly {
                 fixed
             }
         };
-        self.model
-            .occurrences
-            .iter()
+        let copies: HashSet<Uuid> = self.copies.iter().map(|copy| copy.id).collect();
+        let occurrences = self.model.occurrences.iter();
+        occurrences
+            .filter(|o| !copies.contains(&o.id))
             .map(|o| (o.id, freedom(o.id)))
             .collect()
     }

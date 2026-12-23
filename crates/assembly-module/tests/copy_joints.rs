@@ -537,6 +537,53 @@ fn a_bracket_on_a_bolt_and_its_copy_leaves_the_lid_its_hinge() {
     assert_eq!(built.freedom(LID), Freedom::Held);
 }
 
+/// The lid lies free, but its bracket turns on the bolt and on a copy that doesn't go with the lid.
+#[test]
+fn a_loop_over_a_copy_that_stands_still_holds_a_free_part() {
+    let (mut assembly, sources) = bracket_on_two_bolts(None, false);
+    assembly.apply(AssemblyTransaction::EditJoint {
+        id: ON_COPY,
+        change: JointChange::SetKind(JointKind::Revolute),
+    });
+    let built = assembly.build(None, &sources);
+    assert_eq!(built.joint_errors, []);
+    assert_eq!(built.freedom(LID), Freedom::Held);
+    assert_eq!(built.freedom(BRACKET), Freedom::Held);
+}
+
+/// An axis along the edge of `part` that runs along X.
+fn edge_of(part: Uuid) -> PatternAxis {
+    let edge = edge_at(&source_cube(), [0.5, 0.0, 0.0]);
+    PatternAxis {
+        on: Some(part),
+        reference: AxisRef::Edge(Box::new(edge)),
+        flip: false,
+    }
+}
+
+/// The leg and the cap lie free, and the knob turns on the cap and on a copy that goes with the leg.
+#[test]
+fn a_loop_over_a_copy_between_two_free_parts_holds_both() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let mut assembly = assembly_of(cube, &[(1, 0.0, false), (2, 2.0, false), (3, 9.0, false)]);
+    let on_cap = Uuid::from_u128(31);
+    assembly.apply(origins(on_cap, JointKind::Revolute, KNOB, CAP));
+    assembly.apply(AssemblyTransaction::AddPattern(InstancePattern {
+        parts: vec![LEG, CAP],
+        ..along(edge_of(LEG), ROW, LEG, 2, 2.0)
+    }));
+    assembly.apply(origins(ON_COPY, JointKind::Revolute, KNOB, copy(1)));
+    let built = assembly.build(None, &sources);
+    assert_eq!(built.joint_errors, []);
+    assert_at(&built, copy(1), [2.0, 0.0, 0.0]);
+    for part in [LEG, CAP, copy(1)] {
+        assert_eq!(built.freedom(part), Freedom::Held);
+    }
+    // Both joints turn about the same axis.
+    assert_eq!(built.freedom(KNOB), Freedom::Linkage { joint: on_cap });
+}
+
 #[test]
 fn a_grounded_part_joined_to_a_copy_names_the_copy() {
     let (mut assembly, sources) = row();

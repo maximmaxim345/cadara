@@ -116,9 +116,18 @@ impl<'a> Bodies<'a> {
         for occurrence in occurrences.iter().filter(|o| o.grounded) {
             bodies.merged.insert(occurrence.id, None);
         }
+        for copy in &built.copies {
+            // Fixed to the part its pattern follows when the part it copies is too.
+            if let Some(on) = copy.on {
+                let body = bodies.merge(on);
+                let body = body.filter(|_| bodies.merge(copy.from) == body);
+                bodies.merged.insert(copy.id, body);
+            }
+        }
         for occurrence in occurrences {
             bodies.merge(occurrence.id);
         }
+        bodies.pin();
         for (index, joint) in built.applied.iter().enumerate() {
             if built.joint_moves[index].1.is_none() {
                 bodies.close(index, joint);
@@ -127,8 +136,29 @@ impl<'a> Bodies<'a> {
         bodies
     }
 
+    /// Takes a free part for fixed that a loop over a copy holds to something fixed or to another
+    /// free part, since a drag of it would pull the loop apart.
+    fn pin(&mut self) {
+        let closing = (0..self.built.applied.len()).filter(|index| self.closes(*index));
+        let closing: Vec<[Uuid; 2]> = closing.map(|i| self.built.applied[i].parts()).collect();
+        while let Some(pinned) = closing.iter().find_map(|parts| {
+            let [first, second] = parts.map(|part| self.root(self.body(part)));
+            first.or(second).filter(|_| first != second)
+        }) {
+            for body in self.merged.values_mut() {
+                body.take_if(|part| *part == pinned);
+            }
+        }
+    }
+
+    /// The body the joints from `body` end at.
+    fn root(&self, body: Body) -> Body {
+        let last = self.chain(body).last().copied();
+        last.map_or(body, |joint| self.parent(joint))
+    }
+
     /// Finds the body of `part` and of the parts Rigid joints hang it on.
-    fn merge(&mut self, part: Uuid) {
+    fn merge(&mut self, part: Uuid) -> Body {
         let mut chain = Vec::new();
         let mut at = part;
         let body = loop {
@@ -144,6 +174,7 @@ impl<'a> Bodies<'a> {
         for part in chain {
             self.merged.insert(part, body);
         }
+        body
     }
 
     /// The body of `part`, `None` when it is fixed to a grounded part.
@@ -294,8 +325,9 @@ impl<'a> Bodies<'a> {
 
     /// The loops as a mechanism with where its joints stand, for a drag that pulls the body the
     /// applied joint `own` places. Joints bound to an expression keep their value, but `own`,
-    /// those the loops already pushed off it and those that close a loop.
-    fn mechanism(&self, of: &Loop, own: usize) -> LoopMechanism {
+    /// those the loops already pushed off it and those that close a loop. `None` when the loops end
+    /// at more than one part, so that nothing says how these move.
+    fn mechanism(&self, of: &Loop, own: usize) -> Option<LoopMechanism> {
         let root = of.links.first().and_then(|j| self.parent(*j));
         let mut index = HashMap::from([(root, 0)]);
         // A part's place in the frame of its body, that of the root being the world's.
@@ -320,7 +352,7 @@ impl<'a> Bodies<'a> {
                     reversed() * before.inverse() * within(second).inverse(),
                 )
             };
-            let parent = index[&self.parent(*joint)];
+            let parent = *index.get(&self.parent(*joint))?;
             links.push(Link {
                 parent,
                 before,
@@ -328,22 +360,23 @@ impl<'a> Bodies<'a> {
             });
             index.insert(Some(placed), links.len());
         }
-        let closings: Vec<Closing> = of
+        let closings = of
             .closings
             .iter()
             .map(|joint| {
                 let applied = &self.built.applied[*joint];
                 let parts = applied.parts();
                 let [before, after] = sides(applied);
-                Closing {
-                    bodies: parts.map(|part| index[&self.body(part)]),
+                let [first, second] = parts.map(|part| index.get(&self.body(part)).copied());
+                Some(Closing {
+                    bodies: [first?, second?],
                     frames: [
                         within(parts[0]) * after.inverse(),
                         within(parts[1]) * before,
                     ],
-                }
+                })
             })
-            .collect();
+            .collect::<Option<Vec<Closing>>>()?;
         let mut unknowns = Vec::new();
         let mut values = Vec::new();
         let mut moving = Vec::new();
@@ -382,7 +415,7 @@ impl<'a> Bodies<'a> {
                 moving.push(value);
             }
         }
-        LoopMechanism {
+        Some(LoopMechanism {
             size: self.size(of),
             links,
             closings,
@@ -390,7 +423,7 @@ impl<'a> Bodies<'a> {
             values,
             moving,
             bodies: index,
-        }
+        })
     }
 
     /// The largest distance between two joints of the loops, or of the assembly without a loop,
@@ -427,7 +460,9 @@ impl<'a> Bodies<'a> {
 
     /// The bodies of the loops that can move while a drag pulls the one the applied joint `own` places.
     pub fn moving(&self, of: &Loop, own: usize) -> Vec<Uuid> {
-        let loops = self.mechanism(of, own);
+        let Some(loops) = self.mechanism(of, own) else {
+            return Vec::new();
+        };
         let moving = loops.build().moving(&loops.values);
         loops
             .bodies
@@ -580,7 +615,7 @@ impl LinkageDrag {
         let bodies = Bodies::of(built);
         let own = bodies.placed_by(instance)?;
         let of = bodies.drag(own)?;
-        let loops = bodies.mechanism(&of, own);
+        let loops = bodies.mechanism(&of, own)?;
         let mechanism = loops.build();
         let body = *loops.bodies.get(&bodies.body(instance))?;
         let grab = Point3::from(grab);
