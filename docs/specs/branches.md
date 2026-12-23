@@ -384,8 +384,9 @@ say what a session is here and where a merge and its choices undo.
   than fit in the timeline's height scroll in it, the open branch's row
   first.
 - On Phone the bottom row of buttons scrolls sideways like the tool strip
-  (`ux-core.md` section 5.5), `Back to present` and `Tools` staying in the
-  top row, and row names end in an ellipsis.
+  (`ux-core.md` section 5.5), `Back to present` staying in the top row, `‹`
+  and `›` where `history.md` section 8 puts them and `Tools` floating above
+  the timeline, and row names end in an ellipsis.
 - The confirm of `Switch project` is an opaque box in the middle (section
   3). The `Branch from here` dialog and the merge review are dialogs, so
   the shell places them by size: floating on Wide and Medium, a bottom

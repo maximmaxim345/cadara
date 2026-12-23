@@ -288,7 +288,8 @@ impl Line<'_> {
         })
     }
 
-    const fn line_y(&self) -> f32 {
+    /// Where the line runs, from the top.
+    pub const fn line_y(&self) -> f32 {
         if self.dates {
             LINE_Y
         } else {

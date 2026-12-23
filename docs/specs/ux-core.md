@@ -689,7 +689,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | Every tool, `Invalid` greyed, groups that don't fit scroll sideways | Every tool, `Invalid` greyed, groups that don't fit scroll sideways, then `All tools` | same | None, `More` in the suggestion bar | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
-| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right | same |
+| History group | Undo, Redo, Export | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
 | View cube | 96 px, `View ▾` under it | same | same | 64 px, `View ▾` under it | same |
@@ -964,8 +964,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to
   its top row above a dialog's bottom sheet and, on a Phone held sideways,
-  beside its side sheet. Its `Tools` opens the gallery
-  with only the tools History allows. On small screens
+  beside its side sheet. On Phone `Tools` floats in the place of Undo and
+  Redo and opens the gallery with only the tools History allows. On small screens
   the title box sits at the top of the drawer, so the menu is where a
   desktop user finds it, above Design.
 - On Compact and Phone the tab strip gives way to one button with the

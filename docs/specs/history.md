@@ -244,10 +244,10 @@ proposal: where the text below depends on one, it names the open point.
 - A press on the timeline selects the nearest mark, and dragging along it
   moves the selection from mark to mark, with a mouse, a touchpad or a
   finger. The view follows (section 5).
-- `‹` and `›` in the top row (tips "Previous change" and "Next change")
-  step one change, also inside a dense run, so every change is reachable
-  however far the timeline is zoomed out. `‹` greys at the first change,
-  `›` at `Present`. Where `Present` and the newest mark differ (section
+- `‹` and `›` in the top row, on a Phone held upright at the ends of the
+  line (tips "Previous change" and "Next change"), step one change, also
+  inside a dense run, so every change is reachable however far the timeline
+  is zoomed out. `‹` greys at the first change, `›` at `Present`. Where `Present` and the newest mark differ (section
   2), `›` on the newest mark goes on to `Present` and `‹` from `Present`
   comes back to it.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
@@ -349,12 +349,13 @@ proposal: where the text below depends on one, it names the open point.
   Assembly with two parts Interference. Export stays in the toolbar while
   there is nothing to export or the model still builds, greyed with its
   reason. `All tools` has nothing to add and goes, Search stays. On Phone,
-  which has no toolbar, the timeline's top row holds `Tools`, which opens
-  the tool gallery (`ux-core.md` section 5.3) with only the tools that work.
+  which has no toolbar, `Tools` floats at the right above the timeline
+  (section 8) and opens the tool gallery (`ux-core.md` section 5.3) with
+  only the tools that work.
 - Interference in an Assembly: open point 8.
 - Everything that writes the project is greyed, with the tip "Viewing
-  history. Back to present to edit.": Undo and Redo floating on Phone,
-  `Rename`, `Move to own document`, the units and `Duplicate document` in the title menu, `+ Insert`,
+  history. Back to present to edit.": `Rename`, `Move to own document`, the
+  units and `Duplicate document` in the title menu, `+ Insert`,
   `+ Parameter` and an unplaced part's `Place`, the row menus' writing
   entries, double clicks that edit, Delete and every shortcut that edits.
   The bar and the rows of the Design tree don't drag, and a parameter's
@@ -401,19 +402,22 @@ proposal: where the text below depends on one, it names the open point.
   riding on the timeline's top edge as on a bottom sheet (`ux-core.md`
   section 5.5).
 - Phone held upright: the timeline runs the full width at the bottom like
-  a bottom sheet, with the floating buttons on its top edge and Undo and
-  Redo greyed. The description takes one line and ends in an ellipsis,
-  the date, time and place below it, and the legend hides.
-  `Tools` at the left, and `‹`, `›` and `Back to present` at the right stay
-  in its top row, above the description.
-- Phone held sideways (open point 15): the timeline runs the full width at
-  the bottom with the description, the date, time and place at
-  the left of its top row and `Tools`, `‹`, `›` and `Back to present` at the
-  right. The line below it has no dates and names. While a side sheet
-  shows, the top row stays beside it.
+  a bottom sheet, with the floating buttons on its top edge and `Tools`
+  floating at the right in the place of Undo and Redo, which would never
+  work here. The top row holds the description, one line that ends in an
+  ellipsis with the date, time and place below it, and `Back to present`
+  beside it. `‹` and `›` stand at the two ends of the line, level with its
+  marks, and the legend hides.
+- Phone held sideways (open point 15): the same over the full width, the
+  line without dates and names. `‹` and `›` stand before `Back to present`
+  in the top row, which has the width, since the low line right under it
+  would put `›` against that button. While a side sheet shows, the top row
+  stays beside it.
 - While a dialog (Section, Measure, Export, the merge review) shows as a
   bottom sheet, the timeline collapses to its top row above the sheet,
-  and comes back whole when the dialog closes.
+  and comes back whole when the dialog closes. On a Phone held upright the
+  collapsed row holds `‹` and `›` before `Back to present`, so stepping
+  goes on beside Measure's values, and leaves the date to the tag.
 - The buttons take the touch target sizes of `ux-core.md` section 5, 44
   px on Compact and Phone.
 - Touch: one finger along the timeline moves the selection, a pinch on it
@@ -515,7 +519,7 @@ the answer. The first seven block it.
    the title box stays in view alone, above the floating panel button,
    carrying "Read only".
 2. (blocks step 18) Tools on Phone. Proposal: the suggestion bar hides
-   everywhere, and on Phone the timeline's top row holds `Tools`, which
+   everywhere, and on Phone `Tools` in the place of Undo and Redo
    opens the gallery with Measure, Section, Export and, in an Assembly,
    Interference if open point 8 holds (pick). Alternative: on Phone the
    suggestion bar stays above the timeline, offering only the tools
@@ -551,8 +555,9 @@ the answer. The first seven block it.
 11. Switching tabs. Proposal: the tab stays in History until `Back to
     present` or its closing, and comes back to the same point (pick).
     Alternative: leaving the tab returns it to the present.
-12. Undo and Redo on Phone in History. Proposal: greyed in place (pick).
-    Alternative: hidden, giving the timeline the bottom row.
+12. Undo and Redo on Phone in History. Proposal: greyed in place.
+    Alternative: hidden, giving the timeline the bottom row. The owner
+    decided on 2026-12-23: hidden, with `Tools` in their place.
 13. Export file name. Proposal: the document's name with the point's date
     and time, "Bracket 2026-12-16 10-38.step" (pick). Alternative: the
     document's name alone, as in the present.

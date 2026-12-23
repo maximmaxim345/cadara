@@ -844,17 +844,13 @@ fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
     shell.resize(390.0, 844.0);
     shell.msg("history");
     shell.msg("historyzoom:8");
-    let line = shell
-        .text_bounds("Present")
-        .expect("the description shows")
-        .center()
-        + iced::Vector::new(0.0, 40.0);
+    let line = iced::Point::new(195.0, leave_button(&shell).center_y() + 57.0);
     let mut reached = |x: f32| {
         shell.msg("historypoint:present");
         shell.drag_and_hold(line, iced::Point::new(x, line.y), 2);
         shell.history_dump()[0].clone()
     };
-    assert_ne!(reached(1.0), reached(11.0));
+    assert_ne!(reached(1.0), reached(45.0));
 }
 
 #[test]
@@ -880,6 +876,49 @@ fn the_legend_stands_in_the_top_row_where_it_has_room() {
     assert!(!shell.shows_text("Used parts"), "the description needs it");
     shell.resize(390.0, 844.0);
     assert!(!shell.shows_text("Used parts"), "on Phone");
+}
+
+#[test]
+fn the_arrows_of_a_phone_stand_beside_the_line_or_in_the_top_row() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let present = |shell: &ShellHarness| has(&shell.history_dump(), "selected present");
+    for (width, height) in [(390.0, 844.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        assert!(shell.shows_text("Tools"));
+        let leave = leave_button(&shell);
+        let beside_leave = iced::Point::new(leave.x - 74.0, leave.center_y());
+        let (back, next) = if width < height {
+            let line = leave.center_y() + 57.0;
+            (
+                iced::Point::new(28.0, line),
+                iced::Point::new(width - 28.0, line),
+            )
+        } else {
+            (beside_leave, beside_leave + iced::Vector::new(38.0, 0.0))
+        };
+        shell.click_at(back);
+        assert!(!present(&shell), "the left arrow, {width} wide");
+        assert!(shell.shows_text("Back to present"));
+        shell.click_at(next);
+        assert!(present(&shell), "the right arrow, {width} wide");
+        shell.workspace_msg("section");
+        assert!(shell.shows_text("Tools"));
+        let leave = leave_button(&shell);
+        let back = iced::Point::new(leave.x - 74.0, leave.center_y());
+        shell.click_at(back);
+        assert!(!present(&shell), "the left arrow beside a sheet");
+        assert_eq!(
+            shell.texts().iter().any(|text| text.starts_with("Change ")),
+            width < height,
+            "only an upright phone leaves the date to the tag"
+        );
+        shell.click_at(back + iced::Vector::new(38.0, 0.0));
+        assert!(present(&shell), "the right arrow beside a sheet");
+        shell.msg("escape");
+        shell.msg("present");
+    }
 }
 
 #[test]
