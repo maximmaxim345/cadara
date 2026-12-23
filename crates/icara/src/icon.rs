@@ -57,6 +57,8 @@ pub enum Icon {
     Fillet,
     Chamfer,
     Shell,
+    /// A plate with a lip above an open box.
+    Lid,
     /// Two overlapping squares, for joining, cutting and intersecting bodies.
     Combine,
     /// A spring seen from the side, its section at the start.
@@ -183,6 +185,7 @@ impl Icon {
             Self::Fillet => outlines::FILLET,
             Self::Chamfer => outlines::CHAMFER,
             Self::Shell => outlines::SHELL,
+            Self::Lid => outlines::LID,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
             Self::Hole => outlines::HOLE,
