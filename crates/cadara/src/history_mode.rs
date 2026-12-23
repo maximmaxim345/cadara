@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
-use workspace::{ChangeName, NumbersSet};
+use workspace::{ChangeName, ItemChange, NumbersSet};
 use workspace_kit::kinds::{Show, WorkspaceState};
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
@@ -96,6 +96,9 @@ pub enum HistoryMessage {
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
 }
+
+/// Leads the name of an item a change edited.
+const EDITED: &str = "Edited ";
 
 /// What a mark says its change did.
 #[derive(Debug, Clone)]
@@ -450,7 +453,10 @@ impl<'a> Names<'a> {
         });
         let label = match numbers {
             None => what.clone(),
-            Some(NumbersSet::Of(values)) => format!("{what} · {values}"),
+            // The numbers say it was edited.
+            Some(NumbersSet::Of(values)) => {
+                format!("{} · {values}", what.strip_prefix(EDITED).unwrap_or(&what))
+            }
             Some(NumbersSet::Parameter {
                 name,
                 renamed,
@@ -491,7 +497,11 @@ fn describe(
     match entry.kind {
         EntryKind::Undo { target } => named(target).map(|what| format!("Undo {}", what.name)),
         EntryKind::Redo { target } => named(target).map(|what| format!("Redo {}", what.name)),
-        _ => named(position).map(|what| done(&what.name)),
+        _ => named(position).map(|ChangeName { name, item }| match item {
+            Some(ItemChange::Added) => format!("Added {name}"),
+            Some(ItemChange::Edited) => format!("{EDITED}{name}"),
+            None => done(&name),
+        }),
     }
     .map_or_else(
         || capitalized(&done(&entry.label)),

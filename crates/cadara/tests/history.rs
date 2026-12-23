@@ -115,8 +115,8 @@ fn the_timeline_steps_from_the_creation_to_present() {
     assert!(has(&dump, "selected present"), "{dump:?}");
     assert!(has(&dump, "mark 1: Own"), "{dump:?}");
     assert!(has(&dump, "\"Renamed to Bracket\""), "{dump:?}");
-    assert!(has(&dump, "\"Datum 2\""), "{dump:?}");
-    assert!(!has(&dump, "\"Datum 3\""), "a draft has no mark: {dump:?}");
+    assert!(has(&dump, "\"Added Datum 2\""), "{dump:?}");
+    assert!(!has(&dump, "Datum 3"), "a draft has no mark: {dump:?}");
     shell.msg("historypoint:1");
     shell.msg("historyprev");
     assert!(has(&shell.history_dump(), "selected change 1 of 4"));
@@ -380,7 +380,10 @@ fn a_mark_names_its_change_as_done_and_a_used_part_as_its_own_timeline_does() {
     assert!(has(&dump, "\"Inserted Plate\""), "{dump:?}");
     assert!(has(&dump, "\"Ungrounded Plate\""), "{dump:?}");
     assert!(
-        has(&dump, &format!("Used position {datum} \"Plate · Datum 2\"")),
+        has(
+            &dump,
+            &format!("Used position {datum} \"Plate · Added Datum 2\"")
+        ),
         "{dump:?}"
     );
     shell.msg("present");
@@ -388,7 +391,7 @@ fn a_mark_names_its_change_as_done_and_a_used_part_as_its_own_timeline_does() {
     shell.msg("history");
     assert!(has(
         &shell.history_dump(),
-        &format!("Own position {datum} \"Datum 2\"")
+        &format!("Own position {datum} \"Added Datum 2\"")
     ));
 }
 
@@ -428,20 +431,24 @@ fn a_mark_names_the_numbers_its_change_set() {
     shell.workspace_msg("editparamvalue:Length");
     shell.workspace_msg("paramexpr:680");
     shell.workspace_msg("paramcommit");
+    shell.workspace_msg("edit:0");
+    shell.workspace_msg("plane:xz");
+    shell.workspace_msg("accept");
     shell.msg("history");
     let own = [
         "Created Untitled 1",
         "Renamed to Leg",
         "Length 650 mm",
-        "Datum 1 · Offset 8 mm",
+        "Added Datum 1 · Offset 8 mm",
         "Datum 1 · Offset 8 to 12 mm",
         "Undo Datum 1 · Offset 12 to 8 mm",
         "Length 650 to 680 mm",
+        "Edited Datum 1",
     ];
     assert_eq!(descriptions(&shell), own);
     // The label on screen carries them too, not only the dump.
     assert!(shell.comes_to_rest());
-    assert!(shell.shows_text("Length 650 to 680 mm"));
+    assert!(shell.shows_text("Edited Datum 1"));
     shell.msg("present");
     shell.msg("tab:2");
     shell.msg("history");
@@ -489,6 +496,66 @@ fn a_mark_names_the_value_of_a_parameter_an_undo_went_back_to() {
 }
 
 #[test]
+fn a_mark_names_things_as_they_were_called_then() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("value:8");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("edit:0");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("rename:0");
+    shell.workspace_msg("renametext:Base");
+    shell.workspace_msg("renamecommit");
+    shell.workspace_msg("menu:0");
+    shell.workspace_msg("delete");
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("ground:0");
+    shell.workspace_msg("partrename:0");
+    shell.workspace_msg("renametext:Foot");
+    shell.workspace_msg("renamecommit");
+    shell.workspace_msg("partdelete:0");
+    shell.msg("tab:1");
+    shell.msg("docrename");
+    shell.msg("docname:Leg");
+    shell.msg("doccommit");
+    // The names of what is gone last no longer than the session.
+    shell.msg("save");
+    shell.restart();
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.msg("history");
+    let part = [
+        "Created Untitled 1",
+        "Added Datum 1 · Offset 8 mm",
+        "Datum 1 · Offset 8 to 12 mm",
+        "Renamed to Base",
+        "Deleted Base",
+        "Renamed to Leg",
+    ];
+    assert_eq!(descriptions(&shell), part);
+    shell.msg("opendoc:1");
+    shell.msg("history");
+    let assembly = [
+        "Created Untitled 2",
+        "Inserted Untitled 1",
+        "Ungrounded Untitled 1",
+        "Renamed to Foot",
+        "Deleted Foot",
+    ];
+    // Then `Present`, since renaming the part came later.
+    assert_eq!(descriptions(&shell)[..5], assembly);
+}
+
+#[test]
 fn a_long_history_looks_up_only_the_changes_it_names() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
@@ -509,14 +576,14 @@ fn a_long_history_looks_up_only_the_changes_it_names() {
         shell.marks_pending()
     };
     assert_eq!(pending(&mut shell), 31 - 9, "the last and the 8 before it");
-    assert!(shell.shows_text("Datum 30 · Offset 30 mm"));
+    assert!(shell.shows_text("Added Datum 30 · Offset 30 mm"));
     shell.msg("historypoint:5");
-    assert!(shell.shows_text("Datum 4 · Offset 4 mm"));
+    assert!(shell.shows_text("Added Datum 4 · Offset 4 mm"));
     assert_eq!(pending(&mut shell), 31 - 9 - 13, "those beside the fifth");
     shell.msg("historypoint:1");
     shell.msg("historyzoom:64");
     shell.msg("historypoint:19");
-    assert!(shell.shows_text("Datum 18 · Offset 18 mm"));
+    assert!(shell.shows_text("Added Datum 18 · Offset 18 mm"));
     assert_eq!(pending(&mut shell), 0);
 }
 
@@ -539,6 +606,7 @@ fn a_mark_names_how_far_joints_and_parts_of_an_assembly_moved() {
     shell.msg("history");
     let changes = descriptions(&shell);
     for change in [
+        "Added Revolute 1",
         "Turned Base swivel · Angle 0° to 24°",
         "Lantern · Moved Grommet · Z 27.5 to 40 mm",
         "Renamed to Desk lamp",
@@ -1406,7 +1474,10 @@ fn a_change_another_window_made_before_the_selected_one_joins_the_point_on_scree
     first.msg("tab:1");
     first.settle_view();
     let dump = first.history_dump();
-    assert!(has(&dump, "selected change 6 of 7 \"Datum 4\""), "{dump:?}");
+    assert!(
+        has(&dump, "selected change 6 of 7 \"Added Datum 4\""),
+        "{dump:?}"
+    );
     assert_eq!(named(&first), 2, "{:?}", first.texts());
 }
 
