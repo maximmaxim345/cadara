@@ -291,6 +291,18 @@ fn tab_visits_every_control_of_the_dialogs_that_look_and_export() {
 }
 
 #[test]
+fn export_and_insert_come_before_cancel() {
+    let mut part = part_with_a_box();
+    part.ui_msg("export");
+    let visited = walk(&mut part, "export");
+    assert!(visited.ends_with(&["Export".into(), "Cancel".into()]));
+    let mut picker = assembly();
+    picker.ui_msg("add:insert");
+    let visited = walk(&mut picker, "insert with nothing chosen");
+    assert!(visited.ends_with(&["Insert".into(), "Cancel".into()]));
+}
+
+#[test]
 fn tab_visits_every_control_of_the_assembly_dialogs() {
     for kind in ["rigid", "revolute", "slider", "cylindrical"] {
         walk(&mut joint(kind), kind);

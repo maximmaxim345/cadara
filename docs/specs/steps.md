@@ -49,7 +49,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   number fields, the pick fields with their Clear, and the footer.
   A greyed one is passed over. What the ring reaches scrolls into view.
 - Accept comes before Cancel, also while it is greyed, so Tab after the last
-  number never leads to the button that discards the step.
+  number never leads to the button that discards the step. Export and Insert
+  come before Cancel in the same way. A Delete question starts on Cancel.
 - Tab starts after the number that takes typing (`ux-core.md` 2.4.1), or
   after the field with the caret. Without a number it starts at the top.
 - Space presses the control with the ring, which stays there, so another

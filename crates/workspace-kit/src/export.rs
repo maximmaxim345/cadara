@@ -349,6 +349,6 @@ pub fn dialog<'a, M: Clone + 'a>(
     if let Some(extra) = extra {
         body = body.push(extra);
     }
-    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+    let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
     workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

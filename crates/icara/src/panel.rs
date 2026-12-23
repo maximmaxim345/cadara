@@ -227,12 +227,32 @@ pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
     let accept = footer_action(accept, Radius::new(0).bottom_right(right))
         .takes_enter(true)
         .greyed_too(true);
+    action_first(cancel, accept)
+}
+
+/// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also
+/// while it is greyed, for a dialog Enter doesn't accept.
+pub fn action_footer<'a, Message: Clone + 'a>(
+    cancel: (&'a str, Option<Message>),
+    action: (&'a str, Option<Message>),
+) -> Element<'a, Message> {
+    action_first(
+        footer_action(cancel, Radius::new(0).bottom_left(FOOTER_CORNER)),
+        footer_action(action, Radius::new(0).bottom_right(FOOTER_CORNER)).greyed_too(true),
+    )
+}
+
+/// `cancel` left and `action` right, which the keyboard reaches first.
+fn action_first<'a, Message: Clone + 'a>(
+    cancel: Button<'a, Message>,
+    action: Button<'a, Message>,
+) -> Element<'a, Message> {
     let half = || space().width(iced::Length::Fill).height(iced::Length::Fill);
     // Two layers, since the keyboard's order is the one widgets are nested in.
     column![
         rule::horizontal(1).style(heading_rule),
         iced::widget::stack![
-            iced::widget::row![half(), rule::vertical(1).style(heading_rule), accept],
+            iced::widget::row![half(), rule::vertical(1).style(heading_rule), action],
             iced::widget::row![cancel, space().width(1), half()],
         ]
         .height(crate::density::height(32.0)),

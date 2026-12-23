@@ -90,8 +90,8 @@ pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
 pub use overflow::{anchored, overflow};
 pub use panel::{
-    alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
-    footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    action_footer, alert_caption, caption, collapsible_panel, dialog_footer, error_banner,
+    folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
 pub use scroll_lock::scroll_lock;
 pub use search::{

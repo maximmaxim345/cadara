@@ -263,7 +263,7 @@ impl AssemblyWorkspace {
             filter
         ]
         .align_y(iced::Alignment::Center);
-        let footer = icara::dialog_footer(
+        let footer = icara::action_footer(
             ("Cancel", Some(Message::Picker(PickerMessage::Close))),
             (
                 "Insert",
