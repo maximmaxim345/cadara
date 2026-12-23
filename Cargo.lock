@@ -502,6 +502,7 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
+ "merge-review",
  "model-cache",
  "model-io",
  "model-mesh",

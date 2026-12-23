@@ -18,6 +18,7 @@ use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange
 use assembly_module::AssemblyModule;
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
+use merge_review::{review_merge, Builds};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
@@ -169,6 +170,12 @@ fn main() {
             5_000,
             1,
         );
+    }
+    for changes in [20, 200] {
+        let name = format!("merge review {changes} changes");
+        if wanted(&filter, &name) {
+            merge_review(&mut table, &name, changes);
+        }
     }
     table.print();
 }
@@ -1305,6 +1312,61 @@ fn two_writers(
     }
     table.add(format!("{name}: received"), drawn);
     open_log(table, name, &peers[0], &reg);
+}
+
+/// Reviews a merge of two branches with `changes` changes each: every second one sets a parameter
+/// both set, the others set the depth of the part or draw it another way.
+fn merge_review(table: &mut Table, name: &str, changes: u32) {
+    let reg = modules::registry();
+    let (mut project, part) = many_parameters();
+    let tall = BranchId::new();
+    project
+        .create_branch(tall, "Tall", &reg)
+        .expect("the branch is new");
+    for (branch, value) in [(tall, 20), (BranchId::main(), 30)] {
+        project.open_branch(branch);
+        let view = project.create_view(&reg).expect("the part replays");
+        for n in 0..changes {
+            let args = if n % 2 == 0 {
+                let name = format!("p{}", n / 2);
+                ModelingTransaction::SetParameter(Parameter::new(name, value.to_string()))
+            } else {
+                ModelingTransaction::Edit {
+                    step_id: Uuid::from_u128(2),
+                    change: ModelingChange::Extrude(ExtrudeChange::SetExtent(
+                        ExtrudeExtent::Blind {
+                            depth: f64::from(value + n % 9),
+                        },
+                    )),
+                }
+            };
+            write_entry(&mut project, &view, part, &reg, args);
+        }
+    }
+    let propose = || project.propose_merge(&reg, tall).expect("it merges");
+    let made = (0..5).map(|_| time(propose).1).collect();
+    table.add(format!("{name}: proposal"), made);
+    let mut proposal = propose();
+    let review = |proposal: &_, builds: Option<&Builds>| {
+        time(|| review_merge(proposal, &reg, builds).expect("it replays"))
+    };
+    let listed = (0..5).map(|_| review(&proposal, None).1).collect();
+    table.add(format!("{name}: items without builds"), listed);
+    let builds = Builds::new(&modules::kinds());
+    let (listed, first) = review(&proposal, Some(&builds));
+    eprintln!("{name}: {} items to choose", listed.left());
+    table.add(format!("{name}: items with first builds"), vec![first]);
+    let mut chosen = Vec::new();
+    let mut again = Vec::new();
+    for item in proposal.items().iter().take(5).cloned().collect::<Vec<_>>() {
+        let value = item.alternatives[0].1.clone();
+        let choice = time(|| proposal.choose(&reg, &item, Some(value)));
+        choice.0.expect("the item is there");
+        chosen.push(choice.1);
+        again.push(review(&proposal, Some(&builds)).1);
+    }
+    table.add(format!("{name}: choice"), chosen);
+    table.add(format!("{name}: items after a choice"), again);
 }
 
 /// Opens a log of `entries` entries in which two writers offline moved the point of one sketch

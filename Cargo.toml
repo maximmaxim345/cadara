@@ -48,6 +48,7 @@ assembly-workspace = { path = "crates/assembly-workspace" }
 modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }
+merge-review = { path = "crates/merge-review" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
