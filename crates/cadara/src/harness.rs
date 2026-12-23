@@ -1743,6 +1743,28 @@ impl ShellHarness {
         &self.root
     }
 
+    /// The thumbnail pixels of the data of the tab on screen, drawn as the shell's worker does,
+    /// `None` when it renders nothing.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn tab_thumbnail(&self) -> Option<Vec<u8>> {
+        let tab = self.app.tab().expect("a tab is on screen");
+        let view = self.app.project_view_of(&tab.path)?;
+        let cache = self.app.model_cache_of(&tab.path)?;
+        match crate::thumbnails::render(cache, view, tab.data) {
+            crate::thumbnails::Rendered::Image(pixels) => Some(pixels),
+            _ => None,
+        }
+    }
+
+    /// Draws every thumbnail the shell asked for, as its worker does in a window, and returns
+    /// whose they are.
+    pub fn draw_thumbnails(&mut self) -> Vec<DataId> {
+        self.app.draw_waiting_thumbnails()
+    }
+
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
         if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {

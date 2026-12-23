@@ -6,6 +6,17 @@ pub const WIDTH: u32 = 128;
 /// Height of a stored thumbnail in pixels.
 pub const HEIGHT: u32 = 80;
 
+/// What rendering a document produced.
+#[derive(Debug, Clone)]
+pub enum Rendered {
+    /// RGBA pixels of [`WIDTH`] times [`HEIGHT`].
+    Image(Vec<u8>),
+    /// The document holds nothing to show.
+    Empty,
+    /// The document did not build, so the last good thumbnail stays.
+    Failed,
+}
+
 /// Samples per pixel along each axis, averaged down for smooth edges.
 const SUPERSAMPLE: u32 = 2;
 

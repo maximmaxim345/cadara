@@ -596,19 +596,14 @@ impl App {
         );
     }
 
-    /// The thumbnail of a tab's data, or the glyph of its kind while it has none.
+    /// The thumbnail of a tab's data, or the icon of its kind.
     fn tab_preview(&self, tab: &Tab) -> iced::Element<'static, Message> {
         let data = tab.home().1;
         let kind = self
             .project_view_of(&tab.path)
             .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
-        icara::thumbnail(
-            self.thumbnails.handle(data).as_ref(),
-            Kind::placeholder(kind),
-            26.0,
-            16.0,
-        )
+        self.preview(Some(data), kind, 26.0, 16.0)
     }
 
     /// The inline part a tab edits: its assembly, its name and the assembly's name.

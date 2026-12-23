@@ -16,19 +16,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::thumbnail;
+pub use workspace_kit::ui::thumbnail::Rendered;
 
 /// Shortest wait between refreshes of the document on screen.
 const REFRESH: Duration = Duration::from_secs(60);
-
-/// What rendering a document produced.
-#[derive(Debug, Clone)]
-pub enum Rendered {
-    Image(Vec<u8>),
-    /// The document holds no geometry.
-    Empty,
-    /// The model did not build, so the last good thumbnail stays.
-    Failed,
-}
 
 /// Loaded thumbnails and the renders still running.
 #[derive(Default)]
@@ -101,6 +92,9 @@ impl Job {
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
     #[cfg(target_arch = "wasm32")]
     async fn run(self) -> Event {
+        if let Some(drawn) = drawn(&self.cache, &self.view, self.data) {
+            return stored(self.data, drawn.await);
+        }
         let rendered = match unbuilt(&self.cache, &self.view, self.data) {
             Some(rendered) => rendered,
             None => loop {
@@ -179,11 +173,23 @@ impl std::fmt::Debug for Thumbnails {
 /// The thumbnail of `data` of `view`, built in `cache` where asked.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn render(
-    cache: &model_cache::ModelCache,
+    cache: &Arc<model_cache::ModelCache>,
     view: &Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Rendered {
+    if let Some(drawn) = drawn(cache, view, data) {
+        return iced::futures::executor::block_on(drawn);
+    }
     unbuilt(cache, view, data).unwrap_or_else(|| rendered(cache.built(view, data)))
+}
+
+/// The thumbnail the workspace of `data` draws itself, `None` when it shows a model.
+fn drawn(
+    cache: &Arc<model_cache::ModelCache>,
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+) -> Option<workspace_kit::kinds::Drawn> {
+    crate::workspaces::kind_of(view.module_of(data)?)?.thumbnail(cache, view, data)
 }
 
 /// What `data` of `view` renders to without building, `None` when `cache` builds a model of it.
@@ -369,15 +375,26 @@ impl App {
         width: f32,
         height: f32,
     ) -> iced::Element<'static, Message> {
-        let handle = self
-            .primary_of(document)
-            .and_then(|data| self.thumbnails.handles.get(&data));
-        icara::thumbnail(
-            handle,
-            Kind::placeholder(self.kind_of(document)),
+        self.preview(
+            self.primary_of(document),
+            self.kind_of(document),
             width,
             height,
         )
+    }
+
+    /// The thumbnail of `data`, or the icon of its `kind` where it has none or would not read.
+    pub(crate) fn preview(
+        &self,
+        data: Option<project::DataId>,
+        kind: Option<Kind>,
+        width: f32,
+        height: f32,
+    ) -> iced::Element<'static, Message> {
+        let handle = data
+            .filter(|_| kind.is_none_or(|kind| kind.thumbnail_reads_at(width)))
+            .and_then(|data| self.thumbnails.handles.get(&data));
+        icara::thumbnail(handle, Kind::placeholder(kind), width, height)
     }
 
     /// The kind of `document`, read from the loaded projects or the Projects page listing.
@@ -495,6 +512,17 @@ impl App {
                 self.refresh_thumbnail(path, data);
             }
         }
+    }
+
+    /// Renders what waits for the render worker, for the harness, which starts none.
+    #[cfg(debug_driver)]
+    pub(crate) fn draw_waiting_thumbnails(&mut self) -> Vec<project::DataId> {
+        let mut drawn = Vec::new();
+        while let Some(job) = self.thumbnails.waiting.pop() {
+            drawn.push(job.data);
+            self.update_thumbnails(job.run());
+        }
+        drawn
     }
 
     /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
