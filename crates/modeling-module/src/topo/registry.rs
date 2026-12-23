@@ -1,12 +1,14 @@
 //! Bookkeeping that maps semantic names to live subshapes during a walk.
 
 use super::name::{
-    sort_by_fingerprint, untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector,
-    SubshapeKind, TopoName, TopoRef,
+    sort_by_fingerprint, sort_parents, untwined_parents, Fingerprint, GeometryKey, NameTag,
+    RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -17,8 +19,26 @@ pub struct NameRegistry {
     by_name: HashMap<TopoName, usize>,
     /// Positions in `entries` of the names holding a live subshape, by its identity hash.
     by_shape: HashMap<u64, Vec<usize>>,
+    counted: Box<Counted>,
     /// The steps whose lost names may be repaired, `None` for every step.
     repairable: Option<HashSet<Uuid>>,
+}
+
+/// What the names in `entries` say about their order, boxed to keep the registry small.
+#[derive(Debug, Clone, Default)]
+struct Counted {
+    /// Positions in `entries` of the names holding a later twin, see [`super::name::LATER_TWIN`],
+    /// by the name each had before.
+    later: HashMap<TopoName, Vec<usize>>,
+    /// See [`NameRegistry::positions`], empty until asked for since the entries changed.
+    positions: OnceLock<Vec<usize>>,
+}
+
+impl Counted {
+    fn add_later(&mut self, name: &TopoName, index: usize) {
+        let before = name.before_later_twins();
+        self.later.entry(before).or_default().push(index);
+    }
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -78,7 +98,12 @@ impl NameRegistry {
             index
         } else {
             self.by_name.insert(name.clone(), self.entries.len());
+            if name.holds_later_twin() {
+                let index = self.entries.len();
+                self.counted.add_later(&name, index);
+            }
             self.entries.push((name, vec![live]));
+            self.counted.positions.take();
             self.entries.len() - 1
         };
         let holders = self.by_shape.entry(hash).or_default();
@@ -104,8 +129,13 @@ impl NameRegistry {
     fn reindex(&mut self) {
         self.by_name.clear();
         self.by_shape.clear();
+        self.counted.later.clear();
+        self.counted.positions.take();
         for (index, (name, live)) in self.entries.iter().enumerate() {
             self.by_name.entry(name.clone()).or_insert(index);
+            if name.holds_later_twin() {
+                self.counted.add_later(name, index);
+            }
             for sub in live {
                 let holders = self.by_shape.entry(sub.shape.identity_hash()).or_default();
                 if !holders.contains(&index) {
@@ -116,22 +146,48 @@ impl NameRegistry {
     }
 
     /// Registration position of each entry, the twins of one shared name at
-    /// the first one's, so positions count as before twins had names of their own.
-    fn positions(&self) -> Vec<usize> {
+    /// the first one's, so positions count as before twins had names of their
+    /// own. A later twin had an entry of its own then too.
+    fn positions(&self) -> &[usize] {
+        self.counted
+            .positions
+            .get_or_init(|| self.count_positions())
+    }
+
+    fn count_positions(&self) -> Vec<usize> {
         let mut positions = Vec::with_capacity(self.entries.len());
-        let mut shared: HashMap<TopoName, (usize, &TopoName)> = HashMap::new();
+        let mut shared: HashMap<TopoName, (usize, TopoName)> = HashMap::new();
+        let mut entered: HashMap<TopoName, usize> = HashMap::new();
         let mut next = 0;
         for (name, _) in &self.entries {
-            if name.holds_twin() {
-                let untwined = name.untwined();
-                if let Some((position, _)) = shared.get(&untwined).filter(|(_, n)| *n != name) {
-                    positions.push(*position);
-                    continue;
-                }
-                shared.insert(untwined, (next, name));
+            let before = if self.counted.later.is_empty() {
+                Cow::Borrowed(name)
+            } else {
+                Cow::Owned(name.before_later_twins())
+            };
+            if let Some(&position) = entered.get(&*before).filter(|_| !name.is_later_twin()) {
+                positions.push(position);
+                continue;
             }
-            positions.push(next);
-            next += 1;
+            let mut twin_of = None;
+            if before.holds_twin() {
+                let untwined = before.untwined();
+                twin_of = shared
+                    .get(&untwined)
+                    .filter(|(_, other)| *other != *before)
+                    .map(|(position, _)| *position);
+                if twin_of.is_none() {
+                    shared.insert(untwined, (next, before.clone().into_owned()));
+                }
+            }
+            let position = twin_of.unwrap_or(next);
+            if twin_of.is_none() {
+                next += 1;
+            }
+            if !self.counted.later.is_empty() {
+                entered.entry(before.into_owned()).or_insert(position);
+            }
+            positions.push(position);
         }
         positions
     }
@@ -229,8 +285,39 @@ impl NameRegistry {
 
     /// Adds all entries of `other`, used when a feature merges freshly named
     /// topology into the model registry before a boolean remap.
-    pub fn merge(&mut self, other: Self) {
+    pub fn merge(&mut self, mut other: Self) {
+        // Copies of a later twin and of the subshape that kept the shared name were named alike too.
+        if !(self.counted.later.is_empty() && other.counted.later.is_empty()) {
+            let steps: HashSet<Uuid> = other.entries.iter().map(|(name, _)| name.step).collect();
+            let held = self
+                .entries
+                .iter()
+                .filter(|(name, _)| steps.contains(&name.step))
+                .map(|(name, _)| (name.before_later_twins(), 1))
+                .collect();
+            other.tell_apart_from(&held);
+        }
         self.entries.extend(other.entries);
+        self.reindex();
+    }
+
+    /// The names of the entries as they were before later twins had names of their own.
+    pub(crate) fn shared_names(&self) -> impl Iterator<Item = TopoName> + '_ {
+        self.entries
+            .iter()
+            .map(|(name, _)| name.before_later_twins())
+    }
+
+    /// Makes each name that is one of `used` a later twin, numbered by how often it was used.
+    pub(crate) fn tell_apart_from(&mut self, used: &HashMap<TopoName, u32>) {
+        for (name, _) in &mut self.entries {
+            if name.is_later_twin() {
+                continue;
+            }
+            if let Some(times) = used.get(&name.before_later_twins()) {
+                *name = name.clone().later_twin(*times);
+            }
+        }
         self.reindex();
     }
 
@@ -305,7 +392,7 @@ impl NameRegistry {
         solids.sort_by(|(a, _), (b, _)| a.cmp(b));
         let contents = ShapeMap::of(solids.iter().map(|(_, solid)| solid.clone()).enumerate());
         let solid_of = |sub: &LiveSubshape| contents.get(&sub.shape);
-        let positions = self.positions();
+        let positions = self.positions().to_vec();
         let mut on_solids: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut placed: Vec<Vec<(Option<usize>, LiveSubshape)>> = Vec::new();
         for ((_, live), position) in self.entries.iter_mut().zip(&positions) {
@@ -420,8 +507,7 @@ impl NameRegistry {
                 .filter(|&&other| other != face)
                 .filter_map(|&other| face_names[other].clone())
                 .collect();
-            parents.sort_unstable();
-            parents.dedup();
+            sort_parents(&mut parents);
             unnamed_faces.push((shape.clone(), parents));
         }
         self.insert_fallbacks(step, SubshapeKind::Face, unnamed_faces, |index| {
@@ -466,8 +552,7 @@ impl NameRegistry {
             if self.name_of(&shape).is_some() {
                 continue;
             }
-            parents.sort_unstable();
-            parents.dedup();
+            sort_parents(&mut parents);
             unnamed_vertices.push((shape, parents));
         }
         self.insert_fallbacks(step, SubshapeKind::Vertex, unnamed_vertices, |index| {
@@ -791,28 +876,47 @@ impl NameRegistry {
     /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
     #[must_use]
     pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
-        let live = self.resolve(name);
+        let live = self.resolve_as_before(name);
         if live.is_empty() {
             self.twins_of(name)
         } else {
-            live.iter().collect()
+            live
         }
     }
 
+    /// The live subshapes `name` resolved to before later twins had names of their own: the first
+    /// of the later twins and the one that keeps the name, and every subshape named after them.
+    fn resolve_as_before(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        if self.counted.later.is_empty() || name.holds_later_twin() {
+            return self.resolve(name).iter().collect();
+        }
+        let later = self.counted.later.get(&name.before_later_twins());
+        let mut indices: Vec<usize> = later
+            .into_iter()
+            .flatten()
+            .chain(self.by_name.get(name))
+            .copied()
+            .collect();
+        indices.sort_unstable();
+        let mut found = Vec::new();
+        for (nth, &index) in indices.iter().enumerate() {
+            let (name, live) = &self.entries[index];
+            if nth == 0 || !name.is_later_twin() {
+                add_unseen(&mut found, live);
+            }
+        }
+        found
+    }
+
     /// The live subshapes of the twins `shared` named alike before they had names of their own.
-    #[must_use]
-    pub fn twins_of(&self, shared: &TopoName) -> Vec<&LiveSubshape> {
-        let mut twins: Vec<&LiveSubshape> = Vec::new();
+    fn twins_of(&self, shared: &TopoName) -> Vec<&LiveSubshape> {
+        let mut twins = Vec::new();
         for (_, live) in self
             .entries
             .iter()
             .filter(|(name, _)| name != shared && name.untwins_to(shared))
         {
-            for l in live {
-                if twins.iter().all(|t| !t.shape.is_same(&l.shape)) {
-                    twins.push(l);
-                }
-            }
+            add_unseen(&mut twins, live);
         }
         twins
     }
@@ -842,10 +946,36 @@ impl NameRegistry {
     /// Repairs a reference whose name is gone, by its neighbors first, then by its fingerprint.
     fn repair(&self, r: &TopoRef) -> Option<&Shape> {
         let candidates = self.repair_candidates(r);
-        match self.by_neighbors(&candidates, r).as_slice() {
+        let near = self.by_neighbors(&candidates, r);
+        if near.len() != 1 && r.name.holds_later_twin() {
+            if let Some(found) = self.renumbered_twin(&candidates, r) {
+                return Some(found);
+            }
+        }
+        match near.as_slice() {
             [only] => Some(&only.shape),
             [] => pick_by_fingerprint(&candidates, &r.fingerprint),
             several => pick_by_fingerprint(several, &r.fingerprint),
+        }
+    }
+
+    /// The one of `candidates` with `r`'s fingerprint whose name differs from `r`'s in its twins only.
+    /// The later twins are numbered anew when an earlier face is unpicked, so the neighbors may
+    /// speak for another one.
+    fn renumbered_twin<'a>(
+        &'a self,
+        candidates: &[&'a LiveSubshape],
+        r: &TopoRef,
+    ) -> Option<&'a Shape> {
+        let mut matching = candidates.iter().filter(|c| {
+            c.fingerprint.matches(&r.fingerprint)
+                && self
+                    .name_of(&c.shape)
+                    .is_some_and(|name| name.alike_but_pieces(&r.name))
+        });
+        match (matching.next(), matching.next()) {
+            (Some(only), None) => Some(&only.shape),
+            _ => None,
         }
     }
 
@@ -1081,6 +1211,15 @@ const fn curve_key(curve: CurveType) -> GeometryKey {
         CurveType::Line { direction } => GeometryKey::Line { direction },
         CurveType::Circle { axis, radius } => GeometryKey::Circle { axis, radius },
         CurveType::Other => GeometryKey::OtherCurve,
+    }
+}
+
+/// Adds those of `live` whose shape `found` doesn't hold yet.
+fn add_unseen<'a>(found: &mut Vec<&'a LiveSubshape>, live: &'a [LiveSubshape]) {
+    for l in live {
+        if found.iter().all(|f| !f.shape.is_same(&l.shape)) {
+            found.push(l);
+        }
     }
 }
 

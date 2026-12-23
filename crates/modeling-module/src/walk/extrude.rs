@@ -1,6 +1,6 @@
 use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
-    name_prism_caps, name_prism_sides_and_spines,
+    name_prism_caps, name_prism_sides_and_spines, tell_parts_apart,
 };
 use super::references::{choose_regions, ChosenRegions};
 use super::{
@@ -22,8 +22,8 @@ use crate::step_error::{
     ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
-    sort_by_fingerprint, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind, TopoName,
-    TopoRef,
+    sort_by_fingerprint, sort_parents, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind,
+    TopoName, TopoRef,
 };
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -168,6 +168,7 @@ impl WalkState<'_> {
                 }
             }
         }
+        tell_parts_apart(&mut parts);
         self.merge_feature_tool(
             step,
             parts,
@@ -230,8 +231,7 @@ impl WalkState<'_> {
                     .filter(|(_, _, (_, e))| edge_touches_vertex(e, &vertex))
                     .map(|(parents, _, _)| parents[1].clone())
                     .collect();
-                neighbors.sort();
-                neighbors.dedup();
+                sort_parents(&mut neighbors);
                 neighbors.insert(0, source.clone());
                 (neighbors, vertex)
             })

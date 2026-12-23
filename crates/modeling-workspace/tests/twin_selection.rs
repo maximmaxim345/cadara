@@ -234,6 +234,46 @@ fn an_edge_pick_shows_on_its_half_while_its_fillet_previews() {
     assert!(!state.is_selected(other, other_print));
 }
 
+#[test]
+fn a_pick_on_the_cap_of_one_extruded_half_shows_on_that_cap_only() {
+    for mode in [ExtrudeMode::Add, ExtrudeMode::NewBody] {
+        let mut pd = PersistentData::default();
+        let xy = SketchPlane::World(Plane::XY);
+        let plate = rect(xy.clone(), 100, (0.0, 0.0), (3.0, 1.0));
+        add(&mut pd, 1, ModelingOperation::Sketch(plate));
+        add(&mut pd, 2, extrude(1, 1.0, ExtrudeMode::Add));
+        let slot = rect(xy.with_offset(0.5), 200, (1.0, -1.0), (2.0, 2.0));
+        add(&mut pd, 3, ModelingOperation::Sketch(slot));
+        add(&mut pd, 4, extrude(3, 1.0, ExtrudeMode::Subtract));
+        let tops_at = |built: &BuiltModel, z: f64| -> Vec<TopoRef> {
+            let faces = built.shape.faces().map(|f| Shape::from_face(&f));
+            faces
+                .filter(|f| (NameRegistry::fingerprint(f).centroid[2] - z).abs() < 1e-9)
+                .filter_map(|f| built.names.reference(&f, &built.shape))
+                .collect()
+        };
+        let faces = tops_at(&pd.build(), 1.0);
+        assert_eq!(faces.len(), 2, "the slot splits the top in two");
+        let ModelingOperation::Extrude(halves) = extrude(1, 0.5, mode) else {
+            unreachable!("extrude makes an Extrude")
+        };
+        add(
+            &mut pd,
+            5,
+            ModelingOperation::Extrude(Extrude { faces, ..halves }),
+        );
+        let caps = tops_at(&pd.build(), 1.5);
+        let [first, second] = caps.as_slice() else {
+            panic!("each half has a cap: {caps:?}");
+        };
+        for (picked, other) in [(first, second), (second, first)] {
+            let state = state_on(pd.build(), pick(&picked.name, picked.fingerprint));
+            assert!(state.is_selected(&picked.name, &picked.fingerprint));
+            assert!(!state.is_selected(&other.name, &other.fingerprint));
+        }
+    }
+}
+
 /// A reference to one subshape of a twin case, taken after `step` by the
 /// build before twins had names of their own (f45e4fab6), and where that subshape lies.
 #[derive(Deserialize)]
