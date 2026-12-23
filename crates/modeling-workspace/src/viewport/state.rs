@@ -346,6 +346,9 @@ pub struct Inbox {
     pub box_next: bool,
     /// A field that takes one pick picks, so no box draws, set by the application.
     pub single_pick: bool,
+    /// A dialog rewrites the edited sketch, so no drag takes hold of its points and curves, set by
+    /// the application.
+    pub sketch_held: bool,
     /// A dimension whose value is being typed, with where its value sits.
     pub dimension_preview: Option<(SketchConstraint, Option<Point2D>)>,
     /// The armed Dimension started from a complete selection and ends once placed, set by the application.

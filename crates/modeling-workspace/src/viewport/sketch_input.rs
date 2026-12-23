@@ -70,7 +70,7 @@ pub(super) fn start_drag(
         return;
     }
     state.view.press_position = Some(from);
-    if in_sketch_mode && active_tool == SketchTool::Select {
+    if in_sketch_mode && active_tool == SketchTool::Select && !state.inbox.sketch_held {
         let hit = sketch_snap_at(state, active_sketch, from, bounds, false);
         let press = plane_cursor(state, active_sketch, from, bounds);
         state.tools.point_drag = None;
