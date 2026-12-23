@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules unless one is named:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3: the Align of a Move (modeling only, `align.md`). Version 2 args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -488,6 +490,13 @@ promise covers more than the bytes:
   plane without `PlaneFrame::oriented` takes the normal from the face's
   orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
   or Pattern on a flat face keep the axis formula on every face.
+- Snap frames: where the snaps of joints and Aligns lie and which way they
+  look (`snap::frame_at`, and for the axis of a round face in an Align the
+  end stored in `AlignPick::toward`, or the kernel's own direction without
+  one), and the seating rule with its `FIT_TOLERANCE`
+  (`OpenEnd::seats`), which saved joints and saved Aligns both read. An
+  Align turns by the smallest turn, and within `TURNS_OVER` of half a turn
+  about the X direction of To (`align.md`).
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -540,7 +549,8 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`), a peg aligned into
+  its hole and a block aligned to an origin plane (`align`) and four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), all in

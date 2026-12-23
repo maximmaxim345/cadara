@@ -203,10 +203,13 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The End face field of a To face Extrude takes flat and curved faces
   and shown datum planes. A Hole's takes flat faces and datum planes only,
   and a click on a curved face says so in a notice.
-- The End face field of a To face Extrude and the Body field of Move
-  (`PickField::takes_one`) end picking once a pick fills them, also a pick
+- The End face field of a To face Extrude, the Body field of Move and From
+  and To of an Align (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
+- From and To of an Align take the snaps a joint takes, on the part's own
+  bodies only, To also a shown datum plane or an origin plane beside the
+  model (`align.md`). From goes on to an empty To.
 - A draft undo or redo that empties such a field picks into it again, one
   that fills it ends picking.
 
@@ -225,6 +228,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- Align takes the first selected face or round edge as From and one on
+  another body, else a selected datum plane, as To. A round face gives its
+  end nearest to where it was clicked (`align.md`).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields

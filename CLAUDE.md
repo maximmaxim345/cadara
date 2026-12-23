@@ -376,6 +376,7 @@ Product principles every UI change is judged against:
 
 Each file in `docs/specs/` describes one area of what the user sees and does:
 
+- `align.md`: Align in the Move step of a Part, which lays a face or round edge of a body on another face, a round edge or a plane
 - `assembly.md`: inserting parts, moving them, joints, grounding, limits and parameter overrides per instance in an Assembly
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
 - `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export

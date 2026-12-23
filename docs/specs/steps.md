@@ -71,6 +71,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.
+  Its Type `Align` places the body by two picks instead of numbers
+  (`align.md`).
 - The sketch dialog (in a Phone chip's popover too), the sketch pattern,
   sketch Fillet and Chamfer and Polygon dialogs show the hints of their
   numbers above the footer too, the sketch dialog also its pick and tool
