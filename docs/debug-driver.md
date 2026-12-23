@@ -66,7 +66,7 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
+  `Backspace`, `Enter`, `Tab`, `F2`, `ArrowUp`, `ArrowDown`, `Space` (which
   types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
@@ -695,7 +695,7 @@ the menu of the collection at the cursor), `msg renamecollection:<name>` (starts
 then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks to delete it,
 `msg confirmdelcollection` confirms, `_` types a space in each), `msg movetocollection:<n>:<collection>`
 (moves the n-th listed project into the collection, `_` types a space), `msg newfolder:<name>`, `msg expand:<folder>` (toggles a folder
-row), `msg opendoc:<n>` (n-th document of the shown project by name),
+row), `msg openfolder:<folder>` (shows a folder on its own page), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
@@ -708,7 +708,11 @@ the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
 without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,
-like `Import STEP…`, and opens it. `msg attach:<path>` adds the bytes of a file as an
+like `Import STEP…`, and opens it once it is read, which `shot` and `dump` wait
+for. A file with several parts opens its import dialog instead: `msg stepimport:assembly` and
+`msg stepimport:part` choose what it becomes, `msg stepimport:accept` presses Import and
+`msg stepimport:cancel` Cancel. `msg stepimport:open` opens the dialog of the oldest file that waits
+in a notice. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost

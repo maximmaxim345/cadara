@@ -421,6 +421,10 @@ impl Remote for Wire {
         self.0.lock().unwrap().push((id, request));
     }
 
+    fn read(&self, _id: u64, _file: &[u8]) {}
+
+    fn drop_read(&self, _id: u64) {}
+
     fn restart(&self) {
         self.0.lock().unwrap().clear();
     }

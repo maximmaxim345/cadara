@@ -1,15 +1,17 @@
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use assembly_module::AssemblyModule;
-use model_cache::{Halt, ModelCache, PartStep, Remote, Replica, Soon, WalkedStep};
+use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, WalkedStep};
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::import::read_ahead;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
-use modeling_module::step_error::WalkError;
+use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_module::VIEW_DEFLECTION;
 use occara::shape::Shape;
+use occara::step::ReadWatch;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +22,8 @@ use common::Fixture;
 #[derive(Debug, Default)]
 struct Wire {
     sent: Mutex<Vec<(u64, Vec<u8>)>>,
+    /// The files to read, which a replica takes in the order of their ids with the requests.
+    files: Mutex<Vec<(u64, Vec<u8>)>>,
     restarts: AtomicUsize,
     first_away: bool,
 }
@@ -29,8 +33,17 @@ impl Remote for Wire {
         self.sent.lock().unwrap().push((id, request));
     }
 
+    fn read(&self, id: u64, file: &[u8]) {
+        self.files.lock().unwrap().push((id, file.to_vec()));
+    }
+
+    fn drop_read(&self, id: u64) {
+        self.files.lock().unwrap().retain(|(waits, _)| *waits != id);
+    }
+
     fn restart(&self) {
         self.sent.lock().unwrap().clear();
+        self.files.lock().unwrap().clear();
         self.restarts.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -590,4 +603,131 @@ fn a_replica_builds_the_host_of_a_part_edited_in_place_with_the_draft_opened_aft
     assert_eq!(second_height(&cache, &f), (1.0, false));
     assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
     assert_eq!(second_height(&cache, &f), (4.0, true));
+}
+
+/// A STEP file holding a plate and two pins.
+fn bracket() -> Arc<project::Attachment> {
+    let bytes = include_bytes!("../../occara/tests/data/bracket.step");
+    Arc::new(project::Attachment::new(bytes.to_vec()))
+}
+
+/// Takes the one file waiting to be read.
+fn file(wire: &Wire) -> (u64, Vec<u8>) {
+    let mut files = wire.files.lock().unwrap();
+    assert_eq!(files.len(), 1);
+    files.remove(0)
+}
+
+#[test]
+fn a_replica_reads_a_file_and_says_whether_a_step_can_import_it() {
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let outline = read_ahead(&bracket(), &ReadWatch::new()).unwrap();
+    assert!(outline.is_ok());
+    for (contents, expected) in [
+        (bracket(), outline),
+        (
+            Arc::new(project::Attachment::new(b"no STEP file".to_vec())),
+            Err(ImportError::Unreadable),
+        ),
+    ] {
+        let id = cache.read_file(contents).unwrap();
+        assert_eq!(cache.read_state(id), Some(ReadState::Running(0)));
+        cache.reading(id, 40);
+        assert_eq!(cache.read_state(id), Some(ReadState::Running(40)));
+
+        let (sent, bytes) = file(&wire);
+        assert_eq!(sent, id);
+        let reply = replica.read(bytes, |_| {});
+        assert!(cache.land(id, Some(&reply)));
+
+        assert_eq!(cache.read_state(id), Some(ReadState::Read(expected)));
+        cache.end_read(id);
+        assert_eq!(cache.read_state(id), None);
+    }
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0, "every read ended");
+}
+
+#[test]
+fn stopping_a_file_being_read_ends_the_replica_and_sends_the_builds_again() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let id = cache.read_file(bracket()).unwrap();
+    let view = f.view();
+    assert!(matches!(cache.built_soon(&view, part), Soon::Building));
+    let _ = f.document::<ModelingModule>();
+
+    cache.end_read(id);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(wire.files.lock().unwrap().is_empty(), "the file is dropped");
+    assert_eq!(waiting(&wire), cache.served_request().unwrap());
+}
+
+#[test]
+fn a_file_stopped_while_it_waits_behind_a_build_is_never_read() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    let id = cache.read_file(bracket()).unwrap();
+
+    cache.end_read(id);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
+    assert!(wire.files.lock().unwrap().is_empty());
+    assert_eq!(cache.served_request(), Some(waiting(&wire)));
+    assert!(!cache.land(id, Some(&[])), "nothing waits for the reply");
+}
+
+#[test]
+fn stopping_a_build_that_waits_behind_a_file_keeps_the_file_being_read() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let id = cache.read_file(bracket()).unwrap();
+    cache.reading(id, 30);
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+
+    cache.stop(part);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 0);
+    assert_eq!(cache.read_state(id), Some(ReadState::Running(30)));
+    assert!(!cache.building(part));
+}
+
+#[test]
+fn a_replica_that_ends_on_a_file_fails_its_read_only() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let id = cache.read_file(bracket()).unwrap();
+    let second = cache.read_file(bracket()).unwrap();
+    assert!(matches!(cache.built_soon(&f.view(), part), Soon::Building));
+    assert_eq!(cache.served_request(), Some(id));
+
+    wire.restart();
+    assert!(cache.land(id, None));
+
+    assert_eq!(cache.read_state(id), Some(ReadState::Failed));
+    assert_eq!(cache.served_request(), Some(second), "the next is read");
+    assert_eq!(file(&wire).0, second);
+    assert_eq!(wire.sent.lock().unwrap().len(), 1, "the build waits again");
+}
+
+#[test]
+fn an_abandoned_replica_leaves_a_file_to_the_page() {
+    let (_, cache) = remote();
+    let id = cache.read_file(bracket()).unwrap();
+    cache.abandon_remote();
+    assert_eq!(cache.read_state(id), Some(ReadState::Abandoned));
+    assert_eq!(cache.read_file(bracket()), None);
+}
+
+#[test]
+fn a_cache_that_builds_here_reads_no_file_away() {
+    assert_eq!(ModelCache::new(modules::kinds()).read_file(bracket()), None);
 }

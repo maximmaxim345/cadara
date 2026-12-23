@@ -17,12 +17,14 @@ fn text(v: &Json) -> String {
     v.as_str().expect("an id is a string").to_string()
 }
 
-fn op(change: &Json) -> Op {
+fn op(change: &Json) -> Option<Op> {
     let (kind, body) = change
         .as_object()
         .and_then(|o| o.iter().next())
         .expect("a change is a one key object");
-    match kind.as_str() {
+    Some(match kind.as_str() {
+        // Files and folders lie beside the documents, which the prototype replays alone.
+        "AddAttachment" | "CreateFolder" => return None,
         "CreateDocument" => Op::CreateDocument {
             doc: text(&body["id"]),
             path: text(&body["path"]),
@@ -55,11 +57,15 @@ fn op(change: &Json) -> Op {
             text: body["args"]["data"].to_string(),
         },
         other => panic!("the prototype reads no {other} change"),
-    }
+    })
 }
 
 fn changes(body: &Json) -> Vec<Op> {
-    body.as_array().expect("a list").iter().map(op).collect()
+    body.as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(op)
+        .collect()
 }
 
 /// The entries of a saved body (the JSON inside the project file), each as an entry written

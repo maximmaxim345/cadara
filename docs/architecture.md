@@ -48,7 +48,7 @@ the browser.
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `materials` | The material library of a project, a data without a document at a fixed id, the built in materials, the material of each body of a built model and the draft of a Material dialog, without a UI |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL and 3MF export of solids, Measure's quantities and the documents a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -156,6 +156,7 @@ flowchart TD
     model-cache --> occara
     model-cache --> model-mesh
     storage --> project
+    model-io --> assembly-module
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -441,7 +442,9 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker), reading a picked STEP file (the same,
+`crates/cadara/src/step_import.rs`, `Replica::read`) and, natively, meshing
+of built models.
 
 ## 3. The areas
 
@@ -1406,11 +1409,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   longer reads is dropped with a line in the log. Spec:
   `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
+  `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
   with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs` and the document a STEP file
-  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
+  `crates/model-io/src/mesh_export.rs` and the documents a STEP file
+  imports as in `crates/model-io/src/step_import.rs` (`add_document` for one
+  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
@@ -2485,7 +2489,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
-- Import: `model_io::step_import::add_document` records a STEP file as a
+- Import: `model_io::step_import::add_assembly` records a STEP file as an
+  Assembly and its Parts, `add_document` as a
   new Part document whose Import step holds it as an attachment.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
   (section 7.5), picked against its world triangles and named by the

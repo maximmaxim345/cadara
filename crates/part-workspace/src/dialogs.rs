@@ -415,6 +415,11 @@ impl PartWorkspace {
                     text(format!("File: {} ({size})", import.file_name))
                         .size(icara::theme::TEXT_SMALL),
                 );
+                let part = import.part.as_ref().map(|part| part.product.trim());
+                if let Some(part) = part.filter(|name| !name.is_empty()) {
+                    panel =
+                        panel.push(text(format!("Part: {part}")).size(icara::theme::TEXT_SMALL));
+                }
             }
             ModelingOperation::Move(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));

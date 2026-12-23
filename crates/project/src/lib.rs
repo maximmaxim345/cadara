@@ -374,11 +374,14 @@ impl ChangeBuilder {
 
     /// Plans adding `bytes` as an attachment, stored with the changes once applied.
     pub fn add_attachment(&mut self, bytes: Vec<u8>) -> AttachmentId {
-        let id = AttachmentId::of(&bytes);
-        self.changes.push(PendingChange::AddAttachment(
-            id,
-            Arc::new(Attachment::new(bytes)),
-        ));
+        self.add_shared_attachment(Arc::new(Attachment::new(bytes)))
+    }
+
+    /// Like [`Self::add_attachment`], keeping the values computed from `attachment` before.
+    pub fn add_shared_attachment(&mut self, attachment: Arc<Attachment>) -> AttachmentId {
+        let id = attachment.id();
+        self.changes
+            .push(PendingChange::AddAttachment(id, attachment));
         id
     }
 

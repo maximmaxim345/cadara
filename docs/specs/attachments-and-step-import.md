@@ -1,7 +1,8 @@
 # Attachments and STEP import
 
 Goal: projects can hold binary files (attachments), and a STEP file imports
-as a new document whose bodies work with every later step. Reference images
+as a Part whose bodies work with every later step, or as an Assembly with a
+Part for each part of the file. Reference images
 build on attachments too.
 
 ## Before this spec
@@ -21,7 +22,7 @@ How projects were stored and read before, with the names of that time.
 - The walk reads other documents through `InsertSource`, implemented over a
   `ProjectView` or a `TrackedProjectView` by `ProjectInserts`.
 - STEP export uses `STEPCAFControl_Writer` and writes into a stream, so
-  the browser writes it too (Part 3).
+  the browser writes it too (Part 4).
 
 ## Part 1: attachments
 
@@ -129,23 +130,62 @@ Known cost: an open project holds all its blobs in memory.
 pub struct Import {
     pub attachment: project::AttachmentId,
     pub file_name: String,
+    pub placed_as_written: bool,
+    /// `None` for every solid of the file, where the file places it.
+    pub part: Option<FilePart>,
+}
+
+/// A part of a file, found by its name.
+pub struct FilePart {
+    pub product: String,
+    /// How many parts of the same name come before it in the file.
+    pub nth: u32,
+    /// 1 unless the file scales it, below 0 when the file mirrors it.
+    pub scale: Scale,
 }
 ```
 
 `ModelingOperation::Import(Import)`. It has no editable inputs, so it has
-no change type. The step is named after the file (`bracket.step`). Opening
-it shows a read-only dialog with the file name and its size.
+no change type. `placed_as_written` is set on every new step and says that
+mirrored and scaled parts come in as the file means them (below). The step
+is named after the file (`bracket.step`). Opening it shows a read-only dialog
+with the file name, its size and the part it takes.
 
 ### Reading STEP in occara
 
-- `occara::step::read(bytes: &[u8]) -> Result<StepModel, StepReadError>`,
-  with `StepModel { solids: Vec<StepSolid>, skipped: usize }` and
-  `StepSolid { shape: Shape, name: Option<String> }`.
+- `occara::step::read_tree(bytes, &ReadWatch) -> Result<StepTree,
+  StepReadError>` gives the products of the file, each once, and where it
+  places them: a part with its solids and the count of its loose surfaces, or
+  an assembly with its occurrences (name, product, placement, scale).
+  `StepTree::flat` holds every solid where the file places it, depth first
+  through the assemblies, with the name of its part, which is what an Import
+  step shows. `occara::step::read` gives only that list.
 - C++ side: `STEPCAFControl_Reader::ReadStream` over the bytes (no file
-  system on wasm), transfer into an XCAF document, then walk the free shapes
-  depth first through assemblies, collecting every solid with its location
-  and the name of its part label. Everything sits in `try`/`catch
-  (Standard_Failure)` and reports failure as a value, like the STEP writer.
+  system on wasm), transfer into an XCAF document, then one walk over its
+  free shapes. A failure is reported as a value, like in the STEP writer.
+- A `ReadWatch` counts the percent of the file read and stops the read from
+  another thread, while the file is parsed (its first 13 %) and while the
+  shapes are made (from 40 % on). Only the step between the two, which makes
+  the entities, runs to its end.
+- One STEP file is read or written at a time natively, since the kernel's
+  translators share unguarded global state. A read waiting for its turn stops
+  too. A write during a read doesn't wait for it, since the read may take
+  long and the write runs on the drawing thread: the export says "A STEP file
+  is being read. Try again once it is read, or stop it."
+- Parts that lie in other files are left out and their files named, also when
+  such a file lies on this machine, since a project must build the same
+  everywhere. No path of a file is looked up on the disk either. A part with
+  a shape that refers to another file (a drawing) misses nothing.
+- The kernel reads a `cartesian_transformation_operator_3d` without the mirror
+  its second axis tells and divides by its scale. The reader rewrites those
+  operators in memory before the shapes are made, so mirrored and scaled parts
+  come in as the file means them. Their scale and mirror go into the geometry
+  of the solids. An Import step saved before `Import::placed_as_written`
+  keeps what the kernel read (`read_tree_as_kernel`) and warns: "The file
+  mirrors or scales parts and they came in wrong. Import the file again to
+  correct them."
+- A placement without a name reads as unnamed, where the kernel would name it
+  by its id.
 - Our native OCCT build already has XCAF (`TKXCAF`, `STEPCAFControl_Reader`
   in `TKDESTEP`), so bodies get product names. The wasm build gets
   `TKDESTEP` and its dependency closure (`TKXSBase`, `TKDE`, `TKXCAF`,
@@ -171,8 +211,12 @@ it shows a read-only dialog with the file name and its size.
 - `apply_import` reads the attachment, decodes it, and adds each solid as a
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
-  the project, it is not a readable STEP file, or it holds no solids. Free
+  the project, it is not a readable STEP file, it holds no solids, its parts
+  all lie in other files, which the error names, or it lacks the step's part.
+  Free
   shells and faces are left out with a `StepWarning`.
+- A step for the whole file also warns which files hold parts this one leaves
+  out.
 - Decoding goes through `Attachment::memo`, since every rebuild of the
   document (each drag, each edit) would otherwise parse the file again. The
   walk copies the cached shapes before using them, since meshing writes into
@@ -200,20 +244,41 @@ NameTag::Imported { body: u32, index: u32 }
 - Bodies get a `label` from the STEP part name, kept while later steps
   change the body, like the part number. The Parts panel shows the user's
   name, else the label, else `Part N`. Repeated names stay as they are.
-  Colors and assembly structure are ignored.
+  Colors are ignored.
+- With `part` set, `body` counts the solids of that part only, which lie where
+  the part has them, not where the file places it.
 
 ### UI
 
 - Project page: `Import STEP…` in the Project card under `Export project…`,
   and in the page and folder context menus. A file picker (`.step`, `.stp`), natively through
   `rfd`, in the browser through `ui::upload::pick`.
-- One change creates the attachment, a document named after the file stem
-  (numbered when taken) in the shown folder, its Design data and the
-  Import step (`model_io::step_import::add_document`, which the shell's
-  `crates/cadara/src/step_import.rs` calls after the picker). Like
-  `+ New document`, it opens in a tab and the camera fits the bodies.
+- The file is read before the project changes, natively on a thread and on
+  the web in the project's Web Worker (`Replica::read`), so the app stays
+  usable. After 0.3 s a notice at the bottom of every page counts it,
+  "Reading gearbox.step, 40 %", with `Stop`, which leaves the project as it
+  was. Several files can be read at once, each with its notice. A folder
+  moved or renamed meanwhile still gets the file.
+- A file that can't be read or holds no solids adds nothing. The file banner
+  says "Importing notes.step failed." and why.
+- A file that places several parts asks first how to import it (Part 3).
+- Otherwise, once read, one change creates the attachment, a document named after the
+  file stem (numbered when taken) in the folder shown when it was picked, its
+  Design data and the Import step (`model_io::step_import::add_document`,
+  which the shell's `crates/cadara/src/step_import.rs` calls). Like
+  `+ New document`, it opens in a tab and the camera fits the bodies, unless
+  the user went to another page meanwhile, where a banner says "gearbox.step
+  was imported into Winch."
+- The file is not read again for the first build:
+  `ChangeBuilder::add_shared_attachment` adds the attachment with what was
+  read from it, and the worker keeps the last three files it read, each
+  until the change that adds it arrives. A file stopped while it waits
+  behind a build is never read.
+- In the browser a worker that runs out of memory on a file fails its import
+  only, and the builds waiting behind it go to a new worker.
 - Debug driver: `msg importstep:<path>` imports a file into the shown
-  project and folder without the picker.
+  project and folder without the picker, `msg stopread` presses `Stop` of the
+  oldest read, and `dump` and `shot` wait for files being read.
 
 ### Verification
 
@@ -226,7 +291,77 @@ imported face with a subtracting extrude, and checks of fillet, chamfer,
 project edge, measure, section, export, insert into another document and a
 joint on an imported body.
 
-## Part 3: STEP export in the browser
+## Part 3: a STEP file as an Assembly
+
+### Dialog
+
+Once a file that places more than one part is read, a dialog on the page of
+its project asks what it becomes, before the project changes:
+
+```
+┌ Import gearbox.step ───────────────────────┐
+│ Import as  [ Assembly | One Part ]         │
+│ 14 parts, placed 37 times, 2 subassemblies │
+│ Size 212 x 140 x 96 mm                     │
+│ 3 loose surfaces are left out.             │
+│ Makes the folder "gearbox" with 14 Parts   │
+│ and 3 Assemblies.                          │
+│                    [ Cancel ] [ Import ]   │
+└────────────────────────────────────────────┘
+```
+
+- The size shows a file with wrong units before it is in the project.
+- `One Part` makes one Part with every body, as for a file with one part, and
+  the last line says how many.
+- A size below 1 mm shows its first digit that isn't 0 ("0.04 mm"), so a
+  file read in the wrong unit is seen.
+- Parts in other files are named as left out.
+- A long file name breaks into lines within the dialog.
+- With more than 200 different parts the dialog opens on `One Part`, and
+  `Assembly` says "412 different parts. As an Assembly this will be slow.",
+  since every part becomes a document.
+- On Phone it is a bottom sheet. Enter imports, Esc cancels.
+- When the user went elsewhere while the file was read, no dialog covers what
+  they do: a notice says "gearbox.step is ready to import." with `Import…`,
+  which goes to the project's page and opens the dialog, and `Cancel`. A
+  second file waits in such a notice until the dialog of the first is closed.
+
+### What it makes
+
+- One change makes a folder named after the file (numbered when taken) in the
+  folder shown when it was picked, a Part for each part of the file and an
+  Assembly for each assembly of it (`model_io::step_import::add_assembly`).
+  All of them read the one attachment. It is one entry in the project's own
+  undo history. The top Assembly opens in a tab.
+- A part or assembly the file places several times is one document with
+  several instances. Copies a program wrote as separate parts stay separate.
+- Every instance is grounded, since the file has no joints and the first drag
+  would pull the assembly apart. `assembly.md` section 3 offers `Unground`
+  when a joint needs it.
+- Documents are named after the file's products, numbered when the project
+  has a document of that name. A nameless one is "Part 3" or "Assembly 2",
+  counted in the order of the file. An instance takes the name of its
+  placement, unless that is the part's own name, where it follows the Part.
+- The top Assembly is the file's own when the file places one assembly
+  unmoved, else one named after the file placing what the file does.
+- An instance can't mirror or scale, so a part the file mirrors or scales is
+  a Part of its own, "Bracket (mirrored)" or "Bracket (scaled)", with
+  `FilePart::scale`. An assembly it mirrors or scales gets one of its own the
+  same way, with such parts in it.
+- A part without solids gets no document, nor does an assembly of only such
+  parts.
+- A Part whose part of the file has loose surfaces warns on its Import step
+  that they are left out. The files the import lacked are saved with the
+  top Assembly (`ImportedFile::missing_files`), and its Parts panel says below
+  the parts "Left out, since they lie in other files: wheel.step", since no
+  step stands for them.
+- The Assembly keeps which file it came from (`Assembly::files`) and each
+  instance where the file placed it (`Instance::origin`), for replacing the
+  file later. Moving an instance leaves its `origin` as it was.
+- Debug driver: `msg stepimport:assembly`, `part`, `accept`, `cancel` and
+  `open` (`docs/debug-driver.md`).
+
+## Part 4: STEP export in the browser
 
 - The Export dialog offers STEP in the browser as on the desktop and opens
   on it, so the note "STEP export needs the desktop app." goes away.
@@ -248,6 +383,6 @@ joint on an imported body.
 - Garbage collection of blobs.
 - Fetching missing blobs from a peer.
 - Replacing the file of an Import step, re-import of a newer revision.
-- Direct edits (delete face, defeaturing), colors, importing assemblies as
-  inserted documents, IGES, STL and other formats.
+- Direct edits (delete face, defeaturing), colors, IGES, STL and other
+  formats.
 - Importing STEP into an existing document from its toolbar.

@@ -14,11 +14,16 @@ use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
+use modeling_module::operation::import::{self, Outline};
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::step_error::ImportError;
 use modeling_module::transfer::{ReadError, Reader, Writer};
-use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges};
+use occara::step::ReadWatch;
+use project::{
+    Attachment, CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -26,6 +31,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub trait Remote: Send + Sync + std::fmt::Debug {
     /// Sends `request` to the replica, which answers it under the same `id`.
     fn send(&self, id: u64, request: Vec<u8>);
+
+    /// Sends `file` to the replica for [`Replica::read`], which answers it under the same `id`.
+    fn read(&self, id: u64, file: &[u8]);
+
+    /// Drops the file of request `id`, unless the replica started on it.
+    fn drop_read(&self, id: u64);
 
     /// Ends the replica, dropping the requests it holds, and starts a new one for the requests sent from now on.
     fn restart(&self);
@@ -43,6 +54,27 @@ pub struct Link {
     sent: Mutex<Option<Arc<ProjectView>>>,
     next_id: AtomicU64,
     abandoned: AtomicBool,
+    /// The files the replica reads ahead of the steps importing them, by request.
+    reads: Mutex<BTreeMap<u64, FileRead>>,
+}
+
+#[derive(Debug)]
+struct FileRead {
+    file: Arc<Attachment>,
+    state: ReadState,
+}
+
+/// How far the replica got with a file of [`ModelCache::read_file`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadState {
+    /// The percent of the file it read.
+    Running(u8),
+    /// What the file holds, or why no step can import it.
+    Read(Result<Outline, ImportError>),
+    /// The replica ended on it, such as out of memory.
+    Failed,
+    /// No replica runs any more, so the file is read where it is asked for.
+    Abandoned,
 }
 
 impl Link {
@@ -52,6 +84,20 @@ impl Link {
 
     pub(crate) fn first_away(&self) -> bool {
         self.remote.first_away()
+    }
+
+    fn reads(&self) -> MutexGuard<'_, BTreeMap<u64, FileRead>> {
+        self.reads
+            .lock()
+            .expect("no read panics while holding the lock")
+    }
+
+    /// The read the replica serves before any request sent after it.
+    fn first_read(&self) -> Option<u64> {
+        self.reads()
+            .iter()
+            .find(|(_, read)| matches!(read.state, ReadState::Running(_)))
+            .map(|(id, _)| *id)
     }
 
     fn sent(&self) -> MutexGuard<'_, Option<Arc<ProjectView>>> {
@@ -109,6 +155,7 @@ impl ModelCache {
                 sent: Mutex::new(None),
                 next_id: AtomicU64::new(0),
                 abandoned: AtomicBool::new(false),
+                reads: Mutex::default(),
             }),
             ..Self::new(kinds)
         }
@@ -148,12 +195,78 @@ impl ModelCache {
         id
     }
 
+    /// Has the replica read `file` ahead of the steps importing it, so its next build finds it read.
+    /// The request to ask [`Self::read_state`] for, `None` without a replica.
+    pub fn read_file(&self, file: Arc<Attachment>) -> Option<u64> {
+        let link = self.remote.as_ref().filter(|link| !link.abandoned())?;
+        let id = link.next_id.fetch_add(1, Ordering::Relaxed);
+        let read = FileRead {
+            file,
+            state: ReadState::Running(0),
+        };
+        let mut reads = link.reads();
+        link.remote.read(id, &reads.entry(id).or_insert(read).file);
+        drop(reads);
+        Some(id)
+    }
+
+    #[must_use]
+    pub fn read_state(&self, id: u64) -> Option<ReadState> {
+        Some(self.remote.as_ref()?.reads().get(&id)?.state.clone())
+    }
+
+    /// Notes that the replica read `percent` of the file of request `id`.
+    pub fn reading(&self, id: u64, percent: u8) {
+        self.set_read(id, ReadState::Running(percent));
+    }
+
+    /// Drops the read of request `id`, ending a replica that reads it.
+    pub fn end_read(&self, id: u64) {
+        let Some(link) = &self.remote else {
+            return;
+        };
+        let served = self.served_request() == Some(id);
+        let ended = link.reads().remove(&id);
+        if !ended.is_some_and(|read| matches!(read.state, ReadState::Running(_))) {
+            return;
+        }
+        if served {
+            link.remote.restart();
+            self.resend_waiting();
+        } else {
+            link.remote.drop_read(id);
+        }
+    }
+
+    /// Whether `state` was noted for a read of request `id` that still runs.
+    fn set_read(&self, id: u64, state: ReadState) -> bool {
+        let Some(link) = &self.remote else {
+            return false;
+        };
+        let mut reads = link.reads();
+        let running = reads
+            .get_mut(&id)
+            .filter(|read| matches!(read.state, ReadState::Running(_)));
+        let noted = running.map(|read| read.state = state).is_some();
+        drop(reads);
+        noted
+    }
+
     /// Takes the replica's reply to request `id`, `None` when the replica
     /// failed on it. A failed replica must be replaced by a new one before
     /// this is called, which then receives every request still waiting. A
     /// reply that can't be read replaces the replica here.
     /// `false` when no request waits for `id`.
     pub fn land(&self, id: u64, reply: Option<&[u8]>) -> bool {
+        let read = reply
+            .and_then(|reply| serde_json::from_slice(reply).ok())
+            .map_or(ReadState::Failed, ReadState::Read);
+        if self.set_read(id, read) {
+            if reply.is_none() {
+                self.resend_waiting();
+            }
+            return true;
+        }
         let mut running = self.running();
         let key = running
             .iter()
@@ -201,7 +314,9 @@ impl ModelCache {
     /// The request the replica serves.
     #[must_use]
     pub fn served_request(&self) -> Option<u64> {
-        served(&self.running()).and_then(Running::request)
+        let build = served(&self.running()).and_then(Running::request);
+        let read = self.remote.as_ref().and_then(Link::first_read);
+        build.into_iter().chain(read).min()
     }
 
     /// Ends the replica while a request for `data` waits, and sends every
@@ -216,6 +331,7 @@ impl ModelCache {
         let Some((&key, served)) = served_entry(&running) else {
             return;
         };
+        let reads_first = link.first_read() < served.request() && link.first_read().is_some();
         if key.1 == Build::BeforeDraft {
             running.remove(&key);
         } else {
@@ -232,8 +348,11 @@ impl ModelCache {
             }
         }
         drop(running);
-        link.remote.restart();
-        self.resend_waiting();
+        // A file read before the builds keeps its replica, whose reply to the stopped build is dropped.
+        if !reads_first {
+            link.remote.restart();
+            self.resend_waiting();
+        }
         self.notify_landed();
     }
 
@@ -305,6 +424,11 @@ impl ModelCache {
     pub fn abandon_remote(&self) {
         if let Some(link) = &self.remote {
             link.abandoned.store(true, Ordering::Relaxed);
+            for read in link.reads().values_mut() {
+                if matches!(read.state, ReadState::Running(_)) {
+                    read.state = ReadState::Abandoned;
+                }
+            }
         }
         self.running().retain(|_, run| run.request().is_none());
         self.notify_landed();
@@ -321,6 +445,12 @@ impl ModelCache {
     fn resend_waiting(&self) {
         if let Some(link) = &self.remote {
             *link.sent() = None;
+            for (id, read) in link.reads().iter_mut() {
+                if matches!(read.state, ReadState::Running(_)) {
+                    read.state = ReadState::Running(0);
+                    link.remote.read(*id, &read.file);
+                }
+            }
         }
         let mut running = self.running();
         let waiting: Vec<_> = running
@@ -406,6 +536,9 @@ pub fn served(running: &HashMap<(DataId, Build), Running>) -> Option<&Running> {
     served_entry(running).map(|(_, run)| run)
 }
 
+/// How many files a replica keeps for imports still to come, which an import given up never takes.
+const KEPT_READS: usize = 3;
+
 /// A replica of a project that builds what a [`ModelCache::remote`] asks for.
 #[derive(Debug)]
 pub struct Replica {
@@ -413,6 +546,8 @@ pub struct Replica {
     cache: ModelCache,
     /// Hears the step each walk starts, and `None` once it ended.
     report: Option<fn(Option<PartStep>)>,
+    /// The files read last, each until a view brings the import of it.
+    read: VecDeque<Arc<Attachment>>,
 }
 
 impl Replica {
@@ -427,6 +562,7 @@ impl Replica {
                 ..ModelCache::new(kinds)
             },
             report: None,
+            read: VecDeque::new(),
         }
     }
 
@@ -437,6 +573,20 @@ impl Replica {
         self
     }
 
+    /// Reads `file` ahead of the steps importing it, calling `report` at each new percent, the reply
+    /// for [`ModelCache::land`].
+    ///
+    /// # Panics
+    /// Never, since nothing stops the read and its reply serializes.
+    pub fn read(&mut self, file: Vec<u8>, report: fn(u8)) -> Vec<u8> {
+        self.read.truncate(KEPT_READS - 1);
+        let file = Arc::new(Attachment::new(file));
+        let read = import::read_ahead(&file, &ReadWatch::reporting(report))
+            .expect("nothing stops the read of a replica");
+        self.read.push_front(file);
+        serde_json::to_vec(&read).expect("an outline and an import error serialize to JSON")
+    }
+
     /// Applies the changes of `request` and builds what it asks for, the reply for [`ModelCache::land`].
     ///
     /// # Errors
@@ -445,7 +595,8 @@ impl Replica {
         let (length, rest) = request.split_first_chunk::<8>().ok_or(ServeError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ServeError::Short)?;
         let (changes, key) = rest.split_at_checked(length).ok_or(ServeError::Short)?;
-        let changes = ViewChanges::from_bytes(changes, reg)?;
+        let mut changes = ViewChanges::from_bytes(changes, reg)?;
+        self.read.retain(|read| !changes.share_attachment(read));
         let (key, halts): ((DataId, Build), Vec<(PartStep, Halt)>) = serde_json::from_slice(key)?;
         *self.cache.halts() = halts.into_iter().collect();
         let view = Arc::new(changes.apply(self.view.take().map(Arc::unwrap_or_clone), reg));

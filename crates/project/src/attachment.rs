@@ -5,7 +5,7 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// BLAKE3 hash of an attachment's bytes, written as 64 hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -63,15 +63,24 @@ impl<'de> Deserialize<'de> for AttachmentId {
 /// The bytes of one attachment, with values computed from them.
 pub struct Attachment {
     bytes: Box<[u8]>,
+    id: OnceLock<AttachmentId>,
     memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 impl Attachment {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Self {
         Self {
             bytes: bytes.into_boxed_slice(),
+            id: OnceLock::new(),
             memos: Mutex::default(),
         }
+    }
+
+    /// The id of the bytes, hashed on the first call.
+    #[must_use]
+    pub fn id(&self) -> AttachmentId {
+        *self.id.get_or_init(|| AttachmentId::of(&self.bytes))
     }
 
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.

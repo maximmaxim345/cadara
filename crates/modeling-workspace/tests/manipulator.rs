@@ -118,6 +118,34 @@ fn ring_drags_turn_about_the_world_axis() {
 }
 
 #[test]
+fn ring_drags_putting_the_x_axis_upright_keep_the_turn_about_it() {
+    let camera = camera(StandardView::Iso);
+    let grab = |direction| along(&camera, Vec3::ZERO, direction, 40.0);
+    for degrees in (0..360).map(f64::from) {
+        for (ring, z, from, to) in [(1, 0.0, Vec3::X, Vec3::Z), (0, 90.0, Vec3::Y, Vec3::Z)] {
+            let start = Placement {
+                translation: [0.0; 3],
+                rotation_deg: [degrees, 0.0, z],
+            };
+            let (drag, moved) = drag(
+                &camera,
+                Handle::Ring(ring),
+                start,
+                grab(from),
+                grab(to),
+                false,
+            );
+            assert_eq!(drag.value.abs(), 90.0);
+            let turned = nalgebra::UnitQuaternion::from_axis_angle(
+                &nalgebra::Vector3::ith_axis(ring),
+                drag.value.to_radians(),
+            ) * isometry(&start).rotation;
+            assert!(isometry(&moved.placement).rotation.angle_to(&turned) < 1e-9);
+        }
+    }
+}
+
+#[test]
 fn ring_drags_snap_to_15_degrees() {
     let camera = camera(StandardView::Iso);
     let from = along(&camera, Vec3::ZERO, Vec3::X, 40.0);

@@ -1,10 +1,11 @@
 use super::{body_is_empty, WalkState};
-use crate::operation::import::Import;
+use crate::operation::import::{self, FilePart, Import};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
+use occara::geom::Transformation;
 use occara::shape::{Compound, Shape};
-use occara::step::{StepModel, StepReadError};
+use occara::step::{StepTree, TreeContent};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -13,31 +14,36 @@ impl WalkState<'_> {
             self.fail(step, ImportError::MissingFile);
             return;
         };
-        let read = attachment.memo::<Result<StepModel, StepReadError>>(occara::step::read);
-        let Ok(model) = read.as_ref() else {
-            self.fail(step, ImportError::Unreadable);
-            return;
+        let contents = import.contents(&attachment);
+        let tree = match import::solids_of(&contents) {
+            Ok(tree) => tree,
+            Err(error) => {
+                self.fail(step, error);
+                return;
+            }
         };
-        if model.solids.is_empty() {
-            self.fail(step, ImportError::NoSolids);
-            return;
-        }
-        if model.skipped > 0 {
+        let solids = match &import.part {
+            None => file_solids(tree),
+            Some(part) => match part_solids(tree, part) {
+                Ok(solids) => solids,
+                Err(error) => {
+                    self.fail(step, error);
+                    return;
+                }
+            },
+        };
+        for message in warnings(import, tree) {
             self.warnings.push(StepWarning {
                 step,
-                message: format!(
-                    "Shells or faces outside of solids were left out: {}.",
-                    model.skipped
-                ),
+                message,
                 accept: None,
                 pick_again: None,
             });
         }
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
-        let Ok(copies) = model
-            .solids
+        let Ok(copies) = solids
             .iter()
-            .map(|solid| solid.shape.deep_copy())
+            .map(|(solid, _)| solid.deep_copy())
             .collect::<Result<Vec<_>, _>>()
         else {
             self.fail(step, ImportError::Kernel);
@@ -47,9 +53,9 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((body, solid), shape) in (0..).zip(&model.solids).zip(copies) {
+        for ((body, (_, label)), shape) in (0..).zip(&solids).zip(copies) {
             name_solid(&mut self.names, step, body, &shape);
-            if let Some(label) = &solid.name {
+            if let Some(label) = label {
                 self.bodies
                     .label(imported(step, SubshapeKind::Face, body, 0), label.clone());
             }
@@ -57,6 +63,74 @@ impl WalkState<'_> {
         }
         self.body = compound.build();
     }
+}
+
+/// The solids of an import and the names of their parts.
+type Named = Vec<(Shape, Option<String>)>;
+
+/// Every solid of a file where the file places it.
+fn file_solids(tree: &StepTree) -> Named {
+    let solids = tree.flat.solids.iter();
+    solids
+        .map(|solid| (solid.shape.clone(), solid.name.clone()))
+        .collect()
+}
+
+/// The solids of `part` where the part has them.
+fn part_solids(tree: &StepTree, part: &FilePart) -> Result<Named, ImportError> {
+    let product = part.of(tree).ok_or(ImportError::MissingPart)?;
+    let TreeContent::Part { solids, .. } = &product.content else {
+        return Err(ImportError::MissingPart);
+    };
+    if solids.is_empty() {
+        return Err(ImportError::NoSolids);
+    }
+    solids
+        .iter()
+        .map(|solid| {
+            let shape = if part.scale.is_one() {
+                solid.clone()
+            } else {
+                let scaling = Transformation::scaling(part.scale.factor());
+                solid
+                    .transform_op(&scaling)
+                    .shape()
+                    .map_err(|_| ImportError::Kernel)?
+            };
+            Ok((shape, product.name.clone()))
+        })
+        .collect()
+}
+
+/// What `import` lacks of its file or reads wrong.
+fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
+    let mut messages = Vec::new();
+    if tree.distorts && !import.placed_as_written {
+        messages.push(
+            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+                .to_owned(),
+        );
+    }
+    let product = import.part.as_ref().map(|part| part.of(tree));
+    let skipped = product.map_or(tree.flat.skipped, |product| {
+        match product.map(|product| &product.content) {
+            Some(TreeContent::Part { skipped, .. }) => *skipped,
+            _ => 0,
+        }
+    });
+    if skipped > 0 {
+        messages.push(format!(
+            "Shells or faces outside of solids were left out: {skipped}."
+        ));
+    }
+    // The Assembly an imported part comes with notes the files it lacks.
+    if import.part.is_none() && !tree.missing_files.is_empty() {
+        messages.push(format!(
+            "Parts in other files were left out: {}.",
+            tree.missing_files.join(", ")
+        ));
+    }
+    messages
 }
 
 const fn imported(step: Uuid, kind: SubshapeKind, body: u32, index: u32) -> TopoName {

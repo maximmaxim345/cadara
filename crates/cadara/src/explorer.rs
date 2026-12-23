@@ -517,6 +517,7 @@ impl App {
                 }
             }
         }
+        self.move_step_folder(path, from, to);
         self.home.selected = Some(Item::Folder(to.clone()));
     }
 

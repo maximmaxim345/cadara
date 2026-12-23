@@ -1,0 +1,70 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "21684e80-33a3-435c-9f59-8d756adc4261",
+      "name": "mirrored 0",
+      "steps": [
+        {
+          "bodies": 3,
+          "bounds": [
+            -15.0,
+            0.0,
+            0.0,
+            70.0,
+            46.0,
+            4.5
+          ],
+          "edges": 93,
+          "error": null,
+          "faces": 45,
+          "name": "mirrored.step",
+          "solids": 3,
+          "vertices": 54,
+          "volume": 4143.1858497779,
+          "warnings": [
+            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+          ]
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -15.0,
+            -3.4179043288309616e-17,
+            -3.4179043288309616e-17,
+            70.0,
+            46.0,
+            4.5
+          ],
+          "edges": 98,
+          "error": null,
+          "faces": 47,
+          "name": "Chamfer 1",
+          "solids": 3,
+          "vertices": 57,
+          "volume": 4139.4358497778985,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -15.0,
+            -6.193461890393852e-17,
+            -6.193461890393852e-17,
+            70.0,
+            46.0,
+            4.5
+          ],
+          "edges": 103,
+          "error": null,
+          "faces": 49,
+          "name": "Chamfer 2",
+          "solids": 3,
+          "vertices": 60,
+          "volume": 4135.685849777902,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

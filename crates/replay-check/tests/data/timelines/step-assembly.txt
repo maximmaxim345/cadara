@@ -1,0 +1,23 @@
+Bolt (Part)
+     1  +  0:00:00  local  ● Create Plate
+Foot (Part)
+     1  +  0:00:00  local  ● Create Plate
+     3  +  0:00:00  local  ● Create
+Frame (Assembly)
+     1  +  0:00:00  local  ● Create Plate
+     3  +  0:00:00  local  ○ Create  [Foot]
+Leg (Assembly)
+     1  +  0:00:00  local  ● Create Plate
+     3  +  0:00:00  local  ○ Create  [Foot]
+Part 4 (Part)
+     1  +  0:00:00  local  ● Create Plate
+Pin (Part)
+     2  +  0:00:00  local  ● Create Pin
+Pin (mirrored) (scaled) (Part)
+     2  +  0:00:00  local  ● Create Pin
+     4  +  0:00:00  local  ● Create
+Pins (Assembly)
+     2  +  0:00:00  local  ● Create Pin
+     4  +  0:00:00  local  ○ Create  [Pin (mirrored) (scaled)]
+Plate (Part)
+     1  +  0:00:00  local  ● Create Plate

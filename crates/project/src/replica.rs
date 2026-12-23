@@ -144,6 +144,16 @@ impl ViewChanges {
         Ok(Self { head, attachments })
     }
 
+    /// Adds `held` in place of an attachment of the same bytes, keeping the values computed from
+    /// it, and whether these changes add one.
+    pub fn share_attachment(&mut self, held: &Arc<Attachment>) -> bool {
+        let added = self.attachments.iter_mut().find(|(id, _)| *id == held.id());
+        added.is_some_and(|(_, attachment)| {
+            *attachment = Arc::clone(held);
+            true
+        })
+    }
+
     /// `base`, the view these changes were taken against, or none, with the changes applied.
     #[must_use]
     pub fn apply(self, base: Option<ProjectView>, reg: &ModuleRegistry) -> ProjectView {

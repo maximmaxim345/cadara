@@ -69,7 +69,7 @@ impl App {
     }
 
     /// The shell's notice until its time runs out, else the workspace's
-    /// `notice`, above the notice of a long build. A `shielded` notice keeps
+    /// `notice`, above the notices of files being read and of a long build. A `shielded` notice keeps
     /// presses from what lies under it.
     pub(crate) fn notice(
         &self,
@@ -96,7 +96,7 @@ impl App {
                     text.into()
                 }
             });
-        match (text, self.build_notice(shielded)) {
+        match (text, self.busy_notice(shielded)) {
             (Some(text), Some(building)) => Some(
                 iced::widget::column![text, building]
                     .spacing(8)

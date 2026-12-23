@@ -2,7 +2,8 @@
 //! instance of this program, so walks never stall the page.
 //!
 //! The page posts its compiled module to the worker, which instantiates it,
-//! then sends it build requests of the model cache and lands their replies.
+//! then sends it build requests of the model cache and files to read ahead of
+//! their import, and lands the replies.
 //! While it builds, the worker names each step it walks, so the page can
 //! stop a build that never ends by ending the worker.
 
@@ -16,10 +17,22 @@ use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_read } from "GLUE";
 let ready;
+// Requests wait here in turn, so a file dropped before its turn is never read.
+const waiting = [];
+const next = () => {
+  const { id, request, file } = waiting.shift() ?? {};
+  if (id === undefined) {
+    return;
+  }
+  Promise.resolve().then(() => (file ? serve_read(id, file) : serve_build(id, request))).then(
+    (reply) => self.postMessage({ id, reply }, [reply.buffer]),
+    (error) => self.postMessage({ id, failed: String(error) }),
+  );
+};
 self.onmessage = (event) => {
-  const { module, id, request } = event.data;
+  const { module, drop } = event.data;
   if (module) {
     ready = init({ module_or_path: module }).then(
       () => self.postMessage({ ready: true }),
@@ -30,10 +43,16 @@ self.onmessage = (event) => {
     );
     return;
   }
-  ready.then(() => serve_build(id, request)).then(
-    (reply) => self.postMessage({ id, reply }, [reply.buffer]),
-    (error) => self.postMessage({ id, failed: String(error) }),
-  );
+  if (drop !== undefined) {
+    const at = waiting.findIndex(({ id }) => id === drop);
+    if (at >= 0) {
+      waiting.splice(at, 1);
+    }
+    return;
+  }
+  waiting.push(event.data);
+  // A timer, so the messages that came during the last build are taken before the next request.
+  ready.then(() => setTimeout(next));
 };
 "#;
 
@@ -160,6 +179,20 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         }
         return;
     }
+    if let Some(percent) = field("percent").and_then(|percent| percent.as_f64()) {
+        if let Some(cache) =
+            WORKERS.with(|w| w.borrow().get(&worker).and_then(|s| s.cache.upgrade()))
+        {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the worker posts whole percents"
+            )]
+            cache.reading(id, percent as u8);
+            workspace_kit::background::wake();
+        }
+        return;
+    }
     let reply = field("reply")
         .and_then(|reply| reply.dyn_into::<js_sys::Uint8Array>().ok())
         .map(|reply| reply.to_vec());
@@ -170,7 +203,7 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
     if reply.is_none() {
         let failed = field("failed").and_then(|failed| failed.as_string());
         log::error!(
-            "a build in the worker failed: {}",
+            "a build or a read in the worker failed: {}",
             failed.unwrap_or_default()
         );
         restart(worker, &cache);
@@ -233,8 +266,9 @@ struct WorkerRemote {
     cache: Weak<ModelCache>,
 }
 
-impl Remote for WorkerRemote {
-    fn send(&self, id: u64, request: Vec<u8>) {
+impl WorkerRemote {
+    /// Posts `bytes` to the worker as `field` of request `id`, starting it first when it doesn't run.
+    fn post(&self, id: u64, field: &str, bytes: &[u8]) {
         WORKERS.with(|workers| {
             let mut workers = workers.borrow_mut();
             let slot = match workers.entry(self.worker) {
@@ -254,23 +288,49 @@ impl Remote for WorkerRemote {
                     vacant.insert(slot)
                 }
             };
-            let request = js_sys::Uint8Array::from(request.as_slice());
+            let bytes = js_sys::Uint8Array::from(bytes);
             let message = js_sys::Object::new();
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "ids are counted up from 0 and never reach 2^53"
-            )]
-            let id = JsValue::from_f64(id as f64);
-            let sent = js_sys::Reflect::set(&message, &"id".into(), &id)
-                .and_then(|_| js_sys::Reflect::set(&message, &"request".into(), &request))
+            let sent = js_sys::Reflect::set(&message, &"id".into(), &number(id))
+                .and_then(|_| js_sys::Reflect::set(&message, &field.into(), &bytes))
                 .and_then(|_| {
-                    slot.worker.post_message_with_transfer(
-                        &message,
-                        &js_sys::Array::of1(&request.buffer()),
-                    )
+                    slot.worker
+                        .post_message_with_transfer(&message, &js_sys::Array::of1(&bytes.buffer()))
                 });
             if let Err(e) = sent {
-                log::error!("sending a build to the worker failed: {e:?}");
+                log::error!("sending a request to the worker failed: {e:?}");
+            }
+        });
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "ids are counted up from 0 and never reach 2^53"
+)]
+fn number(id: u64) -> JsValue {
+    JsValue::from_f64(id as f64)
+}
+
+impl Remote for WorkerRemote {
+    fn send(&self, id: u64, request: Vec<u8>) {
+        self.post(id, "request", &request);
+    }
+
+    fn read(&self, id: u64, file: &[u8]) {
+        self.post(id, "file", file);
+    }
+
+    fn drop_read(&self, id: u64) {
+        WORKERS.with(|workers| {
+            let workers = workers.borrow();
+            let Some(slot) = workers.get(&self.worker) else {
+                return;
+            };
+            let message = js_sys::Object::new();
+            let sent = js_sys::Reflect::set(&message, &"drop".into(), &number(id))
+                .and_then(|_| slot.worker.post_message(&message));
+            if let Err(e) = sent {
+                log::error!("dropping a file sent to the worker failed: {e:?}");
             }
         });
     }
@@ -294,13 +354,8 @@ impl Drop for WorkerRemote {
     }
 }
 
-/// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.
-///
-/// # Errors
-/// Returns the reason when the request is not one the page's model cache sends.
-#[wasm_bindgen]
-pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
-    SERVING.set(id);
+/// The replica this worker serves and the modules it reads projects with.
+fn with_replica<T>(serve: impl FnOnce(&mut Replica, &project::ModuleRegistry) -> T) -> T {
     REPLICA.with(|replica| {
         let mut replica = replica.borrow_mut();
         let (replica, reg) = replica.get_or_insert_with(|| {
@@ -309,28 +364,52 @@ pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
                 modules::registry(),
             )
         });
-        replica
-            .serve(request, reg)
-            .map_err(|e| JsError::new(&e.to_string()))
+        serve(replica, reg)
+    })
+}
+
+/// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's model cache sends.
+#[wasm_bindgen]
+pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
+    SERVING.set(id);
+    with_replica(|replica, reg| replica.serve(request, reg))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Reads `file` as request `id`, in the worker, and returns the reply the page lands.
+#[wasm_bindgen]
+#[must_use]
+pub fn serve_read(id: f64, file: Vec<u8>) -> Vec<u8> {
+    SERVING.set(id);
+    with_replica(|replica, _| {
+        replica.read(file, |percent| post("percent", &f64::from(percent).into()))
     })
 }
 
 /// Posts the step the worker walks to the page, `None` once the walk ended.
 fn report(step: Option<PartStep>) {
-    let message = js_sys::Object::new();
     let step = step.map_or(JsValue::NULL, |step| {
         serde_json::to_string(&step)
             .expect("a step and its hash serialize to JSON")
             .into()
     });
+    post("walking", &step);
+}
+
+/// Posts `value` to the page as `field` of the request the worker serves.
+fn post(field: &str, value: &JsValue) {
+    let message = js_sys::Object::new();
     let posted = js_sys::Reflect::set(&message, &"id".into(), &SERVING.get().into())
-        .and_then(|_| js_sys::Reflect::set(&message, &"walking".into(), &step))
+        .and_then(|_| js_sys::Reflect::set(&message, &field.into(), value))
         .and_then(|_| {
             js_sys::global()
                 .unchecked_into::<web_sys::DedicatedWorkerGlobalScope>()
                 .post_message(&message)
         });
     if let Err(e) = posted {
-        log::error!("naming the step walked failed: {e:?}");
+        log::error!("posting the {field} of a request failed: {e:?}");
     }
 }
