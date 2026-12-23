@@ -55,8 +55,24 @@ impl ViewParts {
         }
     }
 
-    /// Their shapes in `model` and where each of them stands.
-    fn placed(&self, model: &BuiltModel) -> Vec<(Shape, Vec<Location>)> {
+    /// The body [`view_lines::Source`] calls `solid` in the lines of them in `model`, with the
+    /// instance that places it. `None` for one `model` lacks.
+    #[must_use]
+    pub fn body(&self, model: &BuiltModel, solid: u32) -> Option<(Option<Uuid>, Shape)> {
+        let mut before = usize::try_from(solid).ok()?;
+        for (shape, places) in self.placed(model) {
+            for body in bodies_in(shape) {
+                if before < places.len() {
+                    return Some((places[before].0, body));
+                }
+                before -= places.len();
+            }
+        }
+        None
+    }
+
+    /// Their shapes in `model`, each with the instances that place it and where.
+    fn placed(&self, model: &BuiltModel) -> Vec<(Shape, Places)> {
         match self {
             Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
             Self::All => instances(model, |_| true),
@@ -66,20 +82,34 @@ impl ViewParts {
     }
 }
 
-fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Vec<Location>)> {
+/// Where a shape stands, a body of a part without an instance.
+type Places = Vec<(Option<Uuid>, Location)>;
+
+/// The solids `shape` holds, or it whole without any.
+fn bodies_in(shape: Shape) -> Vec<Shape> {
+    let within = shape.solids();
+    if within.is_empty() {
+        vec![shape]
+    } else {
+        within
+    }
+}
+
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Places)> {
     (model.bodies.iter())
         .filter(|body| wanted(&body.id))
-        .map(|body| (body.shape.clone(), vec![IDENTITY]))
+        .map(|body| (body.shape.clone(), vec![(None, IDENTITY)]))
         .collect()
 }
 
-fn instances(model: &BuiltModel, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
-    let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
+fn instances(model: &BuiltModel, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Places)> {
+    let mut sources: Vec<(&Arc<BuiltModel>, Places)> = Vec::new();
     for occurrence in model.occurrences.iter().filter(|o| wanted(&o.id)) {
-        let (source, location) = (&occurrence.source, occurrence.location());
+        let source = &occurrence.source;
+        let place = (Some(occurrence.id), occurrence.location());
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
-            Some((_, places)) => places.push(location),
-            None => sources.push((source, vec![location])),
+            Some((_, places)) => places.push(place),
+            None => sources.push((source, vec![place])),
         }
     }
     (sources.into_iter())
@@ -296,7 +326,7 @@ impl ModelCache {
 #[derive(Debug)]
 pub struct LinesTask {
     /// The shapes with where each of them stands, `None` when the model did not build.
-    parts: Option<Vec<(Shape, Vec<Location>)>>,
+    parts: Option<Vec<(Shape, Places)>>,
     from: Frame,
     smooth: bool,
 }
@@ -312,25 +342,20 @@ impl LinesTask {
             return Some(Err(LinesError::Model));
         };
         let mut solids = Vec::new();
-        for (shape, places) in &parts {
-            let within = shape.solids();
-            let bodies = if within.is_empty() {
-                std::slice::from_ref(shape)
-            } else {
-                &within
-            };
-            for body in bodies {
+        for (shape, places) in parts {
+            let places = Arc::new(places);
+            for body in bodies_in(shape) {
                 if !go_on().await {
                     return None;
                 }
-                match Solid::read(body) {
-                    Ok(solid) => solids.push((solid, places)),
+                match Solid::read(&body) {
+                    Ok(solid) => solids.push((solid, Arc::clone(&places))),
                     Err(_) => return Some(Err(LinesError::Kernel)),
                 }
             }
         }
         let placed = solids.iter().flat_map(|(solid, places)| {
-            places.iter().map(move |&at| {
+            places.iter().map(move |&(_, at)| {
                 Placed::new(solid, at).expect("an instance is only turned and moved")
             })
         });
