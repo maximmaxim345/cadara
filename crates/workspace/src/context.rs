@@ -86,11 +86,20 @@ impl<S> Context<'_, S> {
     /// # Panics
     /// Panics when `cb` was not planned against this project or uses an unregistered module.
     pub fn commit(&mut self, cb: ChangeBuilder) -> bool {
+        self.commit_in(cb, self.data)
+    }
+
+    /// [`Context::commit`] into the undo history of `scope`, which no tab's Undo steps back when
+    /// `scope` is not the data of a tab.
+    ///
+    /// # Panics
+    /// Panics as [`Context::commit`] does.
+    pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
         if self.read_only && cb.writes_log() {
             self.request(Request::Notice(READ_ONLY.into()));
             return false;
         }
-        match self.project.apply_changes_in(cb, self.data, self.reg) {
+        match self.project.apply_changes_in(cb, scope, self.reg) {
             Err(ApplyError::Refused(refusal)) => {
                 self.request(Request::FileError(refusal.to_string()));
                 return false;
