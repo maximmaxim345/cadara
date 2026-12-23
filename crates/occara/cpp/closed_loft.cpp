@@ -1,18 +1,11 @@
 #include "closed_loft.hpp"
+#include "loft_sides.hpp"
 #include "section_match.hpp"
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepLib.hxx>
-#include <BRep_Builder.hxx>
-#include <BRep_Tool.hxx>
-#include <BSplCLib.hxx>
-#include <GeomConvert.hxx>
-#include <GeomConvert_ApproxCurve.hxx>
-#include <GeomFill_Profiler.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
-#include <Geom_Conic.hxx>
-#include <Geom_TrimmedCurve.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <StdFail_NotDone.hxx>
@@ -24,59 +17,6 @@
 namespace occara::shape {
 
 namespace {
-
-// The curve of `edge` over 0 to 1 in wire direction, without weights as `BRepOffsetAPI_ThruSections` makes it.
-occ::handle<Geom_BSplineCurve> section_curve(const TopoDS_Edge &edge) {
-  double from = 0.0;
-  double to = 0.0;
-  const occ::handle<Geom_Curve> basis = BRep_Tool::Curve(edge, from, to);
-  if (basis.IsNull()) {
-    throw StdFail_NotDone("a section of the closed loft has an edge without a curve");
-  }
-  const occ::handle<Geom_Curve> trimmed = new Geom_TrimmedCurve(basis, from, to);
-  occ::handle<Geom_BSplineCurve> curve = GeomConvert::CurveToBSplineCurve(trimmed);
-  if (curve->IsRational()) {
-    GeomConvert_ApproxCurve plain(trimmed, Precision::Confusion(), GeomAbs_C1, 16, 14);
-    if (!plain.HasResult()) {
-      throw StdFail_NotDone("GeomConvert_ApproxCurve could not follow a section of the closed loft");
-    }
-    curve = plain.Curve();
-  }
-  NCollection_Array1<double> knots(curve->Knots());
-  BSplCLib::Reparametrize(0.0, 1.0, knots);
-  curve->SetKnots(knots);
-  if (edge.Orientation() == TopAbs_REVERSED) {
-    curve->Reverse();
-  }
-  return curve;
-}
-
-// Poles of the curves that run through the same edge of every section, one row per section.
-struct Strip {
-  std::vector<NCollection_Array1<gp_Pnt>> rows;
-  NCollection_Array1<double> knots;
-  NCollection_Array1<int> multiplicities;
-  int degree;
-};
-
-Strip strip(const std::vector<occ::handle<Geom_BSplineCurve>> &curves) {
-  GeomFill_Profiler profiler;
-  for (const occ::handle<Geom_BSplineCurve> &curve : curves) {
-    profiler.AddCurve(curve);
-  }
-  profiler.Perform(Precision::PConfusion());
-  Strip strip{{},
-              NCollection_Array1<double>(1, profiler.NbKnots()),
-              NCollection_Array1<int>(1, profiler.NbKnots()),
-              profiler.Degree()};
-  profiler.KnotsAndMults(strip.knots, strip.multiplicities);
-  for (size_t i = 0; i < curves.size(); ++i) {
-    NCollection_Array1<gp_Pnt> row(1, profiler.NbPoles());
-    profiler.Poles(static_cast<int>(i) + 1, row);
-    strip.rows.push_back(row);
-  }
-  return strip;
-}
 
 // How far each section lies from the next on average.
 std::vector<double> gaps(const std::vector<Strip> &strips) {
@@ -153,21 +93,6 @@ occ::handle<Geom_BSplineSurface> ring_surface(const Strip &strip, const std::vec
                                  strip.degree, 3);
 }
 
-// A solid of one forward shell with the faces of `shape` as they are turned in it.
-TopoDS_Solid solid_of(const TopoDS_Shape &shape) {
-  BRep_Builder builder;
-  TopoDS_Shell shell;
-  builder.MakeShell(shell);
-  for (TopExp_Explorer face(shape, TopAbs_FACE); face.More(); face.Next()) {
-    builder.Add(shell, face.Current());
-  }
-  shell.Closed(true);
-  TopoDS_Solid solid;
-  builder.MakeSolid(solid);
-  builder.Add(solid, shell);
-  return solid;
-}
-
 } // namespace
 
 ClosedLoft ClosedLoft::through(const ShapeList &sections) {
@@ -186,7 +111,7 @@ ClosedLoft ClosedLoft::through(const ShapeList &sections) {
     for (const std::vector<TopoDS_Edge> &edges : match.edges) {
       curves.push_back(section_curve(edges[side]));
     }
-    strips.push_back(strip(curves));
+    strips.push_back(Strip::of(curves));
   }
   const std::vector<double> apart = gaps(strips);
   const math_Matrix slopes = slope_shares(apart);
