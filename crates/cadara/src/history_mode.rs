@@ -503,9 +503,14 @@ fn describe(
 ) -> String {
     let position = history.position_of(entry.key);
     let named = |position: Option<usize>| position.and_then(|p| name(history.changes(p)));
+    let reached = |target: Option<usize>| {
+        named(target)
+            .map(|what| what.name)
+            .or_else(|| doing(&history.entry(target?)?.label))
+    };
     match entry.kind {
-        EntryKind::Undo { target } => named(target).map(|what| format!("Undo {}", what.name)),
-        EntryKind::Redo { target } => named(target).map(|what| format!("Redo {}", what.name)),
+        EntryKind::Undo { target } => reached(target).map(|name| format!("Undo {name}")),
+        EntryKind::Redo { target } => reached(target).map(|name| format!("Redo {name}")),
         _ => named(position).map(|ChangeName { name, item }| match item {
             Some(ItemChange::Added) => format!("Added {name}"),
             Some(ItemChange::Edited) => format!("{EDITED}{name}"),
@@ -600,6 +605,21 @@ fn done(name: &str) -> String {
         .iter()
         .find_map(|(doing, did)| name.strip_prefix(doing).map(|rest| format!("{did}{rest}")))
         .unwrap_or_else(|| name.to_owned())
+}
+
+/// A change of the project's history worded as a command, such as "Delete Bracket", as the Undo tip
+/// words the changes a workspace names, such as "deleting Bracket".
+fn doing(label: &str) -> Option<String> {
+    const VERBS: [(&str, &str); 5] = [
+        ("Create ", "creating "),
+        ("Delete ", "deleting "),
+        ("Rename ", "renaming "),
+        ("Move ", "moving "),
+        ("Duplicate ", "duplicating "),
+    ];
+    VERBS
+        .iter()
+        .find_map(|(command, doing)| Some(format!("{doing}{}", label.strip_prefix(command)?)))
 }
 
 /// `label` starting with a capital letter, as a line of its own.

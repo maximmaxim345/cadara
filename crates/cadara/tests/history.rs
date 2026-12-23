@@ -1494,6 +1494,37 @@ fn a_document_deleted_and_brought_back_has_no_point_without_it() {
 }
 
 #[test]
+fn an_undo_reads_alike_from_the_projects_page_and_from_the_tab() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("undo");
+    shell.msg("redo");
+    shell.msg("opendoc:0");
+    add_datum(&mut shell);
+    shell.workspace_msg("row:0");
+    shell.workspace_msg("delete");
+    shell.msg("undo");
+    shell.msg("home");
+    shell.msg("deldoc:0");
+    shell.msg("confirmdel");
+    shell.msg("undo");
+    shell.msg("opendoc:0");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    for words in [
+        "Redo creating Untitled 1",
+        "Undo deleting Datum 1",
+        "Undo deleting Untitled 1",
+    ] {
+        assert!(has(&dump, &format!("\"{words}\"")), "{words}: {dump:?}");
+    }
+}
+
+#[test]
 fn present_stays_selected_when_only_a_camera_was_saved() {
     let _serial = serial();
     let mut shell = two_parts();
