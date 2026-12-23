@@ -263,6 +263,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ShapeOperation;
         #[namespace = "occara::shape"]
+        type Matches;
+        #[namespace = "occara::shape"]
         type PipeShell;
         #[namespace = "occara::shape"]
         type SameDomainUnion;
@@ -430,6 +432,19 @@ pub mod ffi {
         fn PipeShell_first_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn PipeShell_last_shape(pipe: &PipeShell) -> Result<UniquePtr<Shape>>;
+
+        #[namespace = "occara::shape"]
+        fn Matches_between(
+            before: &Shape,
+            after: &Shape,
+            tolerance: f64,
+        ) -> Result<UniquePtr<Matches>>;
+        #[namespace = "occara::shape"]
+        fn Matches_faces(matches: &Matches) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn Matches_edges(matches: &Matches) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn Matches_vertices(matches: &Matches) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
         fn ShapeOperation_generated_pipe(
             operation: &ShapeOperation,

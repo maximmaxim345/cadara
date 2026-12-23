@@ -1,6 +1,7 @@
 #pragma once
 #include "failure.hpp"
 #include "geom.hpp"
+#include "matching.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -821,6 +822,22 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<Matches> Matches_between(const Shape& before, const Shape& after, double tolerance) {
+    return std::make_unique<Matches>(Matches::between(before, after, tolerance));
+}
+
+inline const std::vector<size_t>& Matches_faces(const Matches& m) {
+    return m.faces;
+}
+
+inline const std::vector<size_t>& Matches_edges(const Matches& m) {
+    return m.edges;
+}
+
+inline const std::vector<size_t>& Matches_vertices(const Matches& m) {
+    return m.vertices;
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {
