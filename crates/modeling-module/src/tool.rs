@@ -358,6 +358,7 @@ impl<'a> StepTool<'a> {
                 step_id,
                 input,
                 expression,
+                settled: None,
             },
         ));
         writes
@@ -469,7 +470,7 @@ impl<'a> StepTool<'a> {
         };
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
         let (transactions, session) = draft.accept(committed, self.session.rollback);
-        for tx in transactions {
+        for tx in self.persistent.settled(transactions) {
             writes.persistent(tx);
         }
         for change in session {

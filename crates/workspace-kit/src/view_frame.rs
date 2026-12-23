@@ -32,6 +32,12 @@ fn view_controls() -> f32 {
         + icara::density::height(crate::analysis::VIEW_BUTTON_HEIGHT)
 }
 
+/// Bottom of the view buttons under the view cube.
+#[must_use]
+pub fn below_cube(layout: &workspace::Layout) -> f32 {
+    layout.top + layout.cube + view_controls()
+}
+
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
 #[must_use]
 pub fn column_insets(viewport: &viewport::Viewport, layout: &workspace::Layout) -> iced::Padding {
@@ -87,7 +93,7 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
             ..open
         },
         iced::Padding {
-            top: layout.top + layout.cube + view_controls() + MARGIN,
+            top: below_cube(layout) + MARGIN,
             ..open
         },
     ]

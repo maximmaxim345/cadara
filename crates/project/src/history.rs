@@ -19,13 +19,26 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The key of a log entry, which orders the log.
+/// The key of a log entry, which orders the log. Stored as the pair `[lamport, session]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LogKey {
     /// The Lamport clock of the entry, compared first.
     pub lamport: u64,
     /// The session that wrote the entry, which orders entries of equal clocks.
     pub session: SessionId,
+}
+
+impl serde::Serialize for LogKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self.lamport, self.session).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for LogKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (lamport, session) = <(u64, SessionId)>::deserialize(deserializer)?;
+        Ok(Self { lamport, session })
+    }
 }
 
 /// The entries of a project's log in log order, described, made by [`Project::history`].
@@ -223,7 +236,9 @@ impl Project {
         let sessions: HashMap<SessionId, (UserId, BranchId)> = log
             .iter()
             .filter_map(|entry| match entry.payload {
-                LogPayload::NewSession { user, branch } => Some((entry.session, (user, branch))),
+                LogPayload::NewSession { user, branch, .. } => {
+                    Some((entry.session, (user, branch)))
+                }
                 _ => None,
             })
             .collect();
@@ -261,7 +276,7 @@ impl Project {
                 },
                 LogPayload::Undo => EntryKind::Undo { target },
                 LogPayload::Redo => EntryKind::Redo { target },
-                LogPayload::MergeBranch { from, into } => EntryKind::Merge {
+                LogPayload::MergeBranch { from, into, .. } => EntryKind::Merge {
                     from: *from,
                     into: *into,
                     undone,
@@ -334,6 +349,16 @@ impl History {
             Some(LogPayload::Changes(changes) | LogPayload::UserState(changes)) => changes,
             _ => &[],
         }
+    }
+
+    /// Whether a document held `data` right after the entry at `position`, on the branch the
+    /// project is on.
+    #[must_use]
+    pub fn holds(&self, position: usize, data: DataId) -> bool {
+        self.shapes
+            .get(&self.branch)
+            .and_then(|shapes| shapes.get(position))
+            .is_some_and(|shape| shape.owner(data).is_some())
     }
 
     /// The position of the entry with `key`.
@@ -509,7 +534,9 @@ fn describe(
         Change::MoveFolder { old_path, .. } => {
             (format!("Move folder {}", old_path.get_name()), None, None)
         }
-        Change::CreateData { id, .. } => ("Create data".into(), Some(*id), owner(*id)),
+        Change::CreateData { id, .. } | Change::EnsureData { id, .. } => {
+            ("Create data".into(), Some(*id), owner(*id))
+        }
         Change::DeleteData(id) => ("Delete data".into(), Some(*id), owner(*id)),
         Change::MoveData { id, .. } => ("Move data".into(), Some(*id), owner(*id)),
         Change::Transaction { id, args } => (
@@ -525,6 +552,20 @@ fn describe(
             owner(*id),
         ),
         Change::AddAttachment(_) => ("Add attachment".into(), None, None),
+        Change::Resolve { id, args, .. } => (
+            args.as_ref()
+                .and_then(|args| named(&args.module, &|entry| (entry.history_name)(args)))
+                .unwrap_or_else(|| "Resolve".into()),
+            *id,
+            id.and_then(owner),
+        ),
+        Change::DuplicateDocument {
+            source, document, ..
+        } => (
+            format!("Duplicate {}", name(*source)),
+            None,
+            Some(*document),
+        ),
     };
     ChangeDescription {
         label,
@@ -609,10 +650,14 @@ fn summarize(
         Change::CreateDocument { .. }
         | Change::DeleteDocument(_)
         | Change::RenameDocument { .. }
-        | Change::MoveDocument { .. } => 0,
-        Change::Transaction { .. } | Change::UserTransaction { .. } => 1,
+        | Change::MoveDocument { .. }
+        | Change::DuplicateDocument { .. } => 0,
+        Change::Transaction { .. } | Change::UserTransaction { .. } | Change::Resolve { .. } => 1,
         Change::CreateFolder(_) | Change::DeleteFolder(_) | Change::MoveFolder { .. } => 2,
-        Change::CreateData { .. } | Change::DeleteData(_) | Change::MoveData { .. } => 3,
+        Change::CreateData { .. }
+        | Change::EnsureData { .. }
+        | Change::DeleteData(_)
+        | Change::MoveData { .. } => 3,
         Change::AddAttachment(_) => 4,
     };
     let label = raw

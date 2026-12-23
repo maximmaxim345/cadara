@@ -1388,3 +1388,90 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
         assert!(drawn.contains(&edge.name), "{:?} in {drawn:?}", edge.name);
     }
 }
+
+/// The modeling transactions of the saved log of `part`, as JSON, oldest first.
+fn logged_transactions(part: &WorkspaceHarness) -> Vec<serde_json::Value> {
+    let folder = std::env::temp_dir().join(format!("cadara-settled-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    part.save(&folder);
+    let bytes = std::fs::read(storage::layout::log_path(&folder)).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let body: serde_json::Value =
+        serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
+    let mut transactions = Vec::new();
+    for entry in body["log"].as_array().unwrap() {
+        for change in entry["payload"]["Changes"].as_array().into_iter().flatten() {
+            if let Some(data) = change.pointer("/Transaction/args/data") {
+                transactions.push(data.clone());
+            }
+        }
+    }
+    transactions
+}
+
+#[test]
+fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:w=45 mm");
+    draw_rectangle(&mut part);
+    part.msg("constraint:dimension");
+    place_dimension(&mut part, &[(20.0, 0.0)], (20.0, -10.0), "w");
+    part.msg("finish");
+    part.msg("editparamvalue:w");
+    part.msg("paramexpr:50 mm");
+    part.msg("paramcommit");
+    part.msg("delparam:w");
+    part.msg("confirmdelparam");
+
+    let logged = logged_transactions(&part);
+    let typed: Vec<_> = logged
+        .iter()
+        .filter_map(|t| t.get("SetExpression"))
+        .collect();
+    assert_eq!(typed.len(), 1, "{logged:?}");
+    assert_eq!(typed[0]["expression"]["text"], "w");
+    assert_eq!(
+        typed[0].get("settled"),
+        None,
+        "a dimension reading a parameter solves nothing when typed"
+    );
+    let deleted: Vec<_> = logged
+        .iter()
+        .filter_map(|t| t.get("DeleteParameter"))
+        .collect();
+    assert_eq!(deleted.len(), 1, "{logged:?}");
+    let settled = deleted[0]["settled"]
+        .as_array()
+        .expect("the delete stores its solves");
+    assert_eq!(settled.len(), 1, "the one sketch reading the parameter");
+    assert_eq!(settled[0]["step"], typed[0]["step_id"]);
+    let moved: Vec<f64> = settled[0]["points"]
+        .as_array()
+        .expect("the solve moved the sketch to the deleted value")
+        .iter()
+        .map(|p| p[1].as_f64().unwrap())
+        .collect();
+    assert_eq!(moved.len(), 2, "the two right corners move {moved:?}");
+    assert!(moved.iter().all(|x| (x - 50.0).abs() < 1e-6), "{moved:?}");
+
+    let step = |part: &WorkspaceHarness| {
+        part.view()
+            .open_data_by_id::<ModelingModule>(part.data())
+            .expect("the part is open")
+            .persistent
+            .steps()[0]
+            .clone()
+    };
+    let before = step(&part);
+    // The first typed length scaled the rectangle to 45 x 28.125, the delete moves its right side.
+    assert_eq!(
+        points(sketch(&before.operation)),
+        [(0, 0), (0, 28_125), (50_000, 0), (50_000, 28_125)]
+    );
+    part.reopen();
+    assert_eq!(
+        step(&part),
+        before,
+        "the reopened sketch replays the stored solve"
+    );
+}

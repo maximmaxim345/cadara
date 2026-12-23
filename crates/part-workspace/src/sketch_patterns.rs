@@ -536,6 +536,7 @@ impl PartWorkspace {
                         step_id: step,
                         input,
                         expression,
+                        settled: None,
                     },
                 )
             })

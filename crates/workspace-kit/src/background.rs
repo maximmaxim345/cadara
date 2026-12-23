@@ -81,6 +81,15 @@ pub fn exit() {
     }
 }
 
+/// Waits until no thread that [`exit`] counts runs, for a process that ends without [`exit`],
+/// like a test.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn finish() {
+    while native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Threads;
 

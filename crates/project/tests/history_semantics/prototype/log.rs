@@ -304,6 +304,15 @@ impl Log {
         self.roots.values().next()
     }
 
+    /// The root the entries at `keys` record: the lowest recording key's among them. Fixed ids an
+    /// entry writes derive from the root of its own history, which no later arrival moves.
+    pub fn root_among(&self, keys: &BTreeSet<Key>) -> Option<&String> {
+        self.roots
+            .iter()
+            .find(|(k, _)| keys.contains(k))
+            .map(|(_, root)| root)
+    }
+
     /// The fixed id of the data serving `purpose` for `owner` (`None` for the project), derived
     /// from the root, so every copy, branch and peer of one project agrees.
     pub fn fixed_id(root: &str, purpose: &str, owner: Option<&str>) -> DataId {
@@ -786,6 +795,10 @@ impl Log {
                 map,
             } => {
                 let src = self.state(branch, &self.closure(taken));
+                let root = self
+                    .root_among(&self.reached(taken))
+                    .or_else(|| self.root())
+                    .cloned();
                 let Some(src_doc) = src.documents.get(source) else {
                     state
                         .reports
@@ -798,7 +811,7 @@ impl Log {
                     let d = src.data.get(id)?;
                     let purpose = d.purpose.as_ref()?;
                     (d.owner.as_ref() == Some(source))
-                        .then(|| Some(Self::fixed_id(self.root()?, purpose, Some(doc))))
+                        .then(|| Some(Self::fixed_id(root.as_ref()?, purpose, Some(doc))))
                         .flatten()
                 };
                 let named: BTreeMap<&DataId, &DataId> = map.iter().map(|(a, b)| (a, b)).collect();

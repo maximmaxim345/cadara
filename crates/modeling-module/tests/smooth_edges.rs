@@ -13,9 +13,10 @@ use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use uuid::Uuid;
+use web_time::Instant;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, rect_sketch, Stopped};
 
 /// A 2 x 2 x 2 box standing on the XY plane with its edge at x = y = 2 rounded by 0.5.
 fn rounded_cube() -> PersistentData {
@@ -80,7 +81,7 @@ fn errors_with(
     let mut pd = rounded_cube();
     let picked = edges.iter().map(|&at| edge_at(&pd, at)).collect();
     add(&mut pd, 4, operation(picked));
-    pd.build().errors
+    pd.build_with(&Stopped(Instant::now())).errors
 }
 
 fn failure(error: impl Into<WalkError>) -> Vec<StepError> {

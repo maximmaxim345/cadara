@@ -325,13 +325,13 @@ Phase 2: drag to move in the explorer, tags and tag filter, descriptions
 editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
-Out of scope: collection members and roles (needs accounts), sharing, version
-history UI, trash and restore, custom window chrome.
+Out of scope: collection members and roles (needs accounts), sharing, trash
+and restore, custom window chrome. A document's version history is in
+`history.md`.
 
 ## Acceptance criteria
 
-New debug messages needed: `msg newdoc` (replaces `newpart` and
-`newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
+New debug messages needed: `msg newdoc`, `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
 1. App start, `shot`: the Projects tab is active and shows Recent projects

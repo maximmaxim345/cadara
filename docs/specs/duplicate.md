@@ -172,10 +172,10 @@ page and opening as "Leg (in Table (2))".
   their copy. When both copies took the same name, the one with the
   higher log key shows with the next free number, by the merge rule for
   two documents created with one name (planned, plan step 22).
-- How the copy is stored, one entry naming the exact history of the
-  original it was copied from, is part of the format step for frozen
-  history (`saved-format.md`, once approved, 2.3A). Duplicate is built
-  with or after it, never on today's changes alone.
+- The copy is stored as one change, `DuplicateDocument`, naming the
+  exact history of the original it was copied from, in format version 2
+  (`saved-format.md` section 14.8, 2.3A). Duplicate is built on it, never
+  on today's changes alone.
 
 ### 6.1 Undo and Redo of the copy
 
@@ -231,7 +231,7 @@ change, takes the copy back with Undo.
 
 - A fresh document id, and a fresh data id for its primary data and for
   each of its inline parts, chosen once when the copy is made and stored
-  with it (`history-semantics.md` section 10). Receiving the copy twice
+  with it in the change's `data` (`history-semantics.md` section 9). Receiving the copy twice
   makes one copy, and Redo brings back these same ids.
 - Data whose id is fixed by its purpose and owner gets no fresh random
   id: the copy's render setup takes the id fixed for the copy as its

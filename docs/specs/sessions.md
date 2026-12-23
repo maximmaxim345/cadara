@@ -36,10 +36,13 @@ point, which is not decided yet.
 
 - A project lives on one device: a folder on disk, or the browser's
   storage on the web. Nothing syncs.
-- Every change in the log names the user and the session that wrote it,
-  and every user is `local` (`saved-format.md` section 6). Branches exist
-  in the log as a filter (`saved-format.md`, "Branches and history"), with
-  no UI.
+- Every change in the log names the user and the session that wrote it.
+  Each install has one random user id and a display name, kept outside
+  every project, and its sessions record both (`saved-format.md` section
+  14.10). Builds before it wrote every change as `local`, which every
+  user inherits as a baseline of their own user state. Branches exist in
+  the log with a branch list and a fork per branch (`saved-format.md`
+  section 14), with no UI.
 
 ## 1. Inviting
 
@@ -435,7 +438,7 @@ document, sharing part of a project, and moving the host role.
   on cards and in the title box. Its "Out of scope" loses sharing.
 - `saved-format.md` section 6: user state written by a guest counts as
   that guest's, from their user id, with `local` entries a baseline every
-  viewer inherits (plan decision 19).
+  viewer inherits (plan decision 19). Done with format version 2.
 - `ux-core.md` section 5.6: `Join with a code` beside `Import` on Phone.
 - `docs/debug-driver.md`: the messages of section 10, once built.
 
@@ -466,7 +469,9 @@ plan step 32) needs.
    request.
 5. The display name. Blocks step 32. Proposal: typed in the Join and
    Invite boxes, prefilled with the last one used and kept in the app
-   settings. Alternative: set once in a profile before the first session.
+   settings beside the install's user id (`saved-format.md` section
+   14.10), and recorded by each session it starts from then on.
+   Alternative: set once in a profile before the first session.
 6. Where a joined project lands. Blocks step 32. Proposal: in the guest's
    Personal collection under Recent projects, its card marked with the
    host's name, and the offline copy beside it. Alternative: a collection

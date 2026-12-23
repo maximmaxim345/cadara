@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
+use workspace_kit::ui::install_user::CurrentUser;
 
 /// The window the harness lays the document page out in.
 const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
@@ -90,9 +91,13 @@ pub struct WorkspaceHarness {
     side_panels: bool,
 }
 
-/// Work of the view's background outputs, held until the harness lands it.
+/// Work of the view's background outputs or of model builds, held until the harness lands it.
 #[derive(Default)]
-struct HeldWork(std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+struct HeldWork {
+    work: std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// Where the next landing of a build waits for the harness, once to say so and once to go on.
+    landing: std::sync::Mutex<Option<Arc<std::sync::Barrier>>>,
+}
 
 impl std::fmt::Debug for HeldWork {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -102,16 +107,33 @@ impl std::fmt::Debug for HeldWork {
 
 impl computegraph::Spawn for HeldWork {
     fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
-        self.0.lock().expect("no held work panics").push(work);
+        self.work.lock().expect("no held work panics").push(work);
+    }
+}
+
+impl model_cache::Background for HeldWork {
+    fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
+        self.work.lock().expect("no held work panics").push(build);
+    }
+
+    fn landed(&self) {
+        let landing = self.landing.lock().expect("no landing panics").take();
+        if let Some(landing) = landing {
+            landing.wait();
+            landing.wait();
+        }
     }
 }
 
 impl HeldWork {
-    fn land(&self) {
-        let held = std::mem::take(&mut *self.0.lock().expect("no held work panics"));
+    /// Runs what is held, `false` when nothing was.
+    fn land(&self) -> bool {
+        let held = std::mem::take(&mut *self.work.lock().expect("no held work panics"));
+        let any = !held.is_empty();
         for work in held {
             work();
         }
+        any
     }
 }
 
@@ -168,11 +190,12 @@ impl WorkspaceHarness {
     /// Panics when the project does not load or holds no such data.
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
-        Self::open_project(Kinds::default(), |reg| {
+        Self::open_project(Kinds::default(), |reg, user| {
             let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
-            let project = storage::files::deserialize_project(&log, reg)
+            let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
+            user.write_as(&mut project);
             let document = project
                 .create_view(reg)
                 .expect("modules are registered")
@@ -193,10 +216,11 @@ impl WorkspaceHarness {
     /// project holds no such data.
     #[must_use]
     pub fn import(archive: &[u8], data: DataId) -> Self {
-        Self::open_project(Kinds::default(), |reg| {
+        Self::open_project(Kinds::default(), |reg, user| {
             let archive = storage::files::unarchive_project(archive).expect("the archive reads");
             let mut project = storage::files::deserialize_project(&archive.project_file, reg)
                 .expect("the archive holds a project");
+            user.write_as(&mut project);
             for (id, bytes) in archive.attachments {
                 project
                     .insert_attachment(id, bytes)
@@ -219,12 +243,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn load_with(kinds: Kinds, folder: &std::path::Path, data: DataId) -> Self {
         let workspaces = kinds.workspaces.clone();
-        Self::open_project(kinds, |reg| {
+        Self::open_project(kinds, |reg, user| {
             let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
             let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
-            project.reset_session();
+            user.write_as(&mut project);
             let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
             workspace_kit::ui::recovery::reopen(
                 folder,
@@ -249,8 +273,9 @@ impl WorkspaceHarness {
         kinds: Kinds,
         create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
     ) -> Self {
-        Self::open_project(kinds, |reg| {
+        Self::open_project(kinds, |reg, user| {
             let mut project = Project::new();
+            user.write_as(&mut project);
             let blank = project.create_view(reg).expect("modules are registered");
             let mut cb = project::ChangeBuilder::from(&blank);
             let (document, data) = create(&blank, &mut cb);
@@ -266,7 +291,7 @@ impl WorkspaceHarness {
     /// Panics when the temporary folder cannot be created.
     fn open_project(
         kinds: Kinds,
-        load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId),
+        load: impl FnOnce(&ModuleRegistry, &CurrentUser) -> (Project, DocumentId, DataId),
     ) -> Self {
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
@@ -277,7 +302,10 @@ impl WorkspaceHarness {
             builds,
             workspaces,
         } = kinds;
-        let (project, document, data) = load(&reg);
+        let mut user = CurrentUser::default();
+        user.store(&root, iced::time::Instant::now())
+            .expect("the temporary folder is writable");
+        let (project, document, data) = load(&reg, &user);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
         let cache = Arc::new(model_cache::ModelCache::new(builds));
         let workspace = workspaces
@@ -293,6 +321,7 @@ impl WorkspaceHarness {
             sheet_collapsed: false,
             sheet_full: false,
             safe_area: iced::Padding::ZERO,
+            history: false,
         }
         .layout();
         let shared = workspaces.shared(
@@ -444,7 +473,9 @@ impl WorkspaceHarness {
             "undo" | "redo" => {
                 self.with_workspace(|workspace, lend| workspace.undo(lend, name == "redo"));
             }
-            "escape" => self.with_workspace(WorkspaceState::escape),
+            "escape" => {
+                self.with_workspace(WorkspaceState::escape);
+            }
             _ => {
                 let (head, arg) = name.split_once(':').unwrap_or((name, ""));
                 let ran = self
@@ -510,6 +541,39 @@ impl WorkspaceHarness {
         self.pointer(Event::CursorMoved { position: at }, at);
         self.pointer(Event::ButtonPressed(Button::Left), at);
         self.pointer(Event::ButtonReleased(Button::Left), at);
+        self.settle();
+    }
+
+    /// Double clicks the world point `at` like two quick clicks of [`Self::click_world`].
+    ///
+    /// # Panics
+    /// Panics when the point lies behind the camera.
+    pub fn double_click_world(&mut self, at: [f64; 3]) {
+        use iced::mouse::{Button, Event};
+        let point = crate::debug_driver::on_screen(&self.viewport, at)
+            .unwrap_or_else(|e| panic!("double click world {at:?}: {e}"));
+        crate::debug_driver::aim(&self.viewport, point, None);
+        self.pointer(Event::CursorMoved { position: point }, point);
+        for _ in 0..2 {
+            self.pointer(Event::ButtonPressed(Button::Left), point);
+            self.pointer(Event::ButtonReleased(Button::Left), point);
+        }
+        self.settle();
+    }
+
+    /// Shows the data read only as History shows an earlier state, with the workspace refusing
+    /// what writes, though on the project itself rather than a copy of it.
+    ///
+    /// # Panics
+    /// Panics when no workspace edits the data.
+    pub fn read_only(&mut self) {
+        let stand_in = self
+            .workspaces
+            .workspace(&self.view, &self.cache, self.data)
+            .expect("a workspace edits the data");
+        let present = std::mem::replace(&mut self.workspace, stand_in);
+        self.workspace = present.into_read_only();
+        self.refresh();
         self.settle();
     }
 
@@ -1188,6 +1252,8 @@ impl WorkspaceHarness {
             layout: self.layout,
             in_place: None,
             requests: &mut requests,
+            read_only: self.workspace.read_only(),
+            export_stamp: None,
         };
         let result = call(&mut self.workspace, lend);
         self.notices
@@ -1216,12 +1282,15 @@ impl WorkspaceHarness {
             shown: true,
             layout: self.layout,
             in_place: None,
+            read_only: self.workspace.read_only(),
         }
     }
 }
 
 impl Drop for WorkspaceHarness {
     fn drop(&mut self) {
+        // The test may end the process next, which destroys the statics a running build uses.
+        workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -1234,6 +1303,8 @@ impl Drop for WorkspaceHarness {
 pub struct ShellHarness {
     root: PathBuf,
     app: crate::App,
+    /// The model builds held back, once [`Self::hold_builds`] made them wait.
+    held: Option<Arc<HeldWork>>,
 }
 
 impl ShellHarness {
@@ -1249,6 +1320,7 @@ impl ShellHarness {
         Self {
             root,
             app: crate::App::new(),
+            held: None,
         }
     }
 
@@ -1265,6 +1337,7 @@ impl ShellHarness {
         Self {
             root,
             app: crate::App::new(),
+            held: None,
         }
     }
 
@@ -1487,12 +1560,108 @@ impl ShellHarness {
         Self {
             root: self.root.clone(),
             app: crate::App::new(),
+            held: None,
         }
     }
 
-    /// Closes the window as its close button does, writing what autosave holds first.
-    pub fn close_window(&mut self) {
-        let _ = self.app.close_window(iced::window::Id::unique());
+    /// Writes the project of the `.cadara` archive `archive` into the project folder `name` of
+    /// the projects folder and starts the shell again, so it lists it.
+    ///
+    /// # Panics
+    /// Panics when the archive does not read or the folder is not writable.
+    pub fn add_project(&mut self, name: &str, archive: &[u8]) {
+        let archive = storage::files::unarchive_project(archive).expect("the archive reads");
+        let folder = self.root.join(name);
+        std::fs::create_dir_all(&folder).expect("the projects folder is writable");
+        std::fs::write(storage::layout::log_path(&folder), archive.project_file)
+            .expect("the project folder is writable");
+        self.restart();
+    }
+
+    /// Makes the model builds of the documents opened from now on in the project on screen,
+    /// which needs one open already, wait for [`Self::land_builds`]. The first build of each
+    /// data runs at once, as no other model can stand in.
+    pub fn hold_builds(&mut self) {
+        let held = Arc::new(HeldWork::default());
+        self.app.model_cache = Arc::new(model_cache::ModelCache::in_background(
+            modules::kinds(),
+            held.clone(),
+        ));
+        self.held = Some(held);
+    }
+
+    /// Runs the builds held back since [`Self::hold_builds`] and those the view asks for once
+    /// they landed, then draws until it shows what they made.
+    pub fn land_builds(&mut self) {
+        self.settle_view();
+        while self.held.as_ref().is_some_and(|held| held.land()) {
+            self.settle_view();
+        }
+    }
+
+    /// Draws frames until the view waits for no mesh, also while [`Self::hold_builds`] holds
+    /// builds back, which [`Self::settle`] would wait for.
+    ///
+    /// # Panics
+    /// Panics when a mesh takes longer than 30 s.
+    pub fn settle_view(&mut self) {
+        let start = std::time::Instant::now();
+        loop {
+            let _ = self.app.update(crate::Message::Poll);
+            self.frame();
+            let _ = self.app.update(crate::Message::Poll);
+            let pending = self
+                .app
+                .tab()
+                .is_some_and(|tab| tab.viewport.state.pending());
+            if !pending {
+                return;
+            }
+            assert!(start.elapsed().as_secs() < 30, "the view still waits");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Closes the window as its close button does, writing what autosave holds first, `false`
+    /// when it stays open.
+    pub fn close_window(&mut self) -> bool {
+        self.app.close_window(iced::window::Id::unique()).units() > 0
+    }
+
+    /// Closes the file banner as its button does.
+    pub fn dismiss_file_banner(&mut self) {
+        self.app
+            .update_files(&crate::project_io::FileMessage::DismissFileError);
+    }
+
+    /// Runs the build held back, calling `between` once its first model landed and before it goes
+    /// on with the newest state asked for meanwhile.
+    ///
+    /// # Panics
+    /// Panics when no build is held back or it panics.
+    pub fn land_first_build(&mut self, between: impl FnOnce(&mut Self)) {
+        let held = Arc::clone(self.held.as_ref().expect("builds are held back"));
+        let landing = Arc::new(std::sync::Barrier::new(2));
+        *held.landing.lock().expect("no landing panics") = Some(Arc::clone(&landing));
+        let build = std::thread::spawn(move || held.land());
+        landing.wait();
+        between(self);
+        landing.wait();
+        assert!(build.join().expect("the build lands"), "a build was held");
+    }
+
+    /// Runs the builds held back and tells the shell they landed, without drawing a frame.
+    pub fn land_undrawn(&mut self) {
+        if let Some(held) = &self.held {
+            held.land();
+        }
+        self.run(crate::Message::ModelLanded);
+    }
+
+    /// Whether the side panels show, on Compact and Phone as the open drawer.
+    #[must_use]
+    pub fn panels_shown(&self) -> bool {
+        self.app.panels_shown()
     }
 
     /// The text of the file banner while it shows.
@@ -1534,6 +1703,38 @@ impl ShellHarness {
             iced::Rectangle::with_size(self.app.window),
             iced::mouse::Cursor::Unavailable,
         );
+    }
+
+    /// Draws the window without input until a frame sends no message, whether it gets there within
+    /// 50 frames.
+    pub fn comes_to_rest(&mut self) -> bool {
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        for _ in 0..50 {
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
+            let _ = ui.update(
+                &[iced::Event::Window(frame)],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            if messages.is_empty() {
+                return true;
+            }
+            for message in messages {
+                self.run(message);
+            }
+        }
+        false
     }
 
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
@@ -1623,23 +1824,46 @@ impl ShellHarness {
             .map_or_default(|(workspace, show)| workspace.debug_dump(show, "dump"))
     }
 
+    /// Hands `message` to the workspace of the tab on screen as a widget of the tab sends it.
+    pub fn send(&mut self, message: workspace_kit::kinds::WorkspaceMessage) {
+        self.run(crate::Message::Workspace(message));
+        self.frame();
+    }
+
     /// Clicks the middle of the text `label` where the window shows it, runs the messages the
     /// click sends and what their tasks send at once, then draws a frame.
     ///
     /// # Panics
     /// Panics when the window shows no text `label`.
     pub fn click_text(&mut self, label: &str) {
-        let at = self
-            .text_bounds(label)
+        self.press_at(self.text_center(label), iced::mouse::Button::Left, 1);
+    }
+
+    /// Double clicks the text `label` like [`Self::click_text`] clicks it.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn double_click_text(&mut self, label: &str) {
+        self.press_at(self.text_center(label), iced::mouse::Button::Left, 2);
+    }
+
+    fn text_center(&self, label: &str) -> iced::Point {
+        self.text_bounds(label)
             .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
-            .center();
-        self.click_at(at);
+            .center()
     }
 
     /// Where the window shows the text `label`, the first one in the order its layers stack them,
     /// also one scrolled out of sight.
     #[must_use]
     pub fn text_bounds(&self, label: &str) -> Option<iced::Rectangle> {
+        let mut find = FindText { label, found: None };
+        self.operate(&mut find);
+        find.found
+    }
+
+    /// Runs `operation` over the widgets the window shows.
+    fn operate(&self, operation: &mut dyn iced::advanced::widget::Operation) {
         let mut renderer = headless_renderer();
         let mut ui = iced_runtime::UserInterface::build(
             self.app.view(),
@@ -1647,15 +1871,55 @@ impl ShellHarness {
             iced_runtime::user_interface::Cache::default(),
             &mut renderer,
         );
-        let mut find = FindText { label, found: None };
-        ui.operate(&renderer, &mut find);
-        find.found
+        ui.operate(&renderer, operation);
+    }
+
+    /// The tools the tool search lists for `text`, each with whether it takes a press.
+    #[must_use]
+    pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {
+        self.app
+            .found_tools(text)
+            .into_iter()
+            .map(|tool| (tool.label, tool.on_press.is_some()))
+            .collect()
+    }
+
+    /// Saves as the browser does when the page hides.
+    pub fn page_hidden(&mut self) {
+        self.app.save_now();
+        self.frame();
+    }
+
+    /// How many text fields the window shows.
+    #[must_use]
+    pub fn field_count(&self) -> usize {
+        struct Count(usize);
+        impl iced::advanced::widget::Operation for Count {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                _state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.0 += 1;
+            }
+        }
+        let mut count = Count(0);
+        self.operate(&mut count);
+        count.0
     }
 
     /// Clicks the window point `at`, runs the messages the click sends and what their tasks send
     /// at once, then draws a frame.
     pub fn click_at(&mut self, at: iced::Point) {
-        self.press_at(at, iced::mouse::Button::Left);
+        self.press_at(at, iced::mouse::Button::Left, 1);
     }
 
     /// Clicks the middle of the text `label` with the right button, as to open its menu.
@@ -1663,16 +1927,12 @@ impl ShellHarness {
     /// # Panics
     /// Panics when the window shows no text `label`.
     pub fn right_click_text(&mut self, label: &str) {
-        let at = self
-            .text_bounds(label)
-            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
-            .center();
-        self.press_at(at, iced::mouse::Button::Right);
+        self.press_at(self.text_center(label), iced::mouse::Button::Right, 1);
     }
 
-    /// Presses and releases `button` at the window point `at`, runs the messages it sends and
-    /// what their tasks send at once, then draws a frame.
-    fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button) {
+    /// Presses and releases `button` at the window point `at` `times` times in one go, runs the
+    /// messages it sends and what their tasks send at once, then draws a frame.
+    fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button, times: usize) {
         use iced::mouse::Event;
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
@@ -1683,12 +1943,16 @@ impl ShellHarness {
                 iced_runtime::user_interface::Cache::default(),
                 &mut renderer,
             );
-            let events = [
-                Event::CursorMoved { position: at },
-                Event::ButtonPressed(button),
-                Event::ButtonReleased(button),
-            ]
-            .map(iced::Event::Mouse);
+            let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
+                .chain(
+                    std::iter::repeat_n(
+                        [Event::ButtonPressed(button), Event::ButtonReleased(button)],
+                        times,
+                    )
+                    .flatten(),
+                )
+                .map(iced::Event::Mouse)
+                .collect();
             let _ = ui.update(
                 &events,
                 iced::mouse::Cursor::Available(at),
@@ -1767,6 +2031,19 @@ impl ShellHarness {
         }
     }
 
+    /// How many entries the log of the project on screen holds.
+    #[must_use]
+    pub const fn log_len(&self) -> usize {
+        self.app.project.log_len()
+    }
+
+    /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
+    /// present.
+    #[must_use]
+    pub fn history_dump(&self) -> Vec<String> {
+        self.app.debug_history_dump()
+    }
+
     /// Whether the view of the tab on screen picks and grabs at touch density, `None` without
     /// a tab.
     #[must_use]
@@ -1842,6 +2119,8 @@ impl Default for ShellHarness {
 
 impl Drop for ShellHarness {
     fn drop(&mut self) {
+        // The test may end the process next, which destroys the statics a running build uses.
+        workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

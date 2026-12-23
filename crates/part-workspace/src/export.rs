@@ -88,7 +88,9 @@ impl PartWorkspace {
         );
         let saved = self
             .export_product(&cx.read(), part, dialog.choices.format)
-            .and_then(|product| workspace_kit::export::save(&name, dialog.choices, &product));
+            .and_then(|product| {
+                workspace_kit::export::save(&name, cx.export_stamp, dialog.choices, &product)
+            });
         if let Some(request) = workspace_kit::export::outcome(saved) {
             cx.request(request);
         }

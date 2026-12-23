@@ -1,6 +1,7 @@
 //! How the free points of a sketch can still move.
 
 use super::sketch::Point2D;
+use sketch_solver::math;
 use uuid::Uuid;
 
 /// Where a free point, or a group of points moving together, can slide.
@@ -70,9 +71,9 @@ pub(crate) fn nudge<'a>(
                 .iter()
                 .zip(&mix)
                 .fold((0.0, 0.0), |(x, y), (v, share)| {
-                    (share.mul_add(v.0, x), share.mul_add(v.1, y))
+                    (math::mul_add(*share, v.0, x), math::mul_add(*share, v.1, y))
                 });
-            x.hypot(y)
+            math::hypot(x, y)
         })
         .fold(0.0, f64::max);
     if fastest == 0.0 {
@@ -86,12 +87,12 @@ pub(crate) fn nudge<'a>(
 pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Slide> {
     let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
     for (x, y) in motions {
-        xx = x.mul_add(x, xx);
-        xy = x.mul_add(y, xy);
-        yy = y.mul_add(y, yy);
+        xx = math::mul_add(x, x, xx);
+        xy = math::mul_add(x, y, xy);
+        yy = math::mul_add(y, y, yy);
     }
     let half = f64::midpoint(xx, yy);
-    let spread = ((xx - yy) / 2.0).hypot(xy);
+    let spread = math::hypot((xx - yy) / 2.0, xy);
     let (large, small) = (half + spread, half - spread);
     if large < STILL {
         return None;
@@ -106,7 +107,7 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
     } else {
         (0.0, 1.0)
     };
-    let length = x.hypot(y);
+    let length = math::hypot(x, y);
     let sign = if x < 0.0 || (x == 0.0 && y < 0.0) {
         -1.0
     } else {
@@ -123,26 +124,26 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
 /// Every motion keeping it to first order is not enough, since points sliding square to the line between them do too, so the distance must also stay after the nudge.
 fn fixed_distance(a: &Moving, b: &Moving, size: f64) -> bool {
     let (dx, dy) = (a.at.x - b.at.x, a.at.y - b.at.y);
-    let distance = dx.hypot(dy);
+    let distance = math::hypot(dx, dy);
     let apart = distance > NOISE * size;
     let moved = (
         a.nudged.x - a.at.x - (b.nudged.x - b.at.x),
         a.nudged.y - a.at.y - (b.nudged.y - b.at.y),
     );
-    let change = ((a.nudged.x - b.nudged.x).hypot(a.nudged.y - b.nudged.y) - distance).abs();
+    let change = (math::hypot(a.nudged.x - b.nudged.x, a.nudged.y - b.nudged.y) - distance).abs();
     let bend = if apart {
-        BENDS * moved.0.mul_add(moved.0, moved.1 * moved.1) / distance
+        BENDS * math::mul_add(moved.0, moved.0, moved.1 * moved.1) / distance
     } else {
         0.0
     };
     // The nudge rejects most pairs in one step, before the check of every direction.
-    change <= NOISE.mul_add(size, bend)
+    change <= math::mul_add(NOISE, size, bend)
         && a.motions.iter().zip(&b.motions).all(|(va, vb)| {
             let (vx, vy) = (va.0 - vb.0, va.1 - vb.1);
             if apart {
-                vx.mul_add(dx, vy * dy).abs() <= RIGID * distance
+                math::mul_add(vx, dx, vy * dy).abs() <= RIGID * distance
             } else {
-                vx.hypot(vy) < RIGID
+                math::hypot(vx, vy) < RIGID
             }
         })
 }
@@ -190,7 +191,7 @@ fn group_of(moving: &[Moving], members: &[usize], size: f64) -> Option<FreeGroup
         .iter()
         .map(|&m| {
             let (x, y) = offset(m);
-            x.mul_add(x, y * y)
+            math::mul_add(x, x, y * y)
         })
         .sum();
     if members.len() < 2 || spread.sqrt() <= NOISE * size {
@@ -210,7 +211,7 @@ fn group_of(moving: &[Moving], members: &[usize], size: f64) -> Option<FreeGroup
                 .map(|&m| {
                     let (x, y) = offset(m);
                     let v = moving[m].motions[k];
-                    x.mul_add(v.1 - ty, -(y * (v.0 - tx)))
+                    math::mul_add(x, v.1 - ty, -(y * (v.0 - tx)))
                 })
                 .sum::<f64>()
                 / spread;
@@ -226,7 +227,7 @@ fn group_of(moving: &[Moving], members: &[usize], size: f64) -> Option<FreeGroup
     let slides = motions.iter().map(|&((x, y), turn)| match turning {
         Some(((tx, ty), pivot)) => {
             let share = turn / pivot;
-            (share.mul_add(-tx, x), share.mul_add(-ty, y))
+            (math::mul_add(share, -tx, x), math::mul_add(share, -ty, y))
         }
         None => (x, y),
     });

@@ -11,10 +11,11 @@ use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Splice;
 use modeling_module::ModelingModule;
-use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
+use project::{CacheValidator, DataId, ProjectSource, ProjectView, TrackedProjectView};
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use uuid::Uuid;
+use web_time::{Duration, Instant};
 
 /// How long the first caller asking for a new state waits for its build before taking the stand-in.
 const WAIT: Duration = Duration::from_millis(16);
@@ -81,7 +82,7 @@ impl Failed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     /// When the build started.
-    pub since: web_time::Instant,
+    pub since: Instant,
     /// The step it walks, `None` outside a walk.
     pub step: Option<PartStep>,
 }
@@ -95,7 +96,7 @@ pub struct Running {
     /// The request a replica builds it under, `None` on a thread.
     request: Option<u64>,
     /// When the build of `view` started.
-    since: web_time::Instant,
+    since: Instant,
     walking: Arc<Mutex<Option<PartStep>>>,
     /// Its number among the builds [`ModelCache`] started on threads.
     run: u64,
@@ -107,7 +108,7 @@ impl Running {
             view: Arc::clone(view),
             next: None,
             request,
-            since: web_time::Instant::now(),
+            since: Instant::now(),
             walking: Arc::default(),
             run,
         }
@@ -127,7 +128,7 @@ impl Running {
     }
 
     fn restart(&mut self) {
-        self.since = web_time::Instant::now();
+        self.since = Instant::now();
         self.note(None);
     }
 
@@ -172,7 +173,7 @@ impl ModelCache {
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
         let key = (data, Build::Built);
-        let stand_in = || self.last_used(key);
+        let stand_in = || self.last_used(view, key);
         let (found, _) = self.ready(view, key, stand_in);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
@@ -190,7 +191,7 @@ impl ModelCache {
         if key.1 != Build::Drafted {
             return None;
         }
-        let (found, _) = self.ready(view, key, || self.last_used(key));
+        let (found, _) = self.ready(view, key, || self.last_used(view, key));
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
@@ -206,13 +207,44 @@ impl ModelCache {
         self.running().keys().any(|(running, _)| *running == data)
     }
 
+    /// Whether the model of `data` as `view` shows it is built, so [`Self::shown_ready`] gives it
+    /// and no stand-in, starting no build. Stays `false` once its build was stopped or failed.
+    #[must_use]
+    pub fn shown_landed(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
+        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+            return true;
+        };
+        let key = (data, build);
+        let generation = self.generation.load(std::sync::atomic::Ordering::Acquire);
+        let answered = self
+            .answers()
+            .get(&key)
+            .filter(|answer| answer.generation == generation && Arc::ptr_eq(&answer.view, view))
+            .and_then(|answer| Some(answer.shown.as_ref()?.1.is_some()));
+        answered.unwrap_or_else(|| self.cached(view, key).is_some())
+    }
+
+    /// Whether `model` was built from `data` in a view of the project or copy with the id `project`.
+    #[must_use]
+    pub fn built_from(&self, model: &Arc<BuiltModel>, project: Uuid, data: DataId) -> bool {
+        self.lock()
+            .iter()
+            .filter(|((of, _), _)| *of == data)
+            .flat_map(|(_, kept)| kept)
+            .filter(|entry| entry.view.uuid() == project)
+            .any(|entry| {
+                let built = entry.value.as_ref();
+                built.is_ok_and(|shown| Arc::ptr_eq(shown.model(), model))
+            })
+    }
+
     /// Whether the first model of `data` still builds in the background, an empty model standing in.
     #[must_use]
     pub fn first_building(&self, data: DataId) -> bool {
         self.building(data)
             && [Build::Built, Build::Shown]
                 .into_iter()
-                .all(|build| self.last_used((data, build)).is_none())
+                .all(|build| !self.lock().contains_key(&(data, build)))
     }
 
     /// How far the background build of `data` as `view` shows it got,
@@ -245,8 +277,10 @@ impl ModelCache {
     /// serves while `data` waits. A fresh build replaces each one that walked
     /// a step, leaving that step out for as long as its values stay the same,
     /// the others fail until their data changes. The build before a draft is
-    /// dropped instead, leaving out no step. A build on a thread keeps
-    /// running unseen until its kernel call returns.
+    /// dropped instead, leaving out no step, and one of a read only copy fails
+    /// without leaving out any, since looking at the copy must not change what
+    /// the project builds to. A build on a thread keeps running unseen until
+    /// its kernel call returns.
     pub fn stop(self: &Arc<Self>, data: DataId) {
         if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
             self.stop_remote(link, data);
@@ -273,9 +307,13 @@ impl ModelCache {
                 continue;
             }
             let (view, next) = run.into_views();
-            if let Some(step) = step {
+            let newest = next.as_ref().unwrap_or(&view);
+            if newest.is_read_only_copy() {
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, newest, key));
+            } else if let Some(step) = step {
                 self.halts().insert(step, Halt::Stopped);
-                self.request(&next.unwrap_or(view), key, Arc::clone(&background));
+                self.request(newest, key, Arc::clone(&background));
             } else {
                 self.failed()
                     .insert(key, Failed::on(&self.kinds, &view, key));
@@ -383,8 +421,8 @@ impl ModelCache {
         };
         let stand_in = || {
             let value = self
-                .last_used(key)
-                .or_else(|| self.last_used((data, other?)));
+                .last_used(view, key)
+                .or_else(|| self.last_used(view, (data, other?)));
             value.map(|value| value.map(|shown| self.as_drafted(view, data, shown)))
         };
         let (found, settled) = self.ready(view, key, stand_in);
@@ -678,9 +716,15 @@ impl ModelCache {
         }
     }
 
-    /// The value of the entry at `key` used last.
-    pub(crate) fn last_used(&self, key: (DataId, Build)) -> Option<Built> {
-        Some(self.lock().get(&key)?.first()?.value.clone())
+    /// The value of the entry at `key` used last among those built on the project of `view`,
+    /// else among all.
+    pub(crate) fn last_used(&self, view: &ProjectView, key: (DataId, Build)) -> Option<Built> {
+        let entries = self.lock();
+        let kept = entries.get(&key)?;
+        let own = kept.iter().find(|entry| entry.view.is_same_source_as(view));
+        let value = own.or_else(|| kept.first())?.value.clone();
+        drop(entries);
+        Some(value)
     }
 
     pub(crate) fn running(

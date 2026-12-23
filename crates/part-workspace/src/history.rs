@@ -149,11 +149,15 @@ impl PartWorkspace {
 
     /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
     pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    }
+
+    /// What `changes` did to the part, as the tip of Undo names it.
+    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
         };
         use module::DataSection;
-        let changes = cx.project.history_changes_in(cx.data, redo);
         let steps = Self::steps(cx);
         changes
             .iter()

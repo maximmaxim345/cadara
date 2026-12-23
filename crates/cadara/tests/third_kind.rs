@@ -312,7 +312,9 @@ impl Workspace for PostWorkspace {
         None
     }
 
-    fn escape(&mut self, _cx: &mut Context<'_, PostShared>) {}
+    fn escape(&mut self, _cx: &mut Context<'_, PostShared>) -> bool {
+        false
+    }
 
     fn close_menu(&mut self) -> bool {
         false

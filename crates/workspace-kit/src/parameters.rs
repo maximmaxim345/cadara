@@ -386,6 +386,8 @@ pub struct Panel<'a, M> {
     pub on_menu: fn(String, iced::Point) -> M,
     pub toggle: M,
     pub escape: M,
+    /// The tab shows an earlier state in History, so `+ Parameter` greys.
+    pub read_only: bool,
 }
 
 impl<'a, M: Clone + 'a> Panel<'a, M> {
@@ -572,7 +574,11 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             "Parameters",
             false,
             self.toggle.clone(),
-            Some(("+ Parameter", wrap(ParamMessage::Add))),
+            Some((
+                "+ Parameter",
+                (!self.read_only).then(|| wrap(ParamMessage::Add)),
+                workspace::READ_ONLY,
+            )),
             scrollable(container(rows).padding(iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO

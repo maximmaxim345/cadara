@@ -111,6 +111,18 @@ fn a_point_shows_the_edits_up_to_it_without_the_open_draft() {
 }
 
 #[test]
+fn only_views_of_a_copy_say_they_are_of_one() {
+    let (project, _, reg) = setup();
+    let copy = project
+        .read_only_at(&reg, None, UserStateAt::Present)
+        .unwrap();
+    assert!(copy.create_view(&reg).unwrap().is_read_only_copy());
+    assert!(!project.create_view(&reg).unwrap().is_read_only_copy());
+    let new = copy.as_new_project();
+    assert!(!new.create_view(&reg).unwrap().is_read_only_copy());
+}
+
+#[test]
 fn an_edit_undone_later_shows_at_its_point() {
     let (mut project, data, reg) = setup();
     edit(&mut project, &reg, data, 3);

@@ -206,7 +206,8 @@ impl ModelCache {
 
     /// Ends the replica while a request for `data` waits, and sends every
     /// request again to a new one, without the step the one it served
-    /// walked, or without that request when it walked none.
+    /// walked, or without that request when it walked none or a read only
+    /// copy asked for it last.
     pub(crate) fn stop_remote(&self, link: &Link, data: DataId) {
         let mut running = self.running();
         if !running.keys().any(|(running, _)| *running == data) {
@@ -217,11 +218,18 @@ impl ModelCache {
         };
         if key.1 == Build::BeforeDraft {
             running.remove(&key);
-        } else if let Some(step) = served.walking() {
-            self.halts().insert(step, Halt::Stopped);
-        } else if let Some(run) = running.remove(&key) {
-            self.failed()
-                .insert(key, Failed::on(&self.kinds, &run.view, key));
+        } else {
+            let newest = Arc::clone(served.next.as_ref().unwrap_or(&served.view));
+            if newest.is_read_only_copy() {
+                running.remove(&key);
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, &newest, key));
+            } else if let Some(step) = served.walking() {
+                self.halts().insert(step, Halt::Stopped);
+            } else if let Some(run) = running.remove(&key) {
+                self.failed()
+                    .insert(key, Failed::on(&self.kinds, &run.view, key));
+            }
         }
         drop(running);
         link.remote.restart();

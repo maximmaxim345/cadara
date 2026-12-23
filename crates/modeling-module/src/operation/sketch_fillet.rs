@@ -7,6 +7,7 @@ use super::sketch::{
 use super::sketch_edit::replaced;
 use crate::operation::Operation;
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
@@ -249,20 +250,20 @@ fn sub(a: Point2D, b: Point2D) -> Vec2 {
 }
 
 fn unit(v: Vec2) -> Option<Vec2> {
-    let length = v.0.hypot(v.1);
+    let length = math::hypot(v.0, v.1);
     (length > 1e-12).then(|| (v.0 / length, v.1 / length))
 }
 
 const fn along(p: Point2D, v: Vec2, t: f64) -> Point2D {
-    Point2D::new(v.0.mul_add(t, p.x), v.1.mul_add(t, p.y))
+    Point2D::new(math::mul_add(v.0, t, p.x), math::mul_add(v.1, t, p.y))
 }
 
 fn cross(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.1, -(a.1 * b.0))
+    math::mul_add(a.0, b.1, -(a.1 * b.0))
 }
 
 fn dot(a: Vec2, b: Vec2) -> f64 {
-    a.0.mul_add(b.0, a.1 * b.1)
+    math::mul_add(a.0, b.0, a.1 * b.1)
 }
 
 /// What one side of a corner is near it.
@@ -557,8 +558,8 @@ fn fillet_center(
 ) -> Option<(Point2D, [bool; 2])> {
     let (first, second) = (sides[0].direction(), sides[1].direction());
     let bisector = unit((first.0 + second.0, first.1 + second.1))?;
-    let half = dot(first, second).clamp(-1.0, 1.0).acos() / 2.0;
-    let guess = along(sharp, bisector, radius / half.sin());
+    let half = math::acos(dot(first, second).clamp(-1.0, 1.0)) / 2.0;
+    let guess = along(sharp, bisector, radius / math::sin(half));
     let mut inside = [false; 2];
     let loci: Vec<Locus> = sides
         .iter()
@@ -633,7 +634,11 @@ fn fillet_center(
 fn line_circle(through: Point2D, direction: Vec2, center: Point2D, radius: f64) -> Vec<Point2D> {
     let offset = sub(through, center);
     let half_b = dot(offset, direction);
-    let discriminant = half_b.mul_add(half_b, radius.mul_add(radius, -dot(offset, offset)));
+    let discriminant = math::mul_add(
+        half_b,
+        half_b,
+        math::mul_add(radius, radius, -dot(offset, offset)),
+    );
     if discriminant < 0.0 || radius <= 0.0 {
         return vec![];
     }
@@ -647,12 +652,12 @@ fn line_circle(through: Point2D, direction: Vec2, center: Point2D, radius: f64) 
 /// Where two circles cross.
 fn circle_circle(c1: Point2D, r1: f64, c2: Point2D, r2: f64) -> Vec<Point2D> {
     let span = sub(c2, c1);
-    let gap = span.0.hypot(span.1);
+    let gap = math::hypot(span.0, span.1);
     if gap < 1e-12 || r1 <= 0.0 || r2 <= 0.0 {
         return vec![];
     }
-    let to_chord = gap.mul_add(gap, r2.mul_add(-r2, r1 * r1)) / (2.0 * gap);
-    let height2 = to_chord.mul_add(-to_chord, r1 * r1);
+    let to_chord = math::mul_add(gap, gap, math::mul_add(r2, -r2, r1 * r1)) / (2.0 * gap);
+    let height2 = math::mul_add(to_chord, -to_chord, r1 * r1);
     if height2 < 0.0 {
         return vec![];
     }
@@ -706,7 +711,7 @@ fn sweep(sketch: &Sketch, curve: Uuid) -> Option<f64> {
     let o = sketch.point_position(center)?;
     let angle = |id: Uuid| {
         let p = sketch.point_position(id)?;
-        Some((p.y - o.y).atan2(p.x - o.x))
+        Some(math::atan2(p.y - o.y, p.x - o.x))
     };
     Some((angle(end)? - angle(start)?).rem_euclid(TAU))
 }
@@ -1247,11 +1252,11 @@ fn place(sharp: Point2D, curves: [SideCurve; 2], size: CornerSize) -> Result<Pla
         CornerSize::Equal(d) => (d, d),
         CornerSize::TwoDistances(d1, d2) => (d1, d2),
         CornerSize::DistanceAngle(d, angle) => {
-            let corner_angle = dot(u, v).clamp(-1.0, 1.0).acos();
+            let corner_angle = math::acos(dot(u, v).clamp(-1.0, 1.0));
             if angle <= 0.0 || corner_angle + angle >= PI - 1e-9 {
                 return Err(FilletError::NoFit);
             }
-            (d, d * angle.sin() / (corner_angle + angle).sin())
+            (d, d * math::sin(angle) / math::sin(corner_angle + angle))
         }
         CornerSize::Radius(_) => unreachable!("a fillet returned above"),
     };

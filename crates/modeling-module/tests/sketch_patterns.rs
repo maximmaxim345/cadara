@@ -378,6 +378,7 @@ fn count_expression_adds_copies() {
             value: PatternValue::Count,
         },
         expression: Some(Expression::new("n", Units::default())),
+        settled: None,
     });
     let step = pd.steps().iter().find(|s| s.id == id(SKETCH)).unwrap();
     let ModelingOperation::Sketch(sketch) = pd.resolve(step, &[]).unwrap().operation else {

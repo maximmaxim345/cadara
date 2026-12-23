@@ -313,7 +313,7 @@ impl PartWorkspace {
         let width = crate::dimension::drawn_pill_width(&label);
         let ready = target && self.draw_size.text.is_none();
         let text_size = icara::theme::TEXT_BODY;
-        let pill = iced::widget::button(
+        let pill = icara::button(
             iced::widget::text(label)
                 .size(text_size)
                 .wrapping(iced::widget::text::Wrapping::None),

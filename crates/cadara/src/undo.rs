@@ -23,6 +23,10 @@ impl App {
         if self.tab().is_some_and(|tab| tab.doc_rename.is_some()) {
             return None;
         }
+        if self.shown_history().is_some() {
+            self.show_notice(workspace::READ_ONLY.into());
+            return Some(workspace::READ_ONLY.into());
+        }
         let notice = self
             .with_workspace(|workspace, lend| workspace.undo(lend, !undo))
             .flatten();

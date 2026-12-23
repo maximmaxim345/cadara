@@ -28,9 +28,32 @@ pub fn record_edit(
     to_draft: bool,
     tx: ModelingTransaction,
 ) {
+    record_edits(data, cb, to_draft, vec![tx]);
+}
+
+/// Records `txs` in order into the draft, or into the part with what their sketch solves settle on.
+pub fn record_edits(
+    data: &project::DataView<modeling_module::ModelingModule>,
+    cb: &mut project::ChangeBuilder,
+    to_draft: bool,
+    txs: Vec<ModelingTransaction>,
+) {
     if to_draft {
-        data.apply_session(SessionChange::EditDraft(tx), cb);
+        for tx in txs {
+            data.apply_session(SessionChange::EditDraft(tx), cb);
+        }
     } else {
+        record_persistent(data, cb, txs);
+    }
+}
+
+/// Records `txs` in order into the part, each storing what its sketch solve settles on.
+pub fn record_persistent(
+    data: &project::DataView<modeling_module::ModelingModule>,
+    cb: &mut project::ChangeBuilder,
+    txs: Vec<ModelingTransaction>,
+) {
+    for tx in data.persistent.settled(txs) {
         data.apply_persistent(tx, cb);
     }
 }
@@ -94,6 +117,10 @@ impl PartWorkspace {
     }
 
     pub(crate) fn open_draft(&mut self, cx: &mut Cx<'_>, draft: Draft) {
+        // History refuses its messages first, this catches what the view starts.
+        if cx.refuses(false) {
+            return;
+        }
         self.cancelled = None;
         self.reopened = None;
         workspace_kit::box_select::end_box_next(cx.viewport);

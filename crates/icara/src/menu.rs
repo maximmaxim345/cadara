@@ -1,11 +1,12 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
+use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::theme::{
     ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
     TEXT_SMALL,
 };
-use iced::widget::{button, column, container, mouse_area, row, space, text};
+use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Color, Element, Length, Point};
 
 /// Height of one menu row, fixed so submenus line up with their parent.
@@ -133,6 +134,35 @@ impl<Message> MenuItem<Message> {
         }
     }
 
+    /// The same entry greyed with `reason` under its label, its submenu's entries too, unless
+    /// `keep` takes its message. An entry whose submenu keeps no entry greys as a whole.
+    #[must_use]
+    pub fn greyed_unless(self, keep: &impl Fn(&Message) -> bool, reason: &str) -> Self {
+        let pressed = self.on_press.as_ref().is_some_and(|message| !keep(message));
+        let submenu: Vec<Self> = self
+            .submenu
+            .into_iter()
+            .map(|item| item.greyed_unless(keep, reason))
+            .collect();
+        let emptied = !submenu.is_empty() && !submenu.iter().any(Self::is_enabled);
+        if pressed || emptied {
+            Self {
+                on_press: None,
+                detail: Some(reason.to_owned()),
+                submenu: Vec::new(),
+                ..self
+            }
+        } else {
+            Self { submenu, ..self }
+        }
+    }
+
+    /// Whether the entry takes a press or opens a submenu.
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.on_press.is_some() || !self.submenu.is_empty()
+    }
+
     fn height(&self) -> f32 {
         if self.separator {
             SEPARATOR_HEIGHT
@@ -197,7 +227,7 @@ fn rows<'a, Message: Clone + 'a>(
                 .height(SEPARATOR_HEIGHT)
                 .into();
         }
-        let enabled = item.on_press.is_some() || !item.submenu.is_empty();
+        let enabled = item.is_enabled();
         let ink = if enabled { INK } else { DISABLED_INK };
         let trailing: Element<'a, Message> = if item.submenu.is_empty() {
             text(item.shortcut.clone().unwrap_or_default())

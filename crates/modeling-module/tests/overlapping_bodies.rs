@@ -1,5 +1,8 @@
 //! Steps reaching two bodies that overlap each other.
 
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 use common::{add, rect_sketch};

@@ -5,6 +5,7 @@
 pub mod entry;
 pub mod legacy;
 pub mod log;
+pub mod mirror;
 pub mod peer;
 pub mod review;
 

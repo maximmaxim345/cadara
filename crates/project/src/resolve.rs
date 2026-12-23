@@ -154,7 +154,7 @@ pub fn op_is_visible(
 pub fn live_merges_index(live: &[&LogEntry]) -> HashMap<BranchId, Vec<(BranchId, u64)>> {
     let mut out: HashMap<BranchId, Vec<(BranchId, u64)>> = HashMap::new();
     for entry in live {
-        if let LogPayload::MergeBranch { from, into } = entry.payload {
+        if let LogPayload::MergeBranch { from, into, .. } = entry.payload {
             out.entry(into).or_default().push((from, entry.lamport));
         }
     }

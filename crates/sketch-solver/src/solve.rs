@@ -1,6 +1,7 @@
 //! Damped least-squares (Levenberg-Marquardt) solving.
 
 use crate::jacobian::{Metric, Normal, Structure};
+use crate::math;
 use crate::rank::Triangular;
 use crate::system::{PointDef, PointHandle, ScalarDef, ScalarHandle, System};
 use nalgebra::DVector;
@@ -299,7 +300,7 @@ impl System {
                 slots.push(Some(slot));
             } else {
                 let velocities = computed_motions.next().unwrap_or_default();
-                points.push(velocities.iter().all(|(x, y)| x.hypot(*y) < 1e-6));
+                points.push(velocities.iter().all(|(x, y)| math::hypot(*x, *y) < 1e-6));
                 computed.push(velocities);
                 slots.push(None);
             }
@@ -330,7 +331,7 @@ impl System {
         let mut sys = self.without_drags();
         for (direction, &share) in determination.null.iter().zip(mix) {
             for (&slot, &component) in determination.free.iter().zip(direction) {
-                sys.vars[slot] = share.mul_add(component, sys.vars[slot]);
+                sys.vars[slot] = math::mul_add(share, component, sys.vars[slot]);
             }
         }
         (sys.solve().status == SolveStatus::Converged).then_some(sys)
@@ -347,7 +348,7 @@ impl System {
         let original: Vec<f64> = free.iter().map(|&slot| self.vars[slot]).collect();
         let at = |sign: f64, sys: &mut Self| -> Vec<(f64, f64)> {
             for (col, &slot) in free.iter().enumerate() {
-                sys.vars[slot] = (sign * STEP).mul_add(direction[col], original[col]);
+                sys.vars[slot] = math::mul_add(sign * STEP, direction[col], original[col]);
             }
             points.iter().map(|h| sys.point(*h)).collect()
         };

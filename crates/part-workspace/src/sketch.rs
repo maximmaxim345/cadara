@@ -332,29 +332,20 @@ impl PartWorkspace {
             if to_draft {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
             }
-            for change in changes {
-                crate::draft::record_edit(
-                    data,
-                    cb,
-                    to_draft,
-                    ModelingTransaction::Edit {
-                        step_id,
-                        change: ModelingChange::Sketch(change),
-                    },
-                );
-            }
-            for (input, expression) in halved {
-                crate::draft::record_edit(
-                    data,
-                    cb,
-                    to_draft,
-                    ModelingTransaction::SetExpression {
+            let edits = changes.into_iter().map(|change| ModelingTransaction::Edit {
+                step_id,
+                change: ModelingChange::Sketch(change),
+            });
+            let halved =
+                halved
+                    .into_iter()
+                    .map(|(input, expression)| ModelingTransaction::SetExpression {
                         step_id,
                         input,
                         expression: Some(expression),
-                    },
-                );
-            }
+                        settled: None,
+                    });
+            crate::draft::record_edits(data, cb, to_draft, edits.chain(halved).collect());
         });
         None
     }
@@ -576,7 +567,7 @@ impl PartWorkspace {
 
     /// Opens a committed sketch as a draft in sketch mode, ending any pick aimed at another step.
     pub(crate) fn enter_sketch(&mut self, cx: &mut Cx<'_>, step_id: Uuid) {
-        if Self::draft(&cx.read()).is_some() {
+        if cx.refuses(false) || Self::draft(&cx.read()).is_some() {
             return;
         }
         let Some(step) = Self::steps(&cx.read())

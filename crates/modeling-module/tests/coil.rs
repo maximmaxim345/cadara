@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::coil::{Coil, CoilChange, CoilSection, CoilSize};
@@ -690,6 +693,7 @@ fn switching_size_by_drops_the_expression_of_the_number_no_longer_typed() {
         step_id: Uuid::from_u128(COIL),
         input: Input::Number(Number::Pitch),
         expression: Some(Expression::new("p", Units::default())),
+        settled: None,
     });
     let set_size = |pd: &mut PersistentData, size| {
         pd.apply(ModelingTransaction::Edit {

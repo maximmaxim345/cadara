@@ -263,6 +263,8 @@ impl Part<'_> {
     }
 
     /// The positions of the sketch moved a little, a start off any point where a residual has no slope.
+    // Only a diagnosis starts here and nothing of it is stored, so its bits may differ by platform.
+    #[allow(clippy::disallowed_methods)]
     fn nudged(&self) -> Vec<f64> {
         let mut start = self.sys.vars.clone();
         let mut turn = 0.0_f64;
