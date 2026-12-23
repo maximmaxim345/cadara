@@ -157,6 +157,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A handle drag skips that retry and the diagnosis until its release, and
   the diagnosis starts no trial build 1 s after the failure
   (`DIAGNOSIS_TIME`).
+- A fillet, chamfer or shell that fails leaves the part as it was before
+  the step, though the kernel wrote into it while it tried, so a size its
+  text names builds the same right after the failure, in a later step and
+  when the project is opened again.
 - A revolve whose profile crosses its axis is refused.
 - A profile reaching at most 1e-6 mm past its axis, as a point drawn onto
   the axis with snapping off does, builds as if it ended on the axis, with

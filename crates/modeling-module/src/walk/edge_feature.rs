@@ -146,9 +146,14 @@ impl EdgeFeature {
         }
     }
 
+    /// Whether the feature builds on `edges`, leaving `body` as it was.
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
-        self.builder(body, edges)
-            .is_some_and(|mut builder| builder.build(body).is_some())
+        let untouched = body.state();
+        let builds = self
+            .builder(body, edges)
+            .is_some_and(|mut builder| builder.build(body).is_some());
+        untouched.restore();
+        builds
     }
 }
 
@@ -418,24 +423,21 @@ impl WalkState<'_> {
         feature: EdgeFeature,
     ) {
         let edges: Vec<&Edge> = chosen.iter().collect();
+        // The kernel writes tolerances and curves into the body also when it fails.
+        let untouched = self.body.state();
         let Some(mut builder) = feature.builder(&self.body, &edges) else {
+            untouched.restore();
             self.fail(step, feature.kernel_error(picks));
             return;
         };
         let mut built = builder.build(&self.body);
         if built.is_none() {
-            if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
-                self.fail(step, feature.smooth_edge_error());
-                return;
-            }
-            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
-            if self.handle_drag {
-                self.fail(step, feature.kernel_error(picks));
-                return;
-            }
             let started = self.sources.now();
+            let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
+            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
+            let explained = !smooth && !self.handle_drag;
             let contours = builder.contours();
-            if let Some(starts) = other_starts(&edges, &contours) {
+            if let Some(starts) = other_starts(&edges, &contours).filter(|_| explained) {
                 let starts: Vec<&Edge> = starts.iter().collect();
                 if let Some(retry) = feature.builder(&self.body, &starts) {
                     builder = retry;
@@ -443,7 +445,14 @@ impl WalkState<'_> {
                 }
             }
             if built.is_none() {
-                let error = self.explain(started, &edges, picks, &contours, &builder, feature);
+                untouched.restore();
+                let error = if smooth {
+                    feature.smooth_edge_error()
+                } else if explained {
+                    self.explain(started, &edges, picks, &contours, &builder, feature)
+                } else {
+                    feature.kernel_error(picks)
+                };
                 self.fail(step, error);
                 return;
             }
@@ -800,7 +809,10 @@ fn failed_corner(
             for edge in edges {
                 probe.add(feature.size(), edge).ok()?;
             }
-            if probe.build().is_ok() {
+            let untouched = body.state();
+            let builds = probe.build().is_ok();
+            untouched.restore();
+            if builds {
                 return None;
             }
             probe.faulty_vertices()
