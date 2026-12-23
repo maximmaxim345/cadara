@@ -477,3 +477,46 @@ fn only_a_view_with_another_scale_says_it_below() {
     assert!((text.at[0] + width / 2.0).abs() < 1e-9, "in the middle");
     assert!(text.at[1] + text.height < -20.0, "clear of the view");
 }
+
+#[test]
+fn trails_are_thin_chain_lines_on_a_layer_of_their_own() {
+    let along = |y| Curve2::Line([[0.0, y], [50.0, y]]);
+    let trail = |hidden| ViewLine {
+        kind: LineKind::Trail,
+        ..edge(along(10.0), hidden)
+    };
+    let drawing = drawing(Paper::A4, &[]);
+    let page = |lines: &[ViewLine]| {
+        let mut page = sheet::blank(&drawing.sheets()[0]);
+        (page.lines).extend(sheet::view(lines, 1.0, [100.0, 80.0], true));
+        page
+    };
+    let edges = edge(along(0.0), false);
+    let with = page(&[edges.clone(), trail(false)]);
+    let operators = operators(&pdf(std::slice::from_ref(&with), "Bracket").unwrap());
+    let dashes = operators.iter().position(|line| line == "[6 1 1 1] 0 d");
+    assert!(dashes.is_some(), "{operators:?}");
+    assert!(operators.contains(&"0.25 w".to_owned()), "{operators:?}");
+
+    let file = with.dxf(TextAs::Text).unwrap();
+    assert!(
+        file.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"),
+        "{file}"
+    );
+    let (_, line_type) = file
+        .split_once("AcDbLinetypeTableRecord\n  2\nCHAIN\n")
+        .unwrap();
+    let line_type = line_type.split_once("\n  0\n").unwrap().0;
+    let lengths: Vec<f64> = (line_type.split("\n 49\n").skip(1))
+        .map(|rest| rest.lines().next().unwrap().trim().parse().unwrap())
+        .collect();
+    assert_eq!(lengths, [6.0, -1.0, 1.0, -1.0]);
+
+    // One behind material is left out, so the file is the one without it.
+    let without = page(std::slice::from_ref(&edges))
+        .dxf(TextAs::Text)
+        .unwrap();
+    assert!(!without.contains("CHAIN") && !without.contains("TRAIL"));
+    let behind = page(&[edges, trail(true)]);
+    assert_eq!(behind.dxf(TextAs::Text).unwrap(), without);
+}

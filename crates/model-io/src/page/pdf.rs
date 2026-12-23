@@ -1,6 +1,6 @@
 //! PDF files of pages, whose lines are curves of the exact width and whose text can be searched.
 
-use super::{Page, Pen, DASHES};
+use super::{Page, Pen};
 use crate::dxf::NotFinite;
 use crate::font;
 use flate2::{write::ZlibEncoder, Compression};
@@ -88,10 +88,10 @@ fn drawn(page: &Page, letters: &mut Letters) -> Result<Vec<u8>, NotFinite> {
             continue;
         }
         content.set_line_width(single(pen.width(page.size)));
-        if pen == Pen::Hidden {
+        if let Some(dashes) = pen.dashes() {
             // Round ends would fill the spaces.
             content.set_line_cap(LineCapStyle::ButtCap);
-            content.set_dash_pattern(DASHES.map(single), 0.0);
+            content.set_dash_pattern(dashes.iter().copied().map(single), 0.0);
         } else {
             content.set_line_cap(LineCapStyle::RoundCap);
             content.set_dash_pattern([], 0.0);

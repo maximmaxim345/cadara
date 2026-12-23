@@ -2,13 +2,12 @@
 //!
 //! They are written as version R2000, the oldest whose header says the unit of the drawing.
 
+use crate::page;
 use crate::path2::{bounds, Curve2, Path2};
 use std::fmt::Write;
 
-/// The line type of a dashed layer.
-const DASHED: &str = "HIDDEN";
-
-/// Dashes in a line as long as the drawing, without the gaps between them.
+/// How many of the longest dash of a hidden line are as long as the drawing, without the gaps
+/// between them.
 const DASHES: f64 = 80.0;
 
 /// The color a program draws a layer in unless told otherwise.
@@ -31,12 +30,53 @@ impl LayerColor {
     }
 }
 
+/// How the lines of a layer are broken up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineType {
+    Full,
+    Dashed,
+    /// A long and a short dash by turns.
+    Chain,
+}
+
+impl LineType {
+    const BROKEN: [Self; 2] = [Self::Dashed, Self::Chain];
+
+    /// What the file calls it.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Full => "Continuous",
+            Self::Dashed => "HIDDEN",
+            Self::Chain => "CHAIN",
+        }
+    }
+
+    /// Its dashes, each with the space after it: on a sheet of paper as they are drawn there, in a
+    /// drawing at full size after its longer side.
+    fn dashes(self, paper: Paper<'_>, longer: f64) -> Vec<f64> {
+        let on_paper: &[f64] = match self {
+            Self::Full => &[],
+            Self::Dashed => &page::DASHES,
+            Self::Chain => &page::CHAIN,
+        };
+        if paper.size.is_some() {
+            return on_paper.to_vec();
+        }
+        let long = longer / DASHES;
+        match self {
+            Self::Full => Vec::new(),
+            Self::Dashed => vec![long, 0.5 * long],
+            Self::Chain => vec![2.0 * long, 0.5 * long, 0.5 * long, 0.5 * long],
+        }
+    }
+}
+
 /// Paths under one layer name, which must be plain letters, digits, `-` or `_`.
 #[derive(Debug, Clone, Copy)]
 pub struct Layer<'a> {
     pub name: &'a str,
     pub color: LayerColor,
-    pub dashed: bool,
+    pub line: LineType,
     pub paths: &'a [Path2],
 }
 
@@ -53,8 +93,6 @@ pub struct Paper<'a> {
     pub size: Option<[f64; 2]>,
     /// The pen width of each layer in hundredths of a millimeter, one of those the format knows.
     pub pens: &'a [u16],
-    /// A dash of a dashed layer and the space after it.
-    pub dashes: Option<[f64; 2]>,
     pub texts: &'a [Text<'a>],
 }
 
@@ -266,8 +304,9 @@ fn tables(
     file.number(41, 1.5);
     file.pair(0, "ENDTAB");
 
-    let dashed = layers.iter().any(|layer| layer.dashed);
-    let table = file.table("LTYPE", 3 + usize::from(dashed));
+    let mut broken = LineType::BROKEN.to_vec();
+    broken.retain(|line| layers.iter().any(|layer| layer.line == *line));
+    let table = file.table("LTYPE", 3 + broken.len());
     for name in ["ByBlock", "ByLayer", "Continuous"] {
         file.record("LTYPE", table, "AcDbLinetypeTableRecord", name);
         file.pair(3, "");
@@ -275,16 +314,16 @@ fn tables(
         file.pair(73, 0);
         file.number(40, 0.0);
     }
-    if dashed {
-        file.record("LTYPE", table, "AcDbLinetypeTableRecord", DASHED);
+    for line in broken {
+        let dashes = line.dashes(paper, size[0].max(size[1]));
+        file.record("LTYPE", table, "AcDbLinetypeTableRecord", line.name());
         file.pair(3, "");
         file.pair(72, 65);
-        file.pair(73, 2);
-        let long = size[0].max(size[1]) / DASHES;
-        let [dash, space] = paper.dashes.unwrap_or([long, 0.5 * long]);
-        file.number(40, dash + space);
-        for length in [dash, -space] {
-            file.number(49, length);
+        file.pair(73, dashes.len());
+        file.number(40, dashes.iter().sum());
+        for (place, length) in dashes.into_iter().enumerate() {
+            let space = place % 2 == 1;
+            file.number(49, if space { -length } else { length });
             file.pair(74, 0);
         }
     }
@@ -333,13 +372,13 @@ fn tables(
 fn layer_table(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
     let table = file.table("LAYER", layers.len() + 1);
     let pens = paper.pens.iter().map(Some).chain(std::iter::repeat(None));
-    let names = std::iter::once(("0", LayerColor::Plain, false, None)).chain(
-        (layers.iter().zip(pens)).map(|(layer, pen)| (layer.name, layer.color, layer.dashed, pen)),
+    let names = std::iter::once(("0", LayerColor::Plain, LineType::Full, None)).chain(
+        (layers.iter().zip(pens)).map(|(layer, pen)| (layer.name, layer.color, layer.line, pen)),
     );
-    for (name, color, dashed, pen) in names {
+    for (name, color, line, pen) in names {
         file.record("LAYER", table, "AcDbLayerTableRecord", name);
         file.pair(62, color.index());
-        file.pair(6, if dashed { DASHED } else { "Continuous" });
+        file.pair(6, line.name());
         if let Some(pen) = pen {
             file.pair(370, pen);
         }
@@ -415,7 +454,8 @@ fn entities(file: &mut Writer, paper: Paper<'_>, layers: &[Layer<'_>]) {
                     file.entity("LWPOLYLINE", layer.name, "AcDbPolyline");
                     file.pair(90, points.len());
                     // 128 runs the dashes on through the points, else each short line is drawn full.
-                    file.pair(70, u8::from(closed) + if layer.dashed { 128 } else { 0 });
+                    let full = layer.line == LineType::Full;
+                    file.pair(70, u8::from(closed) + if full { 0 } else { 128 });
                     for [x, y] in points {
                         file.number(10, *x);
                         file.number(20, *y);

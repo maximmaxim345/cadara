@@ -14,6 +14,9 @@ use view_lines::Curve2;
 const LARGE_ABOVE: f64 = 440.0;
 /// Millimeters of a dash of a hidden line and of the space after it.
 pub const DASHES: [f64; 2] = [3.0, 1.0];
+/// Millimeters of a long dash of a chain line, the space after it, its short dash and the space
+/// after that.
+pub const CHAIN: [f64; 4] = [6.0, 1.0, 1.0, 1.0];
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
@@ -36,6 +39,8 @@ pub enum Pen {
     Hidden,
     /// Between faces that run into each other smoothly.
     Smooth,
+    /// The way a part took in an exploded view, a chain line.
+    Trail,
     Visible,
     /// Inside the title block.
     Block,
@@ -54,9 +59,20 @@ pub struct Text {
 }
 
 impl Pen {
-    const ALL: [Self; 5] = [
+    /// Millimeters of its dashes, each with the space after it, `None` for a full line.
+    #[must_use]
+    pub const fn dashes(self) -> Option<&'static [f64]> {
+        match self {
+            Self::Hidden => Some(&DASHES),
+            Self::Trail => Some(&CHAIN),
+            _ => None,
+        }
+    }
+
+    const ALL: [Self; 6] = [
         Self::Hidden,
         Self::Smooth,
+        Self::Trail,
         Self::Visible,
         Self::Block,
         Self::Border,

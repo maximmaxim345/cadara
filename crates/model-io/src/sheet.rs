@@ -47,9 +47,10 @@ pub const fn paper_name(paper: Paper) -> Option<&'static str> {
 pub const fn pen(line: &ViewLine, hidden: bool) -> Option<Pen> {
     match (line.hidden, line.kind) {
         (false, LineKind::Smooth) => Some(Pen::Smooth),
+        (false, LineKind::Trail) => Some(Pen::Trail),
         (false, _) => Some(Pen::Visible),
         // Dashed ones would only clutter the view.
-        (true, LineKind::Smooth) => None,
+        (true, LineKind::Smooth | LineKind::Trail) => None,
         (true, _) if hidden => Some(Pen::Hidden),
         (true, _) => None,
     }

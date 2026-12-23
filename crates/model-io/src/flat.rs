@@ -2,7 +2,7 @@
 
 mod sheet;
 
-use crate::dxf::{self, Layer, LayerColor, NotFinite};
+use crate::dxf::{self, Layer, LayerColor, LineType, NotFinite};
 use crate::path2::{angle, apart, chained, Curve2, Path2, JOIN, LEVEL};
 use modeling_module::operation::sketch::{PlaneFrame, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::snap::FaceNormal;
@@ -111,14 +111,14 @@ impl Flat {
         let mut layers = vec![Layer {
             name: CUT,
             color: LayerColor::Plain,
-            dashed: false,
+            line: LineType::Full,
             paths: &self.cut,
         }];
         if !self.pockets.is_empty() {
             layers.push(Layer {
                 name: POCKET,
                 color: LayerColor::Blue,
-                dashed: false,
+                line: LineType::Full,
                 paths: &self.pockets,
             });
         }

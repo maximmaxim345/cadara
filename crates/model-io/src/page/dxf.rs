@@ -1,10 +1,10 @@
 //! DXF files of a page in millimeters of paper, with a layer for each pen.
 
-use super::{Page, Pen, DASHES};
-use crate::dxf::{write_on, Layer, LayerColor, NotFinite, Paper, Text};
+use super::{Page, Pen};
+use crate::dxf::{write_on, Layer, LayerColor, LineType, NotFinite, Paper, Text};
 use crate::font;
 use crate::path2::{Curve2, Path2};
-use crate::view::{self, HIDDEN, VISIBLE};
+use crate::view::{self, HIDDEN, TRAIL, VISIBLE};
 
 /// The layer of text.
 const TEXT: &str = "TEXT";
@@ -24,6 +24,7 @@ impl Pen {
         match self {
             Self::Hidden => HIDDEN,
             Self::Smooth => "TANGENT",
+            Self::Trail => TRAIL,
             Self::Visible => VISIBLE,
             Self::Block => "TITLE",
             Self::Border => "BORDER",
@@ -76,7 +77,11 @@ impl Page {
                 } else {
                     LayerColor::Plain
                 },
-                dashed: *pen == Pen::Hidden,
+                line: match pen {
+                    Pen::Hidden => LineType::Dashed,
+                    Pen::Trail => LineType::Chain,
+                    _ => LineType::Full,
+                },
                 paths,
             })
             .collect();
@@ -90,7 +95,6 @@ impl Page {
         let paper = Paper {
             size: Some(self.size),
             pens: &pens,
-            dashes: Some(DASHES),
             texts: &texts,
         };
         write_on(paper, &layers)
