@@ -361,6 +361,42 @@ fn a_refused_write_is_told_by_the_error_of_a_request_or_of_the_transaction() {
 }
 
 #[wasm_bindgen_test]
+async fn two_tabs_writing_over_a_stale_marker_at_once_both_keep_their_edits() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (path, data) = new_project("Stale").await;
+    let imported = fs::store().read(&log_path(&path)).unwrap();
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("Deleted");
+    stored().await;
+    // The marker for this content stays while the same content comes back.
+    fs::store()
+        .write_atomic(&log_path(&path), &imported)
+        .unwrap();
+    stored().await;
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    let mut second = Writer::open(&path, data, registry(false));
+    fs::swap_tab(&mut other);
+    let mut first = Writer::open(&path, data, registry(false));
+    first.add_sketch("First");
+    fs::swap_tab(&mut other);
+    second.add_sketch("Second");
+    settle(&mut second).await;
+    fs::swap_tab(&mut other);
+    settle(&mut first).await;
+    fs::swap_tab(&mut other);
+    second.add_sketch("Third");
+    settle(&mut second).await;
+    assert_eq!(
+        steps(&in_storage(&path).await, data),
+        ["First", "Second", "Third"]
+    );
+}
+
+#[wasm_bindgen_test]
 async fn a_project_deleted_and_made_again_from_the_same_file_keeps_its_edits() {
     wasm_libc::init();
     fs::store().load().await;
