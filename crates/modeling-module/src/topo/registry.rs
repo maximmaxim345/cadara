@@ -4,7 +4,7 @@ use super::name::{
     sort_by_fingerprint, untwined_parents, Fingerprint, GeometryKey, NameTag, RefSelector,
     SubshapeKind, TopoName, TopoRef, NOISE,
 };
-use super::place::{cylinder_side, edge_sides, lie_on_one, Place};
+use super::place::{cylinder_side, edge_sides, lie_on_one, Place, Side};
 use occara::shape::{CurveType, Face, Shape, ShapeHistory, SurfaceType};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -717,6 +717,25 @@ impl NameRegistry {
         self.resolve_or_twins(&r.name).is_empty()
     }
 
+    /// The named faces at the live edge `edge`.
+    pub(crate) fn faces_at(&self, edge: &Shape) -> impl Iterator<Item = &Face> {
+        let cache = self.repairs.cache();
+        (cache.edge_faces.get_or_init(|| EdgeFaces::of(self))).at(edge)
+    }
+
+    /// How the named faces at the live edge `edge` leave it, see [`edge_sides`].
+    pub(crate) fn sides_at(&self, edge: &Shape) -> Vec<Side> {
+        (edge.as_edge().zip(self.live_of(edge))).map_or_else(Vec::new, |(curve, (_, live))| {
+            edge_sides(&curve, &live.geometry, self.faces_at(edge))
+        })
+    }
+
+    /// The live subshape that is `sub`.
+    pub(crate) fn held(&self, sub: &Shape) -> Option<&Shape> {
+        let [name, live] = self.position_of(sub)?;
+        Some(&self.entries[name].1[live].shape)
+    }
+
     /// Repairs only the names of `steps` from now on, every name with `None`.
     pub(crate) fn repair_only(&mut self, steps: Option<HashSet<Uuid>>) {
         self.repairable = steps;
@@ -861,14 +880,7 @@ impl NameRegistry {
         }
         let geometry = &c.fingerprint.geometry;
         let sides = match (c.shape.as_edge(), c.shape.as_face()) {
-            (Some(edge), _) => {
-                let faces = self
-                    .repairs
-                    .cache()
-                    .edge_faces
-                    .get_or_init(|| EdgeFaces::of(self));
-                edge_sides(&edge, geometry, faces.at(&c.shape))
-            }
+            (Some(edge), _) => edge_sides(&edge, geometry, self.faces_at(&c.shape)),
             (_, Some(face)) => cylinder_side(&face).into_iter().collect(),
             _ => return true,
         };

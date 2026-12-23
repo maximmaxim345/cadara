@@ -6,15 +6,15 @@ use assembly_module::number::Number;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapError;
-use modeling_module::snap::SnapGeometry;
-use modeling_module::topo::name::TopoRef;
+use modeling_module::snap::{picked_in, SnapGeometry};
+use modeling_module::topo::name::{GeometryKey, RefSelector, TopoRef};
 use module::DataSection;
 use nalgebra::{Isometry3, Point3, Unit, UnitQuaternion, Vector3};
 use occara::shape::Shape;
@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 mod common;
 use common::{
-    add, assembly_of, cube, data_id, drill, edge_at, face_at, instance, post, reference,
-    source_bolt, source_cube, source_cylinder, source_grooved, source_rod, source_tube,
+    add, assembly_of, cube, data_id, drill, edge_at, extrude, face_at, instance, post, reference,
+    sketch, source_bolt, source_cube, source_cylinder, source_grooved, source_rod, source_tube,
     source_turned_pin, Fixed,
 };
 
@@ -1029,20 +1029,16 @@ fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns(
 }
 
 #[test]
-fn a_small_fillet_over_a_large_cylinder_end_loses_it() {
+fn a_small_fillet_over_a_large_cylinder_end_moves_it_to_where_the_fillet_starts_too() {
     let built = seated_after(2.0, |rim| {
         ModelingOperation::Fillet(Fillet {
             radius: 0.05,
             target: FilletTarget::Edges(vec![rim.clone()]),
         })
     });
-    assert_eq!(
-        built.joint_errors,
-        vec![(
-            Uuid::from_u128(JOINT),
-            JointError::Snap(SnapError::EdgeGone)
-        )]
-    );
+    assert_eq!(built.joint_errors, vec![]);
+    assert_eq!(built.joint_warnings, vec![(Uuid::from_u128(JOINT), 0)]);
+    assert_near(placed(&built, B, [0.5, 0.5, 0.05]), [0.5, 0.5, 0.0]);
 }
 
 #[test]
@@ -1066,6 +1062,296 @@ fn a_cylinder_end_whose_rim_is_cut_away_names_the_joint() {
         built.joint_errors,
         placed(&built, B, [0.5, 0.5, 1.0])
     );
+}
+
+/// The unit cube with a through hole of diameter 0.4, after `change` edited it from step 4 on.
+fn drilled_plate(change: impl FnOnce(&mut PersistentData)) -> Arc<BuiltModel> {
+    let mut plate = PersistentData::default();
+    cube(&mut plate, 0.0, 1);
+    let kind = HoleKind::Simple { diameter: 0.4 };
+    drill(&mut plate, 3, kind, ExtrudeExtent::ThroughAll);
+    change(&mut plate);
+    let built = plate.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    Arc::new(built)
+}
+
+/// Draws the plate's face around its hole at height `z` out by 0.5 as step `step`.
+fn raise(plate: &mut PersistentData, step: u128, z: f64) {
+    let face = face_at(&plate.build(), [0.5, 0.5, z]);
+    let extrude = Extrude {
+        sketch_id: Uuid::nil(),
+        extent: ExtrudeExtent::Blind { depth: 0.5 },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::All,
+        faces: vec![face],
+        faces_oriented: true,
+        ends_on_plane: true,
+    };
+    add(plate, step, ModelingOperation::Extrude(extrude));
+}
+
+/// Adds the rectangle between two corners on `plane` as step `step` and its extrude by `depth`.
+fn block(
+    plate: &mut PersistentData,
+    step: u128,
+    plane: SketchPlane,
+    [(x0, y0), (x1, y1)]: [(f64, f64); 2],
+    depth: f64,
+    mode: ExtrudeMode,
+) {
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    let points = (step * 100..).zip(corners).map(|(id, (x, y))| (id, x, y));
+    let lines = (0..4).map(|n| {
+        let line = SketchEntity::Line {
+            start: Uuid::from_u128(step * 100 + n),
+            end: Uuid::from_u128(step * 100 + (n + 1) % 4),
+        };
+        (step * 100 + 10 + n, line)
+    });
+    let sketch = Sketch {
+        plane,
+        ..sketch(points.collect(), lines.collect())
+    };
+    add(plate, step, ModelingOperation::Sketch(sketch));
+    let ModelingOperation::Extrude(whole) = extrude(step, depth) else {
+        unreachable!("it makes an extrude")
+    };
+    let extrude = Extrude {
+        picked_mode: Some(mode),
+        ..whole
+    };
+    add(plate, step + 1, ModelingOperation::Extrude(extrude));
+}
+
+/// The end of the hole of the plain plate at height `z`, as a joint stored it before snaps knew
+/// where they lay and as one picked now does.
+fn hole_ends(z: f64) -> [SnapGeometry; 2] {
+    let flat = plate_with_hole(ExtrudeExtent::ThroughAll);
+    let saved = end_at(&flat, 0.2, z);
+    let (picked, _) = picked_in(&flat.names, &flat.shape, &saved, None);
+    [saved, picked]
+}
+
+/// Joins the end at height `z` of a pin of height 1 rigidly onto `at` of `plate`, and checks that
+/// it lies at `expected`, the pin on the side of it that it was on, with or without a warning.
+fn assert_pinned(plate: &Arc<BuiltModel>, at: SnapGeometry, z: f64, expected: f64, warns: bool) {
+    let pin = source_rod(0.2, 1.0);
+    let case = format!("picked at {z}, expected at {expected}: {at:?}");
+    let built = joined(plate, at, &pin, end_at(&pin, 0.2, z));
+    assert_eq!(built.joint_errors, vec![], "{case}");
+    let warnings = if warns {
+        vec![(Uuid::from_u128(JOINT), 1)]
+    } else {
+        vec![]
+    };
+    assert_eq!(built.joint_warnings, warnings, "{case}");
+    assert_near(placed(&built, B, [0.5, 0.5, z]), [0.5, 0.5, expected]);
+    let other = expected + 1.0 - 2.0 * z;
+    assert_near(placed(&built, B, [0.5, 0.5, 1.0 - z]), [0.5, 0.5, other]);
+}
+
+#[test]
+fn a_pin_stays_at_its_end_of_a_hole_whose_plate_grows_on_either_side() {
+    for (raised, z, expected) in [
+        (&[0.0][..], 0.0, -0.5),
+        (&[1.0], 1.0, 1.5),
+        (&[1.0, 0.0], 0.0, -0.5),
+        (&[1.0, 0.0], 1.0, 1.5),
+        (&[0.0, 1.0], 0.0, -0.5),
+        (&[0.0, 1.0], 1.0, 1.5),
+        (&[0.0, -0.5], 0.0, -1.0),
+    ] {
+        let plate = drilled_plate(|plate| {
+            for (step, z) in (4..).zip(raised) {
+                raise(plate, step, *z);
+            }
+        });
+        let [_, picked] = hole_ends(z);
+        assert_pinned(&plate, picked, z, expected, true);
+    }
+}
+
+#[test]
+fn a_saved_joint_moves_with_a_growing_plate_only_where_its_rim_went() {
+    // The kernel makes the wall longer on the side it was drilled from and adds to it on the other.
+    let [bottom, _] = hole_ends(0.0);
+    let lower = drilled_plate(|plate| raise(plate, 4, 0.0));
+    assert_pinned(&lower, bottom, 0.0, -0.5, true);
+    let [top, _] = hole_ends(1.0);
+    let higher = drilled_plate(|plate| raise(plate, 4, 1.0));
+    assert_pinned(&higher, top, 1.0, 1.0, false);
+}
+
+#[test]
+fn an_end_picked_between_two_pieces_of_a_wall_stays_there() {
+    let once = drilled_plate(|plate| raise(plate, 4, 1.0));
+    let between = end_at(&once, 0.2, 1.0);
+    let (picked, _) = picked_in(&once.names, &once.shape, &between, None);
+    let twice = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        raise(plate, 5, 1.5);
+    });
+    assert_pinned(&once, picked.clone(), 1.0, 1.0, false);
+    assert_pinned(&twice, picked, 1.0, 1.0, false);
+}
+
+/// The walls of radius 0.2 in the hole of `plate`.
+fn count_walls(plate: &BuiltModel) -> usize {
+    let radii = plate.shape.faces().filter_map(|f| f.cylinder_radius());
+    radii.filter(|r| (r - 0.2).abs() < 1e-9).count()
+}
+
+#[test]
+fn a_pin_goes_over_two_seams_in_a_row_to_the_end_of_its_hole() {
+    let plate = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        raise(plate, 5, 1.5);
+    });
+    assert_eq!(count_walls(&plate), 3);
+    let [_, picked] = hole_ends(1.0);
+    assert_pinned(&plate, picked, 1.0, 2.0, true);
+}
+
+/// A round bore of `diameter` at the plate's hole, drilled down by `depth` from height `from`.
+fn bore(plate: &mut PersistentData, step: u128, from: f64, diameter: f64, depth: f64) {
+    let hole = Hole {
+        plane: SketchPlane::World(Plane::XY).with_offset(from),
+        centers: vec![Point2D::new(0.5, 0.5)],
+        kind: HoleKind::Simple { diameter },
+        extent: ExtrudeExtent::Blind { depth: -depth },
+        points: None,
+        references: Vec::new(),
+        drill: None,
+    };
+    add(plate, step, ModelingOperation::Hole(hole));
+}
+
+#[test]
+fn a_step_in_a_hole_ends_its_wall() {
+    let [_, picked] = hole_ends(1.0);
+    let counterbored = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        bore(plate, 5, 1.5, 0.6, 0.5);
+    });
+    assert_eq!(count_walls(&counterbored), 1);
+    assert_pinned(&counterbored, picked.clone(), 1.0, 1.0, false);
+
+    let half = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        bore(plate, 5, 1.5, 0.6, 0.25);
+    });
+    assert_pinned(&half, picked.clone(), 1.0, 1.25, true);
+
+    let wider = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        let plane = SketchPlane::World(Plane::XY).with_offset(1.5);
+        let corners = [(0.0, 0.0), (1.0, 1.0)];
+        block(plate, 5, plane, corners, 0.5, ExtrudeMode::Add);
+        bore(plate, 7, 2.0, 0.6, 0.5);
+    });
+    assert_pinned(&wider, picked.clone(), 1.0, 1.5, true);
+
+    let narrower = drilled_plate(|plate| {
+        let plane = SketchPlane::World(Plane::XY).with_offset(1.0);
+        let corners = [(0.0, 0.0), (1.0, 1.0)];
+        block(plate, 4, plane, corners, 0.5, ExtrudeMode::Add);
+        bore(plate, 6, 1.5, 0.2, 0.5);
+    });
+    assert_eq!(count_walls(&narrower), 1);
+    assert_pinned(&narrower, picked, 1.0, 1.0, false);
+}
+
+/// Chamfers the rim of the plate's hole at height `z` by 0.1.
+fn chamfer_rim(plate: &mut PersistentData, step: u128, z: f64) {
+    let rim = edge_at(&plate.build(), [0.5, 0.5, z]);
+    let chamfer = Chamfer {
+        distance: 0.1,
+        target: ChamferTarget::Edges(vec![rim]),
+    };
+    add(plate, step, ModelingOperation::Chamfer(chamfer));
+}
+
+#[test]
+fn a_pin_ends_where_a_chamfer_of_its_hole_starts() {
+    let [_, picked] = hole_ends(1.0);
+    let flat = drilled_plate(|plate| chamfer_rim(plate, 4, 1.0));
+    assert_pinned(&flat, picked.clone(), 1.0, 0.9, true);
+    let raised = drilled_plate(|plate| {
+        raise(plate, 4, 1.0);
+        chamfer_rim(plate, 5, 1.5);
+    });
+    assert_pinned(&raised, picked, 1.0, 1.4, true);
+}
+
+/// Whether the joint on each of [`hole_ends`] at height `z` says its edge is gone on `plate`.
+fn edge_is_gone(plate: &Arc<BuiltModel>, z: f64) -> [bool; 2] {
+    let pin = source_rod(0.2, 1.0);
+    let gone = JointError::Snap(SnapError::EdgeGone);
+    hole_ends(z).map(|at| {
+        let built = joined(plate, at, &pin, end_at(&pin, 0.2, z));
+        built.joint_errors == [(Uuid::from_u128(JOINT), gone.clone())]
+    })
+}
+
+#[test]
+fn a_hole_cut_in_two_by_a_slot_loses_its_end_when_the_plate_grows() {
+    let slot = |plate: &mut PersistentData| {
+        let corners = [(0.2, 0.4), (0.8, 0.6)];
+        block(
+            plate,
+            4,
+            SketchPlane::World(Plane::XZ),
+            corners,
+            -1.0,
+            ExtrudeMode::Subtract,
+        );
+    };
+    let cut = drilled_plate(slot);
+    let walls = cut.shape.faces().filter(|f| f.cylinder_radius().is_some());
+    assert_eq!(walls.count(), 2);
+    assert_eq!(edge_is_gone(&cut, 0.0), [false, false]);
+    let grown = drilled_plate(|plate| {
+        slot(plate);
+        raise(plate, 6, 0.0);
+    });
+    // The saved one goes to the nearest rim, as it did before.
+    assert_eq!(edge_is_gone(&grown, 0.0), [false, true]);
+}
+
+#[test]
+fn a_hole_end_of_no_known_side_is_lost_with_its_rim() {
+    let plate = drilled_plate(|plate| raise(plate, 4, 0.0));
+    let pin = source_rod(0.2, 1.0);
+    let changed = |change: fn(&mut TopoRef, &mut TopoRef)| {
+        let [_, mut at] = hole_ends(0.0);
+        let SnapGeometry::CylinderEnd { face, rim } = &mut at else {
+            unreachable!("end_at makes a cylinder end")
+        };
+        change(face, rim);
+        joined(&plate, at, &pin, end_at(&pin, 0.2, 0.0)).joint_errors
+    };
+    assert_eq!(changed(|_, _| {}), vec![]);
+    let gone = JointError::Snap(SnapError::EdgeGone);
+    let lost = vec![(Uuid::from_u128(JOINT), gone)];
+    let middle = changed(|face, rim| face.fingerprint.centroid = rim.fingerprint.centroid);
+    assert_eq!(middle, lost);
+    let turned = changed(|face, _| {
+        face.fingerprint.geometry = GeometryKey::Cylinder {
+            axis: [1.0, 0.0, 0.0],
+            radius: 0.2,
+        };
+    });
+    assert_eq!(turned, lost);
+    let closed = changed(|_, rim| {
+        let RefSelector::Near(place) = &mut rim.selector else {
+            unreachable!("a pick knows its place")
+        };
+        for side in &mut place.sides {
+            side.normal[0] = -side.normal[0];
+        }
+    });
+    assert_eq!(closed, lost, "the floor of a hole is no open end");
 }
 
 #[test]

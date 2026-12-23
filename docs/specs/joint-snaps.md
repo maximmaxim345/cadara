@@ -141,12 +141,26 @@ pub enum SnapGeometry {
   repairs the snap when it lies where the old one did and warns ("Snap 1
   was found by its position, check it." with Pick again), like every snap
   reference repaired after its name went (`joint-alignment.md` section 1).
-  A fillet or chamfer added over the rim later takes the rim away, and the
-  snap fails like other snaps ("The edge this joint used is no longer in
-  the part. Pick the snap again."). A snap saved before assembly version 3
-  still goes to the nearest rim then, when one is near enough. A face that
-  isn't a cylinder fails with "A cylinder end needs a cylindrical face. Pick
-  another snap." (`SnapError::NotCylinder`).
+  When the rim is gone but the wall is still there, the snap goes to where
+  the same wall ends now on the same side, with the same warning. So a pin
+  rises with a plate whose face around the hole is extruded, and an end
+  whose rim is rounded or chamfered later goes to where the rounding
+  starts. This holds only when the wall has exactly one closed rim on that
+  side, on the same axis, with the wall's radius and open or closed like the
+  old one. Otherwise, as when a slot cuts the hole in two, the snap fails
+  like other snaps ("The edge this joint used is no longer in the part. Pick
+  the snap again.").
+  On the side a hole was not drilled from, the longer wall comes out as two
+  faces with the old rim between them. A snap picked from assembly version 3
+  on knows that the wall ended there, so it goes on over every such seam to
+  the end of the last face, with the same warning. The wall ends at a real
+  step: a counterbore, a wider or narrower bore, a chamfer or a rounding. A
+  rim picked between two such faces stays where it is. A joint saved before
+  version 3 doesn't know how the wall lay, so it stays at the old rim as it
+  did, and follows the wall only once its snap is picked again. When its rim
+  is gone, it first tries the nearest rim, however far away.
+  A face that isn't a cylinder fails with "A cylinder end needs a
+  cylindrical face. Pick another snap." (`SnapError::NotCylinder`).
 - The joint stores no facing: whether a boss end meets a hole end it fits
   is read from the two parts at every build, and `flip` turns the result
   round.
@@ -199,5 +213,8 @@ before, and `dump` names the hovered candidate's kind
    screenshots.
 5. Turning the pin's extrude round after the joint keeps the pin's seated
    end at the same rim. A rim drawn again at the same place repairs the
-   snap and warns on the Joints row and in the dialog, and a fillet over
-   the rim fails with the edge gone error.
+   snap and warns on the Joints row and in the dialog, and so does a
+   fillet over the rim, which moves the end to where the fillet starts.
+6. Extruding the face around a through hole, on either side or on both,
+   keeps each pin at its own end of the hole and warns. When a slot cut the
+   hole in two before, the joint says that its edge is gone.

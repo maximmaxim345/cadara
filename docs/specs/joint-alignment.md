@@ -127,7 +127,8 @@ part (`RefSelector::Near`), so snaps repair like every other pick
   off, the joint fails with "The edge this joint used is no
   longer in the part. Pick the snap again." (or face, vertex) and never moves
   its part to another side. Rounding or chamfering the picked edge counts as
-  that too, its two new edges are other edges.
+  that too, its two new edges are other edges. Only a cylinder end whose wall
+  is still there goes to where that wall ends now (`joint-snaps.md`).
 - A click on the snap's own marker while its field is active picks it again
   where it is now, which ends the warning.
 - Use the other face stores only the face anew, so an edge found by its

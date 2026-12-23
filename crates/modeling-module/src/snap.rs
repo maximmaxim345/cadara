@@ -1,7 +1,8 @@
 //! Frames of joint snaps, resolved against a part's names in the part's frame.
 
 use crate::operation::pattern::WorldAxis;
-use crate::topo::name::{RefSelector, SubshapeKind, TopoRef};
+use crate::topo::name::{GeometryKey, RefSelector, SubshapeKind, TopoRef};
+use crate::topo::place::Side;
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Isometry3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Edge, Face, Shape};
@@ -99,7 +100,10 @@ impl<'a> Used<'a> {
                 }
             }
             SnapGeometry::CylinderEnd { face, rim } => {
-                let (edge, face) = meeting(rim, Some(face));
+                let (edge, face) = moved_end(names, face, rim).map_or_else(
+                    || meeting(rim, Some(face)),
+                    |(rim, wall)| (Some(rim), Some(wall)),
+                );
                 Self {
                     face,
                     edge,
@@ -154,6 +158,160 @@ fn meeting<'a>(
     )
 }
 
+/// How far apart two axes may be to count as one, in mm and as the sine of their angle.
+const ON_AXIS: f64 = 1e-6;
+
+/// A whole circle ending a cylinder, and the wall it ends.
+type WallEnd<'a> = (&'a Shape, &'a Shape);
+
+/// The line a cylinder runs along, toward the end a snap sits on.
+struct Along {
+    through: Point3<f64>,
+    out: Vector3<f64>,
+}
+
+impl Along {
+    fn holds(&self, axis: &occara::geom::Axis) -> bool {
+        let apart = point(&axis.location()) - self.through;
+        vector(&axis.direction()).cross(&self.out).norm() < ON_AXIS
+            && apart.cross(&self.out).norm() < ON_AXIS
+    }
+
+    /// The whole circles of its radius ending the cylinder `wall` on this line past `from`.
+    fn ends(&self, wall: &Face, from: Point3<f64>) -> Vec<Edge> {
+        if !wall.revolution_axis().is_some_and(|axis| self.holds(&axis)) {
+            return Vec::new();
+        }
+        let past = |axis: occara::geom::Axis| {
+            self.holds(&axis) && (point(&axis.location()) - from).dot(&self.out) > ON_AXIS
+        };
+        wall.edges()
+            .filter(|edge| is_rim(edge, wall) && edge.circle_axis().is_some_and(past))
+            .collect()
+    }
+}
+
+/// Where the wall of the cylinder `face` ends now on the side its picked `rim` lay on, `None`
+/// while that is still at `rim`.
+///
+/// Drawing the faces around a hole out or in or rounding its rim makes the same wall end at a rim
+/// of another name. Where the kernel left the longer wall in pieces, `rim` lies between two of
+/// them, which only a pick knowing its place tells from one that lay there before.
+fn moved_end<'a>(names: &'a NameRegistry, face: &TopoRef, rim: &TopoRef) -> Option<WallEnd<'a>> {
+    if names.is_gone(face) {
+        return None;
+    }
+    let GeometryKey::Cylinder { axis, .. } = face.fingerprint.geometry else {
+        return None;
+    };
+    let away = Vector3::from(rim.fingerprint.centroid) - Vector3::from(face.fingerprint.centroid);
+    let side = Vector3::from(axis).dot(&away);
+    if side.abs() < ON_AXIS {
+        return None;
+    }
+    let (rims, walls) = (names.resolve_pieces(rim), names.resolve_pieces(face));
+    let along = Along {
+        through: point(&walls.first()?.as_face()?.revolution_axis()?.location()),
+        out: Vector3::from(axis) * side.signum(),
+    };
+    let picked_sides = match &rim.selector {
+        RefSelector::Near(place) => place.sides.as_slice(),
+        _ => &[],
+    };
+    let (start, is_moved) = match meeting(&rims, &walls, false) {
+        (Some(rim), Some(wall)) => {
+            // Something else than a wall lay across it.
+            let ended = picked_sides.iter().filter(|s| is_wall(s)).count() == 1;
+            (ended.then_some((rim, wall))?, false)
+        }
+        _ if names.is_gone(rim) => (only_end(names, face, &along)?, true),
+        _ => return None,
+    };
+    let end = last_end(names, start, &along)?;
+    let was_open = is_open(picked_sides, &rim.fingerprint.geometry, &along.out);
+    let (_, found) = names.live_of(end.0)?;
+    let is_alike = is_open(&names.sides_at(end.0), &found.geometry, &along.out) == was_open;
+    ((is_moved || !end.0.is_same(start.0)) && is_alike).then_some(end)
+}
+
+/// The only end `along` its axis the pieces of the cylinder `face` have.
+fn only_end<'a>(names: &'a NameRegistry, face: &TopoRef, along: &Along) -> Option<WallEnd<'a>> {
+    let pieces = names.resolve_or_twins(&face.name).into_iter();
+    let ends: Vec<(Edge, &Shape)> = pieces
+        .filter_map(|piece| Some((piece.shape.as_face()?, piece)))
+        .flat_map(|(wall, piece)| {
+            let ends = along.ends(&wall, piece.fingerprint.centroid.into());
+            ends.into_iter().map(|end| (end, &piece.shape))
+        })
+        .collect();
+    let [(end, wall)] = ends.as_slice() else {
+        return None;
+    };
+    Some((names.held(&Shape::from_edge(end))?, *wall))
+}
+
+/// `end` or, where walls of the same radius go on past it, the end of the last one. `None` when
+/// that one has no whole end.
+fn last_end<'a>(
+    names: &'a NameRegistry,
+    mut end: WallEnd<'a>,
+    along: &Along,
+) -> Option<WallEnd<'a>> {
+    loop {
+        let (rim, wall) = (end.0.as_edge()?, end.1.as_face()?);
+        let at = point(&rim.circle_axis()?.location());
+        let boss = wall.cylinder_span()?.boss;
+        let goes_on = |next: &&Face| {
+            !Shape::from_face(next).is_same(end.1)
+                && next
+                    .revolution_axis()
+                    .is_some_and(|axis| along.holds(&axis))
+                && is_rim(&rim, next)
+                && next.cylinder_span().is_some_and(|span| span.boss == boss)
+        };
+        let Some(next) = names.faces_at(end.0).find(goes_on) else {
+            return Some(end);
+        };
+        let [further] = <[Edge; 1]>::try_from(along.ends(next, at)).ok()?;
+        end = (
+            names.held(&Shape::from_edge(&further))?,
+            names.held(&Shape::from_face(next))?,
+        );
+    }
+}
+
+/// Whether the face on `side` of a rim is a wall along the axis.
+fn is_wall(side: &Side) -> bool {
+    side.normal[1].abs() > 1.0 - 1e-9
+}
+
+/// Whether `edge` closes the cylinder `wall` with a full circle of its radius.
+fn is_rim(edge: &Edge, wall: &Face) -> bool {
+    let closed = (edge.endpoints())
+        .is_some_and(|(a, b)| Shape::from_vertex(&a).is_same(&Shape::from_vertex(&b)));
+    let radii = edge.circle_radius().zip(wall.cylinder_radius());
+    closed && radii.is_some_and(|(a, b)| (a - b).abs() < ON_AXIS)
+}
+
+/// Whether no flat face among the `sides` of a rim measured as `geometry` closes its cylinder,
+/// which the rim ends toward `out`.
+fn is_open(sides: &[Side], geometry: &GeometryKey, out: &Vector3<f64>) -> bool {
+    let GeometryKey::Circle { axis, .. } = geometry else {
+        return true;
+    };
+    let turn = Vector3::from(*axis).dot(out);
+    !sides.iter().any(|side| side.normal[0] * turn < -1.0 + 1e-9)
+}
+
+/// Whether the snap `at` lies on a cylinder that ends elsewhere than at the picked rim now.
+#[must_use]
+pub fn found_on_wall(names: &NameRegistry, at: &SnapGeometry) -> bool {
+    match at {
+        SnapGeometry::CylinderEnd { face, rim } => moved_end(names, face, rim).is_some(),
+        _ => false,
+    }
+}
+
 /// The snap `at`, picked from the face `on`, with a new name for each subshape the part `shape`
 /// repaired, so it names what it uses.
 #[must_use]
@@ -165,7 +323,10 @@ pub fn settled(
 ) -> (SnapGeometry, Option<TopoRef>) {
     let used = Used::of(names, at, on);
     let settle = |r: &TopoRef| {
-        let found = used.of_kind(r.name.kind).filter(|_| names.is_gone(r));
+        let found = used.of_kind(r.name.kind).filter(|sub| {
+            let resolved = names.resolve_pieces(r);
+            names.is_gone(r) || resolved.iter().all(|other| !other.is_same(sub))
+        });
         let renamed = found.and_then(|sub| names.reference(sub, shape));
         renamed.unwrap_or_else(|| r.clone())
     };

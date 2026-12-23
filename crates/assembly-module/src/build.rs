@@ -10,7 +10,7 @@ use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
-use modeling_module::snap::SnapError;
+use modeling_module::snap::{found_on_wall, SnapError};
 use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
@@ -363,7 +363,7 @@ impl BuildState {
     }
 
     /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its
-    /// name, or was repaired after its name went.
+    /// name, or was repaired after its name went, or the snap holds to a wall whose rim is gone.
     fn found_by_position(&self, snap: &Snap) -> bool {
         self.occurrence(snap.instance).is_some_and(|o| {
             let names = &o.source.names;
@@ -372,6 +372,7 @@ impl BuildState {
                 .into_iter()
                 .chain(snap.on.as_ref())
                 .any(|r| names.found_by_fingerprint(r) || names.repaired_by_neighbors(r))
+                || found_on_wall(names, &snap.at)
         })
     }
 
