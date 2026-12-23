@@ -590,6 +590,7 @@ impl App {
             && self.home.menu.take().is_none()
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
+            && !self.cancel_shown_step_import()
             && self.home.confirm_delete.take().is_none()
             && self.home.confirm_delete_project.take().is_none()
             && self.home.confirm_delete_collection.take().is_none()
@@ -619,6 +620,12 @@ impl App {
             }
         }
         if self.home.draft.is_some() || self.home.menu.is_some() {
+            return iced::Task::none();
+        }
+        if self.shown_step_import().is_some() {
+            if matches!(key, Key::Enter) {
+                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
+            }
             return iced::Task::none();
         }
         let Some(item) = self.home.selected.clone() else {
@@ -1044,6 +1051,9 @@ impl App {
             .or_else(|| self.delete_collection_dialog())
         {
             layers = layers.push(dialog);
+        }
+        if let Some(dialog) = self.step_dialog() {
+            layers = layers.push(self.in_safe_area(dialog));
         }
         // A file may be read for a minute, which leaves the floating buttons usable.
         let bottom = if page.small() {

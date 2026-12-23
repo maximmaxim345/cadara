@@ -5,6 +5,7 @@ use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
+use crate::step_dialog::StepImportMessage;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
@@ -997,11 +998,19 @@ impl App {
         ))
     }
 
-    /// Maps a debug command on builds and files being read to its message.
+    /// Maps a debug command on builds, files being read and the dialogs asking about them to its message.
     fn debug_import_message(&self, head: &str, arg: &str) -> Option<Message> {
         Some(match head {
             "build" if arg == "stop" => Message::StopBuild,
             "stopread" => Message::StopStepRead(self.oldest_step_read()?),
+            "stepimport" => Message::StepImport(match arg {
+                "assembly" => StepImportMessage::AsAssembly(true),
+                "part" => StepImportMessage::AsAssembly(false),
+                "accept" => StepImportMessage::Accept,
+                "open" => StepImportMessage::Open(self.waiting_step_import()?),
+                "cancel" => StepImportMessage::Cancel(self.waiting_step_import()?),
+                _ => return None,
+            }),
             _ => return None,
         })
     }

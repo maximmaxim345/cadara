@@ -1,11 +1,14 @@
 //! Importing STEP files as new documents of a project. A file is read away from the drawing
 //! thread first (natively on a thread, on the web in the worker of its project), under a notice
-//! that counts it and stops it, and the project changes only once it is read.
+//! that counts it and stops it, and the project changes only once it is read. A file with several
+//! parts asks first whether to import them as an Assembly (`step_dialog.rs`).
 
 use crate::project_io::ErrorOn;
+use crate::step_dialog::{StepImport, StepImportMessage};
 use crate::{App, Message};
 use iced::time::{Duration, Instant};
 use model_io::step_import;
+use modeling_module::operation::import::Outline;
 use project::{Attachment, FolderPath, Path as DocPath};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,32 +17,43 @@ use uuid::Uuid;
 /// How long a read runs before its notice shows.
 const SHOW_AFTER: Duration = Duration::from_millis(300);
 
+/// A picked file and where it is imported.
+pub struct StepTarget {
+    /// The project the file is imported into, and the folder in it.
+    pub project: PathBuf,
+    pub folder: FolderPath,
+    /// The picked file, which names the document and its step.
+    pub file: PathBuf,
+}
+
 /// A file being read for its import.
 pub struct StepRead {
     id: Uuid,
-    /// The project the file is imported into, and the folder in it.
-    project: PathBuf,
-    folder: FolderPath,
-    /// The picked file, which names the document and its step.
-    file: PathBuf,
+    target: StepTarget,
     since: Instant,
     reading: Reading,
 }
 
-impl StepRead {
-    fn file_name(&self) -> String {
+impl StepTarget {
+    pub fn file_name(&self) -> String {
         self.file
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
     }
 }
 
+/// A file once read.
+pub struct StepFile {
+    pub contents: Arc<Attachment>,
+    pub outline: Outline,
+}
+
 /// The file once read, or why it can't be imported.
-type Outcome = Result<Arc<Attachment>, String>;
+type Outcome = Result<StepFile, String>;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod away {
-    use super::Outcome;
+    use super::{Outcome, StepFile};
     use modeling_module::operation::import;
     use occara::step::ReadWatch;
     use project::Attachment;
@@ -98,13 +112,16 @@ mod away {
         // The drawing thread asks for the id when it adds the file.
         let _ = contents.id();
         let read = import::read_ahead(&contents, watch)?;
-        Some(read.map(|_| contents).map_err(|e| e.to_string()))
+        Some(
+            read.map(|outline| StepFile { contents, outline })
+                .map_err(|e| e.to_string()),
+        )
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod away {
-    use super::Outcome;
+    use super::{Outcome, StepFile};
     use model_cache::{ModelCache, ReadState};
     use modeling_module::operation::import;
     use occara::step::ReadWatch;
@@ -164,8 +181,11 @@ mod away {
             };
             self.stop();
             Some(
-                read.map(|_| Arc::clone(&self.contents))
-                    .map_err(|e| e.to_string()),
+                read.map(|outline| StepFile {
+                    contents: Arc::clone(&self.contents),
+                    outline,
+                })
+                .map_err(|e| e.to_string()),
             )
         }
     }
@@ -221,15 +241,17 @@ impl App {
     fn note_read(&mut self, path: &Path, folder: &FolderPath, file: &Path, reading: Reading) {
         self.step_reads.push(StepRead {
             id: Uuid::new_v4(),
-            project: path.to_path_buf(),
-            folder: folder.clone(),
-            file: file.to_path_buf(),
+            target: StepTarget {
+                project: path.to_path_buf(),
+                folder: folder.clone(),
+                file: file.to_path_buf(),
+            },
             since: Instant::now(),
             reading,
         });
     }
 
-    /// Imports the files that are read by now.
+    /// Imports the files that are read by now, or asks how to.
     pub(crate) fn poll_step_reads(&mut self) {
         let mut index = 0;
         while let Some(read) = self.step_reads.get(index) {
@@ -237,11 +259,14 @@ impl App {
                 index += 1;
                 continue;
             };
-            let read = self.step_reads.remove(index);
+            let target = self.step_reads.remove(index).target;
             match outcome {
-                Ok(contents) => self.import_step(&read, contents),
+                Ok(file) if step_import::counts(&file.outline).placed > 1 => {
+                    self.ask_step_import(StepImport::new(target, file));
+                }
+                Ok(file) => self.import_step(&target, file.contents, None),
                 Err(e) => {
-                    self.report_file_error(format!("Importing {} failed. {e}", read.file_name()));
+                    self.report_file_error(format!("Importing {} failed. {e}", target.file_name()));
                 }
             }
         }
@@ -257,7 +282,9 @@ impl App {
     }
 
     pub(crate) fn stop_step_reads_into(&mut self, project: &Path) {
-        self.stop_step_reads(|read| read.project == project);
+        self.stop_step_reads(|read| read.target.project == project);
+        self.step_imports
+            .retain(|import| import.target.project != project);
     }
 
     fn stop_step_reads(&mut self, stopped: impl Fn(&StepRead) -> bool) {
@@ -270,43 +297,63 @@ impl App {
         });
     }
 
-    /// Whether a file is being read for the project at `path`, which keeps it open.
+    /// Whether a file is read or asked about for the project at `path`, which keeps it open.
     pub(crate) fn reads_into(&self, path: &Path) -> bool {
-        self.step_reads.iter().any(|read| read.project == path)
+        let reads = self.step_reads.iter().map(|read| &read.target);
+        let asked = self.step_imports.iter().map(|import| &import.target);
+        reads.chain(asked).any(|target| target.project == path)
     }
 
-    /// Follows a project moved from `from` to `to` with the files being read for it.
+    /// Where the files being read or waiting for an answer go.
+    fn step_targets(&mut self) -> impl Iterator<Item = &mut StepTarget> {
+        let reads = self.step_reads.iter_mut().map(|read| &mut read.target);
+        let asked = self
+            .step_imports
+            .iter_mut()
+            .map(|import| &mut import.target);
+        reads.chain(asked)
+    }
+
+    /// Follows a project moved from `from` to `to` with the files read for it.
     pub(crate) fn move_step_reads(&mut self, from: &Path, to: &Path) {
-        for read in &mut self.step_reads {
-            if read.project == from {
-                read.project = to.to_path_buf();
+        for target in self.step_targets() {
+            if target.project == from {
+                target.project = to.to_path_buf();
             }
         }
     }
 
-    /// Follows a folder of `project` moved from `from` to `to` with the files being read into it.
+    /// Follows a folder of `project` moved from `from` to `to` with the files read into it.
     pub(crate) fn move_step_folder(&mut self, project: &Path, from: &DocPath, to: &DocPath) {
-        for read in &mut self.step_reads {
-            if let FolderPath::Path(folder) = &mut read.folder {
-                if let Some(moved) = folder.rebased(from, to).filter(|_| read.project == project) {
+        for target in self
+            .step_targets()
+            .filter(|target| target.project == project)
+        {
+            if let FolderPath::Path(folder) = &mut target.folder {
+                if let Some(moved) = folder.rebased(from, to) {
                     *folder = moved;
                 }
             }
         }
     }
 
-    /// Creates a document named after the file of `read`, whose Import step holds `contents`, and
-    /// opens it unless the user went elsewhere meanwhile.
-    fn import_step(&mut self, read: &StepRead, contents: Arc<Attachment>) {
+    /// Imports the file of `read` holding `contents`, as one Part or as the Assembly of `outline`,
+    /// and opens it unless the user went elsewhere meanwhile.
+    pub(crate) fn import_step(
+        &mut self,
+        read: &StepTarget,
+        contents: Arc<Attachment>,
+        outline: Option<&Outline>,
+    ) {
+        let (folder, file) = (&read.folder, &read.file);
         let mut created = None;
         let result = self.edit_project(&read.project, None, |view, cb| {
-            created = Some(step_import::add_document(
-                view,
-                cb,
-                &read.folder,
-                &read.file,
-                contents,
-            )?);
+            created = Some(match outline {
+                Some(outline) => {
+                    step_import::add_assembly(view, cb, folder, file, contents, outline)?
+                }
+                None => step_import::add_document(view, cb, folder, file, contents)?,
+            });
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
@@ -333,34 +380,58 @@ impl App {
         }
     }
 
-    /// A notice for each file being read, once its read ran [`SHOW_AFTER`]. A `shielded` notice
-    /// keeps presses from what lies under it.
+    /// A notice for each file being read, once its read ran [`SHOW_AFTER`], and for each one that
+    /// waits for an answer elsewhere. A `shielded` notice keeps presses from what lies under it.
     pub(crate) fn read_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
-        let notices: Vec<iced::Element<'_, Message>> = self
+        let notice = |text: String, answers: Vec<iced::Element<'static, Message>>| {
+            let text = iced::widget::text(text)
+                .size(icara::theme::TEXT_BODY)
+                .wrapping(iced::widget::text::Wrapping::WordOrGlyph);
+            let line = iced::widget::row![text]
+                .extend(answers)
+                .spacing(12)
+                .align_y(iced::Alignment::Center);
+            let notice = iced::widget::container(line)
+                .style(icara::theme::panel_style)
+                .padding([6, 12]);
+            if shielded {
+                icara::shield(notice)
+            } else {
+                notice.into()
+            }
+        };
+        let answer = |label: &'static str, message| {
+            iced::Element::from(icara::pill_button(label, Some(message)))
+        };
+        let reading = self
             .step_reads
             .iter()
             .filter(|read| read.since.elapsed() >= SHOW_AFTER)
             .map(|read| {
-                let text = format!("Reading {}, {} %", read.file_name(), read.reading.percent());
-                let notice = iced::widget::container(
-                    iced::widget::row![
-                        iced::widget::text(text)
-                            .size(icara::theme::TEXT_BODY)
-                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                        icara::pill_button("Stop", Some(Message::StopStepRead(read.id))),
-                    ]
-                    .spacing(12)
-                    .align_y(iced::Alignment::Center),
+                let (name, percent) = (read.target.file_name(), read.reading.percent());
+                notice(
+                    format!("Reading {name}, {percent} %"),
+                    vec![answer("Stop", Message::StopStepRead(read.id))],
                 )
-                .style(icara::theme::panel_style)
-                .padding([6, 12]);
-                if shielded {
-                    icara::shield(notice)
-                } else {
-                    notice.into()
-                }
-            })
-            .collect();
+            });
+        let shown = self.shown_step_import().map(|import| import.id);
+        let waiting = self
+            .step_imports
+            .iter()
+            .filter(|import| Some(import.id) != shown)
+            .map(|import| {
+                let ask = |message: fn(Uuid) -> StepImportMessage| {
+                    Message::StepImport(message(import.id))
+                };
+                notice(
+                    format!("{} is ready to import.", import.target.file_name()),
+                    vec![
+                        answer("Import\u{2026}", ask(StepImportMessage::Open)),
+                        answer("Cancel", ask(StepImportMessage::Cancel)),
+                    ],
+                )
+            });
+        let notices: Vec<iced::Element<'_, Message>> = reading.chain(waiting).collect();
         (!notices.is_empty()).then(|| {
             iced::widget::column(notices)
                 .spacing(8)

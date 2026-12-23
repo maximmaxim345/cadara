@@ -1859,6 +1859,25 @@ impl ShellHarness {
         self.press_at(self.text_center(label), iced::mouse::Button::Left, 2);
     }
 
+    /// Clicks the text `label` of the topmost layer that shows it, like the button of a dialog
+    /// over a page with the same word, as [`Self::click_text`] clicks the lowest one.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn click_top_text(&mut self, label: &str) {
+        let mut find = FindText {
+            label,
+            found: None,
+            topmost: true,
+        };
+        self.operate(&mut find);
+        let at = find
+            .found
+            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+            .center();
+        self.press_at(at, iced::mouse::Button::Left, 1);
+    }
+
     fn text_center(&self, label: &str) -> iced::Point {
         self.text_bounds(label)
             .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
@@ -1869,7 +1888,11 @@ impl ShellHarness {
     /// also one scrolled out of sight.
     #[must_use]
     pub fn text_bounds(&self, label: &str) -> Option<iced::Rectangle> {
-        let mut find = FindText { label, found: None };
+        let mut find = FindText {
+            label,
+            found: None,
+            topmost: false,
+        };
         self.operate(&mut find);
         find.found
     }
@@ -2109,6 +2132,8 @@ impl iced::advanced::widget::Operation for Texts<'_> {
 struct FindText<'a> {
     label: &'a str,
     found: Option<iced::Rectangle>,
+    /// Finds the last text in the order the layers stack them, else the first one.
+    topmost: bool,
 }
 
 impl iced::advanced::widget::Operation for FindText<'_> {
@@ -2117,7 +2142,7 @@ impl iced::advanced::widget::Operation for FindText<'_> {
     }
 
     fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
-        if self.found.is_none() && text == self.label {
+        if (self.topmost || self.found.is_none()) && text == self.label {
             self.found = Some(bounds);
         }
     }

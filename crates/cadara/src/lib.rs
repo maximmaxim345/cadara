@@ -33,6 +33,7 @@ mod project_io;
 mod recent;
 mod refresh;
 mod search;
+mod step_dialog;
 mod step_import;
 mod tabs;
 mod thumbnails;
@@ -98,6 +99,10 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
+    /// Files read that wait for the user to say how to import them.
+    step_imports: Vec<step_dialog::StepImport>,
+    /// The one of `step_imports` its dialog asks about on the page of its project.
+    step_asked: Option<uuid::Uuid>,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
@@ -154,6 +159,7 @@ enum Message {
     StopBuild,
     /// Stops reading a STEP file, which is then not imported.
     StopStepRead(uuid::Uuid),
+    StepImport(step_dialog::StepImportMessage),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -295,6 +301,8 @@ impl App {
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             step_reads: Vec::new(),
+            step_imports: Vec::new(),
+            step_asked: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             close_refused: false,
@@ -370,6 +378,7 @@ impl App {
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
+            Message::StepImport(message) => self.update_step_import(message),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
