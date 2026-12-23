@@ -7,7 +7,7 @@ use crate::theme::{
     TEXT_SMALL,
 };
 use iced::widget::{container, row, text};
-use iced::{Background, Border, Element};
+use iced::{Background, Border, Element, Length};
 
 /// Width the box takes at least.
 pub const VALUE_BOX_WIDTH: f32 = 112.0;
@@ -47,6 +47,14 @@ struct Typing<'a, Message> {
     on_outside: Message,
     on_escape: Message,
     keyboard_on_box: bool,
+    around: Option<Around<'a, Message>>,
+}
+
+/// What shows around the field in place of the label.
+struct Around<'a, Message> {
+    before: Element<'a, Message>,
+    after: Element<'a, Message>,
+    width: f32,
 }
 
 impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
@@ -92,6 +100,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
                 on_outside: on_submit,
                 on_escape,
                 keyboard_on_box: false,
+                around: None,
             })),
         }
     }
@@ -134,6 +143,26 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         self
     }
 
+    /// Shows `before` and `after` around the field in place of the label, such as the other value
+    /// of a joined pill, in a box `width` wide and as tall as they are. The field keeps its focus
+    /// and its caret when a box with them follows one without. No effect on a reading box.
+    #[must_use]
+    pub fn around(
+        mut self,
+        before: impl Into<Element<'a, Message>>,
+        after: impl Into<Element<'a, Message>>,
+        width: f32,
+    ) -> Self {
+        if let State::Typing(typing) = &mut self.state {
+            typing.around = Some(Around {
+                before: before.into(),
+                after: after.into(),
+                width,
+            });
+        }
+        self
+    }
+
     /// Width the box takes, so it can be placed before it is laid out.
     #[must_use]
     pub fn width(&self) -> f32 {
@@ -141,7 +170,10 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
             State::Reading { value, .. } => {
                 reading_width(self.label, value, &format!("{}{}", self.unit, self.note))
             }
-            State::Typing(typing) => typing_width(self.label, &typing.text, self.unit),
+            State::Typing(typing) => typing.around.as_ref().map_or_else(
+                || typing_width(self.label, &typing.text, self.unit),
+                |around| around.width,
+            ),
         }
     }
 }
@@ -175,19 +207,32 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                     on_outside,
                     on_escape,
                     keyboard_on_box,
+                    around,
                 } = *typing;
-                let field: Element<'a, Message> = if keyboard_on_box {
-                    field.into()
+                let field = crate::select_on_focus(field, None, None, None);
+                let field = if keyboard_on_box {
+                    field
                 } else {
                     crate::system_keyboard(field, &typed)
                 };
-                let editor = editor(
-                    label,
-                    row![field, text(unit).size(TEXT_SMALL)]
-                        .spacing(4)
-                        .align_y(iced::Alignment::Center),
-                    width,
-                );
+                let unit = text(unit).size(TEXT_SMALL);
+                // The field sits at the same place among the widgets either way.
+                let (before, after, height) = match around {
+                    Some(around) => (
+                        around.before,
+                        row![around.after, unit]
+                            .spacing(GAP)
+                            .align_y(iced::Alignment::Center)
+                            .into(),
+                        Length::Shrink,
+                    ),
+                    None => (
+                        text(label).size(TEXT_SMALL).color(DISABLED_INK).into(),
+                        unit.into(),
+                        Length::Fixed(VALUE_BOX_HEIGHT),
+                    ),
+                };
+                let editor = editor(before, field, after, width, height);
                 let editor = if keyboard_on_box {
                     crate::system_keyboard(editor, &typed)
                 } else {
@@ -260,19 +305,22 @@ fn reading<'a, Message: Clone + 'a>(
 }
 
 fn editor<'a, Message: 'a>(
-    label: &'a str,
-    field: impl Into<Element<'a, Message>>,
+    before: Element<'a, Message>,
+    field: Element<'a, Message>,
+    after: Element<'a, Message>,
     width: f32,
+    height: Length,
 ) -> Element<'a, Message> {
-    container(
-        row![
-            text(label).size(TEXT_SMALL).color(DISABLED_INK),
-            field.into()
-        ]
+    let field = row![field, after]
         .spacing(GAP)
-        .align_y(iced::Alignment::Center),
+        .align_y(iced::Alignment::Center);
+    container(
+        row![before, field]
+            .spacing(GAP)
+            .align_y(iced::Alignment::Center),
     )
-    .center_y(VALUE_BOX_HEIGHT)
+    .height(height)
+    .align_y(iced::Alignment::Center)
     .padding([3.0, PAD_X])
     .width(width)
     .style(|_theme| container::Style {
