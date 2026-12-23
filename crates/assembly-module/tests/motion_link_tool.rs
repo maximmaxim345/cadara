@@ -2,8 +2,9 @@
 //! refusal, the ratio and Reverse, what blocks Accept, and a joint whose own motions are linked.
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind};
-use assembly_module::motion_link::{LinkedValue, MotionLink, MotionLinkChange};
+use assembly_module::build::BuiltAssembly;
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits};
+use assembly_module::motion_link::{LinkError, LinkedValue, MotionLink, MotionLinkChange};
 use assembly_module::number::Number::{self, Angle, Offset};
 use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::joint::edit_joint;
@@ -12,6 +13,9 @@ use assembly_module::tool::{ItemTool, Writes};
 use module::tool::{Batches, Write};
 use module::DataSection;
 use uuid::Uuid;
+
+mod common;
+use common::Fixed;
 
 const RIGID: Uuid = Uuid::from_u128(1);
 const HINGE: Uuid = Uuid::from_u128(2);
@@ -23,6 +27,8 @@ struct Dialog {
     assembly: Assembly,
     session: AssemblySession,
     batches: Batches<()>,
+    /// The build with the draft, for what depends on it.
+    built: Option<BuiltAssembly>,
 }
 
 fn joint(id: Uuid, name: &str, kind: JointKind) -> Joint {
@@ -46,6 +52,7 @@ impl Dialog {
             assembly,
             session: AssemblySession::default(),
             batches: Batches::default(),
+            built: None,
         }
     }
 
@@ -80,8 +87,12 @@ impl Dialog {
     }
 
     fn edit(&mut self, edits: Vec<AssemblyTransaction>) {
-        let writes =
-            ItemTool::new(&self.assembly, &self.session).edit(&mut self.batches, None, edits);
+        let writes = ItemTool::new(&self.assembly, &self.session).edit(
+            &mut self.batches,
+            None,
+            edits,
+            self.built.as_ref(),
+        );
         self.write(writes);
     }
 
@@ -258,4 +269,59 @@ fn a_typed_turn_of_a_screw_sets_its_slide_and_the_other_way() {
     d.edit_screw(revolute);
     let hinge = d.edit_screw(JointChange::SetAngle(0.0));
     assert_eq!(hinge.offset, [5.0, 0.0, 0.0], "it no longer slides");
+}
+
+#[test]
+fn a_turn_typed_past_the_end_of_a_screw_stops_both_motions_there() {
+    let within = |min, max| Limits {
+        min: Some(min),
+        max: Some(max),
+    };
+    let slide = JointLimits {
+        offset: within(0.0, 3.0),
+        ..JointLimits::default()
+    };
+    let turn = JointLimits {
+        angle: within(-360.0, 360.0),
+        ..JointLimits::default()
+    };
+    for (limits, angle, offset) in [(slide, 540.0, 3.0), (turn, 360.0, 2.0)] {
+        let mut d = Dialog::new();
+        d.thread(2.0);
+        d.edit_screw(JointChange::SetLimits(limits));
+        let screw = d.edit_screw(JointChange::SetAngle(900.0));
+        assert_eq!((screw.angle_deg, screw.offset[0]), (angle, offset));
+        d.edit_screw(JointChange::SetAngle(0.0));
+        let screw = d.edit_screw(JointChange::SetOffset([5.0, 0.0, 0.0]));
+        assert_eq!((screw.angle_deg, screw.offset[0]), (angle, offset));
+    }
+}
+
+#[test]
+fn a_link_that_holds_nothing_leaves_the_typed_value_alone() {
+    let mut d = Dialog::new();
+    d.thread(2.0);
+    let link = d.assembly.motion_links()[0].id;
+    let mut built = d.assembly.build(None, &Fixed::of(&[]));
+    built.link_errors = vec![(link, LinkError::Conflict("Slider 1".into()))];
+    d.built = Some(built);
+    let screw = d.edit_screw(JointChange::SetAngle(900.0));
+    assert_eq!((screw.angle_deg, screw.offset[0]), (900.0, 0.0));
+
+    let mut d = Dialog::new();
+    d.thread(2.0);
+    let change = JointChange::SetTogether(false);
+    d.assembly
+        .apply(AssemblyTransaction::EditJoint { id: HINGE, change });
+    let screw = d.edit_screw(JointChange::SetAngle(900.0));
+    assert_eq!((screw.angle_deg, screw.offset[0]), (900.0, 0.0));
+}
+
+#[test]
+fn a_joint_that_moves_two_selected_parts_fills_one_side() {
+    let d = Dialog::new();
+    let link = d.tool().new_link(&[HINGE, HINGE], None).unwrap();
+    assert!(link.motion.sides[1].is_none(), "{:?}", link.motion);
+    let link = d.tool().new_link(&[HINGE, HINGE, SLIDER], None).unwrap();
+    assert_eq!(link.motion.sides[1].unwrap().joint, SLIDER);
 }

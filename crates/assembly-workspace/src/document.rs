@@ -238,7 +238,9 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_none() || edits.is_empty() {
             return;
         }
-        let writes = Self::tool(&cx.read()).edit(&mut self.batch, batch, edits);
+        let read = cx.read();
+        let built = self.built(&read);
+        let writes = Self::tool(&read).edit(&mut self.batch, batch, edits, built.as_deref());
         Self::commit_writes(cx, writes);
         self.end_preview_hold(cx);
     }

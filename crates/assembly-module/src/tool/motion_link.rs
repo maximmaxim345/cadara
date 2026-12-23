@@ -116,8 +116,11 @@ impl<'a> ItemTool<'a> {
         if self.draft().is_some() || self.link_refusal().is_some() {
             return None;
         }
-        let mut moving = (from.iter())
-            .filter_map(|id| self.assembly.joint(*id))
+        // One joint can move two of the selected parts.
+        let twice = |index: &usize| !from[..*index].contains(&from[*index]);
+        let mut moving = (0..from.len())
+            .filter(twice)
+            .filter_map(|index| self.assembly.joint(from[index]))
             .filter_map(|joint| linked(joint, None));
         let motion = LinkedMotion {
             sides: [moving.next(), moving.next()],
@@ -219,13 +222,33 @@ impl<'a> ItemTool<'a> {
     }
 
     /// What `edits` of the drafted joint leave to do so that a link between its own angle and
-    /// offset holds where they put it.
-    pub(super) fn threaded(&self, edits: &[AssemblyTransaction]) -> Option<AssemblyTransaction> {
+    /// offset, one that holds in `built`, holds where they put it within the limits of both.
+    pub(super) fn threaded(
+        &self,
+        edits: &[AssemblyTransaction],
+        built: Option<&BuiltAssembly>,
+    ) -> Vec<AssemblyTransaction> {
+        self.thread(edits, built).unwrap_or_default()
+    }
+
+    #[allow(clippy::float_cmp, reason = "a value no limit held is the same")]
+    fn thread(
+        &self,
+        edits: &[AssemblyTransaction],
+        built: Option<&BuiltAssembly>,
+    ) -> Option<Vec<AssemblyTransaction>> {
         let joint = self.joint()?;
-        let own = |link: &&MotionLink| {
-            (link.motion.both()).is_some_and(|sides| sides.iter().all(|s| s.joint == joint.id))
+        let fails = |link: &MotionLink| {
+            built.is_some_and(|b| b.link_errors.iter().any(|(failed, _)| *failed == link.id))
         };
-        let link = self.assembly.motion_links().iter().find(own)?;
+        let own = |link: &&MotionLink| {
+            let sides = link.motion.both();
+            sides.is_some_and(|sides| sides.iter().all(|s| s.joint == joint.id)) && !fails(link)
+        };
+        let mut links = self.assembly.motion_links().iter();
+        let link = links
+            .find(own)
+            .filter(|_| self.assembly.solves_together())?;
         let along = |offset: &[f64; 3]| offset[axis_index(joint.axis)];
         let mut set = edits.iter().filter_map(|edit| match edit {
             AssemblyTransaction::EditJoint { change, .. } => match change {
@@ -238,18 +261,37 @@ impl<'a> ItemTool<'a> {
         let (number, value) = set.next().filter(|_| set.next().is_none())?;
         let side = (link.motion.both()?.iter()).position(|side| side.number == number)?;
         let other = link.motion.both()?[1 - side].number;
-        let follows = link.motion.follows(side, value)?;
         if joint.expressions.get(other).is_some() || !joint.frees(other) {
             return None;
         }
-        let change = if other == Number::Angle {
-            JointChange::SetAngle(follows)
-        } else {
-            let mut offset = joint.offset;
-            offset[axis_index(joint.axis)] = follows;
-            JointChange::SetOffset(offset)
+        let limits = |number| match number {
+            Number::Offset => joint.limits.offset,
+            _ => joint.limits.angle,
         };
-        Some(edit_joint(joint, change))
+        let wanted = link.motion.follows(side, limits(number).clamp(value))?;
+        let follows = limits(other).clamp(wanted);
+        let typed = edits.iter().find_map(|edit| match edit {
+            AssemblyTransaction::EditJoint {
+                change: JointChange::SetOffset(offset),
+                ..
+            } => Some(*offset),
+            _ => None,
+        });
+        let mut offset = typed.unwrap_or(joint.offset);
+        let mut set = |number, value| {
+            let change = if number == Number::Angle {
+                JointChange::SetAngle(value)
+            } else {
+                offset[axis_index(joint.axis)] = value;
+                JointChange::SetOffset(offset)
+            };
+            edit_joint(joint, change)
+        };
+        let mut along = vec![set(other, follows)];
+        if follows != wanted {
+            along.push(set(number, link.motion.follows(1 - side, follows)?));
+        }
+        Some(along)
     }
 
     fn changed(

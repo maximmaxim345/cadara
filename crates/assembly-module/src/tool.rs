@@ -24,7 +24,7 @@
 //! let tool = ItemTool::new(&assembly, &session);
 //! assert_eq!(tool.joint_blocker(None), Some(JointBlocker::FirstSnap));
 //! let mut batches = Batches::<()>::default();
-//! let writes = tool.edit(&mut batches, None, tool.flipped());
+//! let writes = tool.edit(&mut batches, None, tool.flipped(), None);
 //! assert!(!writes.is_empty());
 //! ```
 
@@ -156,13 +156,15 @@ impl<'a> ItemTool<'a> {
 
     /// Makes `edits` to the drafted item, as a new undo step unless `batch` continues the
     /// batch of the edit before. A turn or slide of a joint whose own motions are linked takes
-    /// the other one along. Empty when no dialog is open or there is nothing to edit.
+    /// the other one along unless the link fails in `built`, a build with the draft. Empty when no
+    /// dialog is open or there is nothing to edit.
     #[must_use]
     pub fn edit<B: Copy + PartialEq>(
         &self,
         batches: &mut Batches<B>,
         batch: Option<B>,
         edits: Vec<AssemblyTransaction>,
+        built: Option<&BuiltAssembly>,
     ) -> Writes {
         let mut writes = Writes::new();
         if self.draft().is_none() || edits.is_empty() {
@@ -171,7 +173,7 @@ impl<'a> ItemTool<'a> {
         if batches.starts(batch) {
             writes.session(SessionChange::CheckpointDraft);
         }
-        let along = self.threaded(&edits);
+        let along = self.threaded(&edits, built);
         for edit in edits.into_iter().chain(along) {
             writes.session(SessionChange::EditDraft(edit));
         }
