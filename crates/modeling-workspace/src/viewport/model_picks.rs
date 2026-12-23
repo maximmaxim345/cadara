@@ -660,16 +660,18 @@ pub(super) fn model_hover(
     state.view.hovered_snap = None;
     state.view.hovered_snap_pick = None;
     state.view.plane_hover = None;
-    state.view.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
-        snap_face(state, mesh, position, bounds).map_or_default(|found| {
-            joint_snaps(mesh, found.face)
-                .iter()
-                .map(|s| s.point.at)
-                .collect()
-        })
-    } else {
-        Vec::new()
-    };
+    state.view.snap_candidates.clear();
+    if state.inbox.pick_mode == PickMode::Snaps {
+        let Some(SnapFace { face, .. }) = snap_face(state, mesh, position, bounds) else {
+            return;
+        };
+        let part = &face.name;
+        if part.tag == NameTag::Inserted && state.inbox.snaps_refused.contains(&part.step) {
+            return;
+        }
+        let snaps = joint_snaps(mesh, face);
+        state.view.snap_candidates = snaps.iter().map(|s| s.point.at).collect();
+    }
     match model_hit(state, sketches, mesh, position, bounds) {
         Some(ModelHit::Pick(hit)) => {
             state.view.hovered_piece = Some((hit.name.clone(), hit.fingerprint));

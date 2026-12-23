@@ -273,7 +273,9 @@ Candidates (`modeling-workspace`, `model_picks.rs`):
   16 px of it or in the third of the face next to it, else the axis. On
   another curved face the nearest wins. While Snap 2 picks, the faces of
   Snap 1's instance take no hover (`Inbox::snaps_skip`)
-  when the assembly shows another instance.
+  when the assembly shows another instance. While the other snap is on a
+  copy of a pattern, the other copies light up nothing either, but a click
+  on one still says why it is refused (`Inbox::snaps_refused`).
 - The frame of a candidate comes from `snap::frame_at` on the candidate
   snap, the same code the build uses.
 

@@ -798,7 +798,8 @@ bolt in every hole.
 - A part can be joined to a copy, by the `Joint` tile or a snap on it. The
   part moves onto the copy, never the copy, and follows it like any joined
   part: a cap on "Bolt #4" stays on it when the first bolt moves. Two
-  copies can't be joined, a notice says so at the second pick.
+  copies can't be joined: with one snap on a copy, the other copies show no
+  snap, and a click on one says why in a notice.
 - Joints on a copy are placed after its pattern, so they can't move a part
   the pattern was computed from: a copied part, or the one holding its
   axis or holes. Such a joint fails with "This joint would move Plate,

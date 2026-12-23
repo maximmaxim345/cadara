@@ -126,6 +126,7 @@ impl AssemblyWorkspace {
             .collect();
         self.shown_picks.clone_from(&picks);
         let skip = Self::snaps_skip(cx, joint, field);
+        let refused = self.snaps_refused(cx, field);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -134,6 +135,7 @@ impl AssemblyWorkspace {
                 s.view.selected_parts.clear();
                 s.view.picked_snaps = picks;
                 s.inbox.snaps_skip = skip;
+                s.inbox.snaps_refused = refused;
             });
     }
 
@@ -148,6 +150,19 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// The copies whose snaps `field` refuses, which offer none.
+    fn snaps_refused(&self, cx: &ViewCx<'_>, field: SnapField) -> Vec<Uuid> {
+        let tool = Self::tool(cx);
+        let refused = |id: &Uuid| {
+            let refusal = tool.snap_refusal(field, *id);
+            matches!(refusal, Some(SnapRefusal::BothCopies { .. }))
+        };
+        self.built(cx).map_or_default(|built| {
+            let copies = built.copies.iter().map(|c| c.id);
+            copies.filter(refused).collect()
+        })
+    }
+
     pub(crate) fn deactivate_field(&mut self, cx: &ViewCx<'_>) {
         if self.field.take().is_none() {
             return;
@@ -159,6 +174,7 @@ impl AssemblyWorkspace {
                 s.inbox.pick_mode = PickMode::Normal;
                 s.view.picked_snaps.clear();
                 s.inbox.snaps_skip = None;
+                s.inbox.snaps_refused.clear();
                 s.view.hovered_snap = None;
                 s.view.hovered_snap_pick = None;
                 s.view.snap_candidates.clear();
@@ -183,10 +199,14 @@ impl AssemblyWorkspace {
             return;
         }
         let skip = Self::snaps_skip(&cx.read(), &joint, field);
-        if state.inbox.snaps_skip != skip {
+        let refused = self.snaps_refused(&cx.read(), field);
+        if state.inbox.snaps_skip != skip || state.inbox.snaps_refused != refused {
             cx.viewport
                 .state
-                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.snaps_skip = skip);
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.snaps_skip = skip;
+                    s.inbox.snaps_refused = refused;
+                });
         }
         if state.view.picked_snaps == self.shown_picks {
             return;

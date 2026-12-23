@@ -379,6 +379,9 @@ pub struct Inbox {
     pub axis_on_parts: bool,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
+    /// Instances that offer no snap under the pointer, set by the application. A click still picks
+    /// one, so the application can say why it takes none there.
+    pub snaps_refused: Vec<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
     pub picked_image: Option<(project::AttachmentId, std::sync::Arc<[u8]>)>,
     /// Image files of every open document, kept decoded while this view doesn't draw them.

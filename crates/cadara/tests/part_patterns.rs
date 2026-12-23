@@ -291,6 +291,46 @@ fn two_copies_are_not_joined() {
     assert!(notices[0].contains("copies hold still"), "{notices:?}");
 }
 
+/// What a click would pick for the joint at `at`, with the snaps shown for it.
+fn offered(harness: &mut WorkspaceHarness, at: [f64; 3]) -> (bool, usize) {
+    let at = harness.on_screen(at);
+    harness.move_to(at);
+    let view = harness.view_state();
+    let shown = view.view.hovered_snap.is_some();
+    assert_eq!(shown, view.view.hovered.is_some(), "a face lights up");
+    assert_eq!(shown, !dumped(harness, "hovered snap").is_empty());
+    (shown, view.view.snap_candidates.len())
+}
+
+#[test]
+fn a_second_copy_offers_no_snap_and_its_click_says_why() {
+    let copy = [-50.0, -5.0, 5.0];
+    let other = [25.0, 25.0 * 3f64.sqrt(), 5.0];
+    let leg = [50.0, 0.0, 5.0];
+    let mut harness = six_legs();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("add:joint");
+    for at in [copy, other, leg] {
+        let (shown, candidates) = offered(&mut harness, at);
+        assert!(shown && candidates > 0, "every part can be the first one");
+    }
+
+    harness.click_world(copy);
+    assert_eq!(offered(&mut harness, other), (false, 0));
+    assert!(offered(&mut harness, leg).0, "a part can be joined to it");
+    harness.take_notices();
+    harness.click_world(other);
+    let notices = harness.take_notices();
+    assert!(notices[0].contains("copies hold still"), "{notices:?}");
+    assert_eq!(offered(&mut harness, other), (false, 0), "still picks");
+
+    // With Snap 1 on a part, copies offer their snaps again.
+    harness.msg("clear:first");
+    harness.click_world(leg);
+    let (shown, candidates) = offered(&mut harness, other);
+    assert!(shown && candidates > 0);
+}
+
 #[test]
 fn a_new_pattern_of_a_copy_copies_its_whole_pattern() {
     let mut harness = six_legs();
