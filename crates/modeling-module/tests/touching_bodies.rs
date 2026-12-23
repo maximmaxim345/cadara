@@ -17,6 +17,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, StepError, WalkError};
+use modeling_module::topo::name::NameTag;
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
@@ -376,8 +377,15 @@ fn an_add_no_fuse_gets_right_says_so() {
 }
 
 /// How many solids, faces and edges `built` has, and a hash of the names of its faces and edges.
+/// Rounding decides whether an edge another only touches is split there, so of an edge in pieces only the first counts.
 fn counts_and_names(built: &BuiltModel) -> (usize, usize, usize, u64) {
+    let first_piece = |edge: &Shape| {
+        let name = built.names.name_of(edge);
+        !name.is_some_and(|name| matches!(name.tag, NameTag::EdgeBetween { index: 1.. }))
+    };
     let edges = built.shape.edges().map(|edge| Shape::from_edge(&edge));
+    let edges: Vec<Shape> = edges.filter(first_piece).collect();
+    let edge_count = edges.len();
     let mut names: Vec<String> = built
         .shape
         .faces()
@@ -396,7 +404,7 @@ fn counts_and_names(built: &BuiltModel) -> (usize, usize, usize, u64) {
     (
         built.shape.solids().len(),
         built.shape.faces().count(),
-        built.shape.edges().count(),
+        edge_count,
         hash,
     )
 }
@@ -538,7 +546,7 @@ fn a_twisted_cut_into_two_tangent_pins_keeps_the_names_it_had() {
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert_eq!(counts_and_names(&built), (2, 13, 27, 0x0d9b_a40a_87ef_320a));
+    assert_eq!(counts_and_names(&built), (2, 13, 26, 0x1983_c4a8_7e68_ca9a));
 }
 
 #[test]
