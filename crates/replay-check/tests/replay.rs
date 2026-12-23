@@ -404,6 +404,7 @@ baselines! {
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     four_bar: "four-bar",
+    gears: "gears",
     holes: "holes",
     joint_conflict: "joint-conflict",
     pin_in_hole: "pin-in-hole",
