@@ -7,7 +7,7 @@ use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
-use modeling_module::occurrence::{isometry, joined_names, Occurrence};
+use modeling_module::occurrence::{isometry, placed_together, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -15,7 +15,7 @@ use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
-use occara::shape::{Compound, Shape};
+use occara::shape::Shape;
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -545,28 +545,22 @@ impl BuildState {
                 }
             })
             .collect();
-        let mut shape = Compound::builder();
-        let mut names = Vec::new();
+        let hidden = |id: Uuid| hidden.is_some_and(|hidden| hidden.contains(&id));
         for occurrence in &mut self.occurrences {
-            if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
-                continue;
-            }
-            match occurrence.placed() {
-                Some((placed, placed_names)) => {
-                    shape.add(&placed);
-                    names.push(placed_names);
-                    occurrence.shown = true;
-                }
-                None => self
-                    .instance_errors
-                    .push((occurrence.id, SourceError::Placement)),
-            }
+            occurrence.shown = !hidden(occurrence.id);
         }
+        let (shape, names) = placed_together(&mut self.occurrences);
+        let unplaced = self
+            .occurrences
+            .iter()
+            .filter(|o| !o.shown && !hidden(o.id))
+            .map(|o| (o.id, SourceError::Placement));
+        self.instance_errors.extend(unplaced);
         BuiltAssembly {
             model: Arc::new(BuiltModel {
-                shape: shape.build(),
+                shape,
                 occurrences: self.occurrences,
-                names: joined_names(&names),
+                names,
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),

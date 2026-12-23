@@ -4,11 +4,15 @@
 //! compound, so subshapes shared between them stay shared when read back, and
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
+//!
+//! Models may cross in several messages, the later ones naming models of the
+//! earlier ones. A model placing others crosses without its shape and names,
+//! which the reader makes of those it read.
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
 use crate::number::Number;
-use crate::occurrence::Occurrence;
+use crate::occurrence::{placed_together, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -21,20 +25,22 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-/// Where a model sits in a message.
+/// Where a model sits among those of a [`Writer`], counted over all its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelIndex(usize);
 
-/// Writes built models and the shapes they hold into one message.
+/// Writes built models and the shapes they hold into messages.
 #[derive(Debug, Default)]
 pub struct Writer {
+    /// The shapes of the next message.
     shapes: Vec<Shape>,
+    /// The models of the next message.
     models: Vec<Model>,
-    /// What a viewer derived from the written models, in model order.
+    /// What a viewer derived from those models, in model order.
     derived: Vec<u8>,
-    /// The models written, kept alive so their addresses stay theirs.
+    /// The models of every message, kept alive so their addresses stay theirs.
     kept: Vec<Arc<BuiltModel>>,
-    /// Index in `models` of each written model, by its address.
+    /// Index in `kept` of each written model, by its address.
     written: HashMap<usize, usize>,
 }
 
@@ -50,7 +56,7 @@ impl Writer {
         if let Some(&index) = self.written.get(&address) {
             return ModelIndex(index);
         }
-        let occurrences = model
+        let occurrences: Vec<PlacedSource> = model
             .occurrences
             .iter()
             .map(|occurrence| PlacedSource {
@@ -67,12 +73,12 @@ impl Writer {
         });
         let written = Model {
             derived,
-            shape: self.shape(&model.shape),
-            occurrences,
+            shape: occurrences.is_empty().then(|| self.shape(&model.shape)),
             names: model
                 .names
                 .entries()
                 .iter()
+                .filter(|_| occurrences.is_empty())
                 .map(|(name, live)| {
                     let live = live
                         .iter()
@@ -81,6 +87,7 @@ impl Writer {
                     (name.clone(), live)
                 })
                 .collect(),
+            occurrences,
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -103,7 +110,7 @@ impl Writer {
         };
         self.models.push(written);
         self.kept.push(Arc::clone(model));
-        let index = self.models.len() - 1;
+        let index = self.kept.len() - 1;
         self.written.insert(address, index);
         ModelIndex(index)
     }
@@ -126,40 +133,42 @@ impl Writer {
             .collect()
     }
 
-    /// The message holding `content`, which names the written models by their [`ModelIndex`].
+    /// The message holding `content` and the models written since the last message. `content`
+    /// names models by their [`ModelIndex`], also those of earlier messages.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shapes.
     ///
     /// # Panics
     /// When `content` has no JSON form, such as a map with keys other than strings.
-    pub fn finish<T: Serialize>(self, content: &T) -> Result<Vec<u8>, OperationError> {
+    pub fn message<T: Serialize>(&mut self, content: &T) -> Result<Vec<u8>, OperationError> {
         let json = serde_json::to_vec(&Message {
-            models: self.models,
+            models: std::mem::take(&mut self.models),
             content,
         })
         .expect("models and their content serialize to JSON");
+        let derived = std::mem::take(&mut self.derived);
         let mut all = Compound::builder();
-        for shape in &self.shapes {
-            all.add(shape);
+        for shape in self.shapes.drain(..) {
+            all.add(&shape);
         }
         let shapes = all.build().write_binary()?;
-        let mut bytes = Vec::with_capacity(8 + json.len() + self.derived.len() + shapes.len());
+        let mut bytes = Vec::with_capacity(8 + json.len() + derived.len() + shapes.len());
         bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&json);
-        bytes.extend_from_slice(&self.derived);
+        bytes.extend_from_slice(&derived);
         bytes.extend_from_slice(&shapes);
         Ok(bytes)
     }
 }
 
-/// The models of a message [`Writer::finish`] wrote.
-#[derive(Debug)]
+/// The models of the messages a [`Writer`] wrote.
+#[derive(Debug, Default)]
 pub struct Reader {
     models: Vec<Arc<BuiltModel>>,
 }
 
-/// Error of [`Reader::read`].
+/// Error of [`Reader::take`].
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
     #[error("The message is cut short.")]
@@ -173,12 +182,22 @@ pub enum ReadError {
 }
 
 impl Reader {
-    /// Reads a message that [`Writer::finish`] of this same build wrote, with its content.
+    /// Reads the first message a [`Writer`] of this same build wrote, with its content.
+    ///
+    /// # Errors
+    /// Returns [`ReadError`] like [`Self::take`].
+    pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+        let mut reader = Self::default();
+        let content = reader.take(bytes)?;
+        Ok((reader, content))
+    }
+
+    /// Reads the message the [`Writer`] wrote after those read already, returning its content.
     ///
     /// # Errors
     /// Returns [`ReadError`] when the message is cut short, its JSON is not one
     /// `Writer` writes or the kernel can't read its shapes.
-    pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+    pub fn take<T: DeserializeOwned>(&mut self, bytes: &[u8]) -> Result<T, ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -195,15 +214,14 @@ impl Reader {
             rest = after;
         }
         let shapes = Shape::read_binary(rest)?.children();
-        let mut reader = Self { models: Vec::new() };
         for (model, derived) in message.models.into_iter().zip(derived) {
-            let mut model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
+            let mut model = self.build(model, &shapes).ok_or(ReadError::Index)?;
             if let Some(bytes) = derived {
                 model.derived = Derived::read(bytes.to_vec());
             }
-            reader.models.push(Arc::new(model));
+            self.models.push(Arc::new(model));
         }
-        Ok((reader, message.content))
+        Ok(message.content)
     }
 
     #[must_use]
@@ -213,7 +231,7 @@ impl Reader {
 
     fn build(&self, model: Model, shapes: &[Shape]) -> Option<BuiltModel> {
         let shape = |index: usize| shapes.get(index).cloned();
-        let occurrences = model
+        let mut occurrences = model
             .occurrences
             .into_iter()
             .map(|placed| {
@@ -225,8 +243,8 @@ impl Reader {
                     shown: placed.shown,
                 })
             })
-            .collect::<Option<_>>()?;
-        let names = model
+            .collect::<Option<Vec<_>>>()?;
+        let written = model
             .names
             .into_iter()
             .map(|(name, live)| {
@@ -242,6 +260,10 @@ impl Reader {
                 Some((name, live))
             })
             .collect::<Option<_>>()?;
+        let (whole, names) = match model.shape {
+            Some(index) => (shape(index)?, NameRegistry::from_entries(written)),
+            None => placed_together(&mut occurrences),
+        };
         let read_bodies = |bodies: Vec<WrittenBody>| {
             bodies
                 .into_iter()
@@ -279,9 +301,9 @@ impl Reader {
             None => None,
         };
         Some(BuiltModel {
-            shape: shape(model.shape)?,
+            shape: whole,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names,
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
@@ -309,7 +331,8 @@ struct Message<T> {
 struct Model {
     /// The length of the bytes a viewer derived from it.
     derived: Option<usize>,
-    shape: usize,
+    /// `None` for a model placing others.
+    shape: Option<usize>,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
     errors: Vec<StepError>,

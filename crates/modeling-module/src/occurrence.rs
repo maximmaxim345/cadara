@@ -7,7 +7,7 @@ use crate::topo::name::{Fingerprint, NameTag, TopoName, TopoRef};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::{Shape, ShapeHistory};
+use occara::shape::{Compound, Shape, ShapeHistory};
 use sketch_solver::math;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -83,15 +83,21 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
-/// The names of placed occurrences in one registry, as merging them one after another gives.
+/// The shown occurrences as one compound with their names, as merging them one after another
+/// gives. Those the kernel can't place are no longer shown.
 #[must_use]
-pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
-    NameRegistry::from_entries(
-        placed
-            .iter()
-            .flat_map(|names| names.entries().iter().cloned())
-            .collect(),
-    )
+pub fn placed_together(occurrences: &mut [Occurrence]) -> (Shape, NameRegistry) {
+    let mut shape = Compound::builder();
+    let mut names = Vec::new();
+    for occurrence in occurrences.iter_mut().filter(|o| o.shown) {
+        if let Some((placed, placed_names)) = occurrence.placed() {
+            shape.add(&placed);
+            names.extend(placed_names.into_entries());
+        } else {
+            occurrence.shown = false;
+        }
+    }
+    (shape.build(), NameRegistry::from_entries(names))
 }
 
 impl Occurrence {

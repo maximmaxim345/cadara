@@ -90,6 +90,10 @@ impl NameRegistry {
         &self.entries
     }
 
+    pub(crate) fn into_entries(self) -> Vec<(TopoName, Vec<LiveSubshape>)> {
+        self.entries
+    }
+
     pub(crate) fn from_entries(entries: Vec<(TopoName, Vec<LiveSubshape>)>) -> Self {
         let mut registry = Self {
             entries,

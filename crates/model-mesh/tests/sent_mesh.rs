@@ -101,7 +101,7 @@ fn a_mesh_sent_with_its_model_reads_back_as_meshed_here() {
     let mut writer = Writer::new();
     let index = writer.model(&model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     let read = reader.model(index).unwrap();
 
     let sent = read.derived.get(RichMesh::from_bytes).unwrap();

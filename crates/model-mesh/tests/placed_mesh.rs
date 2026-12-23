@@ -321,7 +321,7 @@ fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     let mut writer = Writer::new();
     let index = writer.model(built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     Arc::clone(reader.model(index).unwrap())
 }
 

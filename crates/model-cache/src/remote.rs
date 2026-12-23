@@ -744,7 +744,7 @@ impl Replica {
         let mut writer = Writer::new();
         let mut landed = Vec::new();
         self.collect(key, &view, &mut writer, &mut landed);
-        Ok(writer.finish(&landed)?)
+        Ok(writer.message(&landed)?)
     }
 
     /// Adds the entry at `key` holding on `view` to `landed` after the entries of its sources.
