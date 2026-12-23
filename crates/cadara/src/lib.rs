@@ -550,7 +550,7 @@ impl App {
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
-        } else if !self.model_cache.idle() || workspace_kit::step_file::working() {
+        } else if !self.model_cache.idle() || workspace_kit::picked_file::working() {
             // Counts the seconds of the build notice and the percent of a read.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));

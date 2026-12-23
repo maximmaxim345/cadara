@@ -9,7 +9,7 @@ use crate::project_io::ErrorOn;
 use crate::step_dialog::{StepImport, StepImportMessage};
 use crate::{App, Message};
 use assembly_module::AssemblyModule;
-use iced::time::{Duration, Instant};
+use iced::time::Instant;
 use model_io::step_import;
 use modeling_module::operation::import::Outline;
 use modeling_module::placement::Placement;
@@ -20,11 +20,9 @@ use project::{
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+use workspace_kit::picked_file::SHOW_AFTER;
 use workspace_kit::step_file::{self, Reading, StepFile};
 use workspace_kit::view_frame;
-
-/// How long a read runs before its notice shows.
-const SHOW_AFTER: Duration = Duration::from_millis(300);
 
 /// A picked file and where it is imported.
 pub struct StepTarget {

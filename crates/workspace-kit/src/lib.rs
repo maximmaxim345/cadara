@@ -18,6 +18,7 @@ pub mod history;
 pub mod kinds;
 pub mod modifiers;
 pub mod parameters;
+pub mod picked_file;
 pub mod placements;
 pub mod step_file;
 pub mod ui;

@@ -166,8 +166,8 @@ impl App {
                 format!("model builds of {}", tabs.join(", "))
             });
         }
-        if workspace_kit::step_file::working() {
-            running.push("a STEP file being read or compared".into());
+        if workspace_kit::picked_file::working() {
+            running.push("a file being read or compared".into());
         }
         if !self.step_placings.is_empty() {
             running.push("a STEP file waiting for its assembly".into());

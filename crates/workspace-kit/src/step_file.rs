@@ -1,35 +1,11 @@
 //! STEP files read away from the drawing thread, natively on a thread and on the web in the worker
 //! of their project, and compared there with the imports they replace.
 
+use crate::picked_file::Work;
 use model_cache::ModelCache;
 use modeling_module::operation::import::{Outline, Replacement, Revision};
 use project::{Attachment, ProjectView};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-
-/// The files read or compared right now.
-static WORKING: AtomicUsize = AtomicUsize::new(0);
-
-/// Whether any file is read or compared.
-pub fn working() -> bool {
-    WORKING.load(Ordering::Relaxed) > 0
-}
-
-/// Counts in [`working`] while it lives.
-struct Work;
-
-impl Work {
-    fn start() -> Self {
-        WORKING.fetch_add(1, Ordering::Relaxed);
-        Self
-    }
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        WORKING.fetch_sub(1, Ordering::Relaxed);
-    }
-}
 
 /// A file once read.
 pub struct StepFile {
@@ -70,106 +46,47 @@ mod away {
         CompareOutcome, ModelCache, ProjectView, ReadOutcome, Replacement, StepFile, Work,
     };
     use crate::background::spawner;
-    use modeling_module::operation::import;
+    use crate::picked_file::native::Slot;
+    use crate::picked_file::{self, PickedFile};
+    use modeling_module::operation::import::{self, Outline};
     use occara::step::ReadWatch;
     use project::Attachment;
     use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
-
-    /// What a thread leaves for the drawing thread.
-    struct Slot<T>(Mutex<Option<T>>);
-
-    impl<T> Default for Slot<T> {
-        fn default() -> Self {
-            Self(Mutex::new(None))
-        }
-    }
-
-    impl<T> Slot<T> {
-        fn put(&self, value: T) {
-            *self
-                .0
-                .lock()
-                .expect("no thread panics while holding the lock") = Some(value);
-        }
-
-        fn take(&self) -> Option<T> {
-            self.0
-                .lock()
-                .expect("no thread panics while holding the lock")
-                .take()
-        }
-    }
+    use std::sync::Arc;
 
     /// A thread reading a file, stopped once this is dropped.
-    pub struct Reading(Arc<Shared>, #[allow(dead_code)] Work);
-
-    #[derive(Default)]
-    struct Shared {
-        watch: ReadWatch,
-        outcome: Slot<ReadOutcome>,
-    }
+    pub struct Reading(picked_file::Reading<PickedFile<Outline>>);
 
     impl Reading {
         #[must_use]
         pub fn start(file: PathBuf) -> Self {
-            Self::spawn(move |watch| match std::fs::read(&file) {
-                Ok(bytes) => {
-                    let contents = Arc::new(Attachment::new(bytes));
-                    let outcome = read(Arc::clone(&contents), watch)?;
-                    if outcome.is_ok() {
-                        // The thread that saves the project draws too.
-                        contents.keep_deflated(project::format::deflate(&contents));
-                    }
-                    Some(outcome)
-                }
-                Err(e) => Some(Err(e.to_string())),
-            })
+            Self(picked_file::Reading::start(file, outline))
         }
 
         /// Reads a file the project holds.
         #[must_use]
         pub fn again(_cache: Arc<ModelCache>, contents: Arc<Attachment>) -> Self {
-            Self::spawn(move |watch| read(contents, watch))
-        }
-
-        fn spawn(read: impl FnOnce(&ReadWatch) -> Option<ReadOutcome> + Send + 'static) -> Self {
-            let shared = Arc::<Shared>::default();
-            let reads = Arc::clone(&shared);
-            spawner().spawn(Box::new(move || {
-                if let Some(outcome) = read(&reads.watch) {
-                    reads.outcome.put(outcome);
-                }
-            }));
-            Self(shared, Work::start())
+            Self(picked_file::Reading::again(contents, outline))
         }
 
         #[must_use]
         pub fn percent(&self) -> u8 {
-            self.0.watch.percent()
+            self.0.percent()
         }
 
         #[must_use]
         pub fn take_outcome(&self) -> Option<ReadOutcome> {
-            self.0.outcome.take()
-        }
-    }
-
-    impl Drop for Reading {
-        fn drop(&mut self) {
-            self.0.watch.stop();
+            let picked = self.0.take_outcome()?;
+            Some(picked.map(|PickedFile { contents, found }| StepFile {
+                contents,
+                outline: found,
+            }))
         }
     }
 
     /// `None` once `watch` stopped it.
-    fn read(contents: Arc<Attachment>, watch: &ReadWatch) -> Option<ReadOutcome> {
-        // The drawing thread asks for the id when it adds the file.
-        let _ = contents.id();
-        let read = import::read_ahead(&contents, watch)?;
-        Some(
-            read.map(|outline| StepFile { contents, outline })
-                .map_err(|e| e.to_string()),
-        )
+    fn outline(contents: &Arc<Attachment>, watch: &ReadWatch) -> Option<Result<Outline, String>> {
+        Some(import::read_ahead(contents, watch)?.map_err(|e| e.to_string()))
     }
 
     /// A thread comparing a file with the imports it replaces.
